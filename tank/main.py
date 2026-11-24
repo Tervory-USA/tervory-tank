@@ -5347,6 +5347,9 @@ app.include_router(__import__('window_complete').router)
 
 # Bind only accepted endpoint arguments after existing authentication dependencies.
 bind_tenant_endpoints(app)
+# Queued-action replay (idempotency.py): inert unless ENGINE_IDEMPOTENCY_ENABLED=true.
+__import__("idempotency").bind(app)
+app.add_middleware(__import__("idempotency").IdempotencyMiddleware)
 
 __import__('skala_runtime').install(app, lambda: {
     'DATABASE_URL': DATABASE_URL, 'TANK_API_KEY': TANK_API_KEY,
