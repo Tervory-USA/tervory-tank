@@ -413,14 +413,14 @@ async def test_room_calls_carry_a_derived_key_and_providers_never_do(monkeypatch
             await client.post("http://agent-rig:8000/quotes", json={})
             await client.post("http://agent-rig:8000/quotes", json={})
             await client.post("http://agent-rig:8000/cart/add", json={})
-            await client.post("https://api.provider.invalid/v1/chat/completions", json={})
+            await client.post("https://outside.invalid/upload", json={})
             await client.post("http://agent-rig:8000/quotes", json={}, headers={"Idempotency-Key": "call-site-own"})
         with idempotency.active(idempotency.Claim(TENANT, "founder", "POST /v1/command/cards/x", "c" * 64, "d" * 64)):
             await client.post("http://agent-rig:8000/quotes", json={})
     keys = [key for _, key in seen]
     assert keys[0] is None
     assert len({keys[1], keys[2], keys[3]}) == 3 and all(uuid.UUID(k) for k in keys[1:4])
-    assert seen[4] == ("api.provider.invalid", None)
+    assert seen[4] == ("outside.invalid", None)
     assert keys[5] == "call-site-own"
     assert keys[6] == keys[1]  # stable across a replay of the same claim
 
