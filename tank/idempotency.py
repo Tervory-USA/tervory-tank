@@ -35,7 +35,6 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import wraps
 from inspect import signature
-from typing import Any
 
 logger = logging.getLogger(__name__)
 
