@@ -9,11 +9,13 @@ import importlib.util
 import json
 import re
 import subprocess
+import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from uuid import UUID, uuid4
 
 import httpx
 import jwt
@@ -114,12 +116,12 @@ ROWS = [
  ('P01', '/ghost/autumbra/enforce/list', 'GET the live lifecycle list with the Autumbra Coolify settings empty.', 'HTTP 422: Autumbra Coolify settings are not configured.; no Coolify call made', 'AUTUMBRA_COOLIFY_URL, AUTUMBRA_COOLIFY_TOKEN, AUTUMBRA_COOLIFY_PROJECT_UUID, AUTUMBRA_COOLIFY_SERVER_UUID, AUTUMBRA_COOLIFY_ENVIRONMENT, AUTUMBRA_COOLIFY_GITHUB_APP_UUID, AUTUMBRA_LIFECYCLE_KEY'),
  ('P02', '/ghost/patch/fixes', 'GET the stored-match fixes list with no open matches.', 'HTTP 200: items is empty; no code fix dispatched', 'GHOST_GITHUB_TOKEN, GHOST_PATCH_PR_ENABLED'),
  ('P03', '/ghost/autumbra/blocks', 'GET standing shared-block evidence without the required tenant_id query.', 'HTTP 422: required tenant_id query missing; no cross-client memory claim', 'none'),
- ('P04', '/v1/ghost/autumbra/blocks/share', 'Probe founder-only policy-checked publication before #622 is deployed.', 'HTTP 404: unavailable; no platform record published', 'none'),
+ ('P04', '/v1/ghost/autumbra/blocks/share', 'With sharing enabled for A, confirm publication of one standing block for A.', 'HTTP 200, published row ID and one zero-cost autumbra.blocks.share ledger entry for A. Non-founder HTTP 404, unconfirmed founder HTTP 409, neither writes.', 'none'),
  ('P05', '/v1/vaults/ghost.vault/autumbra/connect/cloudflare', 'POST {} without authentication to the named client-vault connection.', 'HTTP 401: authentication required; no client-vault connection created', 'CLOUDFLARE_API_TOKEN_ENFORCE'),
  ('P06', '/ghost/autumbra/connections/google_workspace', 'POST {} with the managed Watch key to the tenant-bound Alert Center connect route.', 'HTTP 422: Google connection was not understood.; no connection saved', 'AUTUMBRA_GOOGLE_PUSH_AUDIENCE, AUTUMBRA_GOOGLE_PUSH_SERVICE_ACCOUNT'),
- ('P07', '/v1/ghost/autumbra/enforce/create', 'Probe founder-confirmed live create before #622 is deployed.', 'HTTP 404: unavailable; no Coolify resource created', 'AUTUMBRA_COOLIFY_URL, AUTUMBRA_COOLIFY_TOKEN, AUTUMBRA_COOLIFY_PROJECT_UUID, AUTUMBRA_COOLIFY_SERVER_UUID, AUTUMBRA_COOLIFY_ENVIRONMENT, AUTUMBRA_COOLIFY_GITHUB_APP_UUID, AUTUMBRA_LIFECYCLE_KEY'),
- ('P08', '/v1/ghost/autumbra/enforce/destroy', 'Probe founder-confirmed live destroy before #622 is deployed.', 'HTTP 404: unavailable; no resource deleted', 'AUTUMBRA_COOLIFY_URL, AUTUMBRA_COOLIFY_TOKEN, AUTUMBRA_LIFECYCLE_KEY'),
- ('P09', '/v1/ghost/autumbra/fix/approve', 'Probe the Wave 3 one-tap stored-match fix command before #622 is deployed.', 'HTTP 404: unavailable; no code fix dispatched', 'GHOST_GITHUB_TOKEN, GHOST_PATCH_PR_ENABLED'),
+ ('P07', '/v1/ghost/autumbra/enforce/create', 'Confirm Enforce create for A in the isolated lifecycle fixture.', 'HTTP 200, A project created and one zero-cost autumbra.enforce.create ledger entry for A. Non-founder HTTP 404, unconfirmed founder HTTP 409, neither writes.', 'AUTUMBRA_FIXTURE_COMPOSE_ROOT, AUTUMBRA_LIFECYCLE_KEY'),
+ ('P08', '/v1/ghost/autumbra/enforce/destroy', 'Seed Enforce projects for A and B in the lifecycle fixture. Confirm destroy for A.', 'HTTP 200, A project destroyed, B project retained and one zero-cost autumbra.enforce.destroy ledger entry for A. Non-founder HTTP 404, unconfirmed founder HTTP 409, neither writes.', 'AUTUMBRA_FIXTURE_COMPOSE_ROOT, AUTUMBRA_LIFECYCLE_KEY'),
+ ('P09', '/v1/ghost/autumbra/fix/approve', 'Confirm an open stored match for requests 2.31.0 with patch PR writes off.', 'HTTP 200, dry-run draft for requests 2.32.3 and one zero-cost autumbra.fix.approve ledger entry for A. Non-founder HTTP 404, unconfirmed founder HTTP 409, neither writes.', 'none'),
  ('P10', '/v1/ghost/autumbra/blocks/withdraw', 'POST {} to platform-block withdrawal without the Ghost room credential.', 'HTTP 401: room credential required; no memory record deleted', 'none'),
  ('P11', '/v1/vaults/ghost.vault/autumbra/alerts', 'GET the tenant-bound Alert Center receipts URL without the required tenant_id query.', 'HTTP 422: required tenant_id query missing; no mailbox content exposed', 'AUTUMBRA_GOOGLE_PUSH_AUDIENCE, AUTUMBRA_GOOGLE_PUSH_SERVICE_ACCOUNT'),
 
@@ -568,7 +570,17 @@ async def test_founder_row(row, box):
             assert response.json() == {'items': []}
         elif ident == 'P06':
             assert response.json()['detail'] == 'Google connection was not understood.'
-    elif ident in {'P04', 'P05', 'P07', 'P08', 'P09', 'P10', 'P11'}:
+    elif ident == 'P04':
+        await check_block_share(box, row[1])
+    elif ident in {'P07', 'P08'}:
+        await check_enforce_write(box, row[1], 'create' if ident == 'P07' else 'destroy')
+    elif ident == 'P09':
+        sample = json.loads((ROOT / 'tests/fixtures/autumbra/patch_connect_match.json').read_text())
+        match, _ = store.open_match(PLATFORM_TENANT, sample['fingerprint'], sample)
+        result = await confirmed_write(box, app, row[1], 'autumbra.fix.approve', {'match_id': match['id']})
+        assert result['result']['mode'] == 'dry_run' and result['result']['draft'] is True
+        assert (result['name'], result['summary']) == ('requests', '2.31.0 → 2.32.3')
+    elif ident in {'P05', 'P10', 'P11'}:
         from fastapi import FastAPI
         if ident != 'P05' and ident != 'P11':
             from ghost_routes import router
@@ -578,9 +590,115 @@ async def test_founder_row(row, box):
         app = FastAPI()
         app.include_router(router)
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://tank:8000') as client:
-            assert (await client.request('GET' if ident == 'P11' else 'POST', row[1], json={})).status_code == ({'P05': 401, 'P10': 401, 'P11': 422}.get(ident, 404))
+            assert (await client.request('GET' if ident == 'P11' else 'POST', row[1], json={})).status_code == {'P05': 401, 'P10': 401, 'P11': 422}[ident]
     else:
         raise AssertionError('Row has no executable path: ' + ident)
+
+
+async def confirmed_write(box, room, path, tool, body):
+    """Send the same payload through Tank's founder, confirmation and receipt paths."""
+    from fastapi import FastAPI
+    import ghost_routes
+    import memory_routes
+    from trigger_commands import CONFIRMED
+    from trigger_signin_fakes import set_founders
+
+    mp = box.monkeypatch
+    founder = 'fixture-founder'
+    set_founders(mp, founder)
+    mp.setenv('TANK_API_KEY', KEY)
+    mp.setenv('TANK_KEY_GHOST', KEY)
+    headers = {**H, 'X-Tervory-Tenant': A, 'X-Tervory-User': founder, 'X-Tervory-Admin': founder}
+    member = {**headers, 'X-Tervory-User': 'fixture-member', 'X-Tervory-Admin': 'fixture-member'}
+
+    # Execute code_receipt's actual INSERT locally, including its RETURNING id.
+    db = box.store.db
+    db.execute("ATTACH DATABASE ':memory:' AS tank")
+    db.execute("""CREATE TABLE tank.ledger (
+        id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))), tenant_id, region, agent,
+        task_type, rung, model, cost_usd, tokens_in, tokens_out, task_id)""")
+
+    async def fetchval(query, *args):
+        params = {str(i): str(arg) if isinstance(arg, UUID) else arg for i, arg in enumerate(args, 1)}
+        return db.execute(query, params).fetchone()[0]
+
+    tank = FastAPI()
+    tank.include_router(ghost_routes.router)
+    tank.include_router(memory_routes.router)
+    dispatch = AsyncMock()
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=room),
+                                 event_hooks={'request': [dispatch]}) as upstream:
+        core = SimpleNamespace(app=tank, _http=upstream, TANK_API_KEY=KEY, box_region=lambda: 'us-east',
+                               pool=lambda: SimpleNamespace(fetchval=fetchval))
+        mp.setitem(sys.modules, 'main', core)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=tank), base_url='http://tank:8000') as client:
+            refused = await client.post(path, headers=headers, json=body)
+            assert refused.status_code == 409 and refused.json()['detail'] == 'Confirmed action required'
+            token = CONFIRMED.set((UUID(A), founder, uuid4(), tool, body))
+            try:
+                refused = await client.post(path, headers=member, json=body)
+                assert refused.status_code == 404 and refused.json()['detail'] == 'not found'
+                dispatch.assert_not_awaited()
+                assert db.execute('SELECT count(*) FROM tank.ledger').fetchone()[0] == 0
+                response = await client.post(path, headers=headers, json=body)
+            finally:
+                CONFIRMED.reset(token)
+
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result['cost_usd'] == 0
+    rows = db.execute('SELECT id, tenant_id, agent, task_type, cost_usd FROM tank.ledger')
+    assert [tuple(row) for row in rows] == [(result['ledger_id'], A, 'ghost', tool, 0)]
+    return result
+
+
+async def check_block_share(box, path):
+    import memory_routes
+    from hermes.publishing import Publisher
+
+    fixtures = helper('test_autumbra_w3_blocks')
+    sql = fixtures.SQL(policy=True)
+    source = str(sql.source)
+    sql.target = UUID(fixtures.published_id(A, source))
+    publisher = Publisher(fixtures.records(sql))
+    items = AsyncMock(return_value={'items': [{'id': source}]})
+    box.app.state.shared_blocks = SimpleNamespace(items=items)
+
+    async def publish(method, endpoint, user, *, body):
+        assert (method, endpoint, user) == ('POST', '/founder/publish', 'fixture-founder')
+        assert body == {'tenant_id': A, 'agent': 'ghost', 'source_row': source}
+        return await publisher.publish(body['agent'], body['tenant_id'], body['source_row'], user)
+
+    box.monkeypatch.setattr(memory_routes, 'hermes', publish)
+    result = await confirmed_write(box, box.app, path, 'autumbra.blocks.share', {'tenant_id': A, 'record_ids': [source]})
+    items.assert_awaited_once_with(A)
+    assert sql.log == ['published']
+    item, = result['items']
+    assert (item['id'], item['result'], item['published_row']) == (source, 'published', fixtures.published_id(A, source))
+
+
+async def check_enforce_write(box, path, verb):
+    from agents.ghost.enforce_api import create_app as create_lifecycle_app
+    from agents.ghost.enforce_lifecycle import COOLIFY_SETTINGS, FixtureComposeBackend, plan_create, project_name
+
+    root = box.root / 'compose'
+    for name in COOLIFY_SETTINGS:
+        box.monkeypatch.delenv(name, raising=False)
+    box.monkeypatch.setenv('AUTUMBRA_FIXTURE_COMPOSE_ROOT', str(root))
+    box.monkeypatch.setenv('AUTUMBRA_LIFECYCLE_KEY', KEY)
+    backend = FixtureComposeBackend(root)
+    backend.create(plan_create(B, existing_count=0))
+    if verb == 'destroy':
+        backend.create(plan_create(A, existing_count=1))
+    result = await confirmed_write(box, create_lifecycle_app(), path, 'autumbra.enforce.' + verb, {'tenant_id': A})
+    outcome = 'created' if verb == 'create' else 'destroyed'
+    receipt = result['receipt']
+    assert (result['status'], receipt['outcome'], receipt['tenant_id']) == (outcome, outcome, A)
+    if verb == 'create':
+        assert (root / project_name(A) / 'docker-compose.yml').is_file()
+    else:
+        assert not (root / project_name(A)).exists()
+    assert (root / project_name(B) / 'docker-compose.yml').is_file()
 
 
 def test_sheet_has_exactly_one_fixture_case_per_row():
