@@ -453,6 +453,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `ENGINE_LEDGER_FEE_SHARE` | No | Uses the built-in engine limit or policy. |
 | `ENGINE_LOCAL_URL` | No | Both local model rungs stay unavailable. |
 | `ENGINE_ROLLBACK_ENABLED` | No | The feature stays off until explicitly enabled. |
+| `ENGINE_ROLLOUT_APPS` | No | The guided switch-on changes and redeploys the Boston main app only. |
 | `ENGINE_ROUTER_ENABLED` | No | The feature stays off until explicitly enabled. |
 | `ENGINE_ROUTER_LATENCY_ENABLED` | No | The feature stays off until explicitly enabled. |
 | `ENGINE_ROUTER_SERVE_TASK_TYPES` | No | The router stays in shadow mode for all task types. |
@@ -474,6 +475,14 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `LANGFUSE_SALT` | Yes | The tracing stack lacks this service credential or bootstrap setting. |
 | `LANGFUSE_TENANT_PROJECTS` | Yes | No tenant-scoped tracing credentials are available. |
 | `LANGFUSE_TENANT_PROJECT_IDS` | No | Tracing cannot deliver or attribute observations for the affected tenant. |
+| `LIVE_PROOF_CANDIDATE` | No | The live proof registers no extra graduation candidate; the engine's own cheaper rungs compete. |
+| `LIVE_PROOF_DAILY_CAP_USD` | No | The live proof spends at most 0.50 US dollars a day. |
+| `LIVE_PROOF_MODEL` | No | The live proof cannot start and its job fails, naming this setting. |
+| `LIVE_PROOF_OTHER_TENANT` | No | The live proof cannot start and its job fails, naming this setting. |
+| `LIVE_PROOF_TENANT` | No | The live proof cannot start and its job fails, naming this setting. |
+| `SIDE_BY_SIDE_CASES_PER_PRODUCT` | No | The side-by-side comparison uses 5 prompts per product. |
+| `SIDE_BY_SIDE_DAILY_CAP_USD` | No | The side-by-side comparison spends at most 1.00 US dollar a day. |
+| `SIDE_BY_SIDE_FRONTIER_MODELS` | No | The side-by-side comparison cannot start and its job fails, naming this setting. |
 | `TERVOR_RETRAIN_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
 | `TERVOR_SERVING_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
 
