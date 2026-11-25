@@ -141,8 +141,8 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | Name | Secret | When unset |
 | --- | --- | --- |
 | `CLOUDFLARED_VERSION` | No | server-release variable (a cloudflared release tag). The release stops and names it. |
-| `CLOUDFLARE_ACCOUNT_ID` | No | server-release variable. The Cloudflare step and the release stop and name it. |
-| `CLOUDFLARE_API_TOKEN` | Yes | server-release secret (Tunnel, Load Balancing and DNS edit). The Cloudflare step and the release stop and name it. |
+| `CLOUDFLARE_ACCOUNT_ID` | No | server-release variable. The Cloudflare step and the release stop and name it. The restore workflow's Hyperdrive job also stops before calling Cloudflare. |
+| `CLOUDFLARE_API_TOKEN` | Yes | server-release secret (Tunnel, Load Balancing and DNS edit). The Cloudflare step and the release stop and name it. The restore workflow's Hyperdrive job also stops before calling Cloudflare. |
 | `CLOUDFLARE_ZONE_ID` | No | server-release variable. The Cloudflare step stops and names it. |
 | `MANAGED_POSTGRES_HOSTPORT` | No | In SERVER_SETTINGS (host:port of Neon). Compose refuses to start the Postgres relay without it. |
 | `PG_URL_OPTIONS` | No | In SERVER_SETTINGS. Compose supplies sslmode=require; Neon also needs options=endpoint%3D<id>. |
@@ -935,8 +935,6 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `PGSSLMODE` | No | The backup job leaves this TLS client option to PostgreSQL tooling. |
 | `PGSSLROOTCERT` | No | The backup job leaves this TLS client option to PostgreSQL tooling. |
 | `R2_BUCKET` | No | Uses the bucket derived from the owning room. |
-| `CLOUDFLARE_ACCOUNT_ID` | No | The restore workflow's Hyperdrive job stops before calling Cloudflare. |
-| `CLOUDFLARE_API_TOKEN` | Yes | The restore workflow's Hyperdrive job stops before calling Cloudflare. |
 | `HYPERDRIVE_DATABASE_URL` | Yes | The restore workflow's Hyperdrive job stops; nothing is created. |
 | `RESTORE_QDRANT_API_KEY` | Yes | The restore sends no Qdrant API key (loopback or keyless Qdrant only). |
 | `RESTORE_QDRANT_URL` | No | A restore of a backup holding Qdrant snapshots stops in preflight unless run with qdrant=skip. |
