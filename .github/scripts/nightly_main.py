@@ -1,12 +1,11 @@
 """Plan nightly CI and reconcile its single incident. dry-run only reads GitHub."""
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
-import xml.etree.ElementTree as ET
+from pathlib import Path
 
 WORKFLOW = "nightly-main.yml"
 MARKER = "<!-- tervory:nightly-main -->"
@@ -41,11 +40,6 @@ def plan(head: str, green: str) -> bool:
 
 def test_names(folder: Path) -> set[str]:
     names = set()
-    for file in folder.rglob("*.xml"):
-        for case in ET.parse(file).iter("testcase"):
-            tags = ("failure", "error", "skipped") if file.name == "command-acceptance.xml" else ("failure", "error")
-            if any(case.find(tag) is not None for tag in tags):
-                names.add("::".join(filter(None, (case.get("classname"), case.get("name")))))
     for file in folder.rglob("*.json"):
         result = json.loads(file.read_text())
         names.update(node for node, status in result.get("cases", {}).items() if status != "PASS")
@@ -84,7 +78,7 @@ def failure_report(run_id: str, url: str, green: str, head: str) -> tuple[str, s
                     cases = test_names(Path(folder))
             if not cases:
                 cases = logged_test_names(job["id"])
-        except (subprocess.CalledProcessError, ET.ParseError, json.JSONDecodeError):
+        except (subprocess.CalledProcessError, json.JSONDecodeError):
             details.append("  Test evidence was unavailable for this job.")
         tests.extend(f"    {name}: {case}" for case in sorted(cases))
 

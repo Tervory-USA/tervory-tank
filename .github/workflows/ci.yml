@@ -414,6 +414,7 @@ jobs:
           name: nightly-tests-tank-${{ matrix.shard }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/nightly-junit/*.xml
+            ${{ runner.temp }}/nightly-junit/*.json
             .tmp/gates78/run-*/*.json
           include-hidden-files: true
           retention-days: 3
@@ -640,7 +641,8 @@ jobs:
         env:
           COMMAND_ACCEPTANCE_CLIENTS: "1"
           COMMAND_TEST_TOOLS: ${{ github.workspace }}/cli/node_modules
-          PYTHONPATH: tank:tests
+          PYTHONPATH: tank:tests:.github/scripts
+          PYTEST_ADDOPTS: ${{ inputs.nightly && '-p nightly_pytest --nightly-report-skips' || '' }}
           POOL_SCHEMA_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/pooltest
         run: |
           # Cross-lane (6, incl. CLI device login via Workspace and ZA direct to Tank),
@@ -669,7 +671,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: nightly-tests-command-acceptance-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/command-acceptance.xml
+          path: |
+            ${{ runner.temp }}/command-acceptance.xml
+            ${{ runner.temp }}/command-acceptance.json
           retention-days: 3
           if-no-files-found: warn
 

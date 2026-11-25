@@ -1,8 +1,10 @@
 """Exercise nightly planning and incident reconciliation without a network."""
 import importlib.util
 import json
-from pathlib import Path
 import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -58,7 +60,7 @@ def test_one_issue_across_failures_recovery_and_recurrence(monkeypatch):
     for result, shard in [("success", ""), ("failure", "tank (3)"), ("failure", "tank (7)"),
                           ("success", ""), ("success", ""), ("failure", "workspace")]:
         monkeypatch.setenv("SUITE_RESULT", result)
-        monkeypatch.setattr(nightly, "failure_report", lambda *args: (f"Main is red: {shard}", nightly.MARKER))
+        monkeypatch.setattr(nightly, "failure_report", lambda *args, shard=shard: (f"Main is red: {shard}", nightly.MARKER))
         nightly.report()
         if len(issues) > 2:
             assert issues[2]["state"] == ("closed" if result == "success" else "open")
@@ -88,7 +90,9 @@ def test_report_lists_failed_cases_steps_and_first_parent_merges(monkeypatch):
         (Path(args[-1]) / "main.xml").write_text(
             '<testsuite><testcase classname="tests.test_count" name="test_budget"><failure/></testcase>'
             '<testcase name="test_setup"><error/></testcase><testcase name="ok"/>'
-            '<testcase name="optional"><skipped/></testcase></testsuite>')
+            '<testcase name="optional"><skipped/></testcase><testcase name="xml_only"><failure/></testcase></testsuite>')
+        (Path(args[-1]) / "main.json").write_text(json.dumps({
+            "cases": {"tests.test_count::test_budget": "FAILED", "test_setup": "FAILED"}}))
         (Path(args[-1]) / "core.json").write_text(json.dumps({
             "cases": {"tests/core.py::test_gate": "FAIL"}, "collection_errors": ["tests/broken.py"]}))
         return ""
@@ -104,7 +108,7 @@ def test_report_lists_failed_cases_steps_and_first_parent_merges(monkeypatch):
     for fragment in ("tests.test_count::test_budget", "test_setup", "tests/core.py::test_gate",
                      "tests/broken.py", "workspace: test_build (tests.Build)", "tests/build.cjs", "Build", "Merge pull request #814", "/compare/old...new"):
         assert fragment in body
-    assert "optional" not in body and "ci-ok" not in body
+    assert all(absent not in body for absent in ("optional", "ci-ok", "xml_only"))
 
 
 def test_nightly_calls_pr_workflow_only_for_changed_main():
@@ -117,3 +121,37 @@ def test_nightly_calls_pr_workflow_only_for_changed_main():
     assert suite["uses"] == "./.github/workflows/ci.yml" and suite["with"]["nightly"] is True
     assert "needs.plan.outputs.run == 'true'" in report["if"] and "!cancelled()" in report["if"]
     assert report["permissions"]["issues"] == "write"
+
+
+@pytest.mark.parametrize("workers", [[], ["-n", "2"]], ids=["serial", "xdist"])
+def test_pytest_summary_records_real_failures_and_collection_errors(tmp_path, monkeypatch, workers):
+    monkeypatch.setenv("PYTHONPATH", str(ROOT / ".github/scripts"))
+    (tmp_path / "test_example.py").write_text(
+        "import pytest\n"
+        "@pytest.fixture\ndef setup_error(): raise ValueError('fixture')\n"
+        "def test_setup(setup_error): pass\n"
+        "class TestCases:\n"
+        "    @pytest.mark.parametrize('value', ['a::b'])\n"
+        "    def test_failed(self, value): assert not value\n"
+        "def test_passed(): pass\n")
+    (tmp_path / "test_collection.py").write_text("raise ValueError('collection')\n")
+    junit = tmp_path / "evidence/main.xml"
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", *workers, "-p", "nightly_pytest", "--continue-on-collection-errors",
+         f"--junitxml={junit}", "-q"], cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert result.returncode == pytest.ExitCode.TESTS_FAILED, result.stdout + result.stderr
+    assert junit.is_file()
+    assert nightly.test_names(junit.parent) == {
+        "test_collection", "test_example::test_setup", "test_example.TestCases::test_failed[a::b]"}
+
+
+@pytest.mark.parametrize("report_skips", [False, True])
+def test_skip_evidence_matches_command_acceptance_gate(tmp_path, monkeypatch, report_skips):
+    monkeypatch.syspath_prepend(str(ROOT / ".github/scripts"))
+    from nightly_pytest import Summary
+
+    summary = Summary(tmp_path / "results.json", report_skips)
+    summary.pytest_runtest_logreport(SimpleNamespace(
+        failed=False, skipped=True, nodeid="tests/test_cli.py::test_device", outcome="skipped"))
+    summary.pytest_sessionfinish()
+    assert nightly.test_names(tmp_path) == ({"tests.test_cli::test_device"} if report_skips else set())
