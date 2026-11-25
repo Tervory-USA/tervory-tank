@@ -13,6 +13,7 @@ RUN apk add --no-cache wget && mkdir -p /data && chown node:node /data
 COPY --from=build --chown=node:node /app/out ./out
 COPY --from=build --chown=node:node /app/server.mjs ./server.mjs
 COPY --from=build --chown=node:node /app/release-store.mjs ./release-store.mjs
+COPY --from=build --chown=node:node /app/release-email.mjs ./release-email.mjs
 USER node
 EXPOSE 3000
 # Serves the static site and POST /api/release-notice.
