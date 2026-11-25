@@ -79,15 +79,20 @@ def product_for_url(url) -> str | None:
     return next(iter(matches)) if len(matches) == 1 else None
 
 
-def attach(request):
-    # Do not forward any previously supplied assertion through a redirect.
-    request.headers.pop(HEADER, None)
-    product, user = product_for_url(request.url), current.get()
+def product_for_request(request) -> str | None:
+    product = product_for_url(request.url)
     hint = request.extensions.get("tervory_product_origin")
     if hint and hint[0] in PRODUCTS:
         origin = (request.url.scheme, request.url.host, request.url.port or (443 if request.url.scheme == "https" else 80))
         if origin == hint[1]:
             product = hint[0]
+    return product
+
+
+def attach(request):
+    # Do not forward any previously supplied assertion through a redirect.
+    request.headers.pop(HEADER, None)
+    product, user = product_for_request(request), current.get()
     if product is None or user is None:
         return
     key = os.environ.get(key_setting(product), "")
@@ -102,6 +107,8 @@ def attach(request):
 
 async def request_hook(request):
     attach(request)
+    # Product rooms only: a claimed Idempotency-Key travels end to end (idempotency.py).
+    __import__("idempotency").forward(request, product_for_request(request))
 
 
 def bind_actor(function):

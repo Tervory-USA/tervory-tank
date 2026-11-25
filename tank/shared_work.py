@@ -366,8 +366,10 @@ async def _public_receipt(rt: Any, body: SharedRequest, part: dict[str, Any]) ->
     req = rt.RouteRequest(tenant_id=body.tenant_id, agent=body.agent, task_type=part['task_type'],
                           messages=[rt.Message(role='user', content=json.dumps({'public_task': part['task']}))])
     policy = await rt.load_policy(part['task_type'], rt.PLATFORM_TENANT)
-    return req, await rt._record_local(req, policy, model=part['model'] or 'shared', rung=4,
-                                        content=part['content'], cache_layer='S1')
+    local = await rt._record_local(req, policy, model=part['model'] or 'shared', rung=4,
+                                   content=part['content'], cache_layer='S1')
+    import savings_ledger
+    return req, await savings_ledger.record(rt, req, local)
 
 
 def build_router(rt: Any) -> APIRouter:
