@@ -280,6 +280,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `FRED_API_KEY` | Yes | Live requests that require this source credential are unavailable. |
 | `LEGISCAN_API_KEY` | Yes | Keyed legislative data requests are unavailable in both Market Lab and Zenas. |
 | `MARKET_LAB_BRAIN_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
+| `MARKET_LAB_MEMORY_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
 | `MARKET_LAB_SMTP_ALERT_ADDRESSES` | No | No tenant-specific alert recipient is available. |
 | `MARKET_LAB_SMTP_FROM` | No | Mail delivery depends on the configured transport for this product. |
 | `MARKET_LAB_SMTP_HOST` | No | Mail delivery depends on the configured transport for this product. |
@@ -441,6 +442,8 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `ENGINE_CODE_TENANT_CAPS_ENABLED` | No | The feature stays off until explicitly enabled. |
 | `ENGINE_CODE_TOOL_LIMITS_ENABLED` | No | The feature stays off until explicitly enabled. |
 | `ENGINE_I8_ENABLED` | No | The feature stays off until explicitly enabled. |
+| `ENGINE_IDEMPOTENCY_ENABLED` | No | The feature stays off until explicitly enabled. |
+| `ENGINE_IDEMPOTENCY_TTL_HOURS` | No | Uses the built-in engine limit or policy (72 hours). |
 | `ENGINE_LARGE_URL` | No | The large local model rung stays unavailable. |
 | `ENGINE_LEARNING_REPLAY_ENABLED` | No | The feature stays off until explicitly enabled. |
 | `ENGINE_LEDGER_ENABLED` | No | The feature stays off until explicitly enabled. |
