@@ -19,9 +19,11 @@ const close = server => new Promise(resolve => {server.closeAllConnections(); se
 
 function source(relative) {
   const module = {exports: {}};
+  const local = createRequire(path.join(template, relative));
+  const resolve = name => name === './delivery' ? source('app/contact/delivery.tsx') : local(name);
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(template, relative), 'utf8'), {
-    compilerOptions: {module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX},
-  }).outputText, {exports: module.exports, module, require: req, Response}, {filename: relative});
+    compilerOptions: {module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022, esModuleInterop: true},
+  }).outputText, {exports: module.exports, module, require: resolve, Response, Buffer, URLSearchParams, process}, {filename: relative});
   return module.exports;
 }
 
@@ -33,12 +35,16 @@ async function proof() {
   const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Contact</title><style>' +
     fs.readFileSync(path.join(template, 'app/tokens.css'), 'utf8') + css.css +
     '</style></head><body class="bg-paper font-body text-ink"><main id="content" class="px-4 py-8 sm:px-6">' + content + '</main></body></html>';
+  const inbox = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'tisan-inbox-'));
+  process.env.TISAN_ENQUIRY_DIR = inbox;
   let submitted = 0;
   const server = http.createServer(async (request, response) => {
     if (request.url === '/api/contact' && request.method === 'POST') {
-      for await (const _chunk of request) { /* drain local fixture input */ }
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
       submitted++;
-      const result = submitted === 1 ? Response.json({ok: false}, {status: 503}) : await route.POST();
+      const result = submitted === 1 ? Response.json({ok: false}, {status: 503}) : await route.POST(new Request('http://127.0.0.1/api/contact',
+        {method:'POST',headers:{'content-type':request.headers['content-type']},body:Buffer.concat(chunks)}));
       response.writeHead(result.status, {'Content-Type': 'application/json'});
       response.end(await result.text());
       return;
@@ -111,6 +117,7 @@ async function proof() {
     await browser.close();
     await close(proxy);
     await close(server);
+    fs.rmSync(inbox,{recursive:true,force:true});
   }
 }
 proof().then(result => console.log(JSON.stringify(result))).catch(error => {console.error(error); process.exitCode = 1;});

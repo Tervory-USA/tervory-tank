@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { SquadLinks } from "../squad-links";
 import {
   FILTERS,
@@ -21,6 +21,7 @@ import {
   type PluginTab,
   type View,
 } from "./copy";
+import { approveBuild, confirmBuild, loadBuilds, prepareBuild, type BuildPage } from "./build-actions";
 import { GoldReview } from "./gold-review";
 import { Plugins } from "./plugins";
 import type { PluginPanel } from "./vault-model";
@@ -39,7 +40,7 @@ function Foot({ lines }: { lines: string[] }) {
 
 const GROUP_ORDER: Kind[] = ["Build", "Page", "Test"];
 
-export function Tisan({ plugins, accountName, canApproveGold = false }: { plugins: PluginPanel; accountName: string | null; canApproveGold?: boolean }) {
+export function Tisan({ plugins, accountName, canApproveGold = false, initialBuilds, submissionScope }: { submissionScope?: string; initialBuilds?: BuildPage; plugins: PluginPanel; accountName: string | null; canApproveGold?: boolean }) {
   const [view, setView] = useState<View>("overview");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -49,6 +50,13 @@ export function Tisan({ plugins, accountName, canApproveGold = false }: { plugin
   const [mobile, setMobile] = useState(false);
   const [thread, setThread] = useState(OPENING_THREAD);
   const [draft, setDraft] = useState("");
+
+  const [selectedBuild, setSelectedBuild] = useState<string>();
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("build");
+    if (id) { setSelectedBuild(id); setView("builds"); }
+    else if (new URLSearchParams(window.location.search).get("view") === "builds") setView("builds");
+  }, []);
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 800px)");
@@ -77,6 +85,8 @@ export function Tisan({ plugins, accountName, canApproveGold = false }: { plugin
     setMenuOpen(false);
     setQuery("");
     setFilter("all");
+    setSelectedBuild(undefined);
+    if (window.location.search.includes("build=")) window.history.replaceState(null, "", "/tisan");
     setView(next);
     document.querySelector(".body")?.scrollTo(0, 0);
   }
@@ -173,7 +183,7 @@ export function Tisan({ plugins, accountName, canApproveGold = false }: { plugin
             onSend={send}
           />
         ) : null}
-        {view === "builds" ? <Builds startPrimary={action === "start"} onStart={() => setDialog("build")} /> : null}
+        {view === "builds" ? <Builds initial={initialBuilds} selected={selectedBuild} founder={canApproveGold} startPrimary={action === "start"} onStart={() => setDialog("build")} /> : null}
         {view === "design" ? <Design startPrimary={action === "start"} onStart={() => setDialog("build")} /> : null}
         {view === "tests" ? <Tests startPrimary={action === "start"} onStart={() => setDialog("build")} /> : null}
         {view === "settings" ? <Settings startPrimary={action === "start"} onStart={() => setDialog("build")} /> : null}
@@ -182,7 +192,11 @@ export function Tisan({ plugins, accountName, canApproveGold = false }: { plugin
       {dialog === "plugins" ? (
         <Plugins onClose={() => setDialog("none")} tab={pluginTab} setTab={setPluginTab} desktopAction={action} plugins={plugins} />
       ) : null}
-      {dialog === "build" ? <StartBuild onClose={() => setDialog("none")} /> : null}
+      {dialog === "build" ? <StartBuild scope={submissionScope} founder={canApproveGold} onSaved={(id) => {
+        show("builds");
+        setSelectedBuild(id);
+        window.history.replaceState(null, "", "/tisan?build=" + encodeURIComponent(id));
+      }} onClose={() => setDialog("none")} /> : null}
     </div>
   );
 }
@@ -403,14 +417,66 @@ function Rules() {
   );
 }
 
-function Builds({ startPrimary, onStart }: { startPrimary: boolean; onStart: () => void }) {
+function BuildState({ stage }: { stage: string }) {
+  const labels: Record<string,string> = {requested: "Waiting", queued: "◷", running: "Building", figma: "Design",
+    build: "Building", checks: "Tests", staging: "↗", staging_pending: "◷", awaiting_promote: "✓",
+    done: "✓", failed: "✕", blocked: "✕", unavailable: "…"};
+  return <span role="status" aria-label={stage} data-stage={stage}>{labels[stage] ?? "•"}</span>;
+}
+
+function Builds({ startPrimary, onStart, selected, founder, initial }: {
+  startPrimary: boolean; onStart: () => void; selected?: string; founder: boolean; initial?: BuildPage;
+}) {
+  const [data, setData] = useState<BuildPage | null>(selected ? null : initial ?? null);
+  const [offset, setOffset] = useState(0);
+  const [revision, setRevision] = useState(0);
+  const [error, setError] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let done = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const fresh = await loadBuilds(selected, offset);
+        if (!done) { setData(fresh); setError(false); }
+      } catch { if (!done) setError(true); }
+      if (!done) timer = setTimeout(refresh, 5000);
+    }
+    void refresh();
+    return () => { done = true; clearTimeout(timer); };
+  }, [selected, offset, revision]);
+  async function approve(event: FormEvent<HTMLFormElement>, id: string) {
+    event.preventDefault();
+    const page = String(new FormData(event.currentTarget).get("page") || "");
+    setBusy(true);
+    try { await approveBuild(id, page); setRevision(n => n + 1); }
+    catch { setError(true); }
+    finally { setBusy(false); }
+  }
   return (
     <>
       <PageHead title="Builds" lede="Every build Tisan has run, and how it did on the test gate." primary={startPrimary} onStart={onStart} />
       <section className="block tight">
         <h2>All builds</h2>
         <p className="intro">A build can deploy only when every check passes and the scan is clean.</p>
-        <p className="empty">No builds yet.</p>
+        {(error || data?.available === false) && <span role="alert">!</span>}
+        {data?.available !== false && data?.items.length === 0 && <p className="empty">No builds yet.</p>}
+        {data?.items.map(row => <article key={row.id}>
+          <h3><a href={"/tisan?build=" + row.id}>{row.name}</a></h3>
+          {selected && <p>{row.brief}</p>}
+          <BuildState stage={row.stage} />
+          {row.result && row.result !== row.stage && <output aria-label={row.result}>{row.result === "failed" || row.result === "blocked" ? "✕" : row.stage === "awaiting_promote" ? "✓" : "•"}</output>}
+          {row.build != null && <span> #{row.build}</span>}
+          {row.url?.startsWith("https://") && <p><a href={row.url}>{row.url}</a></p>}
+          {founder && row.canApprove && <form onSubmit={e => approve(e, row.id)}>
+            <label>Saved Figma page<select name="page" required>{data.pages.map(id => <option key={id}>{id}</option>)}</select></label>
+            {!data.pages.length && <p>No saved page yet.</p>}
+            <button type="submit" className="line" disabled={busy || !data.pages.length}>Start build</button>
+          </form>}
+        </article>)}
+        {selected && <a href="/tisan?view=builds">All builds</a>}
+        {!selected && offset > 0 && <button onClick={() => setOffset(offset - 50)} aria-label="Previous">←</button>}
+        {!selected && data?.more && <button onClick={() => setOffset(offset + 50)} aria-label="Next">→</button>}
       </section>
       <Foot lines={["Tisan never merges a build. You review each draft pull request."]} />
     </>
@@ -496,7 +562,39 @@ function Setting({ title, detail, control }: { title: string; detail: string; co
   );
 }
 
-function StartBuild({ onClose }: { onClose: () => void }) {
+function StartBuild({ onClose, onSaved, founder, scope }: { scope?: string; onClose: () => void; onSaved: (id: string) => void; founder: boolean }) {
+  const pendingCard = useRef<string | null>(null);
+  const inFlight = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const [pages, setPages] = useState<string[]>([]);
+  useEffect(() => {
+    if (!founder) return;
+    let live = true;
+    loadBuilds().then(data => { if (live) setPages(data.pages); }).catch(() => { if (live) setError(true); });
+    return () => { live = false; };
+  }, [founder]);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (inFlight.current) return;
+    const form = new FormData(event.currentTarget);
+    inFlight.current = true;
+    setBusy(true);
+    setError(false);
+    try {
+      const brief = String(form.get("brief")).trim();
+      const page = String(form.get("page") || "") || undefined;
+      // Save only an opaque pending card, before confirmation can queue any work.
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([scope, brief, page])));
+      const slot = "tisan-request/" + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+      pendingCard.current ??= sessionStorage.getItem(slot) ?? await prepareBuild(brief, page);
+      sessionStorage.setItem(slot, pendingCard.current);
+      const id = await confirmBuild(pendingCard.current);
+      sessionStorage.removeItem(slot);
+      onSaved(id);
+    } catch { setError(true); }
+    finally { inFlight.current = false; setBusy(false); }
+  }
   return (
     <div className="scrim" role="presentation">
       <div className="popup build-popup" role="dialog" aria-modal="true" aria-labelledby="start-title">
@@ -505,13 +603,15 @@ function StartBuild({ onClose }: { onClose: () => void }) {
           <button type="button" className="text" onClick={onClose}>Close</button>
         </div>
         <p className="sub">Tell Tisan what to build. It uses the locked Figma page for the design.</p>
-        <form onSubmit={(event) => event.preventDefault()}>
+        <form onSubmit={submit}>
           <label className="stack-label">
             What should Tisan build?
-            <textarea placeholder="e.g. A one-page site for a gunsmith in Boise, with a contact form." rows={4} />
+            <textarea name="brief" required maxLength={16000} readOnly={busy || !!pendingCard.current} placeholder="e.g. A one-page site for a gunsmith in Boise, with a contact form." rows={4} />
           </label>
           <p className="kicker">Design</p>
-          <p className="empty">No saved page yet.</p>
+          {founder && pages.length ? <select name="page" aria-label="Saved Figma page" disabled={busy}>
+            {pages.map(id => <option key={id}>{id}</option>)}</select> : founder && <p className="empty">No saved page yet.</p>}
+          {error && <span role="alert">!</span>}
           <div className="next">
             <h3>What happens next</h3>
             <ol>
@@ -522,7 +622,7 @@ function StartBuild({ onClose }: { onClose: () => void }) {
           </div>
           <div className="dialog-actions">
             <button type="button" className="line" onClick={onClose}>Cancel</button>
-            <button type="submit" className="primary" data-primary="true">Start build</button>
+            <button type="submit" disabled={busy || (founder && !pages.length)} className="primary" data-primary="true">Start build</button>
           </div>
         </form>
       </div>

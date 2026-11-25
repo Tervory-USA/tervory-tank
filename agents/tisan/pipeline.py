@@ -21,6 +21,15 @@ from pydantic import BaseModel, ConfigDict, Field
 from chassis.tenant_db import tenant_path
 
 
+class BuildLookup(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    tenant_id: UUID
+    ids: list[UUID] = Field(max_length=50)
+    pages: bool = False
+    request_id: UUID | None = None
+    offset: int = Field(default=0, ge=0)
+
+
 class Start(BaseModel):
     model_config = ConfigDict(extra='forbid')
     tenant_id: UUID
@@ -297,6 +306,49 @@ def mount(app, loader):
             raise HTTPException(409, 'request identity changed')
         return {'request_id': str(body.request_id), 'job_id': str(body.request_id), 'tenant_id': str(body.tenant_id),
                 'kind': 'pipeline', 'status': row['status']}
+
+    @app.post('/pipeline/builds')
+    @tenant_path('body')
+    async def builds(body: BuildLookup, x_tank_key: str = Header(default=''), x_tervory_admin: str = Header(default='')):
+        if body.pages:
+            gold.founder(x_tank_key, x_tervory_admin)
+        else:
+            gold.room_key(x_tank_key)
+        async with app.state.pool.acquire() as conn:
+            jobs = await conn.fetch("SELECT id,status FROM agent_tisan.jobs WHERE tenant_id=$1 "
+                                    "AND kind='pipeline' AND id=ANY($2::uuid[])", body.tenant_id, body.ids)
+            direct = await conn.fetch(
+                "SELECT id,created_at,status,input->>'name' AS name,input->>'request' AS brief, "
+                "result->>'build' AS build,result->>'ok' AS ok FROM agent_tisan.jobs "
+                "WHERE tenant_id=$1 AND kind IN ('build','scaffold') AND ($2::uuid IS NULL OR id=$2) "
+                "ORDER BY created_at DESC,id DESC OFFSET $3 LIMIT 51", body.tenant_id, body.request_id, body.offset)
+            pages = await conn.fetch("SELECT page_id FROM agent_tisan.page_approvals WHERE tenant_id=$1 "
+                                     "ORDER BY approved_at DESC,page_id", body.tenant_id) if body.pages else []
+        journal = Journal(Path(os.environ.get('DATA_DIR', '/data')) / 'promotion.sqlite3')
+        results = {}
+        for job in jobs:
+            ident = str(job['id'])
+            measured = journal.get(str(body.tenant_id), ident) or {}
+            if measured.get('pipeline_status') == 'staging_pending':
+                try:
+                    measured = await refresh_staging(measured, loader, journal.path.parent)
+                except (ValueError, KeyError, OSError, TimeoutError, httpx.HTTPError):
+                    pass  # The last observed pending state remains visible.
+            stage = measured.get('pipeline_status', job['status'])
+            if job['status'] == 'failed':
+                stage = 'failed'
+            results[ident] = {'stage': stage, 'url': measured.get('url'),
+                              'build': measured.get('build'), 'result': measured.get('summary', job['status'])}
+        history = []
+        for row in direct[:50]:
+            status = row['status']
+            if status == 'done' and row['ok'] == 'false':
+                status = 'failed'
+            history.append({'id': str(row['id']), 'name': row['name'] or str(row['id']), 'brief': row['brief'],
+                            'stage': status, 'canApprove': False, 'url': None, 'build': row['build'],
+                            'result': status, 'created': row['created_at'].isoformat()})
+        return {'tenant_id': str(body.tenant_id), 'jobs': results, 'pages': [p['page_id'] for p in pages],
+                'direct': history, 'more': len(direct) > 50}
 
     @app.get('/pipeline/status/{request_id}')
     @tenant_path('tenant_id')

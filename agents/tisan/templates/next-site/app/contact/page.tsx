@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { Delivery } from "./delivery";
+
+export const dynamic = "force-dynamic";
 export const metadata = { title: "Contact" };
 
 export default function ContactPage() {
@@ -33,10 +37,11 @@ export default function ContactPage() {
         />
         <button
           type="submit"
-          className="inline-flex min-h-12 items-center bg-accent px-4 text-paper"
+          className="inline-flex min-h-12 items-center bg-ink px-4 text-paper"
         >
           Send
         </button>
+        <Delivery submission={randomUUID()} />
       </form>
     </section>
   );

@@ -106,6 +106,7 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | --- | --- | --- |
 | `AGENT_DB_PASSWORD_TISAN` | Yes | The role provisioner cannot provision this room’s database password. |
 | `TANK_KEY_TISAN` | Yes | Configure for this product when launched. Tank cannot authenticate the room with this key. |
+| `TISAN_ENQUIRY_DIR` | No | Generated sites refuse contact-form enquiries until it names a private, persistent folder outside the site. |
 
 ### Trigger
 
@@ -1156,6 +1157,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `TISAN_CHECK_ORIGIN` | No | Uses the consumer’s built-in fallback. |
 | `TISAN_CHECK_PAGES` | No | The Node consumer receives no override. |
 | `TISAN_CHECK_PROXY` | No | The Node consumer receives no override. |
+| `TISAN_CONTACT_TRUST_PROXY` | No | Contact-form rate limits treat every visitor as one source. Set to 1 only behind an ingress that overwrites X-Real-IP. |
 | `TISAN_FIGMA` | No | Uses the consumer’s built-in fallback. |
 | `TISAN_FIGMA_FIXTURE` | No | Uses the consumer’s built-in fallback. |
 | `TISAN_NPM_CACHE` | No | Uses the consumer’s built-in fallback. |

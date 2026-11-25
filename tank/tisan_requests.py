@@ -21,6 +21,11 @@ class RequestIdArgs(BaseModel):
     slug: str = Field(min_length=1, max_length=60, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
+class BuildApproval(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    page_id: str = Field(pattern=r'^[a-z0-9-]{1,100}$')
+
+
 class FeedbackArgs(RequestIdArgs):
     text: str = Field(min_length=1, max_length=4000)
 
@@ -210,6 +215,7 @@ async def code_plan(actor, messages, task_id):
         ledger_id=await code_receipt(actor.tenant_id, 'command.turn', task_id=task_id, agent='tisan'))
 
 
+@__import__('product_identity').bind_actor
 async def queue_pipeline(actor, operation, data):
     from main import _http
     key = os.environ.get('TANK_KEY_TISAN', '')
@@ -241,6 +247,62 @@ def build_router():
     # Local annotation must be available to FastAPI's signature resolver.
     globals()['TisanRequestArgs'] = TisanRequestArgs
     globals()['Actor'] = Actor
+
+    @router.get('/builds')
+    async def builds(actor: Annotated[Actor, Depends(identity)], request_id: UUID | None = None,
+                     offset: Annotated[int, Field(ge=0)] = 0):
+        require_tool(actor, 'tisan.preview')
+        async with tenant_transaction(db()) as conn:
+            rows = await conn.fetch("SELECT request_id,data,state,build,created_at FROM tank.tisan_requests WHERE tenant_id=$1 "
+                                    "AND ($2::uuid IS NULL OR request_id=$2) "
+                                    "ORDER BY created_at DESC,request_id DESC OFFSET $3 LIMIT 51",
+                                    actor.tenant_id, request_id, offset)
+        ids = [str(row['request_id']) for row in rows[:50]]
+        # A room outage must not turn an unknown job into an approvable request.
+        from main import _http
+        measured = None
+        key = os.environ.get('TANK_KEY_TISAN', '')
+        if _http is not None and key:
+            try:
+                reply = await _http.post('http://agent-tisan:8000/pipeline/builds',
+                    json={'tenant_id': str(actor.tenant_id), 'ids': ids, 'pages': actor.founder,
+                          'request_id': str(request_id) if request_id else None, 'offset': offset},
+                    headers={'X-Tank-Key': key, 'X-Tervory-Tenant': str(actor.tenant_id),
+                             **({'X-Tervory-Admin': actor.user_id} if actor.founder else {})},
+                    timeout=10, follow_redirects=False)
+                if reply.status_code == 200 and reply.json()['tenant_id'] == str(actor.tenant_id):
+                    measured = reply.json()
+            except (httpx.HTTPError, KeyError, ValueError):
+                measured = None
+        items = measured['direct'] if measured else []
+        for row, ident in zip(rows, ids):
+            data = obj(row['data'])
+            job = measured['jobs'].get(ident) if measured else None
+            stage = job['stage'] if job else row['state'] if measured else 'unavailable'
+            items.append({'id': ident, 'created': row['created_at'].isoformat(), 'name': data['name'], 'brief': data['request'], 'stage': stage,
+                          'canApprove': bool(actor.founder and measured is not None and job is None and row['state'] == 'requested'),
+                          'url': job['url'] if job else None, 'build': job['build'] if job else row.get('build'),
+                          'result': job['result'] if job else None})
+        if request_id and not items:
+            refused('not_found' if measured else 'unavailable', 404 if measured else 503)
+        items.sort(key=lambda item: (item['created'], item['id']), reverse=True)
+        return {'items': items, 'pages': measured['pages'] if measured else [],
+                'available': measured is not None, 'more': len(rows) > 50 or bool(measured and measured['more'])}
+
+    @router.post('/builds/{request_id}/approve')
+    async def approve(request_id: UUID, args: BuildApproval, actor: Annotated[Actor, Depends(identity)]):
+        from command import current_actor
+        actor = current_actor(actor)
+        if not actor.founder:
+            refused('founder_required', 403)
+        require_tool(actor, 'tisan.request')
+        store = Store(db())
+        async with tenant_transaction(store.pool) as conn:
+            row = await store.get(conn, actor.tenant_id, request_id)
+            if row['state'] != 'requested':
+                refused('invalid_transition')
+            data = obj(row['data'])
+        return await queue_pipeline(actor, request_id, {**data, 'page_id': args.page_id})
 
     @router.post('/plan')
     async def plan_start(args: PlanArgs, actor: Annotated[Actor, Depends(identity)]):
