@@ -395,13 +395,28 @@ def _output(name: str, value: str) -> None:
     print(f"{name}={value}")
 
 
-def _environment_values() -> dict[str, str]:
-    """Secrets and variables of the production environment (JSON from the workflow)."""
+def parse_settings(text: str) -> dict[str, str]:
+    """SERVER_SETTINGS: one NAME=value per line; blank lines and # comments are skipped."""
     values: dict[str, str] = {}
-    for key in ("VARS_JSON", "SECRETS_JSON"):
-        raw = os.environ.get(key) or "{}"
-        data = json.loads(raw)
-        values.update({k: str(v) for k, v in data.items() if isinstance(v, (str, int))})
+    for number, line in enumerate(text.splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        name, sep, value = line.partition("=")
+        if not sep or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name.strip()):
+            raise SystemExit(f"SERVER_SETTINGS line {number} is not NAME=value")
+        values[name.strip()] = value.strip()
+    return values
+
+
+def _environment_values() -> dict[str, str]:
+    """Variables (JSON), then the SERVER_SETTINGS secret, then the named secrets of the step."""
+    values = {k: str(v) for k, v in json.loads(os.environ.get("VARS_JSON") or "{}").items()
+              if isinstance(v, (str, int))}
+    values.update(parse_settings(os.environ.get("SERVER_SETTINGS", "")))
+    for name in ("RELEASE_SIGNING_KEY", "CLOUDFLARE_API_TOKEN"):
+        if os.environ.get(name):
+            values[name] = os.environ[name]
     return values
 
 

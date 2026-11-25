@@ -207,3 +207,11 @@ def test_wait_needs_several_healthy_answers_in_a_row():
 
 def test_health_url_is_per_server():
     assert release.health_url("b", "tervory.com") == "https://health-b.tervory.com/health"
+
+
+def test_settings_secret_is_parsed_by_name_and_bad_lines_are_refused_without_values():
+    parsed = release.parse_settings("# comment\n\nTANK_API_KEY=abc=def\n  REDIS_URL = rediss://x \n")
+    assert parsed == {"TANK_API_KEY": "abc=def", "REDIS_URL": "rediss://x"}
+    with pytest.raises(SystemExit) as stopped:
+        release.parse_settings("TANK_API_KEY=abc\nthis is not a setting with-secret-value\n")
+    assert "line 2" in str(stopped.value) and "secret-value" not in str(stopped.value)
