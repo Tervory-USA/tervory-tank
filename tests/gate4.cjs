@@ -54,8 +54,18 @@ async function main(){
   assert(html.includes('Ask for work above'));assert(html.includes('Ask your organisation admin'));assert(html.includes('No work yet.'));assert(!html.includes('Alex'));assert(!html.includes('href="/base"'));
   const Ledger=require('../workspace/app/ledger/page.tsx').default;
   html=render(await Ledger());assert(html.includes('No calls yet. Ask something in Chat.'));assert(html.includes('$0.00000000'));assert(!html.includes('NaN'));
-  for(const [file,action] of [['tasks/page.tsx','Add a task'],['data/page.tsx','Upload a CSV']]){
+  for(const [file,action] of [['tasks/page.tsx','Add task'],['data/page.tsx','Upload a CSV']]){
     html=render(React.createElement(require('../workspace/app/'+file).default));assert(html.includes(action));assert(!html.includes('NaN'));assert(!html.includes('Own job'));
+    if(file==='tasks/page.tsx'){
+      assert.match(html, /<button[^>]*type="submit"[^>]*>Add task<\/button>/);
+      assert(html.includes('Loading…'));assert(!html.includes('No work yet'));
+      // Server rendering is still loading. Render the same production empty
+      // view that the page mounts after its verified read returns no rows.
+      const {EmptyBoard}=require('../workspace/app/tasks/board.ts');
+      const empty=render(React.createElement(EmptyBoard));
+      assert(empty.includes('No work yet'));
+      assert(empty.includes('Queued · Running · Delivered · Unverified · Failed'));
+    }
   }
   const {SavingsSet}=require('../workspace/app/tank/proof/savings-set.tsx');
   html=render(React.createElement(SavingsSet,{data:savings,title:'What you saved',loadRows:async()=>{throw Error('not requested');},client:true}));

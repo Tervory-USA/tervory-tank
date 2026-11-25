@@ -2,6 +2,8 @@
 
 import uuid
 import asyncio
+import base64
+import json
 from pathlib import Path
 import subprocess
 from unittest.mock import Mock
@@ -183,6 +185,71 @@ async def test_board_states_results_and_feedback_are_tenant_bound(boundary):
     assert (
         await b.client.get("/v1/workspace/tasks?limit=201", headers=actor)
     ).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_board_cursor_validation_and_empty_tenant(boundary):
+    b = boundary
+    await seed(b, b.tenants[0])
+    actor = headers(b, b.tenants[0])
+    empty = headers(b, b.tenants[1])
+    def cursor(value):
+        return base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip("=")
+    malformed = ["", "!", "a" * 513, cursor({}), cursor(["2026-01-01", str(uuid.uuid4())]),
+                 cursor(["2026-01-01T00:00:00Z", "invalid"]), cursor([None, None]),
+                 cursor(["0001-01-01T00:00:00+23:00", str(uuid.uuid4())]),
+                 cursor(["9999-12-31T23:59:59-23:00", str(uuid.uuid4())])]
+    for path, name in (("tasks", "tasks"), ("results", "results")):
+        for value in malformed:
+            response = await b.client.get(f"/v1/workspace/{path}", params={"cursor": value}, headers=actor)
+            assert response.status_code == 422
+        for limit in (0, 201, "invalid"):
+            assert (await b.client.get(f"/v1/workspace/{path}", params={"limit": limit}, headers=actor)).status_code == 422
+        response = await b.client.get(f"/v1/workspace/{path}", headers=empty)
+        assert response.status_code == 200 and response.json() == {name: [], "next_cursor": None}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["delivered", "unverified"])
+async def test_running_task_is_not_completed_by_an_intermediate_receipt(boundary, outcome):
+    b = boundary
+    task, ledger = await seed(b, b.tenants[0], outcome=outcome, status="running")
+    async with b.pool.acquire() as db:
+        await db.execute("UPDATE tank.tasks SET ledger_id=NULL,result=NULL WHERE id=$1 AND tenant_id=$2", task, b.tenants[0])
+        await db.execute("UPDATE tank.ledger SET task_id=$1 WHERE id=$2 AND tenant_id=$3", task, ledger, b.tenants[0])
+    actor = headers(b, b.tenants[0])
+    board = await b.client.get("/v1/workspace/tasks", headers=actor)
+    assert board.status_code == 200
+    row = board.json()["tasks"][0]
+    assert row["id"] == str(task) and row["status"] == "running"
+    assert row["cost_pending"] and row["result"] is None
+    results = await b.client.get("/v1/workspace/results", headers=actor)
+    assert results.status_code == 200 and results.json()["results"] == []
+    async with b.pool.acquire() as db:
+        await db.execute("UPDATE tank.tasks SET status='done',result='recorded final result' WHERE id=$1 AND tenant_id=$2", task, b.tenants[0])
+    finished = await b.client.get("/v1/workspace/results", headers=actor)
+    assert finished.status_code == 200
+    assert finished.json()["results"][0]["status"] == outcome
+    assert finished.json()["results"][0]["result"] == "recorded final result"
+
+
+@pytest.mark.asyncio
+async def test_result_cursor_survives_concurrent_insert(boundary):
+    b = boundary
+    first, _ = await seed(b, b.tenants[0])
+    second, _ = await seed(b, b.tenants[0])
+    actor = headers(b, b.tenants[0])
+    response = await b.client.get("/v1/workspace/results", params={"limit": 1}, headers=actor)
+    assert response.status_code == 200
+    page = response.json()
+    assert page["results"][0]["id"] == str(second)
+    newest, _ = await seed(b, b.tenants[0])
+    response = await b.client.get("/v1/workspace/results", params={"limit": 1, "cursor": page["next_cursor"]}, headers=actor)
+    assert response.status_code == 200
+    assert [row["id"] for row in response.json()["results"]] == [str(first)]
+    assert response.json()["next_cursor"] is None
+    latest = (await b.client.get("/v1/workspace/results", params={"limit": 1}, headers=actor)).json()
+    assert latest["results"][0]["id"] == str(newest)
 
 
 @pytest.mark.asyncio

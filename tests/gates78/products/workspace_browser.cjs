@@ -56,6 +56,16 @@ async function backend(target, init = {}) {
    if (url.pathname.startsWith('/brand/') || url.pathname.startsWith('/fonts/')) {res.end(fs.readFileSync(path.join(base, url.pathname.startsWith('/brand/') ? 'public' : 'app', url.pathname))); return;}
    const chunks = []; for await (const chunk of req) chunks.push(chunk);
    const body = Buffer.concat(chunks).toString();
+   if (url.pathname === '/api/workspace/tasks' || url.pathname === '/api/workspace/results') {
+    const query = new URLSearchParams();
+    for (const name of ['cursor', 'limit']) if (url.searchParams.has(name)) query.set(name, url.searchParams.get(name));
+    const response = await backend('/v1/workspace/' + url.pathname.split('/').at(-1) + (query.size ? '?' + query : ''));
+    const board = await response.json();
+    if (url.pathname === '/api/workspace/tasks' && process.env.WORKSPACE_MEMORY_ENABLED === 'true' && !query.has('cursor')) {
+      await gates.listTasksWithMemory(process.env.WORKSPACE_BROWSER_TENANT, process.env.WORKSPACE_BROWSER_USER);
+    }
+    return json(board, response.status);
+   }
    if (url.pathname === '/api/tasks') {
     if (req.method === 'GET') return json(await gates.listTasksWithMemory(process.env.WORKSPACE_BROWSER_TENANT, process.env.WORKSPACE_BROWSER_USER));
     const args = JSON.parse(body);
@@ -95,7 +105,7 @@ async function backend(target, init = {}) {
  }
  try {
   await page.goto(origin + '/tasks');
-  await page.getByText('Add a task to fill this board.', {exact: true}).waitFor();
+  await page.getByText('No work yet', {exact: true}).waitFor();
   await page.getByLabel('Title', {exact: true}).fill('placeholder browser task');
   await page.getByLabel('What you need', {exact: true}).fill('placeholder browser request');
   await page.getByRole('button', {name: 'Add task', exact: true}).click();
@@ -106,7 +116,7 @@ async function backend(target, init = {}) {
   await page.getByRole('button', {name: 'Confirm', exact: true}).focus(); await page.keyboard.press('Enter');
   await page.getByText('CONFIRMED', {exact: true}).waitFor();
   await page.goto(origin + '/tasks');
-  await page.locator('article.card.done').filter({hasText: 'placeholder browser task'}).waitFor();
+  await page.locator('article.card.delivered').filter({hasText: 'placeholder browser task'}).waitFor();
   let observed = await state(); assert.equal(observed.provider_calls, 1); assert.equal(observed.done_tasks, 1);
   assert(observed.paid_receipts.some(row => row.tokens_in === 10 && row.tokens_out === 3 && Number(row.cost_usd) === .013));
   const taskMemory = observed.memories.find(row => row.kind === 'workspace.receipt'); assert(taskMemory);
@@ -114,7 +124,7 @@ async function backend(target, init = {}) {
   await page.getByText(/placeholder browser request/).first().waitFor();
   await control('workspace.memory.edit', {memory_id: taskMemory.id, text: 'placeholder browser corrected answer'}, 'placeholder browser corrected answer');
   await control('workspace.memory.forget', {memory_id: taskMemory.id}, 'true');
-  await page.goto(origin + '/tasks'); await page.locator('article.card.done').filter({hasText: 'placeholder browser task'}).waitFor();
+  await page.goto(origin + '/tasks'); await page.locator('article.card.delivered').filter({hasText: 'placeholder browser task'}).waitFor();
   assert(!(await state()).memories.some(row => row.id === taskMemory.id), 'Board polling must not resurrect forgotten completed-task memory');
   await control('workspace.memory.view', {}, '0 items');
   await backend('/fixture/workspace/fault', {method: 'POST', body: JSON.stringify({method: 'GET', path: '/records', status: 503})});
