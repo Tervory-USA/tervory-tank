@@ -182,6 +182,10 @@ async def test_p17_task_board(boundary):
     assert rows[str(unverified)]["status"] == "unverified"
     assert rows[str(delivered)]["cost_pending"] and rows[str(delivered)]["cost_usd"] is None
     assert str(foreign) not in rows
+    assert rows[str(delivered)]["result"] == "placeholder result"
+    assert rows[str(unverified)]["result"] == "placeholder result"
+    assert rows[str(unverified)]["feedback_note"] is None
+    assert response.json()["next_cursor"] is None
 
 
 @pytest.mark.asyncio
@@ -200,6 +204,12 @@ async def test_p18_wrong_with_note(boundary):
     assert (await b.client.post(path, headers=headers, json={"verdict": "wrong", "note": "x" * 1001})).status_code == 422
     assert (await b.client.post(f"/v1/workspace/tasks/{foreign}/feedback", headers=headers, json={"verdict": "wrong"})).status_code == 404
     assert (await b.client.post(f"/v1/workspace/tasks/{unverified}/feedback", headers=headers, json={"verdict": "wrong"})).status_code == 409
+    board = (await b.client.get("/v1/workspace/tasks", headers=headers)).json()["tasks"]
+    row = next(row for row in board if row["id"] == str(task))
+    assert row["status"] == "delivered" and row["feedback_kind"] == "wrong"
+    assert row["feedback_note"] == "placeholder correction"
+    results = (await b.client.get("/v1/workspace/results", headers=headers)).json()["results"]
+    assert next(row for row in results if row["id"] == str(task))["feedback_note"] == "placeholder correction"
 
 
 @pytest.mark.asyncio
@@ -217,6 +227,36 @@ async def test_p19_recorded_results(boundary):
     assert len(rows) == 1 and rows[0]["id"] == str(task)
     assert rows[0]["result"] == "actual fixture transcript" and rows[0]["ledger_id"] == str(ledger)
     assert "download_url" not in rows[0]
+    assert rows[0]["status"] == "delivered" and response.json()["next_cursor"] is None
+    # A complete client walk must reach all 120 results, including timestamp ties.
+    owned = {str(task)}
+    for index in range(119):
+        item, _ = await workspace.seed(b, b.tenants[0], outcome="unverified" if index % 2 else "delivered")
+        owned.add(str(item))
+    async with b.pool.acquire() as db:
+        await db.execute("UPDATE tank.tasks SET created_at='2026-11-01T00:00:00Z' WHERE tenant_id=$1", b.tenants[0])
+    for route, name in (("tasks", "tasks"), ("results", "results")):
+        cursor, collected, sizes = None, [], []
+        while True:
+            params = {"limit": 50}
+            if cursor:
+                params["cursor"] = cursor
+            response = await b.client.get(f"/v1/workspace/{route}", params=params, headers=workspace.headers(b, b.tenants[0]))
+            assert response.status_code == 200
+            page = response.json()
+            sizes.append(len(page[name]))
+            collected.extend(page[name])
+            cursor = page["next_cursor"]
+            if cursor is None:
+                break
+            foreign_page = await b.client.get(f"/v1/workspace/{route}", params={"limit": 50, "cursor": cursor}, headers=workspace.headers(b, b.tenants[1]))
+            assert foreign_page.status_code == 200 and foreign_page.json()[name] == []
+        assert sizes == [50, 50, 20]
+        assert [row["id"] for row in collected] == sorted(owned)
+        assert len({row["id"] for row in collected}) == 120
+        assert {row["status"] for row in collected} == {"delivered", "unverified"}
+        assert all("download_url" not in row for row in collected)
+        assert next(row for row in collected if row["id"] == str(task))["result"] == "actual fixture transcript"
 
 
 @pytest.mark.asyncio

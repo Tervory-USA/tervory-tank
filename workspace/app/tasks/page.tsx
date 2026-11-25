@@ -5,30 +5,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FeedbackButtons } from "../feedback-buttons";
 import "./tasks.css";
 import { TaskReceipt } from "./receipt";
-
-type Status = "queued" | "running" | "done" | "failed";
-type Task = {
-  id: string;
-  title: string;
-  task_type: string;
-  status: Status;
-  result: string | null;
-  error: string | null;
-  ledger_id: string | null;
-  created_at: string;
-  model?: string | null;
-  rung?: number | null;
-  cost_usd?: number | string | null;
-  baseline_cost_usd?: number | string | null;
-  baseline_status?: string | null;
-  latency_ms?: number | null;
-  feedback?: "accepted" | "rejected" | null;
-};
+import { readBoard, type Status, type Task } from "./board";
 
 const COLUMNS: { status: Status; label: string }[] = [
   { status: "queued", label: "Queued" },
   { status: "running", label: "Running" },
-  { status: "done", label: "Done" },
+  { status: "delivered", label: "Delivered" },
+  { status: "unverified", label: "Unverified" },
   { status: "failed", label: "Failed" },
 ];
 
@@ -41,6 +24,7 @@ const KINDS = [
 export default function TasksPage() {
   const submitting = useRef(false), refreshing = useRef(false);
   const pendingTitle = useRef("");
+  const boardIds = useRef<Set<string> | null>(null), pendingBefore = useRef<Set<string> | null>(null);
   const [submissionUnknown, setSubmissionUnknown] = useState(false);
   const focusedTask = useRef<string | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -50,21 +34,23 @@ export default function TasksPage() {
   const [inProgress, setBusy] = useState(false);
   const busy = inProgress || submissionUnknown;
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
     if (refreshing.current) return;
     refreshing.current = true;
+    setLoading(true);
     try {
-      const res = await fetch("/api/tasks", { cache: "no-store" });
-      if (!res.ok) throw Error();
-      const next = await res.json();
-      if (!Array.isArray(next) || next.some(task => !task || typeof task.id !== "string" || typeof task.title !== "string" || !["queued", "running", "done", "failed"].includes(task.status))) throw Error();
-      setTasks(next as Task[]); setError(null);
-      if (pendingTitle.current && next.some((task: Task) => task.title === pendingTitle.current)) {
-        pendingTitle.current = ""; setSubmissionUnknown(false); setTitle(""); setRequest("");
+      const next = await readBoard(fetch);
+      setTasks(next); setError(null);
+      const before = pendingBefore.current;
+      // Older history with the same title cannot confirm a new submission.
+      if (pendingTitle.current && before && next.some(task => task.title === pendingTitle.current && !before.has(task.id))) {
+        pendingTitle.current = ""; pendingBefore.current = null; setSubmissionUnknown(false); setTitle(""); setRequest("");
       }
-    } catch { setError("Tasks could not be loaded. Try again."); }
-    finally { refreshing.current = false; }
+      boardIds.current = new Set(next.map(task => task.id));
+    } catch { setError("Something went wrong"); }
+    finally { refreshing.current = false; setLoading(false); }
   }, []);
 
   // Load once, then poll while anything is still moving.
@@ -104,6 +90,7 @@ export default function TasksPage() {
       return;
     }
     pendingTitle.current = title.trim();
+    pendingBefore.current = boardIds.current;
     submitting.current = true;
     setBusy(true);
     setError(null);
@@ -137,7 +124,8 @@ export default function TasksPage() {
   return (
     <div className="tasks-page">
       <h1>Tasks</h1>
-      {!tasks.length && <><p className="empty">Add a task to fill this board.</p><TaskReceipt cost={null} baseline={null} ledgerId={null} /></>}
+      {loading && <p role="status">Loading…</p>}
+      {!loading && !error && !tasks.length && <><p className="empty">No work yet</p><TaskReceipt cost={null} baseline={null} ledgerId={null} /></>}
       {submissionUnknown && <p role="status">The task could not be confirmed. Reload tasks to check whether it was created. Do not submit it again.</p>}
       <form onSubmit={submit} className="task-form">
         <label htmlFor="task-title">Title</label>
@@ -169,7 +157,7 @@ export default function TasksPage() {
             {inProgress ? "Queueing…" : "Add task"}
           </button>
         </div>
-        {error && <p className="err" role="alert">{error} <button type="button" onClick={() => void refresh()}>Reload tasks</button></p>}
+        {error && <p className="err" role="alert">{error} <button type="button" disabled={loading} onClick={() => void refresh()}>Try again</button></p>}
       </form>
 
       <div className="board">
@@ -187,15 +175,16 @@ export default function TasksPage() {
                     <b>{t.title}</b>
                     <span className="kind">{KINDS.find((k) => k.value === t.task_type)?.label ?? t.task_type}</span>
                   </header>
-                  {t.status === "done" && t.result && <p className="result">{t.result}</p>}
+                  {["delivered", "unverified"].includes(t.status) && t.result !== null && <p className="result">{t.result}</p>}
+                  {t.feedback_note && <blockquote className="result">{t.feedback_note}</blockquote>}
                   {t.status === "failed" && <p className="err">{t.error ?? "Failed"}</p>}
-                  {t.model && (
+                  <TaskReceipt cost={t.cost_pending ? null : t.cost_usd} baseline={null} ledgerId={t.ledger_id} />
+                  {t.latency_ms !== null && (
                     <div className="meta">
-                      {t.model} · rung {t.rung ?? "—"} · {t.cost_usd == null ? "—" : `$${Number(t.cost_usd).toFixed(5)}`} · {t.latency_ms ?? "—"} ms
+                      {t.latency_ms} ms
                     </div>
                   )}
-                  <TaskReceipt cost={t.cost_usd} baseline={t.baseline_cost_usd} status={t.baseline_status} ledgerId={t.ledger_id} />
-                  {t.status === "done" && t.ledger_id && (
+                  {t.status === "delivered" && t.ledger_id && (
                     <div className="meta">
                       <FeedbackButtons ledgerId={t.ledger_id} initial={t.feedback ?? null} />
                     </div>
