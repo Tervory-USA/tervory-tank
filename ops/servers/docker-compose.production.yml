@@ -73,9 +73,10 @@ services:
     hostname: tervory-alloy
     # uid 0 with every capability dropped (no DAC override): it reads only what root owns or
     # anyone may read. The journal files are root's, mode 0640; the image's own user (non-root)
-    # could not read them, nor create its data folder on the volume.
+    # could not read them. Its state lives on the alloy_data volume at /alloy-data: root without
+    # capabilities cannot enter the image's /var/lib/alloy, which belongs to the image's user.
     user: "0:0"
-    command: [run, --server.http.listen-addr=127.0.0.1:12345, --storage.path=/var/lib/alloy/data,
+    command: [run, --server.http.listen-addr=127.0.0.1:12345, --storage.path=/alloy-data,
               --disable-reporting, /etc/alloy/config.alloy]
     restart: unless-stopped
     mem_limit: 512m
@@ -96,7 +97,7 @@ services:
       - ./monitoring/config.alloy:/etc/alloy/config.alloy:ro
       - /var/log/journal:/var/log/journal:ro
       - /var/lib/tervory-metrics:/host/tervory-metrics:ro
-      - alloy_data:/var/lib/alloy/data
+      - alloy_data:/alloy-data
     healthcheck:
       test: [CMD, /bin/bash, -c, "exec 3<>/dev/tcp/127.0.0.1/12345 && printf 'GET /-/ready HTTP/1.0\r\nHost: alloy\r\n\r\n' >&3 && head -c 64 <&3 | grep -q ' 200 '"]
       interval: 30s

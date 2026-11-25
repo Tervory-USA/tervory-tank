@@ -93,8 +93,8 @@ docker run -d --name tervory-e2e-alloy --network host --hostname tervory-alloy -
   -v "$ROOT/ops/servers/monitoring/config.alloy:/etc/alloy/config.alloy:ro" \
   -v "$JOURNAL:/var/log/journal:ro" \
   -v "$WORK/metrics:/host/tervory-metrics:ro" \
-  -v tervory-e2e-alloy-data:/var/lib/alloy/data \
-  "$ALLOY" run --server.http.listen-addr=127.0.0.1:12345 --storage.path=/var/lib/alloy/data \
+  -v tervory-e2e-alloy-data:/alloy-data \
+  "$ALLOY" run --server.http.listen-addr=127.0.0.1:12345 --storage.path=/alloy-data \
   --disable-reporting /etc/alloy/config.alloy > /dev/null
 
 echo "== the production health check passes inside it"
@@ -103,6 +103,7 @@ docker compose --env-file "$WORK/names.env" --file "$ROOT/ops/servers/docker-com
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["alloy"]["healthcheck"]["test"][3])' > "$WORK/health.sh"
 healthy=""
 for _ in $(seq 1 30); do
+  [ "$(docker inspect --format '{{.State.Running}}' tervory-e2e-alloy)" = true ] || fail "Alloy exited (its log is printed below)"
   if docker exec tervory-e2e-alloy /bin/bash -c "$(cat "$WORK/health.sh")"; then healthy=yes; break; fi
   sleep 2
 done
