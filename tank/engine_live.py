@@ -534,7 +534,31 @@ async def compare(rt, run_id: uuid.UUID, product: str | None) -> dict:
 
 # ---------------------------------------------------------------- storage and routes
 
-KINDS = {'proof': 'tank.engine_live_proofs', 'side_by_side': 'tank.engine_side_by_side'}
+# Fixed statements per table: no SQL text is ever built at run time.
+SQL = {
+    'proof': {
+        'finish': """UPDATE tank.engine_live_proofs SET state=$3,detail=$4::jsonb,cost_usd=$5,finished_at=now()
+            WHERE tenant_id=$1 AND id=$2""",
+        'fetch': 'SELECT * FROM tank.engine_live_proofs WHERE tenant_id=$1 AND id=$2',
+        'latest': """SELECT * FROM tank.engine_live_proofs WHERE tenant_id=$1 AND region=$2
+            AND state<>'running' ORDER BY started_at DESC LIMIT 1""",
+        'stale': """UPDATE tank.engine_live_proofs SET state='error',finished_at=now(),
+            detail='{"reason":"Tank restarted during this run"}'::jsonb
+            WHERE tenant_id=$1 AND state='running' AND started_at<now()-make_interval(secs=>$2)""",
+        'running': "SELECT id FROM tank.engine_live_proofs WHERE tenant_id=$1 AND state='running' LIMIT 1",
+    },
+    'side_by_side': {
+        'finish': """UPDATE tank.engine_side_by_side SET state=$3,detail=$4::jsonb,cost_usd=$5,finished_at=now()
+            WHERE tenant_id=$1 AND id=$2""",
+        'fetch': 'SELECT * FROM tank.engine_side_by_side WHERE tenant_id=$1 AND id=$2',
+        'latest': """SELECT * FROM tank.engine_side_by_side WHERE tenant_id=$1 AND region=$2
+            AND state<>'running' ORDER BY started_at DESC LIMIT 1""",
+        'stale': """UPDATE tank.engine_side_by_side SET state='error',finished_at=now(),
+            detail='{"reason":"Tank restarted during this run"}'::jsonb
+            WHERE tenant_id=$1 AND state='running' AND started_at<now()-make_interval(secs=>$2)""",
+        'running': "SELECT id FROM tank.engine_side_by_side WHERE tenant_id=$1 AND state='running' LIMIT 1",
+    },
+}
 
 
 async def _insert(rt, kind: str, tenant: uuid.UUID, run_id: uuid.UUID, trigger: str, commit: str | None,
@@ -549,10 +573,8 @@ async def _insert(rt, kind: str, tenant: uuid.UUID, run_id: uuid.UUID, trigger: 
 
 
 async def _finish(rt, kind: str, tenant: uuid.UUID, run_id: uuid.UUID, state: str, detail: dict) -> None:
-    table = KINDS[kind]
     async with _scoped(rt.pool(), tenant) as conn:
-        await conn.execute(f'''UPDATE {table} SET state=$3,detail=$4::jsonb,cost_usd=$5,finished_at=now()
-            WHERE tenant_id=$1 AND id=$2''', tenant, run_id, state, json.dumps(detail, default=str),
+        await conn.execute(SQL[kind]['finish'], tenant, run_id, state, json.dumps(detail, default=str),
             Decimal(str(detail.get('cost_usd') or 0)))
 
 
@@ -568,7 +590,7 @@ def _row(row) -> dict:
 
 async def fetch(rt, kind: str, tenant: uuid.UUID, run_id: uuid.UUID) -> dict | None:
     async with _scoped(rt.pool(), tenant, readonly=True) as conn:
-        row = await conn.fetchrow(f'SELECT * FROM {KINDS[kind]} WHERE tenant_id=$1 AND id=$2', tenant, run_id)
+        row = await conn.fetchrow(SQL[kind]['fetch'], tenant, run_id)
     return _row(row) if row else None
 
 
@@ -577,8 +599,7 @@ async def latest(rt, tenant: uuid.UUID) -> dict:
     out: dict[str, Any] = {'live_proof': None, 'side_by_side': None}
     async with _scoped(rt.pool(), tenant, readonly=True) as conn:
         for key, kind in (('live_proof', 'proof'), ('side_by_side', 'side_by_side')):
-            row = await conn.fetchrow(f'''SELECT * FROM {KINDS[kind]} WHERE tenant_id=$1 AND region=$2
-                AND state<>'running' ORDER BY started_at DESC LIMIT 1''', tenant, rt.box_region())
+            row = await conn.fetchrow(SQL[kind]['latest'], tenant, rt.box_region())
             out[key] = _row(row) if row else None
     return out
 
@@ -631,10 +652,8 @@ def register(router, rt) -> None:
         except NotConfigured as exc:
             raise HTTPException(503, str(exc)) from None
         async with _scoped(rt.pool(), cfg.tenant) as conn:
-            await conn.execute(f'''UPDATE {KINDS[kind]} SET state='error',finished_at=now(),
-                detail='{{"reason":"Tank restarted during this run"}}'::jsonb
-                WHERE tenant_id=$1 AND state='running' AND started_at<now()-make_interval(secs=>$2)''', cfg.tenant, STALE_S)
-            running = await conn.fetchval(f"SELECT id FROM {KINDS[kind]} WHERE tenant_id=$1 AND state='running' LIMIT 1", cfg.tenant)
+            await conn.execute(SQL[kind]['stale'], cfg.tenant, STALE_S)
+            running = await conn.fetchval(SQL[kind]['running'], cfg.tenant)
         if running:
             return {'id': str(running), 'state': 'running', 'already_running': True}
         run_id = uuid.uuid4()
