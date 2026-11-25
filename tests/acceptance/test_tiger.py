@@ -34,7 +34,7 @@ import test_tiger_alerts_read as alerts
 import test_tiger_competitors as matches
 import test_tiger_watch_commands as watches
 import test_tiger_works as works
-from record_pages import proof as record_pages
+from record_pages import record_proof as record_pages
 from rig_tiger_prices import test_cycle as cycle
 from rig_tiger_prices import test_prices as prices
 from tiger_brain import test_tg3 as brain

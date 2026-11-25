@@ -33,7 +33,7 @@ function bundle(file) {
   return file;
 }
 const entries = {};
-for (const [name, file] of Object.entries({view:'app/tiger/view.tsx', loader:'app/tiger/load.ts', chart:'app/prices/chart.tsx', prices:'app/prices/page.tsx'})) entries[name] = bundle(path.join(template,file));
+for (const [name, file] of Object.entries({view:'app/tiger/view.tsx', history:'app/tiger/alert-history.tsx', loader:'app/tiger/load.ts', chart:'app/prices/chart.tsx', prices:'app/prices/page.tsx'})) entries[name] = bundle(path.join(template,file));
 const req = createRequire(path.join(template,'package.json'));
 entries.react = bundle(req.resolve('react')); entries.dom = bundle(req.resolve('react-dom/client'));
 const script = `(()=>{const process={env:{NODE_ENV:'development'}};
@@ -80,10 +80,11 @@ function load(id){if(stubs[id])return stubs[id];if(cached[id])return cached[id].
  if(id.endsWith('/actions.ts'))for(const name of Object.keys(m.exports)){const fn=m.exports[name];m.exports[name]=async(...args)=>{try{return await fn(...args);}catch(error){if(error.redirect){await window.navigate(error.redirect);return;}throw error;}};}return m.exports;}
 const React=load(entry.react),dom=load(entry.dom),app=dom.createRoot(document.getElementById('root'));
 window.render=async()=>{const loaded=await load(entry.loader).loadTiger();app.render(React.createElement(load(entry.view).TigerApp,{key:version,data:loaded.data,notice:route.notice||loaded.notice||'',initialTab:route.tab,accountName:window.signedIn?'New organisation':null,comparison}));};
-window.navigate=async(url)=>{if(url.startsWith('/prices'))return window.prices(url);const params=new URL(url,'https://placeholder.invalid').searchParams;route={tab:params.get('tab')||'overview',notice:params.get('notice')||''};version++;await window.render();};
+window.navigate=async(url)=>{if(url.startsWith('/prices'))return window.prices(url);if(url.startsWith('/tiger/alerts'))return window.alertHistory(url);const params=new URL(url,'https://placeholder.invalid').searchParams;route={tab:params.get('tab')||'overview',notice:params.get('notice')||''};version++;await window.render();};
 window.unavailable=async()=>{comparison={...comparison,positions:null,matches:null,sites:null};await window.navigate('/tiger?tab=watch');};
 window.withMatch=async()=>{comparison={positions:[],sites:[],plugins:panel,matches:[{id:'33333333-3333-4333-8333-333333333333',sku:'receipt-sku',state:'suggested',method:'brand_mpn',url:'https://store.example/item',seen_on:'https://store.example/item',product:{name:'Verified product'},identifiers:{own:{brand:'Verified',mpn:'P1'},seen:{brand:'Verified',mpn:'P1'}}}]};await window.navigate('/tiger?tab=watch');};
 window.missing=async()=>{panel.enabled=false;panel.message=tank.VAULT_OFF_MESSAGE;await window.navigate('/tiger?tab=watch');};
+window.alertHistory=async()=>{const loaded=await load(entry.loader).loadTiger();version++;app.render(React.createElement(load(entry.history).AlertHistory,{key:version,rows:loaded.data.alerts}));};
 window.prices=async(url='/prices')=>{const params=new URL(url,'https://placeholder.invalid').searchParams;app.render(await load(entry.prices).default({searchParams:Promise.resolve({notice:params.get('notice')||''})}));};
 window.cls=0;new PerformanceObserver(list=>{for(const item of list.getEntries())if(!item.hadRecentInput)window.cls+=item.value;}).observe({type:'layout-shift',buffered:true});
 window.render();})();`;
@@ -112,7 +113,7 @@ new (require('node:vm').Script)(script, {filename: 'offline-journey-bundle.js'})
    remote.push(url.href);return route.abort();
   });
   await page.setContent('<html><head><base href="https://placeholder.invalid/"></head><body style="margin:0"><main id="root"></main></body></html>');
-  await page.addStyleTag({content:fs.readFileSync(path.join(template,'app/globals.css'),'utf8')+read(path.join(template,'app/tiger/tiger.css'))+read(path.join(template,'app/prices/prices.css'))});
+  await page.addStyleTag({content:fs.readFileSync(path.join(template,'app/globals.css'),'utf8')+read(path.join(template,'app/tiger/tiger.css'))+read(path.join(template,'app/record-pages.css'))+read(path.join(template,'app/prices/prices.css'))});
   const started=Date.now();await page.addScriptTag({content:script});
   await page.getByRole('heading',{name:'Tiger',exact:true}).waitFor();
   assert(Date.now()-started<10000,'slow-phone first render exceeded the existing 10s read deadline');
@@ -168,8 +169,10 @@ new (require('node:vm').Script)(script, {filename: 'offline-journey-bundle.js'})
   await page.evaluate(()=>window.navigate('/tiger?tab=history'));
   await page.getByText(/Not checked —/).filter({visible:true}).first().waitFor();
   await page.evaluate(()=>window.room('POST','/fixture/settle',{price:115}));
-  await page.evaluate(()=>window.navigate('/tiger?tab=alerts'));
-  await page.getByText('$115.00',{exact:true}).filter({visible:true}).first().waitFor();
+  // The Alerts tab opens the approved alert history (Figma 751:9 / 751:45).
+  await page.evaluate(()=>window.navigate('/tiger/alerts'));
+  await page.getByText('Price went down from $120.00 to $115.00',{exact:true}).filter({visible:true}).first().waitFor();
+  assert.deepEqual(await page.locator('.rp-alert-kind').allTextContents(),['Price change']);
   await audit();
   await page.evaluate(()=>window.unavailable());
   await page.getByRole('alert').filter({hasText:'Tiger is not reachable right now.'}).waitFor();

@@ -42,7 +42,7 @@ scanner_reports = _scanner_reports
 import test_rx1_scans as source
 import test_rx4_compliance as notices
 from radix_i2 import test_active as active
-from record_pages import proof as record_pages
+from record_pages import record_proof as record_pages
 from radix_i8 import test_events as laws
 from radix_r6 import test_checks as r6
 from tenant_bus import test_radix_events as bus_events
