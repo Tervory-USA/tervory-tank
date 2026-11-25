@@ -7,6 +7,7 @@ server's settings encrypted to that server alone, all listed with their sha256 i
 and signed with the release key (an ssh ed25519 key held only in the production environment).
 Each server's updater (updater.py) pulls the tag server-<role> and applies a signed release.
 
+  names    --out names.env             every setting name with a placeholder (CI renders the compose)
   plan     --sha S --out plan.json   the image of every production service at commit S: for each
                                      app, the newest commit at or before S whose images exist in
                                      GHCR (deploy-on-merge builds only changed apps, #822)
@@ -426,6 +427,8 @@ def main(argv: Iterable[str] | None = None) -> int:
     p = sub.add_parser("plan")
     p.add_argument("--sha", required=True)
     p.add_argument("--out", required=True)
+    p = sub.add_parser("names")
+    p.add_argument("--out", required=True)
     p = sub.add_parser("build-edge")
     p.add_argument("--sha", required=True)
     p = sub.add_parser("bundle")
@@ -452,6 +455,11 @@ def main(argv: Iterable[str] | None = None) -> int:
         Path(args.out).write_text(json.dumps({"sha": args.sha, "images": images}, indent=2))
         for var, ref in sorted(images.items()):
             print(f"{var:40} {ref.split('@')[0].rsplit('/', 1)[1]}")
+        return 0
+    if args.command == "names":
+        # Every setting name with a placeholder value, to render the compose file in CI (no values).
+        names, _, _ = setting_names()
+        Path(args.out).write_text("".join(f"{name}=placeholder\n" for name in sorted(names)))
         return 0
     if args.command == "build-edge":
         if registry.digest(f"{EDGE_REPO}:{args.sha}"):
