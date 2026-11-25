@@ -1,0 +1,135 @@
+"""Cloudflare Tunnel and Load Balancing plan (ops/servers/cloudflare_setup.py) against a fake API."""
+from __future__ import annotations
+
+import importlib.util
+import itertools
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+cf_setup = _load("servers_cloudflare", ROOT / "ops/servers/cloudflare_setup.py")
+DOMAIN = "tervory.com"
+
+
+class FakeCloudflare:
+    """Just enough of the Cloudflare API: collections by path, PUT/POST/PATCH recorded."""
+
+    def __init__(self) -> None:
+        self.items: dict[str, list[dict]] = {}
+        self.configs: dict[str, dict] = {}
+        self.writes: list[tuple[str, str]] = []
+        self.ids = (f"id{n}" for n in itertools.count(1))
+
+    def call(self, method, path, body=None):
+        base, _, query = path.partition("?")
+        if method != "GET":
+            self.writes.append((method, base))
+        if base.endswith("/configurations"):
+            tunnel = base.split("/")[-2]
+            if method == "PUT":
+                self.configs[tunnel] = body
+            return self.configs.get(tunnel, {})
+        if base.endswith("/token"):
+            return "token-" + "x" * 60
+        if method == "GET":
+            found = self.items.get(base, [])
+            if "name=" in query:
+                name = dict(p.split("=", 1) for p in query.split("&"))["name"]
+                found = [i for i in found if i.get("name") == name]
+            return found
+        if method == "POST":
+            item = {**body, "id": next(self.ids)}
+            self.items.setdefault(base, []).append(item)
+            return item
+        collection, _, item_id = base.rpartition("/")
+        for item in self.items.get(collection, []):
+            if item["id"] == item_id:
+                item.update(body)
+                return item
+        raise AssertionError(f"no item {base}")
+
+
+def run(fake, *, apply=True, steering="off"):
+    return cf_setup.Plan(fake, "acc", "zone", DOMAIN, apply=apply, steering=steering).run()
+
+
+def test_ingress_routes_only_what_the_servers_serve():
+    rules = cf_setup.ingress("a", DOMAIN)
+    assert rules[-1] == {"service": "http_status:404"}, "anything else is a 404"
+    hosts = [r.get("hostname") for r in rules]
+    assert f"health-a.{DOMAIN}" in hosts and f"health-b.{DOMAIN}" not in hosts
+    for rule in rules:
+        if rule.get("service") == "http://tank:8000":
+            assert rule["path"] == "^/health$", "only Tank's health is reachable from outside"
+    for host in cf_setup.public_hosts(DOMAIN):
+        first = next(i for i, r in enumerate(rules) if r.get("hostname") == host and r["service"] != "http://agent-rig:8000")
+        assert rules[first]["service"] == "http_status:404" and rules[first]["path"] == cf_setup.BLOCKED_PATHS, host
+    rig = [r for r in rules if r.get("hostname") == f"rig.{DOMAIN}"]
+    assert rig[0]["service"] == "http://agent-rig:8000" and rig[-1]["service"] == "http://workspace:3000"
+
+
+def test_apply_builds_two_tunnels_two_pools_and_failover_balancers():
+    fake = FakeCloudflare()
+    changes = run(fake)
+    tunnels = fake.items["/accounts/acc/cfd_tunnel"]
+    assert sorted(t["name"] for t in tunnels) == ["tervory-server-a", "tervory-server-b"]
+    assert all(t["config_src"] == "cloudflare" for t in tunnels)
+    pools = fake.items["/accounts/acc/load_balancers/pools"]
+    assert [len(p["origins"]) for p in pools] == [1, 1]
+    assert all(p["origins"][0]["address"].endswith(".cfargotunnel.com") for p in pools)
+    balancers = fake.items["/zones/zone/load_balancers"]
+    assert sorted(b["name"] for b in balancers) == sorted(cf_setup.public_hosts(DOMAIN))
+    for balancer in balancers:
+        assert balancer["steering_policy"] == "off" and balancer["session_affinity"] == "none"
+        assert balancer["default_pools"][0] == next(p["id"] for p in pools if p["name"] == "tervory-server-a")
+        assert balancer["proxied"] is True
+    monitor = fake.items["/accounts/acc/load_balancers/monitors"][0]
+    assert monitor["path"] == "/health" and monitor["header"] == {"Host": [f"health.{DOMAIN}"]}
+    dns = fake.items["/zones/zone/dns_records"]
+    assert sorted(d["name"] for d in dns) == [f"health-a.{DOMAIN}", f"health-b.{DOMAIN}"]
+    assert changes
+
+
+def test_second_run_changes_nothing():
+    fake = FakeCloudflare()
+    run(fake)
+    fake.writes.clear()
+    assert run(fake) == []
+    assert fake.writes == []
+
+
+def test_plan_writes_nothing():
+    fake = FakeCloudflare()
+    changes = run(fake, apply=False)
+    assert fake.writes == [] and any("create tunnel" in c for c in changes)
+
+
+def test_spreading_traffic_is_an_explicit_choice():
+    fake = FakeCloudflare()
+    run(fake, steering="random")
+    assert {b["steering_policy"] for b in fake.items["/zones/zone/load_balancers"]} == {"random"}
+    with pytest.raises(SystemExit):
+        run(FakeCloudflare(), steering="geo")
+
+
+def test_tunnel_token_and_pool_drain():
+    fake = FakeCloudflare()
+    run(fake)
+    assert cf_setup.tunnel_token(fake, "acc", "a").startswith("token-")
+    cf_setup.set_pool_enabled(fake, "acc", "b", False)
+    pool_b = next(p for p in fake.items["/accounts/acc/load_balancers/pools"] if p["name"] == "tervory-server-b")
+    assert pool_b["enabled"] is False
+    with pytest.raises(SystemExit):
+        cf_setup.tunnel_token(FakeCloudflare(), "acc", "a")

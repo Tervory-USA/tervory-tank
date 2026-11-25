@@ -136,6 +136,19 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `TRIGGER_SIGNIN_SMTP_PASSWORD` | Yes | The sign-in deployment fails Compose validation. |
 | `TRIGGER_SIGNIN_WORKSPACE_SECRET` | Yes | The sign-in deployment fails Compose validation. |
 
+### Servers (Hetzner, server-release)
+
+| Name | Secret | When unset |
+| --- | --- | --- |
+| `CLOUDFLARED_VERSION` | No | server-release variable (a cloudflared release tag). The release stops and names it. |
+| `CLOUDFLARE_ACCOUNT_ID` | No | server-release variable. The Cloudflare step and the release stop and name it. |
+| `CLOUDFLARE_API_TOKEN` | Yes | server-release secret (Tunnel, Load Balancing and DNS edit). The Cloudflare step and the release stop and name it. |
+| `CLOUDFLARE_ZONE_ID` | No | server-release variable. The Cloudflare step stops and names it. |
+| `MANAGED_POSTGRES_HOSTPORT` | No | In SERVER_SETTINGS (host:port of Neon). Compose refuses to start the Postgres relay without it. |
+| `PG_URL_OPTIONS` | No | In SERVER_SETTINGS. Compose supplies sslmode=require; Neon also needs options=endpoint%3D<id>. |
+| `RELEASE_SIGNING_KEY` | Yes | server-release secret (ssh ed25519 private key). The release stops before publishing. |
+| `SERVER_SETTINGS` | Yes | server-release secret: every app setting, one NAME=value per line. The release lists each missing required name and stops. |
+
 ### Workers
 
 | Name | Secret | When unset |
@@ -1249,6 +1262,62 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `TRIGGER_SIGNIN_SMTP_PORT` | No | Compose supplies the sign-in mail default. Override only when using a different transport or sender. |
 | `TRIGGER_SIGNIN_SMTP_USER` | No | Compose supplies the sign-in mail default. Override only when using a different transport or sender. |
 | `TRIGGER_SIGNIN_WORKSPACE_CLIENT_ID` | No | Supplied by Trigger sign-in setup. |
+
+### Servers (Hetzner, server-release)
+
+| Name | Secret | When unset |
+| --- | --- | --- |
+| `CLOUDFLARE_TUNNEL_TOKEN` | Yes | Set by the release for each server from the Cloudflare API; never set by hand. Compose refuses to start cloudflared without it. |
+| `EGRESS_BURST` | No | Compose supplies the service default (10). |
+| `EGRESS_IDLE_SECONDS` | No | Uses the consumer’s built-in fallback (60). |
+| `EGRESS_MAX_PER_HOST` | No | Compose supplies the service default (6). |
+| `EGRESS_MAX_SECONDS` | No | Uses the consumer’s built-in fallback (300). |
+| `EGRESS_MAX_TUNNELS` | No | Compose supplies the service default (64). |
+| `EGRESS_PORT` | No | Uses the consumer’s built-in fallback (3128). |
+| `EGRESS_RATE_PER_MIN` | No | Compose supplies the service default (60 per site per minute). |
+| `IMAGE_BASE_AGENT_BASE` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_BASE_BASE_BRAIN` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_BASE_BASE_BROWSER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_BASE_BASE_BROWSER_GATEWAY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_BASE_BASE_SANDBOX` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_CLOUDFLARED` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_GHOST_AGENT_GHOST` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_GHOST_GHOST_BROWSER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_MAIN_AGENT_ROLES` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_MAIN_FERRY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_MAIN_HERMES` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_MAIN_LITELLM` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_MAIN_MARKET_RESEARCH` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_MAIN_MCP` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_MAIN_SEARXNG` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_MAIN_TANK` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_MAIN_TIGER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_MAIN_WORKSPACE` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_MARKET_LAB_AGENT_MARKET_LAB` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_RADIX_AGENT_RADIX` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_RADIX_EGRESS_PROXY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_RADIX_PASSIVE_EGRESS` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_RIG_AGENT_RIG` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_RIG_RIG_BROWSER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_RIG_RIG_BROWSER_GATEWAY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_RIG_RIG_FORGE` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_RIG_RIG_FORGE_EGRESS` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_SERVERS_EDGE` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_TIGER_AGENT_TIGER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_TIGER_TIGER_BROWSER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_TIGER_TIGER_BROWSER_GATEWAY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_TISAN_AGENT_TISAN` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_TISAN_FIGMA_EGRESS_PROXY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_TRIGGER_AGENT_TRIGGER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_ZENAS_AGENT_ZENAS` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `PG_RELAY_MAX_CLIENTS` | No | Uses the consumer’s built-in fallback (200). |
+| `PG_RELAY_TARGET` | No | Compose sets it from MANAGED_POSTGRES_HOSTPORT; the relay stops if it is missing. |
+| `RELEASE_SHA` | No | Set by the release; never set by hand. Compose refuses to start Tank without it. |
+| `SERVER_DOMAIN` | No | server-release variable. Uses tervory.com. |
+| `SERVER_WAIT_S` | No | Uses the consumer’s built-in fallback (1500 s per server). |
+| `STEERING` | No | Set from the server-release variable SERVER_STEERING. Uses off (failover). |
+| `TIGER_EGRESS_PROXY` | No | Tiger's browser loads pages directly (Boston); on the new servers Compose sets it. |
+| `VARS_JSON` | No | Set by server-release from its variables; never set by hand. |
 
 ### Workers
 

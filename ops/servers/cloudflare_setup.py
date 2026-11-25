@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Cloudflare Tunnel and Load Balancing for the two servers (founder, 25 Nov 2026).
+
+Idempotent: every run converges Cloudflare on the plan below and changes nothing that
+already matches. Settings by name only: CLOUDFLARE_API_TOKEN (secret), CLOUDFLARE_ACCOUNT_ID
+and CLOUDFLARE_ZONE_ID (variables), SERVER_DOMAIN (variable, default tervory.com).
+The token needs: Account > Cloudflare Tunnel: Edit, Account > Load Balancing: Monitors and
+Pools: Edit, Zone > Load Balancers: Edit, Zone > DNS: Edit.
+
+The plan:
+  tunnels     tervory-server-a and tervory-server-b, configured from Cloudflare (remotely
+              managed): cloudflared on each server only needs its tunnel token, which the
+              release workflow reads from the API at release time and puts in that server's
+              encrypted settings. No token is ever printed or stored in the repository.
+  ingress     the same routes in both tunnels: the Workspace hosts to workspace:3000 (never
+              /admin or /internal), mcp to mcp:8000, Rig's public widget/store paths to
+              agent-rig:8000, Tank's /health only (health.<domain>, plus health-<role> on that
+              server's tunnel alone), everything else 404.
+  health DNS  health-a and health-b point straight at their own tunnel, so the deploy can
+              watch one server at a time.
+  monitor     HTTPS GET /health with Host health.<domain>, expects 200 and "ok":true (Tank
+              answers it only after a database round trip).
+  pools       one per server (one tunnel endpoint each), so the load balancer can prefer a.
+  balancers   one per public host, both pools; steering "off" = server a while it is healthy,
+              server b the moment it is not (failover). Session affinity is off.
+              STEERING=random spreads traffic over both once the rooms keep no files locally.
+
+  cloudflare_setup.py plan     print what would change (no writes)
+  cloudflare_setup.py apply    make the changes
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from typing import Callable
+
+API = "https://api.cloudflare.com/client/v4"
+ROLES = ("a", "b")
+WORKSPACE_HOSTS = ("app", "base", "tiger", "market-lab", "tisan", "radix", "skala", "tank", "zenas",
+                   "autumbra", "protect", "opli", "window", "mobile")
+RIG_PATHS = r"^/(v1/rig|widget|3d|page|product|v5|storage)(/.*)?$|^/(cn-classic|house|health)$"
+BLOCKED_PATHS = r"^/(admin|internal)(/.*)?$"
+
+
+def tunnel_name(role: str) -> str:
+    return f"tervory-server-{role}"
+
+
+def ingress(role: str, domain: str) -> list[dict]:
+    rules: list[dict] = [
+        {"hostname": f"health-{role}.{domain}", "path": "^/health$", "service": "http://tank:8000"},
+        {"hostname": f"health.{domain}", "path": "^/health$", "service": "http://tank:8000"},
+        {"hostname": f"rig.{domain}", "path": RIG_PATHS, "service": "http://agent-rig:8000"},
+    ]
+    for host in (f"{name}.{domain}" for name in (*WORKSPACE_HOSTS, "rig", "mcp")):
+        rules.append({"hostname": host, "path": BLOCKED_PATHS, "service": "http_status:404"})
+    rules.append({"hostname": f"mcp.{domain}", "service": "http://mcp:8000"})
+    for host in (f"{name}.{domain}" for name in (*WORKSPACE_HOSTS, "rig")):
+        rules.append({"hostname": host, "service": "http://workspace:3000"})
+    rules.append({"service": "http_status:404"})
+    return rules
+
+
+def public_hosts(domain: str) -> list[str]:
+    return [f"{name}.{domain}" for name in (*WORKSPACE_HOSTS, "rig", "mcp")]
+
+
+def monitor_body(domain: str) -> dict:
+    return {"type": "https", "method": "GET", "path": "/health", "port": 443, "expected_codes": "200",
+            "expected_body": '"ok":true', "interval": 60, "retries": 2, "timeout": 5,
+            "follow_redirects": False, "allow_insecure": False,
+            "header": {"Host": [f"health.{domain}"]}, "description": "tervory-servers Tank health"}
+
+
+class Cloudflare:
+    def __init__(self, token: str, *, opener: Callable = urllib.request.urlopen) -> None:
+        if not token:
+            raise SystemExit("CLOUDFLARE_API_TOKEN is not set")
+        self.token, self.opener = token, opener
+
+    def call(self, method: str, path: str, body: dict | None = None) -> object:
+        request = urllib.request.Request(API + path, method=method,
+                                         data=None if body is None else json.dumps(body).encode(),
+                                         headers={"Authorization": f"Bearer {self.token}",
+                                                  "Content-Type": "application/json"})
+        try:
+            with self.opener(request, timeout=30) as response:
+                data = json.loads(response.read() or b"{}")
+        except urllib.error.HTTPError as error:
+            raise SystemExit(f"Cloudflare {method} {path.split('?')[0]} answered {error.code}") from None
+        if not data.get("success", False):
+            codes = [e.get("code") for e in data.get("errors") or []]
+            raise SystemExit(f"Cloudflare {method} {path.split('?')[0]} failed: codes {codes}")
+        return data.get("result")
+
+
+class Plan:
+    """Collects the writes; apply=False only records them."""
+
+    def __init__(self, cf: Cloudflare, account: str, zone: str, domain: str, *, apply: bool,
+                 steering: str = "off") -> None:
+        if steering not in {"off", "random"}:
+            raise SystemExit("STEERING must be off (failover) or random")
+        self.cf, self.account, self.zone, self.domain, self.apply = cf, account, zone, domain, apply
+        self.steering = steering
+        self.changes: list[str] = []
+
+    def write(self, label: str, method: str, path: str, body: dict) -> object:
+        self.changes.append(label)
+        if not self.apply:
+            return {"id": f"planned-{len(self.changes)}"}
+        return self.cf.call(method, path, body)
+
+    def tunnel(self, role: str) -> str:
+        name = tunnel_name(role)
+        query = urllib.parse.urlencode({"name": name, "is_deleted": "false"})
+        found = self.cf.call("GET", f"/accounts/{self.account}/cfd_tunnel?{query}") or []
+        if found:
+            tunnel_id = found[0]["id"]
+        else:
+            tunnel_id = self.write(f"create tunnel {name}", "POST", f"/accounts/{self.account}/cfd_tunnel",
+                                   {"name": name, "config_src": "cloudflare"})["id"]
+        want = {"config": {"ingress": ingress(role, self.domain)}}
+        if not str(tunnel_id).startswith("planned-"):
+            have = self.cf.call("GET", f"/accounts/{self.account}/cfd_tunnel/{tunnel_id}/configurations") or {}
+            if (have.get("config") or {}).get("ingress") == want["config"]["ingress"]:
+                return tunnel_id
+        self.write(f"set routes of {name}", "PUT", f"/accounts/{self.account}/cfd_tunnel/{tunnel_id}/configurations", want)
+        return tunnel_id
+
+    def health_dns(self, role: str, tunnel_id: str) -> None:
+        name = f"health-{role}.{self.domain}"
+        want = {"type": "CNAME", "name": name, "content": f"{tunnel_id}.cfargotunnel.com", "proxied": True, "ttl": 1}
+        found = self.cf.call("GET", f"/zones/{self.zone}/dns_records?" + urllib.parse.urlencode({"name": name})) or []
+        if found and all(found[0].get(k) == v for k, v in want.items() if k != "ttl"):
+            return
+        if found:
+            self.write(f"point {name} at its tunnel", "PUT", f"/zones/{self.zone}/dns_records/{found[0]['id']}", want)
+        else:
+            self.write(f"create {name}", "POST", f"/zones/{self.zone}/dns_records", want)
+
+    def converge(self, label: str, list_path: str, key: str, value: str, want: dict) -> str:
+        found = [item for item in (self.cf.call("GET", list_path) or []) if item.get(key) == value]
+        if found:
+            current = found[0]
+            if all(current.get(k) == v for k, v in want.items()):
+                return current["id"]
+            self.write(f"update {label}", "PUT", f"{list_path}/{current['id']}", want)
+            return current["id"]
+        return self.write(f"create {label}", "POST", list_path, want)["id"]
+
+    def run(self) -> list[str]:
+        tunnels = {role: self.tunnel(role) for role in ROLES}
+        for role, tunnel_id in tunnels.items():
+            self.health_dns(role, tunnel_id)
+        monitors = f"/accounts/{self.account}/load_balancers/monitors"
+        monitor = self.converge("health monitor", monitors, "description", "tervory-servers Tank health",
+                                monitor_body(self.domain))
+        pools = {}
+        for role, tunnel_id in tunnels.items():
+            pools[role] = self.converge(
+                f"pool {tunnel_name(role)}", f"/accounts/{self.account}/load_balancers/pools", "name",
+                tunnel_name(role),
+                {"name": tunnel_name(role), "enabled": True, "minimum_origins": 1, "monitor": monitor,
+                 "origins": [{"name": f"server-{role}", "address": f"{tunnel_id}.cfargotunnel.com",
+                              "enabled": True, "weight": 1}]})
+        for host in public_hosts(self.domain):
+            self.converge(f"load balancer {host}", f"/zones/{self.zone}/load_balancers", "name", host,
+                          {"name": host, "default_pools": [pools["a"], pools["b"]], "fallback_pool": pools["b"],
+                           "proxied": True, "steering_policy": self.steering, "session_affinity": "none",
+                           "enabled": True})
+        return self.changes
+
+
+def set_pool_enabled(cf: Cloudflare, account: str, role: str, enabled: bool) -> None:
+    """Take one server out of the load balancers (or back in) while it updates."""
+    pools = [p for p in (cf.call("GET", f"/accounts/{account}/load_balancers/pools") or [])
+             if p.get("name") == tunnel_name(role)]
+    if not pools:
+        raise SystemExit(f"pool {tunnel_name(role)} does not exist yet: run the cloudflare step first")
+    cf.call("PATCH", f"/accounts/{account}/load_balancers/pools/{pools[0]['id']}", {"enabled": enabled})
+
+
+def tunnel_token(cf: Cloudflare, account: str, role: str) -> str:
+    """This server's tunnel token, for the release workflow only (never printed)."""
+    query = urllib.parse.urlencode({"name": tunnel_name(role), "is_deleted": "false"})
+    found = cf.call("GET", f"/accounts/{account}/cfd_tunnel?{query}") or []
+    if not found:
+        raise SystemExit(f"tunnel {tunnel_name(role)} does not exist yet: run the cloudflare step first")
+    token = cf.call("GET", f"/accounts/{account}/cfd_tunnel/{found[0]['id']}/token")
+    if not isinstance(token, str) or len(token) < 40:
+        raise SystemExit(f"tunnel {tunnel_name(role)} returned no token")
+    return token
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Cloudflare Tunnel and Load Balancing for the servers")
+    parser.add_argument("command", choices=["plan", "apply"])
+    args = parser.parse_args(argv)
+    account, zone = os.environ.get("CLOUDFLARE_ACCOUNT_ID", ""), os.environ.get("CLOUDFLARE_ZONE_ID", "")
+    if not account or not zone:
+        raise SystemExit("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_ZONE_ID must be set")
+    plan = Plan(Cloudflare(os.environ.get("CLOUDFLARE_API_TOKEN", "")), account, zone,
+                os.environ.get("SERVER_DOMAIN") or "tervory.com", apply=args.command == "apply",
+                steering=os.environ.get("STEERING") or "off")
+    changes = plan.run()
+    print("\n".join(changes) if changes else "Cloudflare already matches the plan.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

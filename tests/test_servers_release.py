@@ -1,0 +1,217 @@
+"""Dry run of the release workflow's logic (ops/servers/release.py) with fakes.
+
+Image resolution against a fake registry, the settings file (names only in every message),
+a bundle built here and verified by the server's own updater code (real ssh-keygen signature,
+a fake age), and promote/rollback with a fake registry, health probe and clock.
+"""
+from __future__ import annotations
+
+import importlib.util
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+release = _load("servers_release", ROOT / "ops/servers/release.py")
+updater = _load("servers_updater", ROOT / "ops/servers/updater.py")
+deploy_images = release.deploy_images
+C = [c * 40 for c in "fedcba"]          # history, newest first
+DIGEST = "sha256:" + "d" * 64
+
+
+def fake_digest(present: set[str]):
+    return lambda ref: DIGEST if ref in present else ""
+
+
+def test_each_app_takes_the_newest_commit_that_has_all_its_images():
+    wanted = release.needs()
+    main = [n for n in wanted if n.compose == "docker-compose.yml"]
+    rooms = [n for n in wanted if n.kind == "app" and n.compose != "docker-compose.yml"]
+    present = {f"{n.repo}:{C[2]}" for n in main} | {f"{n.repo}:{C[0]}" for n in main[:-1]}  # C0 is incomplete
+    present |= {f"{n.repo}:{C[4]}" for n in rooms}
+    present |= {f"{release.EDGE_REPO}:{C[0]}", f"{release.CLOUDFLARED_REPO}:2026.11.0"}
+    refs = release.resolve(C[0], wanted, fake_digest(present), C, cloudflared_version="2026.11.0")
+    for n in main:
+        assert refs[n.var] == f"{n.repo}:{C[2]}@{DIGEST}", "a half-built commit is skipped for the whole app"
+    for n in rooms:
+        assert refs[n.var].startswith(f"{n.repo}:{C[4]}@")
+    assert refs["IMAGE_SERVERS_EDGE"] == f"{release.EDGE_REPO}:{C[0]}@{DIGEST}"
+    assert refs["IMAGE_CLOUDFLARED"] == f"{release.CLOUDFLARED_REPO}:2026.11.0@{DIGEST}"
+    for ref in refs.values():
+        assert any(rule.fullmatch(ref) for rule in updater.IMAGE_RULES), f"the server would refuse {ref}"
+
+
+def test_missing_images_stop_the_release_with_the_app_named():
+    with pytest.raises(deploy_images.MissingImage, match="no commit at or before ffffffff has images for"):
+        release.resolve(C[0], release.needs(), fake_digest({f"{release.EDGE_REPO}:{C[0]}",
+                                                            f"{release.CLOUDFLARED_REPO}:2026.11.0"}),
+                        C, cloudflared_version="2026.11.0")
+
+
+def test_cloudflared_version_must_be_set_and_exact():
+    with pytest.raises(ValueError, match="CLOUDFLARED_VERSION"):
+        release.resolve(C[0], release.needs(), fake_digest(set()), C, cloudflared_version="latest")
+    with pytest.raises(ValueError):
+        release.resolve("not-a-sha", release.needs(), fake_digest(set()), C, cloudflared_version="2026.11.0")
+
+
+def all_values() -> dict[str, str]:
+    every, _, _ = release.setting_names()
+    return {name: f"value-of-{name.lower()}" for name in every}
+
+
+def test_settings_file_holds_only_names_from_the_compose_files_and_the_tunnel_token():
+    values = all_values() | {"UNRELATED_SECRET": "must-not-appear", "GITHUB_TOKEN": "must-not-appear"}
+    text = release.settings_text("a", values, "t" * 60)
+    assert "must-not-appear" not in text
+    assert "CLOUDFLARE_TUNNEL_TOKEN=" + "t" * 60 in text
+    assert not any(line.startswith("IMAGE_") or line.startswith("RELEASE_SHA=") for line in text.splitlines())
+
+
+def test_missing_required_setting_is_named_and_no_value_is_printed(capsys):
+    values = all_values()
+    values.pop("MANAGED_POSTGRES_HOSTPORT")
+    values.pop("SANDBOX_KEY_RIG")   # required only by a Rig service that does not run on the servers
+    with pytest.raises(SystemExit) as stopped:
+        release.settings_text("a", values, "t" * 60)
+    message = str(stopped.value)
+    assert "MANAGED_POSTGRES_HOSTPORT" in message and "SANDBOX_KEY_RIG" not in message
+    assert "value-of-" not in message
+
+
+def test_a_setting_not_used_on_the_servers_gets_a_harmless_value():
+    values = all_values()
+    values.pop("SANDBOX_KEY_RIG")
+    text = release.settings_text("a", values, "t" * 60)
+    assert f"SANDBOX_KEY_RIG={release.NOT_ON_SERVERS}" in text
+
+
+def fake_age(args, input=None, capture_output=True):
+    out = Path(args[args.index("--output") + 1])
+    out.write_bytes(b"encrypted-for-" + args[args.index("--recipient") + 1].encode() + b"\n" + input)
+    return subprocess.CompletedProcess(args, 0, b"", b"")
+
+
+def test_bundle_built_in_ci_verifies_on_the_server(tmp_path):
+    key = tmp_path / "release-key"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+    images = {"IMAGE_MAIN_TANK": f"ghcr.io/tervory-ai/tervory-tank/main-tank:{C[0]}@{DIGEST}"}
+    out = tmp_path / "bundle"
+    recipients = {"a": "age1" + "q" * 58, "b": "age1" + "p" * 58}
+    manifest = release.write_bundle(out, C[0], images, {"a": "A=1\n", "b": "B=2\n"},
+                                    recipients=recipients, run=fake_age)
+    release.sign(out, key.read_text())
+    assert set(manifest["files"]) >= {f"files/{rel}" for rel in release.bundle_files()}
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    (etc / "release-signers").write_text(
+        f'tervory-release namespaces="tervory-release" {key.with_suffix(".pub").read_text().strip()}\n')
+    server = updater.Updater(updater.Paths(etc=etc, state_dir=tmp_path / "s", run_dir=tmp_path / "r"),
+                             updater.Runner(), role="b", release_repo=release.RELEASE_REPO)
+    checked = server.verify(out)
+    assert checked["sha"] == C[0] and checked["images"] == images
+    assert b"encrypted-for-age1" + b"p" * 58 in (out / "settings.b.age").read_bytes()
+
+
+def test_bundle_refuses_a_bad_recipient_and_a_bad_key(tmp_path):
+    with pytest.raises(SystemExit, match="AGE_RECIPIENT"):
+        release.write_bundle(tmp_path / "x", C[0], {}, {"a": "", "b": ""}, recipients={"a": "nope", "b": "nope"},
+                             run=fake_age)
+    with pytest.raises(SystemExit, match="RELEASE_SIGNING_KEY"):
+        release.sign(tmp_path, "")
+
+
+class FakeRegistry:
+    def __init__(self, tags: dict[str, str]) -> None:
+        self.tags = dict(tags)
+        self.moves: list[tuple[str, str]] = []
+
+    def digest(self, ref: str) -> str:
+        if "@" in ref:
+            return ref.split("@", 1)[1]
+        return self.tags.get(ref, "")
+
+    def tag(self, source: str, target: str) -> None:
+        self.moves.append((source, target))
+        self.tags[target] = source.split("@", 1)[1]
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+LIVE_A = f"{release.RELEASE_REPO}:server-a"
+PREV_A = f"{release.RELEASE_REPO}:server-a-previous"
+OLD, NEW = "sha256:" + "1" * 64, "sha256:" + "2" * 64
+
+
+def test_promote_moves_the_tag_keeps_the_previous_and_drains_while_updating():
+    registry, clock, drains = FakeRegistry({LIVE_A: OLD}), Clock(), []
+    answers = iter([release.Health(False, ""), release.Health(True, C[1])] + [release.Health(True, C[0])] * 5)
+    ok = release.promote("a", NEW, C[0], registry, probe=lambda: next(answers), timeout_s=600,
+                         drain=drains.append, sleep=clock.sleep, clock=clock)
+    assert ok
+    assert registry.tags[LIVE_A] == NEW and registry.tags[PREV_A] == OLD
+    assert drains == [False, True], "out of the load balancers while it updates, back in after"
+
+
+def test_promote_that_never_turns_healthy_puts_the_tag_back_and_fails():
+    registry, clock, drains = FakeRegistry({LIVE_A: OLD}), Clock(), []
+    ok = release.promote("a", NEW, C[0], registry, probe=lambda: release.Health(True, C[1]), timeout_s=300,
+                         drain=drains.append, sleep=clock.sleep, clock=clock)
+    assert not ok
+    assert registry.tags[LIVE_A] == OLD, "the server and the registry agree on the old release"
+    assert drains == [False, True], "the server goes back into the load balancers even on failure"
+
+
+def test_rollback_swaps_live_and_previous_and_waits_for_the_previous_commit():
+    registry, clock = FakeRegistry({LIVE_A: NEW, PREV_A: OLD}), Clock()
+    seen = []
+    ok = release.rollback("a", registry, sha_of=lambda ref: seen.append(ref) or C[1],
+                          probe=lambda: release.Health(True, C[1]), timeout_s=300, sleep=clock.sleep, clock=clock)
+    assert ok and seen == [f"{release.RELEASE_REPO}@{OLD}"]
+    assert registry.tags[LIVE_A] == OLD and registry.tags[PREV_A] == NEW, "a second rollback goes forward again"
+
+
+def test_rollback_without_a_previous_release_stops():
+    with pytest.raises(deploy_images.MissingImage):
+        release.rollback("a", FakeRegistry({LIVE_A: NEW}), sha_of=lambda ref: C[1],
+                         probe=lambda: release.Health(True, C[1]), timeout_s=10)
+
+
+def test_wait_needs_several_healthy_answers_in_a_row():
+    clock = Clock()
+    answers = iter([release.Health(True, C[0]), release.Health(False, C[0])] + [release.Health(True, C[0])] * 3)
+    assert release.wait_for("a", C[0], probe=lambda: next(answers), timeout_s=1000, sleep=clock.sleep, clock=clock)
+    assert clock.now == 80, "the flap reset the count"
+
+
+def test_health_url_is_per_server():
+    assert release.health_url("b", "tervory.com") == "https://health-b.tervory.com/health"
+
+
+def test_settings_secret_is_parsed_by_name_and_bad_lines_are_refused_without_values():
+    parsed = release.parse_settings("# comment\n\nTANK_API_KEY=abc=def\n  REDIS_URL = rediss://x \n")
+    assert parsed == {"TANK_API_KEY": "abc=def", "REDIS_URL": "rediss://x"}
+    with pytest.raises(SystemExit) as stopped:
+        release.parse_settings("TANK_API_KEY=abc\nthis is not a setting with-secret-value\n")
+    assert "line 2" in str(stopped.value) and "secret-value" not in str(stopped.value)
