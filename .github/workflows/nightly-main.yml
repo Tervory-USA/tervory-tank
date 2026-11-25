@@ -1,0 +1,63 @@
+name: Nightly main
+
+on:
+  schedule:
+    - cron: '43 8 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-main-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+      green: ${{ steps.plan.outputs.green }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/nightly_main.py plan
+
+  suite:
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    uses: ./.github/workflows/ci.yml
+    with:
+      nightly: true
+
+  report:
+    needs: [plan, suite]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (needs.plan.result != 'success' || needs.plan.outputs.run == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reconcile the main incident
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LAST_GREEN: ${{ needs.plan.outputs.green }}
+          SUITE_RESULT: ${{ needs.suite.result }}
+        run: python3 .github/scripts/nightly_main.py report

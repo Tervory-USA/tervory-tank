@@ -39,7 +39,7 @@ def test_docs_only_changes_skip_on_push_and_pull_request(path: Path) -> None:
     # merge_group (3 Nov): the merge queue runs CI on each queued group before it lands.
     # No push trigger (3 Nov, founder): the queue already tested the exact commit that lands
     # on main. workflow_dispatch stays so main can still be tested by hand.
-    assert set(triggers) == {"pull_request", "merge_group", "workflow_dispatch"}
+    assert set(triggers) == {"pull_request", "merge_group", "workflow_dispatch", "workflow_call"}
     assert triggers["merge_group"] == {"types": ["checks_requested"]}
     # The security job runs on every PR, docs-only included, so there is no
     # paths-ignore. Build jobs skip docs-only changes through ci_scope.py instead.
