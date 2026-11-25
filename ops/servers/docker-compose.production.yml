@@ -71,6 +71,10 @@ services:
     image: ${IMAGE_ALLOY:?release sets the image}
     # A fixed name, so the instance label (and every series) stays the same across releases.
     hostname: tervory-alloy
+    # uid 0 with every capability dropped (no DAC override): it reads only what root owns or
+    # anyone may read. The journal files are root's, mode 0640; the image's own user (non-root)
+    # could not read them, nor create its data folder on the volume.
+    user: "0:0"
     command: [run, --server.http.listen-addr=127.0.0.1:12345, --storage.path=/var/lib/alloy/data,
               --disable-reporting, /etc/alloy/config.alloy]
     restart: unless-stopped

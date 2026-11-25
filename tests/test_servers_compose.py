@@ -211,6 +211,7 @@ def test_monitoring_reads_only_what_it_needs_and_publishes_nothing(rendered):
             source = str(volume.get("source"))
             assert not source.startswith(("/proc", "/sys", "/var/lib/docker", "/var/run", "/run")), f"{name}: {source}"
     assert alloy["read_only"] is True and alloy["cap_drop"] == ["ALL"]
+    assert alloy["user"] == "0:0", "root without capabilities: reads only root-owned or world-readable files"
     assert "no-new-privileges:true" in alloy["security_opt"]
     assert set(alloy["networks"]) == {"default"}, "alloy reaches Grafana Cloud and the probed services, nothing else"
     assert "--server.http.listen-addr=127.0.0.1:12345" in alloy["command"], "Alloy's own UI is not reachable"

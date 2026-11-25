@@ -83,7 +83,7 @@ echo "== Alloy with the production config and the production hardening"
 JOURNAL=/var/log/journal
 [ -d "$JOURNAL" ] && [ -n "$(ls -A "$JOURNAL" 2>/dev/null)" ] || JOURNAL=/run/log/journal
 docker volume create tervory-e2e-alloy-data > /dev/null
-docker run -d --name tervory-e2e-alloy --network host --hostname tervory-alloy \
+docker run -d --name tervory-e2e-alloy --network host --hostname tervory-alloy --user 0:0 \
   --read-only --tmpfs /tmp:size=16m,mode=1777 --cap-drop ALL --security-opt no-new-privileges:true \
   --memory 512m --cpus 0.5 \
   -e SERVER_ROLE=a -e RELEASE_SHA="$SHA" \
