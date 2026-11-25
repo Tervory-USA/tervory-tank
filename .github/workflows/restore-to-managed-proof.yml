@@ -1,0 +1,81 @@
+name: Restore into managed Postgres (dry run)
+# ops/restore_target_proof.py on PostgreSQL 16 and 17 service containers: real backup code,
+# an age key generated inside the run, an in-memory R2, three throwaway Qdrants. No secrets.
+on:
+  pull_request:
+    paths:
+      - 'ops/restore_target.py'
+      - 'ops/restore_target_proof.py'
+      - 'ops/hyperdrive_target.py'
+      - 'ops/restore_drill.py'
+      - 'tests/test_restore_target.py'
+      - 'tests/tenant_rls/**'
+      - 'db/migrations/tenant_rls/**'
+      - 'tank/schema.sql'
+      - 'jobs/train/backup.py'
+      - 'jobs/train/r2_archive.py'
+      - 'agents/_chassis/chassis/storage.py'
+      - '.github/workflows/restore-to-managed.yml'
+      - '.github/workflows/restore-to-managed-proof.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: restore-to-managed-proof-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ['16.15', '17.7']
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+      qdrant-source:
+        image: qdrant/qdrant:v1.20.0
+        ports: ['6333:6333']
+      qdrant-verify:
+        image: qdrant/qdrant:v1.20.0
+        ports: ['6343:6333']
+      qdrant-target:
+        image: qdrant/qdrant:v1.20.0
+        ports: ['6353:6333']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12.14'
+      - name: Install age, PostgreSQL 17 client tools and the pinned test runner
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y age postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+          pip install pytest==9.1.1 pytest-asyncio==1.4.1 httpx==0.28.1
+      - name: Name the source Qdrant the way backup.py requires and wait for all three
+        run: |
+          set -euo pipefail
+          echo "127.0.0.1 qdrant" | sudo tee -a /etc/hosts
+          for port in 6333 6343 6353; do
+            for i in $(seq 60); do curl -fsS "http://127.0.0.1:$port/readyz" && break; sleep 1; done
+            curl -fsS "http://127.0.0.1:$port/readyz"
+          done
+      - name: Backup with the real code, restore into a managed-style owner login, verify
+        run: >-
+          python ops/restore_target_proof.py
+          --server-url postgresql://postgres@127.0.0.1:5432/postgres
+          --verify-qdrant http://127.0.0.1:6343
+          --target-qdrant http://127.0.0.1:6353
