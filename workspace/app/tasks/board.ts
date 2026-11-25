@@ -1,3 +1,12 @@
+import { createElement } from "react";
+
+/** Exact approved empty-state content, shared with the day-zero render check. */
+export function EmptyBoard() {
+  return createElement("section", { className: "task-empty" },
+    createElement("h2", null, "No work yet"),
+    createElement("p", null, "Queued · Running · Delivered · Unverified · Failed"));
+}
+
 export const STATUSES = ["queued", "running", "delivered", "unverified", "failed"] as const;
 export type Status = typeof STATUSES[number];
 export type Task = {

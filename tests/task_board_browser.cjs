@@ -1,6 +1,6 @@
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http'), assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..'), base = path.join(root, 'workspace');
-const tools = process.env.COMMAND_TEST_TOOLS || path.join(__dirname, 'browser/node_modules');
+const tools = process.env.WORKSPACE_BROWSER_TOOLS || process.env.TRIGGER_BROWSER_TOOLS || process.env.COMMAND_TEST_TOOLS || path.join(__dirname, 'browser/node_modules');
 const {build} = require(path.join(tools, 'esbuild')), {chromium} = require(path.join(tools, 'playwright'));
 
 (async () => {
@@ -85,9 +85,16 @@ const {build} = require(path.join(tools, 'esbuild')), {chromium} = require(path.
     assert.equal(await page.locator('article').count(), 0, 'a partial page must not appear to be the full board');
     fail = false; await page.getByRole('button', {name: 'Try again', exact: true}).click();
     await page.waitForFunction(() => document.querySelectorAll('article.card').length === 120);
-    const empty = await browser.newContext({extraHTTPHeaders: {'x-test-owner': 'empty'}});
+    const empty = await browser.newContext({extraHTTPHeaders: {'x-test-owner': 'empty'}, viewport: {width: 375, height: 900}});
     const emptyPage = await empty.newPage(); await emptyPage.goto(origin + '/tasks');
     await emptyPage.getByText('No work yet', {exact: true}).waitFor();
+    assert.equal(await emptyPage.locator('.task-empty h2').textContent(), 'No work yet');
+    assert.equal(await emptyPage.locator('.task-empty p').textContent(), 'Queued · Running · Delivered · Unverified · Failed');
+    assert.equal(await emptyPage.locator('.board').count(), 0);
+    assert(await emptyPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await emptyPage.setViewportSize({width: 1440, height: 900});
+    assert.equal(await emptyPage.locator('.task-empty p').textContent(), 'Queued · Running · Delivered · Unverified · Failed');
+    assert(await emptyPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.equal(await emptyPage.locator('article').count(), 0);
     assert.equal(await emptyPage.getByText('Recorded correction note', {exact: true}).count(), 0);
     assert.deepEqual(errors, []); assert.deepEqual(outside, []);

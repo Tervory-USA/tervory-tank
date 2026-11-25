@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FeedbackButtons } from "../feedback-buttons";
 import "./tasks.css";
 import { TaskReceipt } from "./receipt";
-import { readBoard, type Status, type Task } from "./board";
+import { EmptyBoard, readBoard, type Status, type Task } from "./board";
 
 const COLUMNS: { status: Status; label: string }[] = [
   { status: "queued", label: "Queued" },
@@ -125,7 +125,7 @@ export default function TasksPage() {
     <div className="tasks-page">
       <h1>Tasks</h1>
       {loading && <p role="status">Loading…</p>}
-      {!loading && !error && !tasks.length && <><p className="empty">No work yet</p><TaskReceipt cost={null} baseline={null} ledgerId={null} /></>}
+      {!loading && !error && !tasks.length && <EmptyBoard />}
       {submissionUnknown && <p role="status">The task could not be confirmed. Reload tasks to check whether it was created. Do not submit it again.</p>}
       <form onSubmit={submit} className="task-form">
         <label htmlFor="task-title">Title</label>
@@ -160,7 +160,7 @@ export default function TasksPage() {
         {error && <p className="err" role="alert">{error} <button type="button" disabled={loading} onClick={() => void refresh()}>Try again</button></p>}
       </form>
 
-      <div className="board">
+      {tasks.length > 0 && <div className="board">
         {COLUMNS.map((col) => {
           const items = tasks.filter((t) => t.status === col.status);
           return (
@@ -194,7 +194,7 @@ export default function TasksPage() {
             </section>
           );
         })}
-      </div>
+      </div>}
     </div>
   );
 }
