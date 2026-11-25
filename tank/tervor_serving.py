@@ -34,7 +34,7 @@ async def pinned_candidates(rt, rows):
         roster.get(row['model'], {}).get('model_info', {}).get('tervor_serving', {}).get('sha256') == row['checkpoint'])]
 
 
-async def register(rt, body):
+async def register(rt, body, *, by_user: str = 'founder'):
     if not enabled():
         raise HTTPException(409, 'Tervor serving is disabled; TERVOR_SERVING_ENABLED is unset')
     spec = body.serving
@@ -75,7 +75,7 @@ async def register(rt, body):
                 DO UPDATE SET checkpoint=excluded.checkpoint,created_at=now()''',
                 body.tenant_id, rt.box_region(), body.task_type, body.model, body.checkpoint)
             await conn.execute('''INSERT INTO tank.policy_log(task_type,action,by_user,detail)
-                VALUES('tervor.serving','candidate','founder',$1::jsonb)''', tervor_registry.encoded(detail))
+                VALUES('tervor.serving','candidate',$2,$1::jsonb)''', tervor_registry.encoded(detail), by_user)
     return dict(state='candidate', model=body.model, checkpoint=body.checkpoint)
 
 
@@ -86,4 +86,6 @@ async def private_record(conn, tenant, model_id, *, region: str):
     reports = await tervor_eval.reports(conn, tenant, model_id, region=region)
     moves = await conn.fetch('''SELECT task_type,previous_model,samples,agreement FROM tank.engine_graduations
         WHERE tenant_id=$1 AND model=$2 AND region=$3 ORDER BY created_at DESC''', tenant, model_id, region)
-    return dict(manifest=model, promotion_reports=reports, graduations=[dict(row) for row in moves])
+    import tervor_continuous
+    return dict(manifest=model, promotion_reports=reports, graduations=[dict(row) for row in moves],
+                decisions=await tervor_continuous.decisions(conn, tenant, region, model_id=model_id))

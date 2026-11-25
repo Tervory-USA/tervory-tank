@@ -474,8 +474,12 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `LANGFUSE_SALT` | Yes | The tracing stack lacks this service credential or bootstrap setting. |
 | `LANGFUSE_TENANT_PROJECTS` | Yes | No tenant-scoped tracing credentials are available. |
 | `LANGFUSE_TENANT_PROJECT_IDS` | No | Tracing cannot deliver or attribute observations for the affected tenant. |
+| `TERVOR_CONTINUOUS_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
+| `TERVOR_GOLD_JUDGES` | No | Waiting gold candidates are not settled by model consensus. |
 | `TERVOR_RETRAIN_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
 | `TERVOR_SERVING_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
+| `TERVOR_SPEND_MAX_USD_PER_DAY` | No | Continuous training reports not_configured and submits nothing. |
+| `TERVOR_SPEND_MAX_USD_PER_RUN` | No | Continuous training reports not_configured and submits nothing. |
 
 ### Tiger
 
