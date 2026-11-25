@@ -210,6 +210,30 @@ async def test_board_cursor_validation_and_empty_tenant(boundary):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["delivered", "unverified"])
+async def test_running_task_is_not_completed_by_an_intermediate_receipt(boundary, outcome):
+    b = boundary
+    task, ledger = await seed(b, b.tenants[0], outcome=outcome, status="running")
+    async with b.pool.acquire() as db:
+        await db.execute("UPDATE tank.tasks SET ledger_id=NULL,result=NULL WHERE id=$1 AND tenant_id=$2", task, b.tenants[0])
+        await db.execute("UPDATE tank.ledger SET task_id=$1 WHERE id=$2 AND tenant_id=$3", task, ledger, b.tenants[0])
+    actor = headers(b, b.tenants[0])
+    board = await b.client.get("/v1/workspace/tasks", headers=actor)
+    assert board.status_code == 200
+    row = board.json()["tasks"][0]
+    assert row["id"] == str(task) and row["status"] == "running"
+    assert row["cost_pending"] and row["result"] is None
+    results = await b.client.get("/v1/workspace/results", headers=actor)
+    assert results.status_code == 200 and results.json()["results"] == []
+    async with b.pool.acquire() as db:
+        await db.execute("UPDATE tank.tasks SET status='done',result='recorded final result' WHERE id=$1 AND tenant_id=$2", task, b.tenants[0])
+    finished = await b.client.get("/v1/workspace/results", headers=actor)
+    assert finished.status_code == 200
+    assert finished.json()["results"][0]["status"] == outcome
+    assert finished.json()["results"][0]["result"] == "recorded final result"
+
+
+@pytest.mark.asyncio
 async def test_result_cursor_survives_concurrent_insert(boundary):
     b = boundary
     first, _ = await seed(b, b.tenants[0])

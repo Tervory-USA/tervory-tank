@@ -60,7 +60,11 @@ async function backend(target, init = {}) {
     const query = new URLSearchParams();
     for (const name of ['cursor', 'limit']) if (url.searchParams.has(name)) query.set(name, url.searchParams.get(name));
     const response = await backend('/v1/workspace/' + url.pathname.split('/').at(-1) + (query.size ? '?' + query : ''));
-    return json(await response.json(), response.status);
+    const board = await response.json();
+    if (url.pathname === '/api/workspace/tasks' && process.env.WORKSPACE_MEMORY_ENABLED === 'true' && !query.has('cursor')) {
+      await gates.listTasksWithMemory(process.env.WORKSPACE_BROWSER_TENANT, process.env.WORKSPACE_BROWSER_USER);
+    }
+    return json(board, response.status);
    }
    if (url.pathname === '/api/tasks') {
     if (req.method === 'GET') return json(await gates.listTasksWithMemory(process.env.WORKSPACE_BROWSER_TENANT, process.env.WORKSPACE_BROWSER_USER));
@@ -80,7 +84,7 @@ async function backend(target, init = {}) {
  });
  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
  const origin = `http://127.0.0.1:${server.address().port}`;
- const browser = await chromium.launch({executablePath: process.env.READ1_CHROMIUM_EXECUTABLE, headless: true, args: ['--no-sandbox']});
+ const browser = await chromium.launch({headless: true, args: ['--no-sandbox']});
  const page = await browser.newPage({viewport: {width: 375, height: 812}});
  page.setDefaultTimeout(12000);
  const output = process.env.WORKSPACE_BROWSER_OUTPUT;

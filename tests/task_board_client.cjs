@@ -9,10 +9,13 @@ Module._resolveFilename = function(name, parent, ...rest) {
 require.extensions['.ts'] = (m, f) => m._compile(ts.transpileModule(fs.readFileSync(f, 'utf8'),
   {compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022}}).outputText, f);
 const identity = {tenantId: '10000000-0000-4000-8000-000000000001', userId: 'board-user'};
-let denied = false, failure = null, calls = [];
+let denied = false, failure = null, calls = [], memoryCalls = [], memoryFailure = null;
 class CommandRequestError extends Error { constructor(status) { super('unavailable'); this.status = status; } }
 for (const [file, exports] of [
   ['lib/tenant.ts', {currentTenant: async () => { if (denied) throw new Error(); return identity; }}],
+  ['lib/workspace-gates.ts', {listTasksWithMemory: async (tenant, user) => {
+    memoryCalls.push({tenant, user}); if (memoryFailure) throw new CommandRequestError(memoryFailure); return [];
+  }}],
   ['lib/tank.ts', {CommandRequestError, workspaceRequest: async (actor, target) => {
     calls.push({actor, target}); if (failure) throw new CommandRequestError(failure);
     return {results: [], tasks: [], next_cursor: null};
@@ -23,6 +26,7 @@ for (const [file, exports] of [
 }
 
 (async () => {
+  delete process.env.WORKSPACE_MEMORY_ENABLED;
   for (const name of ['tasks', 'results']) {
     const {GET} = require(path.join(base, 'app/api/workspace', name, 'route.ts'));
     const response = await GET(new Request(`https://app.tervory.com/api/workspace/${name}?limit=200&cursor=older-page&tenant_id=foreign&user_id=foreign`));
@@ -43,6 +47,22 @@ for (const [file, exports] of [
     assert.equal((await GET(new Request(`https://app.tervory.com/api/workspace/${name}`))).status, 502);
     assert.equal(calls.length, before); denied = false;
   }
+  const tasksRoute = require(path.join(base, 'app/api/workspace/tasks/route.ts'));
+  const resultsRoute = require(path.join(base, 'app/api/workspace/results/route.ts'));
+  delete process.env.WORKSPACE_MEMORY_ENABLED;
+  await tasksRoute.GET(new Request('https://app.tervory.com/api/workspace/tasks'));
+  assert.deepEqual(memoryCalls, [], 'default-off reads must add no memory work');
+  process.env.WORKSPACE_MEMORY_ENABLED = 'true';
+  await tasksRoute.GET(new Request('https://app.tervory.com/api/workspace/tasks?tenant_id=foreign&user_id=foreign'));
+  assert.deepEqual(memoryCalls, [{tenant: identity.tenantId, user: identity.userId}]);
+  await tasksRoute.GET(new Request('https://app.tervory.com/api/workspace/tasks?cursor=older-page'));
+  await resultsRoute.GET(new Request('https://app.tervory.com/api/workspace/results'));
+  assert.equal(memoryCalls.length, 1, 'cursor/result reads must not repeat the checkpoint');
+  memoryFailure = 403;
+  const before = calls.length;
+  assert.equal((await tasksRoute.GET(new Request('https://app.tervory.com/api/workspace/tasks'))).status, 403);
+  assert.equal(calls.length, before + 1, 'read the board first, then refuse to expose it after a gate authorization failure');
+  delete process.env.WORKSPACE_MEMORY_ENABLED; memoryFailure = null;
   const {readBoard} = require(path.join(base, 'app/tasks/board.ts'));
   const rows = Array.from({length: 120}, (_, index) => ({
     id: `task-${index}`, title: `Recorded task ${index}`, task_type: 'tier0.answer', status: index % 2 ? 'unverified' : 'delivered',

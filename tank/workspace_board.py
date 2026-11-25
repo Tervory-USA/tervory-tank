@@ -44,6 +44,7 @@ SELECT = """SELECT t.id,t.title,t.agent,t.task_type,t.status,coalesce(t.result,x
     FROM tank.tasks t LEFT JOIN LATERAL (
     SELECT l.* FROM tank.ledger l WHERE l.tenant_id=t.tenant_id
     AND (l.id=t.ledger_id OR (t.ledger_id IS NULL AND l.task_id=t.id))
+    AND (t.status IN ('done','failed') OR l.outcome IN ('queued','sent'))
     ORDER BY (l.id=t.ledger_id) DESC NULLS LAST,l.ts DESC,l.id LIMIT 1
     ) l ON true LEFT JOIN tank.transcripts x ON x.tenant_id=t.tenant_id AND x.ledger_id=l.id"""
 
