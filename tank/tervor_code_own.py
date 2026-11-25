@@ -13,12 +13,10 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import io
 import os
 from pathlib import Path, PurePosixPath
 import subprocess
 import sys
-import tarfile
 import tempfile
 
 TANK = Path(__file__).resolve().parent
@@ -69,10 +67,16 @@ def read(repo: Path, rev: str, path: str) -> str | None:
 
 
 def unpack(repo: Path, rev: str, directory: Path) -> None:
-    data = subprocess.run(['git', '-C', str(repo), 'archive', '--format=tar', rev], check=True,
-                          capture_output=True, timeout=300).stdout
-    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
-        archive.extractall(directory, filter='data')
+    """Check one revision out into ``directory`` through git itself (no archive extraction)."""
+    index = Path(tempfile.mkdtemp(prefix='tervor-code-index-')) / 'index'
+    env = {**os.environ, 'GIT_INDEX_FILE': str(index)}
+    try:
+        for args in (('read-tree', rev), ('checkout-index', '--all', '--force')):
+            subprocess.run(['git', '-C', str(repo), f'--work-tree={directory}', *args], check=True,
+                           capture_output=True, timeout=300, env=env)
+    finally:
+        index.unlink(missing_ok=True)
+        index.parent.rmdir()
 
 
 def run_tests(repo: Path, rev: str, tests: list[str], *, overlay: dict | None = None) -> dict:
