@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CLIENT = httpx.AsyncClient
 # All values below belong to the disposable instance. Three switches use the older '1' spelling.
 ORDER = tuple('ENGINE_' + name + '_ENABLED' for name in (
-    'LEDGER', 'STATUS_NUMBERS', 'C1', 'C4', 'C5_ALL_PROVIDERS', 'SHARED_WORK',
+    'LEDGER', 'STATUS_NUMBERS', 'C1', 'C4', 'C5_ALL_PROVIDERS', 'SHARED_WORK', 'IDEMPOTENCY',
     'CODE_GATE', 'CODE_PROGRESS', 'CODE_TOOL_LIMITS', 'CODE_PREFLIGHT', 'CODE_SPIN',
     'CODE_SLICING', 'CODE_OUTPUT_CAPS', 'CODE_TENANT_CAPS', 'CODE_FIX_MEMORY',
     'CODE_ROLLBACK', 'CODE_DIFFS', 'CODE_ADMISSION', 'ROUTER_LATENCY', 'ROUTER',
@@ -46,6 +46,7 @@ OPTIONS = {
     'ENGINE_CODE_ADMISSION_PER_MINUTE': '20', 'ENGINE_ROUTER_SERVE_TASK_TYPES': 'engine.classify',
     'ENGINE_LEDGER_FEE_PLAN': 'base_plus_share', 'ENGINE_LEDGER_FEE_FLAT_USD': '1',
     'ENGINE_LEDGER_FEE_SHARE': '0.1', 'ENGINE_STRIPE_METER_EVENT': 'fixture.savings',
+    'ENGINE_IDEMPOTENCY_TTL_HOURS': '72',
 }
 
 
