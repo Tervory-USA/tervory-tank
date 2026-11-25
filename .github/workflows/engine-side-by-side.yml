@@ -1,0 +1,55 @@
+# Side-by-side test (founder, 6 Nov): the same prompts through a frontier model directly and
+# through Tervory's engine, scored on quality (calibrated DeepEval metrics), cost and latency
+# per task type. Prompts come from the checked, non-holdout gold sets and Opli's public coding
+# tasks; holdout gold stays sealed. Tank runs it on the platform proof tenant under its own
+# daily spend cap and shows the newest result on the engine status route.
+name: engine-side-by-side
+
+on:
+  schedule:
+    - cron: "41 10 * * 1,4"
+  workflow_dispatch:
+    inputs:
+      product:
+        description: "One product (tank, base, tiger, market_lab, zenas, radix, tisan, rig, ghost, trigger, opli); blank = all"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-side-by-side
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Compare frontier and engine answers on the deployed Tank
+        env:
+          TANK_API_KEY: ${{ secrets.TANK_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          TRIGGER: ${{ github.event_name == 'schedule' && 'schedule' || 'manual' }}
+          PRODUCT: ${{ inputs.product }}
+        run: |
+          case "$PRODUCT" in ''|tank|base|tiger|market_lab|zenas|radix|tisan|rig|ghost|trigger|opli) ;;
+            *) echo "::error::unknown product"; exit 1 ;; esac
+          set -- side-by-side --trigger "$TRIGGER" --output "$RUNNER_TEMP/engine-side-by-side.json"
+          if [ -n "$PRODUCT" ]; then set -- "$@" --product "$PRODUCT"; fi
+          python3 .github/scripts/engine_live_proof.py "$@"
+      - name: Keep the comparison
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: engine-side-by-side-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/engine-side-by-side.json
+          if-no-files-found: ignore
+          retention-days: 90
