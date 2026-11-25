@@ -8,6 +8,7 @@ can stay offline.
 
 from __future__ import annotations
 
+import hashlib
 import asyncio
 import json
 import os
@@ -286,7 +287,7 @@ def _rename_package(project: Path, slug: str) -> None:
         path.write_text(text.replace(old, new), encoding="utf-8")
 
 
-def write_project(brief: dict[str, Any], dest: Path) -> None:
+def write_project(brief: dict[str, Any], dest: Path, *, tenant: str = "") -> None:
     """Copy the template and apply this brief. dest must not already exist."""
     shutil.copytree(
         template_dir(),
@@ -309,6 +310,8 @@ def write_project(brief: dict[str, Any], dest: Path) -> None:
     extra = set(brief["colours"]) - set(_CORE_COLOURS)
     if extra:
         (dest / "tailwind.config.ts").write_text(render_tailwind(brief["colours"]), encoding="utf-8")
+    site_id = hashlib.sha256(f"{tenant}/{brief['slug']}".encode()).hexdigest()
+    (dest / "lib/enquiry-site.json").write_text('{ "id": "' + site_id + '" }\n')
     _rename_package(dest, brief["slug"])
     keep = set(brief["pages"])
     if "about" not in keep:
@@ -704,7 +707,7 @@ async def execute(
     number = _next_build_number(folder)
     with tempfile.TemporaryDirectory(prefix="tisan-") as tmp:
         project = Path(tmp) / "project"
-        write_project(brief, project)
+        write_project(brief, project, tenant=tenant)
         attach_visual_frames(payload, project, root, tenant, brief)
         if run_checks_now:
             checks, detail = await run_checks(project, tenant_id=tenant)

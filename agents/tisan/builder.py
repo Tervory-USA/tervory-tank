@@ -380,7 +380,7 @@ async def execute(payload: dict, tenant_id: str, *, tank: Any = None, http: Any 
             # generates static pages for custom names, which would shadow it.
             # Keep only its existing contact/API and privacy routes.
             scaffold.write_project({**brief, "pages": [name for name in brief["pages"]
-                                    if name in {"home", "contact", "privacy"}]}, project)
+                                    if name in {"home", "contact", "privacy"}]}, project, tenant=tenant)
             (project / "content").mkdir(exist_ok=True)
             (project / "content/site.json").write_text(json.dumps({"schema": "tisan.content/1", **plan}, ensure_ascii=False, indent=2) + "\n")
             scaffold.attach_visual_frames(payload, project, root, tenant, brief)

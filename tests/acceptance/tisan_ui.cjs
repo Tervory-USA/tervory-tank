@@ -21,7 +21,7 @@ function bundle(file) {
   const deps = {};
   for (const match of code.matchAll(/require\(["']([^"']+)["']\)/g)) {
     const name = match[1];
-    if (['next/navigation', 'next/cache', '@/lib/tenant', '@/lib/tank'].includes(name)) { deps[name] = name; continue; }
+    if (['next/navigation', 'next/cache', '@/lib/tenant', '@/lib/tank', '@/lib/trigger'].includes(name)) { deps[name] = name; continue; }
     let target;
     if (name.startsWith('.')) {
       const base = path.resolve(path.dirname(file), name);
@@ -50,17 +50,42 @@ const tank={}; for(const name of ['saveVaultSecret','removeVaultSecret','uploadV
  if(name==='addVaultConnection') panel.connections=[{id:'placeholder-connection',name:args[4],serverUrl:args[5],authType:args[6],hasToken:true,status:'saved',lastUsed:null}];
  if(name==='removeVaultConnection') panel.connections=[];
  return {}; };
-const stubs={'next/navigation':{usePathname:()=>'/tisan',useRouter:()=>({refresh:()=>window.render()})},'next/cache':{revalidatePath:()=>{}},'@/lib/tenant':{activeTenant:async()=>({tenantId:'placeholder-tenant',userId:'placeholder-founder'})},'@/lib/tank':tank};
+const id='00000000-0000-4000-a000-000000000001';
+let saved=false;
+tank.commandRequest=async (actor,path,init={})=>{
+ if (window.realCommand) {
+   const reply = await window.realCommand(path, init.body || null);
+   return Response.json(reply.data, {status:reply.status});
+ }
+ if(path.startsWith('tisan/builds?')) return Response.json({items:saved?[{id,name:'placeholder founder site',brief:'placeholder founder site',stage:window.stage,result:null,url:null,build:null}]:[],pages:[],more:false});
+ const body=JSON.parse(init.body);
+ window.calls.push({path,body});
+ if(path==='threads') return Response.json({thread_id:id});
+ if(path==='threads/'+id+'/actions' && body.tool==='tisan.request') return Response.json({card_id:id});
+ if(path==='cards/'+id && body.action==='confirm'){saved=true;window.stage='requested';return Response.json({tool:'tisan.request',status:'confirmed',result:{request_id:id}});}
+ throw Error('unexpected build action');
+};
+const stubs={'@/lib/trigger':{triggerIdentity:async t=>({...t,tenantAdmin:true})},'next/navigation':{usePathname:()=>'/tisan',useRouter:()=>({refresh:()=>window.render()})},'next/cache':{revalidatePath:()=>{}},'@/lib/tenant':{activeTenant:async()=>({tenantId:'placeholder-tenant',userId:'placeholder-founder'})},'@/lib/tank':tank};
 function load(id){if(stubs[id])return stubs[id];if(cached[id])return cached[id].exports;const m={exports:{}};cached[id]=m;table[id](m,m.exports,load);return m.exports;}
 const React=load(${JSON.stringify(react)}), dom=load(${JSON.stringify(client)}),{Tisan}=load(${JSON.stringify(entry)});
 const off=load(${JSON.stringify(panelModel)}).offPanel();const app=dom.createRoot(document.getElementById('root'));
-window.render=()=>app.render(React.createElement(Tisan,{plugins:panel.enabled?{...panel}:off,accountName:'placeholder founder workspace',canApproveGold:false}));window.render();})();`;
-(async()=>{
+window.render=()=>app.render(React.createElement(Tisan,{plugins:panel.enabled?{...panel}:off,accountName:'placeholder founder workspace',canApproveGold:window.founder === true}));window.render();})();`;
+if (process.argv[2] === '--browser-script') {
+  process.stdout.write(script);
+} else (async()=>{
  const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
  try {
   const page=await browser.newPage({viewport:{width:1440,height:1000}});
   page.setDefaultTimeout(10000);
-  const requests=[];await page.route('**/*',route=>{requests.push(route.request().url());return route.abort();});
+  await page.route('http://127.0.0.1/tisan',r=>r.fulfill({contentType:'text/html',body:'<div id="root"></div>'}));
+  await page.goto('http://127.0.0.1/tisan');
+  const requests=[];await page.route('**/*',route=>{
+    const url=new URL(route.request().url());
+    if(url.origin==='http://127.0.0.1' && url.pathname.startsWith('/brand/')) {
+      const asset=path.join(root,'workspace/public/brand',path.basename(url.pathname));
+      return route.fulfill({path:asset});
+    }
+    requests.push(route.request().url());return route.abort();});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.setContent('<div id="root"></div>');
   await page.addStyleTag({content:fs.readFileSync(path.join(root,'workspace/app/tisan/tisan.css'),'utf8')});
@@ -69,6 +94,7 @@ window.render=()=>app.render(React.createElement(Tisan,{plugins:panel.enabled?{.
   if(row==='T01') {
    for(const label of ['Builds','Design','Tests']) {
     await page.getByRole('button',{name:label,exact:true}).first().click();
+    await page.getByText('No builds yet.',{exact:true}).waitFor();
     assert.equal(await page.getByText('No builds yet.',{exact:true}).count(),1);
    }
    await page.getByRole('button',{name:'Overview',exact:true}).click();
@@ -77,8 +103,16 @@ window.render=()=>app.render(React.createElement(Tisan,{plugins:panel.enabled?{.
    await page.getByRole('button',{name:'Start build',exact:true}).click();
    await page.getByLabel('What should Tisan build?').fill('placeholder founder site');
    await page.getByRole('dialog').getByRole('button',{name:'Start build',exact:true}).click();
-   assert(await page.getByText('No saved page yet.',{exact:true}).isVisible());
-   assert.deepEqual(await page.evaluate(()=>window.calls),[]);
+   const job=page.getByRole('link',{name:'placeholder founder site'});
+   await job.waitFor();
+   assert.equal(await job.getAttribute('href'),'/tisan?build=00000000-0000-4000-a000-000000000001');
+   await page.getByRole('status',{name:'requested'}).waitFor();
+   await page.evaluate(()=>{window.stage='build';});
+   await page.getByRole('status',{name:'build',exact:true}).waitFor();
+   const writes=await page.evaluate(()=>window.calls);
+   assert.equal(writes.length,3);
+   assert.equal(writes[1].body.arguments.request,'placeholder founder site');
+   assert.deepEqual(writes[2].body,{action:'confirm'});
   } else {
    await page.getByRole('button',{name:'Plugins',exact:true}).click();
    const popup=page.locator('.popup').first();

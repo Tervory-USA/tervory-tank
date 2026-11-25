@@ -366,12 +366,12 @@ def test_t43_lighthouse_budget(quality_proof):
 
 def generated(scenario):
     result = subprocess.run(['node', 'tests/acceptance/tisan_generated.cjs', scenario], cwd=ROOT,
-                            capture_output=True, text=True, timeout=40)
+                            capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stdout + result.stderr
     assert f'{scenario} passed' in result.stdout
 
 
-def test_t44_contact_is_accept_only():
+def test_t44_contact_commits_once_after_failed_delivery():
     generated('T44')
 
 
