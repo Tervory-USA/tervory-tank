@@ -8,7 +8,9 @@
 #     digest); no service has a build: section, nothing is ever built on a server;
 #   - every long-running service has a CPU and a memory cap, a restart policy and a health check;
 #   - no host paths; named volumes hold caches, plus the room files listed under
-#     x-tervory-volumes, which are still per server (see the pull request);
+#     x-tervory-volumes, which are still per server (see the pull request). One exception,
+#     read-only: alloy (monitoring) reads the host journal and the numbers tervory-metrics
+#     writes on the host (ops/servers/monitoring/host_metrics.py), nothing else;
 #   - Postgres is managed (Neon) and reached through the relay named postgres; Redis and
 #     Qdrant are the settings REDIS_URL and QDRANT_URL (managed, or the paired server);
 #   - Tiger's browser and the market researcher sit on the internal crawl network and leave
@@ -23,7 +25,7 @@ x-tervory-volumes:
   # this server until the chassis FileStore moves to R2 (the load balancer sends all traffic
   # to server a while b is healthy-standby, so these stay on one server in normal running).
   cache: [tank_trace_outbox, litellm_trace_outbox, tiger_sessions, base_browser_data, ghost_browser_data,
-          rig_browser_data, tiger_browser_data, rig_forge_data]
+          rig_browser_data, tiger_browser_data, rig_forge_data, alloy_data]
   room-local: [agent_base_data, base_brain_data, agent_ghost_data, threat_queues, agent_market_lab_data,
                agent_radix_data, agent_rig_data, agent_tiger_data, agent_tisan_data, agent_zenas_data]
 
@@ -57,6 +59,47 @@ services:
       retries: 10
       start_period: 20s
     networks: [default, edge]
+
+  # Monitoring, off our servers: Grafana Alloy ships this server's logs (scrubbed of secrets and
+  # Authorization headers first), its numbers and the health probes to Grafana Cloud, so the
+  # founder's view survives a server outage. Image: grafana/alloy at the version in
+  # monitoring/alloy-version, pinned by digest in the signed release. It dials out only; no
+  # port is published and its own HTTP server listens on 127.0.0.1 inside the container.
+  # No Docker socket, /proc, /sys or Docker data folder: container and host numbers come from
+  # tervory-metrics on the host (bootstrap.sh), read here from /var/lib/tervory-metrics.
+  alloy:
+    image: ${IMAGE_ALLOY:?release sets the image}
+    # A fixed name, so the instance label (and every series) stays the same across releases.
+    hostname: tervory-alloy
+    command: [run, --server.http.listen-addr=127.0.0.1:12345, --storage.path=/var/lib/alloy/data,
+              --disable-reporting, /etc/alloy/config.alloy]
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 0.5
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    environment:
+      SERVER_ROLE: ${SERVER_ROLE:?the updater sets the server role}
+      RELEASE_SHA: ${RELEASE_SHA:?release sets the commit}
+      GRAFANA_CLOUD_PROM_URL: ${GRAFANA_CLOUD_PROM_URL:?Grafana Cloud metrics push URL}
+      GRAFANA_CLOUD_PROM_USER: ${GRAFANA_CLOUD_PROM_USER:?Grafana Cloud metrics user (a number)}
+      GRAFANA_CLOUD_LOKI_URL: ${GRAFANA_CLOUD_LOKI_URL:?Grafana Cloud logs push URL}
+      GRAFANA_CLOUD_LOKI_USER: ${GRAFANA_CLOUD_LOKI_USER:?Grafana Cloud logs user (a number)}
+      GRAFANA_CLOUD_ALLOY_TOKEN: ${GRAFANA_CLOUD_ALLOY_TOKEN:?Grafana Cloud token with metrics:write and logs:write}
+    volumes:
+      - ./monitoring/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/log/journal:/var/log/journal:ro
+      - /var/lib/tervory-metrics:/host/tervory-metrics:ro
+      - alloy_data:/var/lib/alloy/data
+    healthcheck:
+      test: [CMD, /bin/bash, -c, "exec 3<>/dev/tcp/127.0.0.1/12345 && printf 'GET /-/ready HTTP/1.0\r\nHost: alloy\r\n\r\n' >&3 && head -c 64 <&3 | grep -q ' 200 '"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks: [default]
 
   crawler-egress:
     image: ${IMAGE_SERVERS_EDGE:?release sets the image}
@@ -409,6 +452,7 @@ volumes:
   tiger_browser_data:
   agent_tisan_data:
   agent_zenas_data:
+  alloy_data:
 
 networks:
   # The only networks with a route out: the tunnel, the egress and relay helpers, and the

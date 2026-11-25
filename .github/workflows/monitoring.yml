@@ -1,0 +1,90 @@
+# Monitoring for the new servers (founder, 25 Nov 2026): Grafana Cloud, off our servers.
+#   pull request      the proofs: unit tests (scrub, metrics writer, dashboards, alerts,
+#                     provisioning against fakes), then the pinned Alloy image running the
+#                     production config against a real Loki and Prometheus (tests/servers/alloy_e2e.sh)
+#   op=check          the same proofs, by hand
+#   op=plan           read Grafana Cloud and Cloudflare, print what would change (production
+#                     environment: waits for the founder's approval)
+#   op=apply          send the dashboards, alert rules, contact point, policy and the Cloudflare
+#                     load balancing health notification (production environment)
+# Settings by name only; see ops/servers/monitoring/provision.py.
+name: monitoring
+
+on:
+  pull_request:
+    paths:
+      - ops/servers/monitoring/**
+      - ops/servers/docker-compose.production.yml
+      - ops/servers/bootstrap.sh
+      - ops/servers/cloudflare_setup.py
+      - tests/test_servers_monitoring.py
+      - tests/servers/alloy_e2e.sh
+      - tests/servers/alloy_e2e_check.py
+      - tests/servers/scrub_cases.json
+      - .github/workflows/monitoring.yml
+      - .github/requirements-monitoring.lock
+  workflow_dispatch:
+    inputs:
+      op:
+        description: "check, plan or apply"
+        type: choice
+        options: [check, plan, apply]
+        default: check
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monitoring-${{ github.event.pull_request.number || inputs.op }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    if: ${{ github.event_name == 'pull_request' || inputs.op == 'check' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12.14"
+      - name: Install the pinned test tools
+        run: python -m pip install --disable-pip-version-check --require-hashes -r .github/requirements-monitoring.lock
+      - name: actionlint
+        run: actionlint .github/workflows/monitoring.yml
+      - name: shellcheck
+        run: shellcheck -S style tests/servers/alloy_e2e.sh
+      - name: Dashboards and alert rules are valid
+        run: python3 ops/servers/monitoring/provision.py check
+      - name: Tests (scrub, metrics writer, dashboards, alerts, provisioning)
+        run: python -m pytest -q -p no:cacheprovider tests/test_servers_monitoring.py
+      - name: Alloy end to end (fmt, validate, scrub, labels, metrics, every query, health check)
+        run: bash tests/servers/alloy_e2e.sh
+
+  provision:
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.op == 'plan' || inputs.op == 'apply') }}
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12.14"
+      - name: Grafana Cloud and Cloudflare
+        env:
+          OP: ${{ inputs.op }}
+          GRAFANA_CLOUD_STACK_URL: ${{ vars.GRAFANA_CLOUD_STACK_URL }}
+          GRAFANA_CLOUD_TOKEN: ${{ secrets.GRAFANA_CLOUD_TOKEN }}
+          ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
+          ALERT_ONCALL_URL: ${{ secrets.ALERT_ONCALL_URL }}
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ALERT_WEBHOOK_URL: ${{ secrets.CLOUDFLARE_ALERT_WEBHOOK_URL }}
+        run: python3 ops/servers/monitoring/provision.py "$OP"

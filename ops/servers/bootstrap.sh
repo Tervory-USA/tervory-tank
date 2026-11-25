@@ -7,7 +7,10 @@
 # It sets up: security updates applied automatically, SSH by key only (no password, no root
 # login), a firewall that lets in nothing but SSH from the founder's addresses, Docker Engine and
 # the Compose plugin from Docker's repository at pinned versions, log size limits for journald
-# and Docker, swap, time sync, and the pull-based updater that applies signed releases.
+# and Docker, swap, time sync, the pull-based updater that applies signed releases, and
+# tervory-metrics, which writes this server's numbers for Grafana Alloy (monitoring).
+# Containers log to journald (labelled with their compose service), so Alloy reads one journal,
+# read-only, and never needs the Docker socket or Docker's data folder.
 # No application port is ever opened: the Cloudflare Tunnel (cloudflared, started by the first
 # release) dials out to Cloudflare, so the firewall stays closed.
 #
@@ -39,6 +42,8 @@ DOCKER_KEY_FINGERPRINT="9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
 RELEASE_REPO="ghcr.io/tervory-ai/tervory-tank/servers-release"
 # The updater, embedded by render_user_data.py (base64 of ops/servers/updater.py).
 TERVORY_UPDATER_B64="${TERVORY_UPDATER_B64:-__UPDATER_PY_BASE64__}"
+# The metrics writer, embedded the same way (base64 of ops/servers/monitoring/host_metrics.py).
+TERVORY_METRICS_B64="${TERVORY_METRICS_B64:-__HOST_METRICS_PY_BASE64__}"
 
 ETC=/etc/tervory
 export DEBIAN_FRONTEND=noninteractive
@@ -73,6 +78,7 @@ check_settings() {
   [ -n "$GHCR_PULL_USER" ] || die "GHCR_PULL_USER is empty"
   case "$SWAP_GB" in ''|*[!0-9]*) die "SWAP_GB must be a whole number" ;; esac
   case "$TERVORY_UPDATER_B64" in __*) die "use the rendered user-data (render_user_data.py), which embeds the updater" ;; esac
+  case "$TERVORY_METRICS_B64" in __*) die "use the rendered user-data (render_user_data.py), which embeds the metrics writer" ;; esac
   local ip ips
   read -r -a ips <<< "$ADMIN_IPS"
   for ip in "${ips[@]}"; do
@@ -199,10 +205,13 @@ EOF
     "docker-ce=${DOCKER_VERSION}" "docker-ce-cli=${DOCKER_VERSION}" containerd.io \
     "docker-compose-plugin=${COMPOSE_VERSION}"
   apt-mark hold docker-ce docker-ce-cli docker-compose-plugin >/dev/null
+  # Container output goes to journald with the compose service and project as fields; Alloy
+  # ships it from there. journald's limits (journald_limits) bound the disk it uses, and Docker
+  # keeps its own small copy for `docker logs` (dual logging, on by default).
   if write_if_changed "/etc/docker/daemon.json" 0644 <<'EOF'
 {
-  "log-driver": "json-file",
-  "log-opts": {"max-size": "20m", "max-file": "5"},
+  "log-driver": "journald",
+  "log-opts": {"tag": "{{.Name}}", "labels": "com.docker.compose.service,com.docker.compose.project"},
   "live-restore": true,
   "userland-proxy": false
 }
@@ -217,9 +226,14 @@ journald_limits() {
   say "journald size limits"
   if write_if_changed "/etc/systemd/journald.conf.d/90-tervory.conf" 0644 <<'EOF'
 [Journal]
+Storage=persistent
 SystemMaxUse=2G
 SystemKeepFree=10G
 MaxRetentionSec=1month
+# Every container logs through dockerd, which journald counts as one sender: the default
+# burst (10000 lines in 30s) would drop lines from busy services.
+RateLimitIntervalSec=30s
+RateLimitBurst=200000
 EOF
   then
     systemctl restart systemd-journald
@@ -315,6 +329,38 @@ EOF
   systemctl enable --now tervory-updater.timer >/dev/null
 }
 
+metrics_writer() {
+  say "metrics writer for monitoring (tervory-metrics)"
+  install -d -m 0755 /var/lib/tervory-metrics
+  printf '%s' "$TERVORY_METRICS_B64" | base64 -d | write_if_changed "/usr/local/lib/tervory/host_metrics.py" 0755 || true
+  if write_if_changed "/etc/systemd/system/tervory-metrics.service" 0644 <<'EOF'
+[Unit]
+Description=Tervory metrics: this server's numbers for Grafana Alloy (monitoring)
+After=docker.service
+Wants=docker.service
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/lib/tervory/host_metrics.py loop --out /var/lib/tervory-metrics --interval 15
+Restart=always
+RestartSec=5
+Nice=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/tervory-metrics
+MemoryMax=128M
+CPUQuota=20%
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  then
+    systemctl daemon-reload
+  fi
+  systemctl enable --now tervory-metrics.service >/dev/null
+}
+
 summary() {
   local recipient
   recipient="$(grep -o 'age1[0-9a-z]*' "$ETC/age.key" | head -n1)"
@@ -338,6 +384,7 @@ main() {
   swap
   time_sync
   tervory_files
+  metrics_writer
   summary
 }
 

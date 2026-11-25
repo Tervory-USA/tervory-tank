@@ -68,6 +68,8 @@ SIDE_WORKFLOW = {
     "tests/test_rig_forge_job_state.py": "rig-forge.yml: forge-image",
     "tests/test_rig_forge_containers.py": "rig-forge.yml: forge-image",
     "tests/autumbra_a2/test_compose_probe.py": "tenant-rls.yml: autumbra-isolation",
+    # monitoring.yml: checks installs the PromQL parser this file needs (requirements-monitoring.lock).
+    "tests/test_servers_monitoring.py": "monitoring.yml: checks",
 }
 # Provider keys and tokens must never reach the suite, even if a runner has them set.
 # Wall-clock seconds per run. Hosted-runner times on main, 31 Oct 2026: main 651-834s,
