@@ -322,6 +322,9 @@ async def assert_founder_queue(browser, pool, page, signed_in_headers, founder, 
     waiting = (await browser.get(history)).json()
     assert [(row['id'], row['stage'], row['canApprove']) for row in waiting['items']] == [(ident, 'requested', False)]
     assert (await browser.post(approve, json=body)).status_code == 403
+    unsigned = browser.build_request('POST', approve, json=body, headers=founder)
+    del unsigned.headers['X-Tank-Key']
+    assert (await browser.send(unsigned)).status_code == 401
     foreign = {**founder, 'X-Tervory-Tenant': str(OTHER)}
     assert (await browser.get(history, headers=foreign)).json()['items'] == []
     assert (await browser.get(history, params={'request_id': ident}, headers=foreign)).status_code == 404
