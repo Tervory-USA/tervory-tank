@@ -16,9 +16,7 @@ function load(relative) {
 (async()=>{
  const row=process.argv[2];
  if(row==='T44') {
-  const api=load('app/api/contact/route.ts');
-  const response=await api.POST(new Request('http://127.0.0.1/api/contact',{method:'POST',body:JSON.stringify({name:'placeholder',message:'placeholder message'})}));
-  assert.equal(response.status,202);assert.deepEqual(await response.json(),{ok:true});
+  await require('./tisan_contact.cjs')(template);
  } else {
   const {chromium}=require(process.env.TISAN_TEST_PLAYWRIGHT || path.join(template,'node_modules/playwright'));
   const browser=await chromium.launch({headless:true,args:['--no-sandbox']});

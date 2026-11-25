@@ -10904,6 +10904,20 @@
         "name": "alerts"
       },
       {
+        "path": "/v1/command/tisan/builds",
+        "methods": [
+          "GET"
+        ],
+        "name": "builds"
+      },
+      {
+        "path": "/v1/command/tisan/builds/{request_id}/approve",
+        "methods": [
+          "POST"
+        ],
+        "name": "approve"
+      },
+      {
         "path": "/v1/command/tisan/plan",
         "methods": [
           "POST"

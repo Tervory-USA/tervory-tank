@@ -361,3 +361,15 @@ def test_missing_template_pages_without_copy_do_not_create_default_content(tmp_p
     assert not (target / "content/site.json").exists()
     for page in ("contact", "privacy"):
         assert (target / f"app/{page}/page.tsx").read_bytes() == (TEMPLATE / f"app/{page}/page.tsx").read_bytes()
+
+
+def test_enquiry_inbox_identity_is_stable_across_rebuilds_and_private_per_tenant_and_site(tmp_path):
+    scaffold = _load()
+    def inbox(tenant, slug, destination):
+        scaffold.write_project(scaffold.validate(_brief(slug=slug)), destination, tenant=tenant)
+        return json.loads((destination / 'lib/enquiry-site.json').read_text())['id']
+
+    first = inbox(TENANT_A, 'home', tmp_path / 'a')
+    assert first == inbox(TENANT_A, 'home', tmp_path / 'rebuild')
+    assert len({first, inbox(TENANT_B, 'home', tmp_path / 'b'),
+                inbox(TENANT_A, 'other', tmp_path / 'other')}) == 3
