@@ -9,6 +9,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 import hmac
+import json
 import os
 from pathlib import Path
 import re
@@ -33,6 +34,7 @@ import test_tiger_alerts_read as alerts
 import test_tiger_competitors as matches
 import test_tiger_watch_commands as watches
 import test_tiger_works as works
+from record_pages import proof as record_pages
 from rig_tiger_prices import test_cycle as cycle
 from rig_tiger_prices import test_prices as prices
 from tiger_brain import test_tg3 as brain
@@ -229,9 +231,57 @@ async def test_tg15_market_gap_agent_to_email(g5_system, catcher, monkeypatch):
     await g5.test_market_gap_counts_muted_competitor_unknowns_own_stock_and_staleness(MemoryStore())
 
 
+async def saved_alert_history(rt, tenant, name):
+    """Save one alert of each kind through Tiger's own store; its mail receipt holds the email text."""
+    await rt.store.add_observation({'tenant_id': tenant, 'url': alerts.URL, 'ts': alerts.STAMP, 'price': '24.00',
+        'currency': 'USD', 'availability': 'InStock', 'method': 'jsonld', 'evidence': json.dumps({'product_name': name})})
+    rows = {'price': {'before': '24.00', 'after': '23.00', 'currency': 'USD'},
+            'stock': {'before': 'InStock', 'after': 'OutOfStock'},
+            'new_product': {'after': name + ' refill', 'product_name': name + ' refill'},
+            'below_cost': {'before': '30.00', 'after': '23.00', 'currency': 'USD'},
+            'market_gap': {'before': 'InStock', 'after': 'OutOfStock'}}
+    for index, kind in enumerate(alerts.KINDS):
+        await rt.store.add_alert({'tenant_id': tenant, 'url': alerts.URL, 'kind': kind, 'product_name': name,
+                                  'ts': alerts.STAMP + timedelta(minutes=5 - index), **rows[kind]})
+    letters = await rt.pool.fetch(f"SELECT kind, letter FROM {rt.store.schema}.alert_mail WHERE tenant_id=$1", tenant)
+    return {row['kind']: json.loads(row['letter'])['subject'] for row in letters}
+
+
+async def workspace_alert_history(rt, tenant, tmp_path):
+    """What Tank's /v1/tiger/alerts and /v1/tiger/observations forward to, for this tenant only."""
+    listed = await rt.room_client.get('/alerts', params={'tenant_id': str(tenant)})
+    read = await rt.room_client.get('/observations', params={'tenant_id': str(tenant), 'url': alerts.URL})
+    assert listed.status_code == read.status_code == 200
+    data = {'watches': [], 'alerts': listed.json()['alerts'], 'observations': read.json()['observations'],
+            'now': (alerts.STAMP + timedelta(hours=1)).isoformat()}
+    return record_pages.render('alerts', data, tmp_path)
+
+
 @pytest.mark.asyncio
-async def test_tg16_all_five_chat_alerts_are_free(alert_runtime):
+async def test_tg16_all_five_chat_alerts_are_free(alert_runtime, tmp_path):
     await alerts.test_all_five_saved_kinds_and_data_only_counts(alert_runtime)
+    # Workspace alert history (Figma 751:9 / 751:45): every kind, Tiger's email wording, own tenant only.
+    owners = {uuid4(): 'Placeholder lamp one', uuid4(): 'Placeholder lamp two'}
+    sent = {tenant: await saved_alert_history(alert_runtime, tenant, name) for tenant, name in owners.items()}
+    assert all(set(letters) == set(alerts.KINDS) for letters in sent.values())
+    for tenant, name in owners.items():
+        other = next(value for key, value in owners.items() if key != tenant)
+        pages = await workspace_alert_history(alert_runtime, tenant, tmp_path)
+        assert [page['width'] for page in pages] == [1440, 375]
+        for page in pages:
+            assert [row['kind'] for row in page['rows']] == list(alerts.KINDS)
+            assert [row['text'][0] for row in page['rows']] == ['Price change', 'Stock change', 'New product', 'Below cost', 'Market gap']
+            assert [row['text'][2] for row in page['rows']] == [sent[tenant][kind] for kind in alerts.KINDS]
+            assert [row['text'][1] for row in page['rows']] == [
+                (name + ' refill' if kind == 'new_product' else name) + ' · placeholder.example' for kind in alerts.KINDS]
+            assert all(row['href'] == alerts.URL for row in page['rows'])
+            assert other not in json.dumps(page)
+    assert sent[next(iter(owners))]['below_cost'] == 'Competitor price $23.00 is below your cost $30.00'
+    empty = await workspace_alert_history(alert_runtime, alerts.EMPTY, tmp_path)
+    assert all(page['rows'] == [] for page in empty)
+    output = record_pages.frames()
+    assert len(re.findall(r'^75[12]-\d+ changed pixels', output, re.M)) == 8
+    assert 'record pages match the approved frames' in output
 
 
 @pytest.mark.asyncio

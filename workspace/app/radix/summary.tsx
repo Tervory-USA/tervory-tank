@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { radixJSON } from "./io";
+import { RECORDS_PAGE } from "./records-model";
 
 type Figure = { id: string; status: string; value: unknown; unknown_cost_calls?: number };
 export type Summary = { scans: number | null; findings: { id: string; value: number }[] | null; receipts: number | null; spend: number | null };
@@ -52,10 +53,7 @@ export function SummaryView({ data, section }: { data: Summary; section: string 
       <article className="rx-card"><h2>Findings by severity</h2><p>{findings ?? "—"}</p><SeverityChart rows={data.findings} /><p>{FIRST_SCAN}</p></article>
       <article className="rx-card"><h2>Receipts</h2><p>{data.receipts ?? "—"}</p><p>{data.spend === null ? "—" : "$" + data.spend.toFixed(2)}</p><p>{FIRST_SCAN}</p></article>
     </div>
-    {section !== "Overview" ? <div className="rx-card rx-empty">
-      <h2>{section === "Findings" && findings === 0 ? "No findings yet" : section === "Reports" && data.scans === 0 ? "No reports yet" : section}</h2>
-      <p>{FIRST_SCAN}</p><a href="/chats" className="rx-text-button">Chats</a>
-    </div> : null}
+    {section !== "Overview" ? <a href={RECORDS_PAGE} className="rx-text-button">Findings and Reports</a> : null}
   </section>;
 }
 

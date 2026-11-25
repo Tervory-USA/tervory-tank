@@ -1,7 +1,8 @@
+import { redirect } from "next/navigation";
 import { activeTenant } from "@/lib/tenant";
 import { oneParam } from "../prices/format";
 import { loadTiger } from "./load";
-import { sectionFrom } from "./model";
+import { ALERT_HISTORY, sectionFrom } from "./model";
 import { TigerApp } from "./view";
 import { loadTigerComparison } from "./position-load";
 import { watchView } from "./position-model";
@@ -14,6 +15,7 @@ export default async function TigerPage({
   searchParams: Promise<{ notice?: string | string[]; tab?: string | string[]; view?: string | string[] }>;
 }) {
   const params = await searchParams;
+  if (sectionFrom(oneParam(params.tab)) === "alerts") redirect(ALERT_HISTORY);
   const [loaded, comparison] = await Promise.all([loadTiger(), loadTigerComparison()]);
   let accountName: string | null = null;
   try {

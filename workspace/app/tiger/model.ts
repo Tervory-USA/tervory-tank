@@ -11,6 +11,9 @@ export const SECTIONS: { id: Section; label: string }[] = [
   { id: "history", label: "History" },
 ];
 
+/** The approved alert history page (Figma 751:9 / 751:45). */
+export const ALERT_HISTORY = "/tiger/alerts";
+
 export type ProductRow = {
   id: string;
   name: string | null;
@@ -29,6 +32,15 @@ export type ProductRow = {
 };
 
 export type ReadRow = { id: string; when: string | null; product: string | null; url: string; price: string | null; stock: string | null; reason: string | null };
+export type AlertKind = "price" | "stock" | "new_product" | "below_cost" | "market_gap";
+/** Alert history headings, in the approved order. */
+export const ALERT_KINDS: Record<AlertKind, string> = {
+  price: "Price change",
+  stock: "Stock change",
+  new_product: "New product",
+  below_cost: "Below cost",
+  market_gap: "Market gap",
+};
 export type AlertRow = {
   id: string;
   when: string | null;
@@ -36,7 +48,8 @@ export type AlertRow = {
   url: string;
   reason: string | null;
   store: string;
-  kind: "Price" | "Stock";
+  kind: AlertKind | null;
+  label: string;
   before: string | null;
   now: string | null;
   change: string;
@@ -93,7 +106,7 @@ export function searchTiger(data: TigerData, raw: string): SearchHit | null {
   if (!q) return null;
   const products = data.products.filter((row) => blob([row.name, row.store, row.path, row.stock, row.price, row.status, row.reason]).includes(q));
   const reads = data.reads.filter((row) => blob([row.product, row.url, row.price, row.stock, row.when, row.reason]).includes(q));
-  const alerts = data.alerts.filter((row) => blob([row.product, row.store, row.kind, row.before, row.now, row.change, row.when]).includes(q));
+  const alerts = data.alerts.filter((row) => blob([row.product, row.store, row.label, row.before, row.now, row.change, row.when]).includes(q));
   return { query, products, reads, alerts, total: products.length + reads.length + alerts.length };
 }
 
@@ -204,9 +217,13 @@ function statusFor(obs: TigerObservation | undefined, alert: TigerAlert | null, 
   return "Read";
 }
 
-function changeText(kind: string, before: string, after: string, down: boolean): string {
+/** The exact change line Tiger's alert email sends (agents/tiger/alert_email.py letter_for). */
+function alertMessage(kind: string, before: string | null, after: string | null, name: string | null, down: boolean): string {
   if (kind === "price") return `Price went ${down ? "down" : "up"} from ${before} to ${after}`;
-  return `Stock changed from ${before} to ${after}.`;
+  if (kind === "stock") return `Stock changed from ${before} to ${after}.`;
+  if (kind === "new_product") return `New product listed: ${name}`;
+  if (kind === "below_cost") return `Competitor price ${after} is below your cost ${before}`;
+  return "All watched competitors are out of stock. You are in stock.";
 }
 
 function isToday(ts: string, now: Date): boolean {
@@ -265,25 +282,29 @@ export function fromTiger(
       };
     });
   const alertRows: AlertRow[] = [...alerts]
-    .filter((alert) => !["new_product", "below_cost", "market_gap"].includes(alert.kind))
     .sort((a, b) => (b.ts ?? "").localeCompare(a.ts ?? ""))
     .map((alert) => {
       const related = observations.filter((row) => row.url === alert.url && row.ts <= alert.ts);
       const source = [...related].sort((a, b) => b.ts.localeCompare(a.ts))[0];
       const currency = source?.currency ?? null;
-      const before = alert.kind === "price" ? priceText(alert.before, currency) : stockText(alert.before);
-      const after = alert.kind === "price" ? priceText(alert.after, currency) : stockText(alert.after);
+      const money = ["price", "below_cost"].includes(alert.kind);
+      const before = money ? priceText(alert.before, currency) : alert.kind === "stock" ? stockText(alert.before) : null;
+      const after = money ? priceText(alert.after, currency) : alert.kind === "stock" ? stockText(alert.after) : null;
+      const product = alert.kind === "new_product" ? productName(alert.after) : lastName(related);
       const reason = !pageUrl(alert.url) ? "the page link wasn't recorded"
         : !whenLabel(alert.ts) ? "the attempt time wasn't recorded"
-        : !lastName(related) ? "the product name wasn't found on the page"
-        : !before || !after || !["price", "stock"].includes(alert.kind) ? "the alert details weren't recorded"
+        : !product ? "the product name wasn't found on the page"
+        : !(Object.hasOwn(ALERT_KINDS, alert.kind)) || (["price", "stock", "below_cost"].includes(alert.kind) && (!before || !after))
+          ? "the alert details weren't recorded"
         : null;
+      const message = reason ? null : alertMessage(alert.kind, before, after, product, Number(alert.after) < Number(alert.before));
       return {
         id: alert.id, when: whenLabel(alert.ts), url: pageUrl(alert.url), reason,
-        product: lastName(related), store: pageUrl(alert.url) ? hostOf(alert.url) : "",
-        kind: alert.kind === "stock" ? "Stock" as const : "Price" as const,
+        product, store: pageUrl(alert.url) ? hostOf(alert.url) : "",
+        kind: Object.hasOwn(ALERT_KINDS, alert.kind) ? alert.kind as AlertKind : null,
+        label: Object.hasOwn(ALERT_KINDS, alert.kind) ? ALERT_KINDS[alert.kind as AlertKind] : "",
         before: reason ? null : before, now: reason ? null : after,
-        change: reason ? `Not checked — ${reason}` : changeText(alert.kind, before!, after!, Number(alert.after) < Number(alert.before)),
+        change: reason ? `Not checked — ${reason}` : message!,
         today: !reason && isToday(alert.ts, now), live: true,
       };
     });

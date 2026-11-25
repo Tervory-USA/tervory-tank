@@ -4,10 +4,12 @@ Exercise shipped handlers with their existing fake-service harnesses, not a
 second implementation. Postgres/Redis are disposable loopback stores; HTTP
 is ASGI/MockTransport and scanner output/pages are local fixtures.
 """
+import json
 import os
 import re
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -40,6 +42,7 @@ scanner_reports = _scanner_reports
 import test_rx1_scans as source
 import test_rx4_compliance as notices
 from radix_i2 import test_active as active
+from record_pages import proof as record_pages
 from radix_i8 import test_events as laws
 from radix_r6 import test_checks as r6
 from tenant_bus import test_radix_events as bus_events
@@ -466,13 +469,67 @@ def test_r48_every_finding_escaped_with_evidence(monkeypatch):
     reports.test_every_finding_escaped_counts_and_private_evidence_links(monkeypatch)
 
 
+def workspace_records(rows, folder):
+    """Findings and Reports (Figma 752:45 / 752:147) rendered from Tank's rows by the Workspace."""
+    pages = record_pages.render('records', {'records': rows}, folder)
+    assert [page['width'] for page in pages] == [1440, 375]
+    return pages
+
+
+def workspace_report(report, folder):
+    """The private report view (752:76 / 752:179, 752:121 / 752:224) the Result button opens."""
+    pages = record_pages.render(report['kind'], {'report': report}, folder)
+    assert [page['width'] for page in pages] == [1440, 375]
+    return pages
+
+
 @pytest.mark.asyncio
-async def test_r49_repository_report_download_and_zero_receipt(api, runtime, monkeypatch):
+async def test_r49_repository_report_download_and_zero_receipt(api, runtime, monkeypatch, tmp_path):
     await reports.test_real_scan_kinds_download_tenant_scoped_with_zero_receipt(api, runtime, monkeypatch, 'repo')
+    # The completed repository scan is listed for its own tenant and opens as a private report.
+    from chassis.db import ensure_schema
+    client, pool = api
+    finished = datetime(2026, 11, 24, 16, 40, tzinfo=timezone.utc)
+    async with pool.acquire() as conn:
+        await ensure_schema(conn, 'radix')
+        for ident, tenant, status, ref in ((reports.JOB, reports.TENANT, 'done', 'placeholder-app.zip'),
+                                           (uuid4(), reports.TENANT, 'queued', 'placeholder-pending.zip'),
+                                           (uuid4(), reports.OTHER, 'done', 'placeholder-other.zip')):
+            await conn.execute("""INSERT INTO agent_radix.jobs(id,tenant_id,kind,input,status,finished_at)
+                VALUES($1,$2,'scan',$3::jsonb,$4,$5)""", ident, tenant,
+                json.dumps({'tenant_id': str(tenant), 'ref': ref, 'source': 'b64:placeholder'}), status,
+                finished if status == 'done' else None)
+    listed = await client.get('/v1/command/radix/reports/completed')
+    assert listed.status_code == 200 and listed.headers['cache-control'] == 'private, no-store'
+    assert listed.json() == {'records': [{'kind': 'scan', 'scan_id': str(reports.JOB), 'target': 'placeholder-app.zip',
+                                          'completed_at': finished.isoformat()}]}
+    foreign = await client.get('/v1/command/radix/reports/completed', headers={'x-tervory-tenant': str(reports.OTHER)})
+    assert [row['target'] for row in foreign.json()['records']] == ['placeholder-other.zip']
+    hidden = await client.get(f'/v1/command/radix/reports/{reports.JOB}', headers={'x-tervory-tenant': str(reports.OTHER)})
+    assert hidden.status_code == 404
+    opened = await client.get(f'/v1/command/radix/reports/{reports.JOB}')
+    assert opened.status_code == 200 and opened.headers['cache-control'] == 'private, no-store'
+    report = opened.json()
+    assert report['status'] == 'complete' and len(report['findings']) == 12
+    assert report['findings'][11] == {'title': 'placeholder own title 11 <script>placeholder</script>', 'severity': 'critical',
+        'explanation': 'placeholder own title 11 <script>placeholder</script>', 'remediation': 'placeholder upstream fix 11'}
+    for page in workspace_records(listed.json()['records'], tmp_path):
+        assert [(row['kind'], row['href']) for row in page['rows']] == [('scan', f'/radix/reports/{reports.JOB}')]
+        assert page['rows'][0]['text'][:2] == ['Radix · Scan results', 'Completed']
+        assert 'placeholder-app.zip' in page['rows'][0]['text']
+        assert 'Nov 24, 2026, 4:40 PM UTC' in page['rows'][0]['text']
+        assert 'placeholder-other.zip' not in json.dumps(page)
+    for page in workspace_report(report, tmp_path):
+        values = page['report']['values']
+        assert values[:3] == [str(reports.JOB), 'placeholder-app.zip', 'Nov 24, 2026, 4:40 PM UTC']
+        assert values[3:7] == ['placeholder own title 0 <script>placeholder</script>', 'low',
+                               'placeholder own title 0 <script>placeholder</script>', 'placeholder upstream fix 0']
+        assert page['report']['links'][0] == '/radix/reports'
+        assert f'/chats/api/radix/reports/{reports.JOB}/evidence/11' in page['report']['links']
 
 
 @pytest.mark.asyncio
-async def test_r50_real_private_room_report_corridor(api, runtime, database, monkeypatch):
+async def test_r50_real_private_room_report_corridor(api, runtime, database, monkeypatch, tmp_path):
     from passive_store import watch_artifact
     client, _ = api
     room = FastAPI()
@@ -500,6 +557,32 @@ async def test_r50_real_private_room_report_corridor(api, runtime, database, mon
             assert evidence.status_code == 200 and evidence.json()['rule'] == 'placeholder-' + mode
             foreign = await client.get(path + '/html', headers={'x-tervory-tenant': str(reports.OTHER)})
             assert foreign.status_code == 404
+    # Findings and Reports lists the three completed private reports for this tenant only.
+    listed = (await client.get('/v1/command/radix/reports/completed')).json()['records']
+    assert len(listed) == 3 and {row['kind'] for row in listed} == {'report'}
+    assert {row['target'] for row in listed} == {consent.URL}
+    foreign = await client.get('/v1/command/radix/reports/completed', headers={'x-tervory-tenant': str(reports.OTHER)})
+    assert foreign.status_code == 200 and foreign.json() == {'records': []}
+    for page in workspace_records(listed, tmp_path):
+        assert [row['href'] for row in page['rows']] == [f"/radix/reports/{row['scan_id']}" for row in listed]
+        assert all(row['text'][:2] == ['Report', 'Completed'] and consent.URL in row['text'] for row in page['rows'])
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(room)) as http:
+        runtime._http = http
+        for row in listed:
+            opened = await client.get(f"/v1/command/radix/reports/{row['scan_id']}")
+            assert opened.status_code == 200, opened.text
+            report = opened.json()
+            assert report['kind'] == 'report' and report['status'] == 'complete' and len(report['findings']) == 1
+            hidden = await client.get(f"/v1/command/radix/reports/{row['scan_id']}", headers={'x-tervory-tenant': str(reports.OTHER)})
+            assert hidden.status_code == 404
+            evidence = (await client.get(f"/v1/command/radix/reports/{row['scan_id']}/evidence/0")).json()
+            assert evidence['rule'] in {'placeholder-passive', 'placeholder-watch', 'placeholder-active'}
+            title = evidence.get('title') or evidence.get('explanation') or evidence['rule']
+            assert report['findings'][0]['title'] == title and title
+            for page in workspace_report(report, tmp_path):
+                assert page['report']['values'][:2] == [row['scan_id'], consent.URL]
+                assert page['report']['values'][3:5] == [title, 'low']
+                assert f"/chats/api/radix/reports/{row['scan_id']}/evidence/0" in page['report']['links']
 
 
 @pytest.mark.asyncio
