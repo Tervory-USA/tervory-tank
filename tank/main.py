@@ -1230,6 +1230,10 @@ def _cache_identity(req: RouteRequest, policy: dict[str, Any], messages: list[di
     if policy.get('_coverage'):
         # ENGINE LEARNING: the coverage overlay never changes a cache key.
         policy = {k: v for k, v in {**policy, **policy['_coverage']['stored']}.items() if k != '_coverage'}
+    if '_router' in policy:
+        # Timing and shadow recommendations describe this call. The actual
+        # serving model and fallbacks are already part of the policy below.
+        policy = {k: v for k, v in policy.items() if k != '_router'}
     c1 = __import__('exact_cache')
     identity_policy = policy if c1.enabled() else {k: v for k, v in policy.items() if k != 'cache_ttl_s'}
     context = [identity_policy, req.skill, req.case_ref, route_seat, max_tokens, box_region()]
@@ -1353,8 +1357,13 @@ async def _paid_route(req: RouteRequest,task_id=None,caller=None,**kwargs):
                 if isinstance(exc.detail, dict) and exc.detail.get("ledger_id"):
                     return {"error": exc.detail, "status": exc.status_code}
                 raise
-        value = await paid_steps.checkpoint(paid_steps.fingerprint(["route", req.model_dump(exclude={"paid_run_id"}),
-                                             policy["model"], kwargs.get("model_override"), bool(kwargs.get("_offpeak_dispatch")), bool(kwargs.get("_defer_paid"))]), invoke)
+        checkpoint = ["route", req.model_dump(exclude={"paid_run_id"}), policy["model"],
+                      kwargs.get("model_override"), bool(kwargs.get("_offpeak_dispatch")), bool(kwargs.get("_defer_paid"))]
+        if task_id and req.task_type == "command.code" and __import__("code_preflight").enabled():
+            # Preflight shares an approval across rounds. Each reserved Command
+            # turn still needs its own dispatch and ledger receipt.
+            checkpoint.append(str(task_id))
+        value = await paid_steps.checkpoint(paid_steps.fingerprint(checkpoint), invoke)
         if "error" not in value:
             answer = (priority_queue.QueuedResponse if value["queued"] else RouteResponse).model_validate(value["answer"])
             answer = await __import__('engine_ladder').receipt(engine_rt, req, policy, answer)
