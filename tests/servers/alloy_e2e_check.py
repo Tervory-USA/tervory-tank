@@ -65,10 +65,11 @@ def main() -> int:
             if labels.get(key) != want:
                 failures.append(f"stream label {key}={labels.get(key)!r}, wanted {want!r}")
     text = "\n".join(lines)
-    for case in cases:
-        for secret in case["secrets"]:
-            if secret in text:
-                failures.append(f"secret reached Loki: {secret[:6]}…")
+    for number, case in enumerate(cases):
+        leaked = sum(secret in text for secret in case["secrets"])
+        if leaked:
+            # Never print the value, even a fake one: say which sample leaked.
+            failures.append(f"{leaked} secret(s) of scrub_cases.json sample {number} reached Loki")
         for kept in case["keep"]:
             if kept not in text:
                 failures.append(f"ordinary text missing in Loki: {kept!r}")
