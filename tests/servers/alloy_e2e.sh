@@ -4,7 +4,7 @@
 # real Prometheus standing in for Grafana Cloud, on a runner whose Docker logs to journald the way
 # bootstrap.sh sets up the servers. Then:
 #   - alloy fmt leaves config.alloy unchanged, and alloy validate accepts it;
-#   - a container labelled as compose service "tank" prints the lines of scrub_cases.json and some
+#   - a container labelled as compose service "tank" prints the lines of scrub_cases.py and some
 #     access-log lines; what reaches Loki has no secret and no Authorization value, keeps the rest,
 #     and carries the service, server and commit labels;
 #   - tervory-metrics' file reaches Prometheus with the server label; the health probe series too;
@@ -56,9 +56,11 @@ done
 curl -fsS http://127.0.0.1:3100/ready > /dev/null || fail "Loki did not start"
 
 echo "== a container that logs like tank, through journald as on the servers"
-python3 - "$ROOT/tests/servers/scrub_cases.json" > "$WORK/lines.txt" <<'PY'
-import json, sys
-for case in json.load(open(sys.argv[1])):
+python3 - "$ROOT/tests/servers" > "$WORK/lines.txt" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+from scrub_cases import CASES
+for case in CASES:
     print(case["line"])
 for n in range(40):
     status = 500 if n % 4 == 0 else 200
@@ -110,6 +112,6 @@ done
 [ -n "$healthy" ] || fail "the compose health check never passed"
 
 echo "== what arrived"
-python3 "$ROOT/tests/servers/alloy_e2e_check.py" --sha "$SHA" --cases "$ROOT/tests/servers/scrub_cases.json" \
+python3 "$ROOT/tests/servers/alloy_e2e_check.py" --sha "$SHA" --cases "$ROOT/tests/servers/scrub_cases.py" \
   --monitoring "$ROOT/ops/servers/monitoring"
 echo "alloy e2e: all assertions passed"

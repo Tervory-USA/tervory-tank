@@ -20,7 +20,7 @@ on:
       - tests/test_servers_monitoring.py
       - tests/servers/alloy_e2e.sh
       - tests/servers/alloy_e2e_check.py
-      - tests/servers/scrub_cases.json
+      - tests/servers/scrub_cases.py
       - .github/workflows/monitoring.yml
       - .github/requirements-monitoring.lock
   workflow_dispatch:

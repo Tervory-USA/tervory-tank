@@ -1,7 +1,7 @@
 """Monitoring for the new servers (ops/servers/monitoring): Grafana Cloud, off our servers.
 
   - the log scrub: every expression of the Alloy config's loki.process "scrub" block, run over
-    the sample lines in tests/servers/scrub_cases.json (secrets and Authorization headers gone,
+    the sample lines in tests/servers/scrub_cases.py (secrets and Authorization headers gone,
     ordinary text kept). CI also sends the same lines through a real Alloy into a real Loki
     (tests/servers/alloy_e2e.sh);
   - the metrics writer against a fake /proc, cgroup tree, Docker and updater state;
@@ -25,7 +25,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 MONITORING = ROOT / "ops/servers/monitoring"
-CASES = json.loads((ROOT / "tests/servers/scrub_cases.json").read_text())
+
 
 
 def _load(name: str, path: Path):
@@ -38,6 +38,7 @@ def _load(name: str, path: Path):
 
 metrics = _load("servers_host_metrics", MONITORING / "host_metrics.py")
 provision = _load("servers_provision", MONITORING / "provision.py")
+CASES = _load("servers_scrub_cases", ROOT / "tests/servers/scrub_cases.py").CASES
 CONFIG = (MONITORING / "config.alloy").read_text()
 
 
@@ -166,7 +167,7 @@ def fake_host(tmp_path: Path, *, docker_fails: bool = False):
         {"Id": TANK_ID, "RestartCount": 2,
          "Config": {"Image": "ghcr.io/tervory-ai/tervory-tank/main-tank:" + "e" * 40 + "@sha256:" + "1" * 64,
                     "Labels": {"com.docker.compose.service": "tank", "com.docker.compose.project": "tervory"},
-                    "Env": ["POSTGRES_PASSWORD=must-never-be-read"]},
+                    "Env": ["POSTGRES_PASSWORD=dummy-must-never-be-read"]},
          "State": {"Status": "running", "Pid": 4242, "OOMKilled": False, "Health": {"Status": "healthy"}},
          "HostConfig": {"Memory": 8589934592, "NanoCpus": 4000000000}},
         {"Id": ROLES_ID, "RestartCount": 0,
@@ -250,7 +251,7 @@ def test_writer_reports_services_host_and_release(tmp_path):
     assert value(s, "tervory_release_rollback_timestamp_seconds") == 1764000050
     assert value(s, "tervory_exporter_docker_up") == 1
     assert value(s, "tervory_exporter_last_run_timestamp_seconds") == 1764000200
-    assert "must-never-be-read" not in text and "POSTGRES_PASSWORD" not in text, "no container environment"
+    assert "dummy-must-never-be-read" not in text and "POSTGRES_PASSWORD" not in text, "no container environment"
 
 
 def test_writer_still_writes_when_docker_does_not_answer(tmp_path):

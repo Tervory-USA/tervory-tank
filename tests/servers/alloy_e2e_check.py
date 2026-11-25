@@ -4,6 +4,7 @@ Prometheus, and run every dashboard and alert query on them. Standard library on
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import sys
 import time
@@ -46,7 +47,10 @@ def main() -> int:
     parser.add_argument("--cases", required=True)
     parser.add_argument("--monitoring", required=True)
     args = parser.parse_args()
-    cases = json.loads(Path(args.cases).read_text())
+    spec = importlib.util.spec_from_file_location("scrub_cases", args.cases)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    cases = module.CASES
     failures: list[str] = []
 
     def tank_streams():
@@ -69,7 +73,7 @@ def main() -> int:
         leaked = sum(secret in text for secret in case["secrets"])
         if leaked:
             # Never print the value, even a fake one: say which sample leaked.
-            failures.append(f"{leaked} secret(s) of scrub_cases.json sample {number} reached Loki")
+            failures.append(f"{leaked} secret(s) of scrub_cases.py sample {number} reached Loki")
         for kept in case["keep"]:
             if kept not in text:
                 failures.append(f"ordinary text missing in Loki: {kept!r}")
