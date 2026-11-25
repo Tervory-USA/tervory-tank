@@ -1,0 +1,91 @@
+# Guided switch-on of the engine settings (founder approves through the production environment).
+# One step at a time in the agreed order: LEDGER, STATUS_NUMBERS; C1, C4, C5_ALL_PROVIDERS,
+# SHARED_WORK; IDEMPOTENCY; CODE_GATE ... CODE_ADMISSION; ROUTER_LATENCY then ROUTER;
+# SHADOW_COVERAGE, LEARNING_REPLAY, ROLLBACK; I8; STRIPE_METERING last and only by explicit input.
+# Each step: set the switch by name in Coolify, redeploy, wait for healthy, run the live proof.
+# A failure switches that step back off, redeploys and stops. No setting value is printed.
+name: engine-rollout
+
+on:
+  workflow_dispatch:
+    inputs:
+      through:
+        description: "Switch on every step up to and including this one"
+        required: true
+        type: choice
+        options:
+          - LEDGER
+          - STATUS_NUMBERS
+          - C1
+          - C4
+          - C5_ALL_PROVIDERS
+          - SHARED_WORK
+          - IDEMPOTENCY
+          - CODE_GATE
+          - CODE_PROGRESS
+          - CODE_TOOL_LIMITS
+          - CODE_PREFLIGHT
+          - CODE_SPIN
+          - CODE_SLICING
+          - CODE_OUTPUT_CAPS
+          - CODE_TENANT_CAPS
+          - CODE_FIX_MEMORY
+          - CODE_ROLLBACK
+          - CODE_DIFFS
+          - CODE_ADMISSION
+          - ROUTER_LATENCY
+          - ROUTER
+          - SHADOW_COVERAGE
+          - LEARNING_REPLAY
+          - ROLLBACK
+          - I8
+          - STRIPE_METERING
+      stripe_metering:
+        description: "Also switch on STRIPE_METERING (only together with through=STRIPE_METERING)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Every step redeploys: queue with deploy-on-merge and coolify-ops deploys.
+concurrency:
+  group: coolify-deploy
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  rollout:
+    runs-on: ubuntu-latest
+    environment: production
+    # 26 steps at most, each a deploy (30 min), a health wait (5 min) and a proof (40 min).
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    env:
+      COOLIFY_URL: ${{ vars.COOLIFY_URL || 'https://coolify.tervory.com' }}
+      COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+      TANK_API_KEY: ${{ secrets.TANK_API_KEY }}
+      ENGINE_ROLLOUT_APPS: ${{ vars.ENGINE_ROLLOUT_APPS }}
+      THROUGH: ${{ inputs.through }}
+      STRIPE: ${{ inputs.stripe_metering }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check inputs
+        run: |
+          test "$COOLIFY_URL" = https://coolify.tervory.com || { echo "::error::COOLIFY_URL must be https://coolify.tervory.com"; exit 1; }
+          test -n "$COOLIFY_TOKEN" || { echo "::error::COOLIFY_TOKEN secret is missing"; exit 1; }
+          test -n "$TANK_API_KEY" || { echo "::error::TANK_API_KEY secret is missing"; exit 1; }
+          if [ "$STRIPE" = true ] && [ "$THROUGH" != STRIPE_METERING ]; then
+            echo "::error::stripe_metering goes only with through=STRIPE_METERING"; exit 1
+          fi
+      - name: Verify main backup scope before redeploying main
+        run: python3 .github/scripts/backup_runtime_scope.py
+      - name: Switch on, redeploy and prove each step
+        run: |
+          set -- --through "$THROUGH"
+          if [ "$STRIPE" = true ]; then set -- "$@" --stripe-metering; fi
+          python3 .github/scripts/engine_rollout.py "$@"

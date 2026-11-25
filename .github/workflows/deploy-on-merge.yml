@@ -217,3 +217,17 @@ jobs:
     uses: ./.github/workflows/live-check.yml
     secrets:
       COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+
+  # The engine's live 20-run proof on the new deploy (engine-live-proof.yml). A failure opens
+  # the "Engine live proof failed" incident; a later pass closes it.
+  engine-live-proof:
+    needs: deploy
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/engine-live-proof.yml
+    with:
+      trigger: deploy
+      commit: ${{ github.sha }}
+    secrets:
+      TANK_API_KEY: ${{ secrets.TANK_API_KEY }}
