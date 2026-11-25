@@ -1,4 +1,5 @@
 {
+  "autumbra-on-dark.png": "2a9061d974fe53f2e55564a52bf87378aeb31875a2f8686c3481e5a0e1499c54",
   "base-on-dark.png": "0e11e37aa3e93a9a8afd2ea9264bbea07c1e1f97b8cd5cc401ed41bcdaebfdf3",
   "market-lab-on-dark.png": "bfbec223fb7d95081dcad4c5a7fa60f2536281e7b16bc4263cbf2b86dc8d8cc1",
   "radix-on-dark.png": "02970ac27ca85e519bc03f4933318238c4e9081a44bfd5d80768fdf899b1c990",
@@ -11,5 +12,8 @@
   "tervory-logo.png": "0d112011f919f6185df9739f2dcef2f190e064c6c21d4cee8ecf5596be3206ec",
   "tiger-on-dark.png": "ade66be3c693d46b52e184a21bd79a9da31c820610e11eb11ef7717808869745",
   "tisan-on-dark.png": "05ae7f2dd017bb52f65ec64a99fb26b6d111e7286de0d1f11122c7930a883153",
-  "zenas-on-dark.png": "d1e843992d80c3c7efd1da6cac49b323fe6083e5e4dc84fd2b9c4c4fd7756033"
+  "trigger-on-dark.png": "50a03fe6fa5c03e8dcc7c0e51fd81286eaa03f6f90ca1b7ba34bc82f88029304",
+  "zenas-on-dark.png": "d1e843992d80c3c7efd1da6cac49b323fe6083e5e4dc84fd2b9c4c4fd7756033",
+  "zinzan-mark.png": "822341f72bc87be498c8f0a7262f9ea5968066d40420510185bd8157f0695ca6",
+  "zinzan-on-dark.png": "7f069da2c6cc7bad5aa0b9a013f92058a883b151346f6ea141cbd6a5c813c467"
 }
