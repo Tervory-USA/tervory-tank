@@ -264,3 +264,98 @@ async def test_missing_page_reference_is_tracked_without_starting_any_build(tmp_
     calls.read.assert_not_called()
     calls.build.assert_not_called()
     calls.stage.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_buyer_request_founder_dispatch_and_cross_tenant_build_history(client, runtime, tmp_path):
+    from pathlib import Path
+    from chassis.db import ensure_schema
+    from fastapi import FastAPI
+    browser, pool, _, room = client
+    async with pool.acquire() as conn:
+        await ensure_schema(conn, 'tisan')
+        await conn.execute((Path(__file__).resolve().parents[1] / 'agents/tisan/schema.sql').read_text())
+        await conn.execute(gold_sources.SCHEMA)
+        await conn.execute("INSERT INTO agent_tisan.page_approvals VALUES "
+                           "($1,'locked','file','frame','hash','path','hash','reviewer',now())", TENANT)
+    room.state.pool = pool
+    pipeline.mount(room, lambda key, filename: gold_sources)
+    runtime.app = FastAPI()
+    runtime.app.include_router(command.router)
+    runtime.app.include_router(tisan_requests.build_router())
+    import subprocess
+    from playwright.async_api import async_playwright
+
+    script = subprocess.check_output(['node', 'tests/acceptance/tisan_ui.cjs', '--browser-script'], text=True)
+    founder = {'X-Tervory-User': 'placeholder-founder'}
+    signed_in_headers = {}
+
+    async def command_call(path, encoded):
+        response = await browser.request('POST' if encoded else 'GET', '/v1/command/' + path,
+                                         json=json.loads(encoded) if encoded else None, headers=signed_in_headers)
+        return {'data': response.json(), 'status': response.status_code}
+
+    async with async_playwright() as driver:
+        chromium = await driver.chromium.launch(args=['--no-sandbox'])
+        page = await chromium.new_page()
+        await page.route('**/*', lambda route: route.fulfill(content_type='text/html', body='<div id="root"></div>')
+                         if route.request.is_navigation_request() else route.abort())
+        await page.goto('http://127.0.0.1/tisan')
+        await page.expose_function('realCommand', command_call)
+        await page.add_script_tag(content=script)
+        await page.get_by_role('button', name='Start build', exact=True).click()
+        text = brief()['request']
+        await page.get_by_label('What should Tisan build?').fill(text)
+        await page.get_by_role('dialog').get_by_role('button', name='Start build').click()
+        await page.locator('[data-stage="requested"]').wait_for()
+        link = await page.get_by_role('link', name=text, exact=True).get_attribute('href')
+        ident = link.split('?build=')[1]
+        await assert_founder_queue(browser, pool, page, signed_in_headers, founder, ident, tmp_path)
+        await chromium.close()
+
+
+async def assert_founder_queue(browser, pool, page, signed_in_headers, founder, ident, tmp_path):
+    from test_tisan_requests import OTHER
+    history = '/v1/command/tisan/builds'
+    approve = history + '/' + ident + '/approve'
+    body = {'page_id': 'locked'}
+    waiting = (await browser.get(history)).json()
+    assert [(row['id'], row['stage'], row['canApprove']) for row in waiting['items']] == [(ident, 'requested', False)]
+    assert (await browser.post(approve, json=body)).status_code == 403
+    foreign = {**founder, 'X-Tervory-Tenant': str(OTHER)}
+    assert (await browser.get(history, headers=foreign)).json()['items'] == []
+    assert (await browser.get(history, params={'request_id': ident}, headers=foreign)).status_code == 404
+    assert (await browser.post(approve, json=body, headers=foreign)).status_code == 404
+    review = (await browser.get(history, headers=founder)).json()
+    assert review['items'][0]['canApprove'] and review['pages'] == ['locked']
+    async with pool.acquire() as conn:
+        assert not await conn.fetchval("SELECT count(*) FROM agent_tisan.jobs WHERE kind='pipeline'")
+    signed_in_headers.update(founder)
+    await page.evaluate("() => { window.founder=true; window.render(); }")
+    approval = page.locator('article form')
+    await approval.locator('select').select_option('locked')
+    await approval.get_by_role('button', name='Start build').click()
+    await page.locator('[data-stage="queued"]').wait_for()
+    for _ in range(2):
+        started = await browser.post(approve, json=body, headers=founder)
+        assert started.status_code == 200 and started.json()['job_id'] == ident
+    queued = (await browser.get(history)).json()['items'][0]
+    assert queued['stage'] == 'queued' and not queued['canApprove']
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("SELECT id,input FROM agent_tisan.jobs WHERE tenant_id=$1", TENANT)
+    assert len(rows) == 1 and str(rows[0]['id']) == ident
+    saved = json.loads(rows[0]['input'])
+    assert saved['brief']['request'] == brief()['request'] and saved['actor'] == founder['X-Tervory-User']
+    flow, _ = service(tmp_path)
+    await flow.run(str(TENANT), ident, saved)
+    await page.locator('[data-stage="awaiting_promote"]').wait_for()
+    assert await page.get_by_role('link', name='https://placeholder-stage.test/').is_visible()
+    staged = (await browser.get(history, params={'request_id': ident})).json()['items'][0]
+    assert staged['stage'] == 'awaiting_promote' and staged['url'] == 'https://placeholder-stage.test/'
+    async with pool.acquire() as conn:
+        direct = await conn.fetchval("INSERT INTO agent_tisan.jobs(tenant_id,kind,input,status,result) "
+                                     "VALUES ($1,'build',$2,'done',$3) RETURNING id",
+                                     TENANT, json.dumps({'name': 'Direct build'}), json.dumps({'ok': False}))
+    legacy = (await browser.get(history, params={'request_id': str(direct)})).json()['items']
+    assert len(legacy) == 1 and legacy[0]['name'] == 'Direct build' and legacy[0]['stage'] == 'failed'
+    assert (await browser.get(history, params={'request_id': str(direct)}, headers=foreign)).status_code == 404

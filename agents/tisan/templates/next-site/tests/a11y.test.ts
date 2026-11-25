@@ -58,7 +58,7 @@ test("layout does not invent logo or navigation wording", () => {
   expect(layout).not.toContain("Skip to content");
 });
 
-test("contact form posts to the placeholder and has labels", () => {
+test("contact form posts to the enquiry inbox and has labels", () => {
   if (!existsSync("app/contact/page.tsx")) {
     return;
   }

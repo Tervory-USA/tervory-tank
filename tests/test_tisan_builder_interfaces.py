@@ -146,8 +146,9 @@ async def test_built_custom_route_uses_accepted_content_and_keeps_contact_api(in
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         port = listener.getsockname()[1]
+    (tmp_path / 'inbox').mkdir()
     with (tmp_path / 'next-start.log').open('wb') as log:
-        server = await asyncio.create_subprocess_exec('npm', 'run', 'start', '--', '--hostname', '127.0.0.1', '--port', str(port), cwd=project, env=scaffold._check_env(), stdout=log, stderr=log, start_new_session=True)
+        server = await asyncio.create_subprocess_exec('npm', 'run', 'start', '--', '--hostname', '127.0.0.1', '--port', str(port), cwd=project, env={**scaffold._check_env(), 'TISAN_ENQUIRY_DIR': str(tmp_path / 'inbox')}, stdout=log, stderr=log, start_new_session=True)
         try:
             async with httpx.AsyncClient(base_url=f'http://127.0.0.1:{port}', trust_env=False) as client:
                 for _ in range(100):
@@ -168,7 +169,7 @@ async def test_built_custom_route_uses_accepted_content_and_keeps_contact_api(in
                 assert (await client.get('/privacy')).status_code == 200
                 contact = await client.get('/contact')
                 assert contact.status_code == 200 and '/api/contact' in contact.text
-                posted = await client.post('/api/contact', data={'name': 'Test', 'email': 'test@example.invalid', 'message': 'Test'})
+                posted = await client.post('/api/contact', data={'submission': str(uuid.uuid4()), 'name': 'Test', 'email': 'test@example.invalid', 'message': 'Test'})
                 assert posted.status_code == 202 and posted.json() == {'ok': True}
                 assert (await client.get('/not-a-planned-page')).status_code == 404
         finally:
