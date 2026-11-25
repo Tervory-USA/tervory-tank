@@ -28,7 +28,7 @@ function render(view, tab, filter = 'all') {
       if (name === 'next/navigation') return {useRouter: () => ({refresh() {throw Error('network forbidden');}})};
       if (name === '../squad-links') return {SquadLinks: () => null};
       if (name === './gold-review') return {GoldReview: () => null};
-      if (name === './plugin-actions') return new Proxy({}, {get: () => () => {throw Error('network forbidden');}});
+      if (name === './build-actions' || name === './plugin-actions') return new Proxy({}, {get: () => () => {throw Error('network forbidden');}});
       if (!name.startsWith('./')) throw Error('unexpected import: ' + name);
       const target = path.resolve(path.dirname(filename), name);
       return load(fs.existsSync(target + '.tsx') ? target + '.tsx' : target + '.ts');
@@ -49,7 +49,7 @@ function render(view, tab, filter = 'all') {
     assert.match(copy.groupMeta(kind, 0).countLabel, /^0 /);
   }
   const html = renderToStaticMarkup(React.createElement(Tisan, {
-    plugins: vault.mapVaultPayload({enabled: true}), accountName: null,
+    initialBuilds: {items: [], pages: [], more: false}, plugins: vault.mapVaultPayload({enabled: true}), accountName: null,
   }));
   assert.doesNotMatch(html, /\b[1-9][0-9]* (?:builds|pages|test runs|receipts|requests)\b/);
   return html;

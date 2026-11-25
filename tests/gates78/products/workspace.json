@@ -191,18 +191,34 @@
     "workspace/app/feedback-buttons.tsx": "028722c4759f0ea93659ee805248b552b8494098",
     "workspace/app/globals.css": "5a85761e55412c10476a5fa81eb569a8e1b75760",
     "workspace/app/squad-links.tsx": "683817d2899e93c7f3aea9e3f2cf292b183c6d71",
-    "workspace/app/tasks/page.tsx": "d1b4636184704f7eefbd502639fc42095a544483",
+    "workspace/app/tasks/page.tsx": "75bc4b2d98fe5c62004ac695d9dc0e168493801e",
     "workspace/app/tasks/receipt.tsx": "28f3c6f5e500e0c5e613f1c27125dc35f947b64e",
-    "workspace/app/tasks/tasks.css": "1459fa99f2376190a5dbb335bb0392ee53c51530",
+    "workspace/app/tasks/tasks.css": "4d9febed1e22b92a77ba1fbd45ec4d61ec87d354",
     "workspace/lib/request.ts": "d21da86c0539d335dc9faa2972a38da107de6ed7",
     "workspace/lib/route-input.ts": "d1ffed1d60baf0e674d8510240bed50b6851972c",
-    "workspace/lib/workspace-gates.ts": "cca7c5e818f6e69f6ddaa6aac85708831f6ad25e"
+    "workspace/lib/workspace-gates.ts": "cca7c5e818f6e69f6ddaa6aac85708831f6ad25e",
+    "workspace/app/tasks/board.ts": "741b49fcc456ceafc2f311169ea8916f7bffc7da"
   },
   "browser_source_reviews": {
     "workspace/lib/request.ts": {
       "tank_commit": "ae18ce56f37138233a627b27b3c34354064be886",
       "reason": "Preserve upstream 401 by cancelling the reader before aborting; genuine cancellation errors still propagate.",
       "proof": "tests/test_workspace_request_cancel.py and all three tests/test_gate5.py contracts"
+    },
+    "workspace/app/tasks/page.tsx": {
+      "tank_commit": "049b7bb7c0164f69b507add1a601fe384ab3291b",
+      "reason": "Render only real delivered/unverified ledger results and correction notes, follow tenant-bound cursor pages, and keep existing Confirm/idempotent submission and personal-memory gates unchanged. The approved empty/loading/error states, keyboard focus, server-authorized feedback and no invented download links are preserved.",
+      "proof": "tests/test_task_board_client.py::test_task_board_browser; tests/test_platform_workspace.py::test_board_states_results_and_feedback_are_tenant_bound; tests/acceptance/test_platform.py::test_p17_task_board; tests/acceptance/test_platform.py::test_p18_wrong_with_note; tests/acceptance/test_platform.py::test_p19_recorded_results; tests/gates78/products/test_workspace.py::test_legacy_requirements_and_product_browser_entrypoints_are_retained; tests/test_platform_workspace.py::test_running_task_is_not_completed_by_an_intermediate_receipt"
+    },
+    "workspace/app/tasks/tasks.css": {
+      "tank_commit": "049b7bb7c0164f69b507add1a601fe384ab3291b",
+      "reason": "Lay out all five real ledger statuses without horizontal overflow and preserve 44px controls, keyboard focus and receipt readability. Match the approved empty-card typography, border, spacing and exact copy at desktop 1440 and mobile 375; CSS changes do not affect tenant or personal-memory authorization.",
+      "proof": "tests/test_task_board_client.py::test_task_board_browser; tests/test_gate4.py::test_saturday_dry_run_and_day_zero; tests/gates78/products/test_workspace.py::test_legacy_requirements_and_product_browser_entrypoints_are_retained"
+    },
+    "workspace/app/tasks/board.ts": {
+      "tank_commit": "049b7bb7c0164f69b507add1a601fe384ab3291b",
+      "reason": "Validate the actual board DTO and follow every stable cursor, rejecting duplicate IDs, malformed status/receipt data and non-progressing cursors. Preserve the last complete view on paging failure and display only recorded results/notes with unknown costs withheld; identity is never taken from query input. The shared empty renderer uses only the approved frame copy.",
+      "proof": "tests/test_task_board_client.py::test_task_board_paging_and_proxy_contracts; tests/test_task_board_client.py::test_task_board_browser; tests/test_platform_workspace.py::test_board_cursor_validation_and_empty_tenant; tests/test_platform_workspace.py::test_result_cursor_survives_concurrent_insert; tests/acceptance/test_platform.py::test_p19_recorded_results"
     }
   }
 }

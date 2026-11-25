@@ -14,6 +14,7 @@ import pytest_asyncio
 from fastapi import FastAPI
 import engine_models
 import paid_steps
+import workspace_board
 
 from tank_routing.litellm_probe import COMPLETIONS_PATH
 from command_tools import workspace
@@ -143,6 +144,7 @@ async def workspace_entry(gate78_memory, monkeypatch):
     import command
     app.include_router(command.router)
     app.include_router(workspace.build_router())
+    app.include_router(workspace_board.build_router(main))
     app.add_middleware(paid_steps.ApprovalMiddleware)
     # In-process Command dispatch must re-enter this same mounted/authenticated app.
     monkeypatch.setattr(main, 'app', app)
@@ -186,6 +188,7 @@ async def workspace_entry(gate78_memory, monkeypatch):
         app.add_middleware(TriggerSigninMiddleware)
         app.include_router(command.router)
         app.include_router(workspace.build_router())
+        app.include_router(workspace_board.build_router(main))
         app.add_middleware(paid_steps.ApprovalMiddleware)
         monkeypatch.setattr(main, 'app', app)
         client = actual_client(transport=httpx.ASGITransport(app=app), base_url='http://placeholder-workspace')
