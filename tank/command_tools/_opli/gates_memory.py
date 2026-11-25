@@ -688,6 +688,48 @@ class FakeMemory:
         return deepcopy(matches)
 
 
+COST_STATUSES = frozenset({"recorded", "partial", "unknown"})
+
+
+def paid_cost_fields(paid: dict[str, Any]) -> dict[str, Any]:
+    """Cost of one paid Tank call; an unknown price is never reported as $0.
+
+    "recorded": every charge is priced and ``cost_usd`` is the total.
+    "partial": some charges are unpriced; ``cost_usd`` is None and
+    ``known_cost_usd`` holds only the priced part. "unknown": nothing is
+    priced; both are None. ``cost_usd: None`` from the Tank path means unknown.
+    """
+    status = paid.get("cost_status")
+    raw = paid.get("cost_usd", 0)
+    if status not in COST_STATUSES:
+        status = "unknown" if raw is None else "recorded"
+    if status == "recorded" and raw is None:
+        status = "unknown"
+    if status == "recorded":
+        cost = float(raw or 0)
+        return {"cost_usd": cost, "cost_status": status, "known_cost_usd": cost, "unpriced_calls": 0}
+    known = paid.get("known_cost_usd") if status == "partial" else None
+    if known is None:
+        status = "unknown"
+    return {
+        "cost_usd": None,
+        "cost_status": status,
+        "known_cost_usd": float(known) if known is not None else None,
+        "unpriced_calls": max(1, int(paid.get("unpriced_calls") or 0)),
+    }
+
+
+def receipt_cost_text(receipt: dict[str, Any]) -> str:
+    """Remembered receipt text: unknown and partial costs never read as a total."""
+    status = receipt.get("cost_status", "recorded")
+    if status == "recorded":
+        return f"cost={receipt['cost_usd']}"
+    if status == "partial":
+        return (f"cost=unknown;cost_status=partial;known_cost={receipt['known_cost_usd']};"
+                f"unpriced_calls={receipt['unpriced_calls']}")
+    return f"cost=unknown;cost_status=unknown;unpriced_calls={receipt['unpriced_calls']}"
+
+
 async def run_with_memory(
     memory: Any, *, tenant_id: str, user_id: str, task_key: str, task: dict[str, Any],
     paid_call: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]],
@@ -714,6 +756,7 @@ async def run_with_memory(
         "input_hash": digest, "cache_eligible": cache_eligible,
         "memory_control": control, "steps": [],
         "cost_usd": 0.0, "tokens_in": 0, "tokens_out": 0, "paid_calls": 0,
+        "cost_status": "recorded", "known_cost_usd": 0.0, "unpriced_calls": 0,
         "answered_from_memory": False, "result": None,
         "memory_enabled": control != "off", "brain_enabled": brain_enabled(),
         "memory_unavailable": unavailable,
@@ -734,7 +777,7 @@ async def run_with_memory(
         receipt["steps"].append({"action": "memory_off"})
         paid = await paid_call(task)
         receipt["paid_calls"] = int(paid.get("paid_calls", 1))
-        receipt["cost_usd"] = float(paid.get("cost_usd") or 0)
+        receipt.update(paid_cost_fields(paid))
         receipt["tokens_in"] = int(paid.get("tokens_in") or 0)
         receipt["tokens_out"] = int(paid.get("tokens_out") or 0)
         receipt["result"] = paid.get("result", paid)
@@ -757,7 +800,7 @@ async def run_with_memory(
         receipt["steps"].append({"action": "memory_unavailable"})
         paid = await paid_call(task)
         receipt["paid_calls"] = int(paid.get("paid_calls", 1))
-        receipt["cost_usd"] = float(paid.get("cost_usd") or 0)
+        receipt.update(paid_cost_fields(paid))
         receipt["tokens_in"] = int(paid.get("tokens_in") or 0)
         receipt["tokens_out"] = int(paid.get("tokens_out") or 0)
         receipt["result"] = paid.get("result", paid)
@@ -791,10 +834,22 @@ async def run_with_memory(
         receipt["answered_from_memory"] = True
         receipt["result"] = result
         # Exact repeat: $0 paid; receipt carries would-have-cost from the stored run.
+        # A stored run whose price was unknown keeps its unknown would-have-cost.
+        meta = identical.get("meta") or {}
         would = identical.get("would_have_cost_usd")
         if would is None:
-            would = float((identical.get("meta") or {}).get("would_have_cost_usd") or 0)
-        receipt["would_have_cost_usd"] = float(would or 0)
+            would = meta.get("would_have_cost_usd")
+        would_status = meta.get("would_have_cost_status")
+        if would is None or would_status in ("partial", "unknown"):
+            known = meta.get("would_have_known_cost_usd")
+            would_status = "partial" if would_status == "partial" and known is not None else "unknown"
+            receipt["would_have_cost_usd"] = None
+            receipt["would_have_cost_status"] = would_status
+            receipt["would_have_known_cost_usd"] = float(known) if would_status == "partial" else None
+        else:
+            receipt["would_have_cost_usd"] = float(would)
+            receipt["would_have_cost_status"] = "recorded"
+            receipt["would_have_known_cost_usd"] = float(would)
         receipt["would_have_tokens_in"] = int(
             identical.get("would_have_tokens_in")
             or (identical.get("meta") or {}).get("would_have_tokens_in")
@@ -810,12 +865,13 @@ async def run_with_memory(
             "reuse": "identical_receipt",
             "input_hash": digest,
             "would_have_cost_usd": receipt["would_have_cost_usd"],
+            "would_have_cost_status": receipt["would_have_cost_status"],
         })
         return receipt
 
     paid = await paid_call(task)
     receipt["paid_calls"] = int(paid.get("paid_calls", 1))
-    receipt["cost_usd"] = float(paid.get("cost_usd") or 0)
+    receipt.update(paid_cost_fields(paid))
     receipt["tokens_in"] = int(paid.get("tokens_in") or 0)
     receipt["tokens_out"] = int(paid.get("tokens_out") or 0)
     receipt["result"] = paid.get("result", paid)
@@ -852,7 +908,7 @@ async def run_with_memory(
         "decisions": decisions or None,
         "correction": correction,
         "receipt": (
-            f"cost={receipt['cost_usd']};tokens_in={receipt['tokens_in']};"
+            f"{receipt_cost_text(receipt)};tokens_in={receipt['tokens_in']};"
             f"tokens_out={receipt['tokens_out']}"
         ),
     })
@@ -878,6 +934,8 @@ async def run_with_memory(
                 "user_id": user, "task_key": task_key, "repo": fields.get("repo"),
                 "input_hash": digest, "reusable_result": reusable, "invalidated": False,
                 "would_have_cost_usd": receipt["cost_usd"],
+                "would_have_cost_status": receipt["cost_status"],
+                "would_have_known_cost_usd": receipt["known_cost_usd"],
                 "would_have_tokens_in": receipt["tokens_in"],
                 "would_have_tokens_out": receipt["tokens_out"],
             },

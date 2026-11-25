@@ -427,3 +427,34 @@ async def test_memory_outage_answers_without_memory_never_serves_repeat():
 @pytest.fixture(autouse=True)
 def enabled_memory_layer(monkeypatch):
     monkeypatch.setenv("OPLI_MEMORY_ENABLED", "true")
+
+
+def test_room_and_tank_copies_keep_unknown_cost_distinct_from_zero():
+    """agents/opli is the room's copy of tank/command_tools/_opli: same code, same answers."""
+    import importlib
+    tank_root = str(ROOT / "tank")
+    if tank_root not in sys.path:
+        sys.path.insert(0, tank_root)
+    for name in ("product_path", "gates_memory"):
+        room = (ROOT / "agents/opli" / f"{name}.py").read_text()
+        tank = (ROOT / "tank/command_tools/_opli" / f"{name}.py").read_text()
+        assert room.replace("agents.opli.", "command_tools._opli.") == tank, name
+    copies = [importlib.import_module(m) for m in ("agents.opli.product_path", "command_tools._opli.product_path")]
+    gates = [importlib.import_module(m) for m in ("agents.opli.gates_memory", "command_tools._opli.gates_memory")]
+    unknown = {"receipt": {"rows": [{"cost_usd": None, "tokens_in": 15, "tokens_out": 0}]}}
+    mixed = {"receipt": {"rows": [{"cost_usd": .0024, "tokens_in": 40, "tokens_out": 30},
+                                  {"cost_usd": None, "tokens_in": 15, "tokens_out": 5}]}}
+    known = {"receipt": {"rows": [{"cost_usd": .0024, "tokens_in": 40, "tokens_out": 30}]}}
+    for copy, gate in zip(copies, gates):
+        usage = copy._usage_from_code_turn_result(unknown)
+        assert (usage["cost_usd"], usage["cost_status"], usage["known_cost_usd"], usage["tokens_in"]) == (
+            None, "unknown", None, 15)
+        assert gate.paid_cost_fields(usage) == {"cost_usd": None, "cost_status": "unknown",
+                                                "known_cost_usd": None, "unpriced_calls": 1}
+        usage = copy._usage_from_code_turn_result(mixed)
+        assert (usage["cost_usd"], usage["cost_status"], usage["known_cost_usd"], usage["unpriced_calls"]) == (
+            None, "partial", .0024, 1)
+        assert gate.paid_cost_fields(usage)["cost_usd"] is None
+        usage = copy._usage_from_code_turn_result(known)
+        assert (usage["cost_usd"], usage["cost_status"], usage["unpriced_calls"]) == (.0024, "recorded", 0)
+        assert gate.paid_cost_fields({"cost_usd": None})["cost_status"] == "unknown"

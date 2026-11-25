@@ -338,6 +338,126 @@ async def test_exact_repeat_receipts(opli, record_property):
     assert repeat.json()["answer"] == first.json()["answer"]
 
 
+async def unpriced_ledger(opli):
+    """Tank's own storage for a call whose price is not set (main.py writes
+    cost_status='not_set' with a placeholder 0). Only the stored price state is
+    set; the code turn, receipts, memory bracket and Hermes path are all real."""
+    async with opli.pool.acquire() as conn:
+        await conn.execute("""CREATE FUNCTION public.opli_test_price_not_set() RETURNS trigger
+            LANGUAGE plpgsql AS $$ BEGIN NEW.cost_status := 'not_set'; NEW.cost_usd := 0; RETURN NEW; END $$""")
+        await conn.execute("""CREATE TRIGGER opli_test_price_not_set BEFORE INSERT ON tank.ledger
+            FOR EACH ROW EXECUTE FUNCTION public.opli_test_price_not_set()""")
+
+
+def assert_not_free(bracket, status):
+    assert bracket["cost_usd"] is None, bracket
+    assert bracket["cost_status"] == status, bracket
+    assert bracket["unpriced_calls"] >= 1, bracket
+    assert bracket["would_have_cost_usd"] is None, bracket
+    assert bracket["would_have_cost_status"] == status, bracket
+
+
+@pytest.mark.asyncio
+async def test_unpriced_run_is_unknown_not_free(opli):
+    await unpriced_ledger(opli)
+    thread = await opli.thread()
+    first = await opli.turn(thread)
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert [row["cost_usd"] for row in body["receipt"]["rows"]] == [None]
+    assert body["receipt"]["totals"]["cost_usd"] is None
+    bracket = body["memory_bracket"]
+    assert_not_free(bracket, "unknown")
+    assert bracket["known_cost_usd"] is None
+    assert (bracket["paid_calls"], bracket["tokens_in"], bracket["tokens_out"]) == (1, 80, 80)
+    row = next(r for r in await owned_rows(opli) if r["kind"] == "opli.receipt")
+    assert "cost=unknown;cost_status=unknown" in row["claim"] and "receipt=cost=0" not in row["claim"]
+    assert row["meta"]["would_have_cost_usd"] is None
+    assert row["meta"]["would_have_cost_status"] == "unknown"
+    viewed = await control(opli, "view", row["id"])
+    assert viewed.status_code == 200, viewed.text
+    assert "receipt=cost=0" not in viewed.text and "receipt=cost=unknown" in viewed.text
+    # The exact repeat is answered from memory; its saving stays unknown, not $0.
+    repeat = await opli.turn(thread)
+    assert repeat.status_code == 200, repeat.text
+    assert len(opli.gateway.calls) == 1
+    saved = repeat.json()["memory_bracket"]
+    assert saved["answered_from_memory"] is True and saved["paid_calls"] == 0
+    assert saved["would_have_cost_usd"] is None
+    assert saved["would_have_cost_status"] == "unknown"
+    assert saved["would_have_known_cost_usd"] is None
+
+
+@pytest.mark.asyncio
+async def test_priced_run_reports_complete_total(opli):
+    thread = await opli.thread()
+    first = await opli.turn(thread)
+    assert first.status_code == 200, first.text
+    bracket = first.json()["memory_bracket"]
+    assert (bracket["cost_usd"], bracket["cost_status"], bracket["known_cost_usd"], bracket["unpriced_calls"]) == (
+        .0024, "recorded", .0024, 0)
+    assert (bracket["would_have_cost_usd"], bracket["would_have_cost_status"]) == (.0024, "recorded")
+    row = next(r for r in await owned_rows(opli) if r["kind"] == "opli.receipt")
+    assert "cost=0.0024;tokens_in=80" in row["claim"] and "unknown" not in row["claim"]
+    repeat = (await opli.turn(thread)).json()["memory_bracket"]
+    assert (repeat["would_have_cost_usd"], repeat["would_have_cost_status"], repeat["would_have_known_cost_usd"]) == (
+        .0024, "recorded", .0024)
+
+
+@pytest.mark.asyncio
+async def test_mixed_priced_and_unpriced_rows_never_look_complete(opli):
+    """One Tank turn books one ledger row, so a mixed receipt cannot come from the
+    HTTP corridor today. Drive the shipped product path, gates memory and Hermes
+    with Tank's own receipt_row/totals for one priced and one unpriced call."""
+    import command
+    from command_tools._opli import product_path
+    priced = command.receipt_row({"id": uuid.uuid4(), "model": "llama-small", "tokens_in": 40, "tokens_out": 30,
+                                  "cost_usd": .0024, "cost_status": "set", "baseline_cost_usd": None,
+                                  "baseline_model": None}, "step-1")
+    unpriced = command.receipt_row({"id": uuid.uuid4(), "model": "llama-small", "tokens_in": 15, "tokens_out": 5,
+                                    "cost_usd": 0, "cost_status": "not_set", "baseline_cost_usd": None,
+                                    "baseline_model": None}, "step-1")
+    assert unpriced["cost_usd"] is None
+    rows = [priced, unpriced]
+    calls = []
+
+    class Turn:
+        async def code_turn(self, thread_id, body, actor, **kwargs):
+            calls.append(kwargs)
+            return {"answer": "placeholder mixed answer", "requests": [],
+                    "receipt": {"rows": rows, "totals": command.totals(rows)},
+                    "turn": {"model": "Auto", "cost_usd": command.totals(rows)["cost_usd"]}}
+
+    memory = opli.stack.client(OWNER)
+    run = dict(tenant_id=opli.stack.tenant, user_id=OWNER, thread_id=uuid.uuid4(),
+               body={"text": "Summarise placeholder mixed repository"}, actor=None, repo="placeholder/repository")
+    first = await product_path.run_opli_code_turn_with_memory(memory, Turn(), **run)
+    bracket = first["memory_bracket"]
+    assert_not_free(bracket, "partial")
+    assert (bracket["known_cost_usd"], bracket["unpriced_calls"], bracket["paid_calls"]) == (.0024, 1, 2)
+    assert (bracket["tokens_in"], bracket["tokens_out"]) == (55, 35)
+    assert bracket["would_have_known_cost_usd"] == .0024
+    row = next(r for r in await owned_rows(opli) if r["kind"] == "opli.receipt")
+    assert "cost=unknown;cost_status=partial;known_cost=0.0024;unpriced_calls=1" in row["claim"]
+    assert "receipt=cost=0.0024" not in row["claim"] and "cost=0.0024;tokens_in" not in row["claim"]
+    repeat = (await product_path.run_opli_code_turn_with_memory(memory, Turn(), **run))["memory_bracket"]
+    assert repeat["answered_from_memory"] is True
+    assert (repeat["would_have_cost_usd"], repeat["would_have_cost_status"], repeat["would_have_known_cost_usd"]) == (
+        None, "partial", .0024)
+    assert calls == [{}, {"_memory_answer": "placeholder mixed answer"}]
+
+
+@pytest.mark.asyncio
+async def test_memory_off_unpriced_run_unchanged(opli, monkeypatch):
+    monkeypatch.delenv("OPLI_MEMORY_ENABLED")
+    await unpriced_ledger(opli)
+    response = await opli.turn()
+    assert response.status_code == 200, response.text
+    assert "memory_bracket" not in response.json()
+    assert [row["cost_usd"] for row in response.json()["receipt"]["rows"]] == [None]
+    assert all(r.url.path.startswith("/engine/") for r in opli.requests)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("miss", ["text", "user", "tenant", "tool-request"])
 async def test_misses(opli, miss):
