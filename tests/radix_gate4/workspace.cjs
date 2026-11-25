@@ -48,7 +48,9 @@ for (const section of ['Overview','Findings','Reports']) {
   assert.match(svg, />0<\/text>/);
   assert(html.includes(FIRST_SCAN));
   assert.doesNotMatch(html, /example|made-up|1 240|248/i);
-  if (section !== 'Overview') assert(html.includes('No '+section.toLowerCase()+' yet'));
+  // Findings and Reports replaced the counts-only Chats card (Figma 752:45 / 752:147).
+  if (section !== 'Overview') assert(html.includes('<a href="/radix/reports" class="rx-text-button">Findings and Reports</a>') && !html.includes('href="/chats"'));
+  else assert(!html.includes('/radix/reports'));
 }
 for (const malformed of [null, {}, {...data,product:'tiger'}, {...data,figures:[]}]) {
   const html = render(malformed);

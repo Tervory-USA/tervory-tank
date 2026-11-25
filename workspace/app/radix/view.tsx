@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode, type KeyboardEvent } from 
 import { Plugins } from "./plugins";
 import { checks } from "./content";
 import { RadixSummary } from "./summary";
+import { RECORDS_PAGE } from "./records-model";
 import { SquadLinks } from "../squad-links";
 import { RadixDesk } from "./conversation";
 
@@ -55,6 +56,11 @@ export function RadixPage({ accountName, settings }: { accountName: string; sett
 
   function navigate(next: Section) {
     menu.current?.close();
+    if (next !== "Overview") {
+      // Findings and reports are the approved list of the client's own completed records.
+      window.location.assign(RECORDS_PAGE);
+      return;
+    }
     setSection(next);
     body.current?.scrollTo({ top: 0 });
     requestAnimationFrame(() => heading.current?.focus());

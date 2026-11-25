@@ -179,7 +179,7 @@ def alone_for(index: int, count: int) -> list[str]:
 def collected_files(ignores: list[str], env: dict[str, str]) -> dict[str, int]:
     """Exactly the files the unsharded main run would collect, with their test counts."""
     out = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", *ignores],
-                         cwd=ROOT, env=env, capture_output=True, text=True, timeout=600)
+                         cwd=ROOT, env=env, capture_output=True, text=True, timeout=600, check=False)
     if out.returncode != 0:
         print(out.stdout[-4000:] + out.stderr[-4000:], flush=True)
         raise SystemExit("collection failed; see output above")
@@ -234,12 +234,15 @@ def main(extra: list[str]) -> int:
     runs = [("main", main_args)] if main_args else []
     runs += [(p, [p]) for p in alone_for(index, count)]
     started = time.monotonic()
+    junit_dir = os.environ.get("SUITE_JUNIT_DIR")
+    if junit_dir:
+        env["PYTHONPATH"] = os.pathsep.join((str(ROOT / ".github/scripts"), env["PYTHONPATH"]))
     for name, args in runs:
         print(f"\n===== offline suite: {name} =====", flush=True)
         t0 = time.monotonic()
         junit = []
-        if os.environ.get("SUITE_JUNIT_DIR"):
-            junit = [f"--junitxml={os.environ['SUITE_JUNIT_DIR']}/{name.replace('/', '_')}.xml"]
+        if junit_dir:
+            junit = ["-p", "nightly_pytest", f"--junitxml={junit_dir}/{name.replace('/', '_')}.xml"]
         code = run([*common, *junit, *extra, *args], BUDGETS[name] * scale, name, cwd=ROOT, env=env)
         print(f"===== {name}: exit {code} in {time.monotonic() - t0:.0f}s =====", flush=True)
         if code != 0:

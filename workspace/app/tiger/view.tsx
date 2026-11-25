@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { addProduct, removeProduct } from "./actions";
 import { EVERY_OPTIONS, FOOT, LEDE } from "./copy";
-import { SECTIONS, searchTiger, type AlertRow, type ProductRow, type ReadRow, type Section, type TigerData } from "./model";
+import { ALERT_HISTORY, SECTIONS, searchTiger, type ProductRow, type ReadRow, type Section, type TigerData } from "./model";
 import { SquadLinks } from "../squad-links";
 import { AttemptTime, PageLink, Pill, SimpleTable, useDialogFocus } from "./parts";
 import { PositionViews } from "./position-views";
@@ -67,6 +67,10 @@ export function TigerApp({
   const headerRed = !addOpen;
 
   function show(next: Section) {
+    if (next === "alerts") {
+      window.location.assign(ALERT_HISTORY);
+      return;
+    }
     setMenuOpen(false);
     setAddOpen(false);
     setQuery("");
@@ -138,7 +142,6 @@ export function TigerApp({
 
         {hit && !comparing ? <Results hit={hit} /> : null}
         {!hit && section === "overview" ? <Overview data={visible} onWatch={() => show("watch")} onAlerts={() => show("alerts")} /> : null}
-        {!hit && section === "alerts" ? <Alerts rows={data.alerts} example={data.example} /> : null}
         {section === "watch" && comparison ? <PositionViews data={comparison} initialView={initialView} query={query} plugins={comparison.plugins ?? null} /> : null}
         {!hit && section === "watch" && !comparison ? (
           <Watch rows={products} note={data.listNote} onHide={(id) => setHidden((current) => [...current, id])} />
@@ -252,50 +255,6 @@ function Overview({ data, onWatch, onAlerts }: { data: TigerData; onWatch: () =>
         )}
       </section>
     </>
-  );
-}
-
-function Alerts({ rows, example }: { rows: AlertRow[]; example: boolean }) {
-  const [kind, setKind] = useState<"All" | "Price" | "Stock">("All");
-  const listed = rows.filter((row) => kind === "All" || row.kind === kind);
-  return (
-    <section className="block">
-      <div className="title-row">
-        <h2>Alerts</h2>
-      </div>
-      <p className="intro">Confirmed changes from completed product checks.</p>
-      {rows.length === 0 ? <div><p className="empty">No alerts yet.</p><p className="fine">Add a product</p></div> : null}
-      <div className="filters">
-        {(["All", "Price", "Stock"] as const).map((item) => (
-          <button key={item} type="button" className={kind === item ? "chip on" : "chip"} onClick={() => setKind(item)}>{item}</button>
-        ))}
-      </div>
-      <div className="table-wrap">
-        <table>
-          <thead><tr><th>When</th><th>Product</th><th>Store</th><th>Change</th><th>Before</th><th>Now</th></tr></thead>
-          <tbody>
-            {listed.map((row) => (
-              <tr key={row.id}>
-                <td className="muted">{row.when}</td>
-                <td className="name"><ProductIdentifier name={row.product} url={row.url} /></td>
-                <td className="muted">{row.store}</td>
-                <td>{row.reason ? <p className="check-status">Not checked — {row.reason}</p> : <Pill status={row.kind} />}</td>
-                <td>{row.before}</td>
-                <td>{row.now}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="table-foot">
-        <span>{listed.length} {listed.length === 1 ? "alert" : "alerts"}</span>
-      </div>
-      <article className="note-card">
-        <h3>How alerts work</h3>
-        <p>Price alerts report a confirmed change in the product price.</p>
-        <p>Stock alerts report a confirmed change in availability.</p>
-      </article>
-    </section>
   );
 }
 

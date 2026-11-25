@@ -106,6 +106,7 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | --- | --- | --- |
 | `AGENT_DB_PASSWORD_TISAN` | Yes | The role provisioner cannot provision this room’s database password. |
 | `TANK_KEY_TISAN` | Yes | Configure for this product when launched. Tank cannot authenticate the room with this key. |
+| `TISAN_ENQUIRY_DIR` | No | Generated sites refuse contact-form enquiries until it names a private, persistent folder outside the site. |
 
 ### Trigger
 
@@ -703,8 +704,10 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `GITHUB_REPOSITORY` | No | The workflow supplies this input for its job. |
 | `GITHUB_RUN_ID` | No | The workflow supplies this input for its job. |
 | `GITHUB_SERVER_URL` | No | The workflow supplies this input for its job. |
+| `GITHUB_SHA` | No | The workflow supplies this input for its job. |
 | `GITHUB_STEP_SUMMARY` | No | The workflow supplies this input for its job. |
 | `GITHUB_TOKEN` | Yes | The workflow supplies this input for its job. |
+| `LAST_GREEN` | No | The workflow supplies this input for its job. |
 | `LIMIT` | No | The workflow supplies this input for its job. |
 | `MAIN_HEAD` | No | The workflow supplies this input for its job. |
 | `MAX_HOLD_S` | No | The workflow supplies this input for its job. |
@@ -721,6 +724,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `SUITE_BUDGET_SCALE` | No | The workflow supplies this input for its job. |
 | `SUITE_JUNIT_DIR` | No | The workflow supplies this input for its job. |
 | `SUITE_MAX_WORKER_RESTART` | No | The workflow supplies this input for its job. |
+| `SUITE_RESULT` | No | The workflow supplies this input for its job. |
 | `SUITE_SHARD` | No | The workflow supplies this input for its job. |
 | `SUITE_SHARDS` | No | The workflow supplies this input for its job. |
 | `SUITE_TEST_TIMEOUT` | No | The workflow supplies this input for its job. |
@@ -1033,6 +1037,8 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `RADIX_OSV_REAL` | No | The test harness must supply this before the affected check can run. |
 | `RADIX_PASSIVE_TEST_DATABASE_URL` | Yes | The test harness must supply this before the affected check can run. |
 | `READ1_CHROMIUM_EXECUTABLE` | No | The check uses its built-in test configuration. |
+| `RECORD_PAGES_DATA` | No | The test harness must supply this before the affected check can run. |
+| `RECORD_PAGES_VIEW` | No | The test harness must supply this before the affected check can run. |
 | `RESTORE_DRILL_E2E` | No | The test runner receives no override for this check. |
 | `RESTORE_DRILL_PG` | No | The check uses its built-in test configuration. |
 | `RIG2_CONTAINER_IMAGES` | No | The test runner receives no override for this check. |
@@ -1153,6 +1159,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `TISAN_CHECK_ORIGIN` | No | Uses the consumer’s built-in fallback. |
 | `TISAN_CHECK_PAGES` | No | The Node consumer receives no override. |
 | `TISAN_CHECK_PROXY` | No | The Node consumer receives no override. |
+| `TISAN_CONTACT_TRUST_PROXY` | No | Contact-form rate limits treat every visitor as one source. Set to 1 only behind an ingress that overwrites X-Real-IP. |
 | `TISAN_FIGMA` | No | Uses the consumer’s built-in fallback. |
 | `TISAN_FIGMA_FIXTURE` | No | Uses the consumer’s built-in fallback. |
 | `TISAN_NPM_CACHE` | No | Uses the consumer’s built-in fallback. |

@@ -9,7 +9,7 @@ import pytest
 from test_alerts import A, B, NOW, URL, PEER, watched, checked, context, listing
 from test_tiger_alert_email import catcher  # noqa: F401 — existing loopback SMTP
 from tiger_works.fixture import extract, no_paid_call
-from alert_email import deliver_pending
+from alert_email import deliver_pending, letter_for
 from watch import DomainLimiter, run_check
 
 
@@ -108,7 +108,8 @@ async def test_watch_url_change_starts_new_baseline_and_peer_reading(store):
         assert not any(a["kind"] == "market_gap" for a in result["alerts"])
 
 
-def test_workspace_omits_g5_rows_until_figma_and_keeps_existing_alerts():
+def test_workspace_shows_g5_rows_from_figma_and_keeps_existing_alerts():
+    # Figma "16 · Proposed states 2" (751:9 / 751:45) approved all five kinds on 24 Nov.
     cases = []
     for kind, before, after in (("new_product", None, "Controlled saw"), ("below_cost", "15", "10"),
                                ("market_gap", "InStock", "OutOfStock"), ("price", "15", "10"),
@@ -122,6 +123,11 @@ def test_workspace_omits_g5_rows_until_figma_and_keeps_existing_alerts():
                             cwd=Path(__file__).resolve().parents[2], input=json.dumps(cases),
                             text=True, capture_output=True, check=True)
     rows = json.loads(result.stdout)
-    assert rows[:3] == [None, None, None]
-    assert [r["id"] for r in rows[3:]] == ["price", "stock"]
-    assert all(r["reason"] is None for r in rows[3:])
+    assert [r["id"] for r in rows] == ["new_product", "below_cost", "market_gap", "price", "stock"]
+    assert all(r["reason"] is None for r in rows)
+    assert [r["label"] for r in rows] == ["New product", "Below cost", "Market gap", "Price change", "Stock change"]
+    # Each row's message is the subject Tiger's alert email sends for the same alert.
+    for case, row in zip(cases, rows):
+        name = case["alert"]["after"] if case["alert"]["kind"] == "new_product" else "Controlled item"
+        letter = letter_for({**case["alert"], "product_name": name, "currency": "USD"})
+        assert row["change"] == letter["subject"] and row["product"] == name

@@ -1,0 +1,103 @@
+/* Approved light record pages: Tiger alert history and Radix findings/reports
+   (Figma "16 · Proposed states 2", 751:9, 751:45, 752:45, 752:147, 752:76, 752:179, 752:121, 752:224). */
+.rp {
+  --rp-canvas: #f4f6fa; --rp-surface: #ffffff; --rp-border: #b8bfd0; --rp-text: #001840; --rp-muted: #3d4a66;
+  min-height: 100vh; background: var(--rp-canvas); color: var(--rp-text);
+  font-family: var(--font-inter), Inter, sans-serif; font-weight: 400; line-height: normal;
+}
+main:has(.rp) { max-width: none; width: 100%; margin: 0; padding: 0; }
+.rp * { box-sizing: border-box; }
+:where(.rp) :is(p, h1, h2) { margin: 0; }
+:where(.rp) a { color: inherit; text-decoration: none; }
+.rp-header { height: 68px; background: var(--rp-surface); border-bottom: 1px solid var(--rp-border); padding: 21px 40px 0; }
+.rp-header a { display: inline-block; width: 144px; height: 26.4px; }
+.rp-header img { display: block; width: 144px; height: 26.4px; object-fit: contain; }
+.rp-main { max-width: 1160px; margin: 0 auto; padding: 42px 20px 48px; }
+.rp-product { font-size: 14px; font-weight: 500; line-height: 17px; color: var(--rp-muted); }
+.rp-title { margin-top: 12px; font-size: 36px; font-weight: 600; line-height: 44px; color: var(--rp-text); overflow-wrap: anywhere; }
+.rp-icon { display: block; flex: none; width: 24px; height: 24px; }
+.rp-icon-box { position: absolute; width: 44px; height: 44px; padding: 10px; border-radius: 8px; background: var(--rp-canvas); }
+.rp-label { font-size: 13px; font-weight: 500; line-height: 16px; color: var(--rp-muted); }
+.rp-value { margin-top: 6px; min-height: 20px; font-size: 14px; line-height: 20px; color: var(--rp-text); overflow-wrap: anywhere; }
+.rp-button { display: flex; align-items: center; justify-content: center; height: 44px; padding: 8px; border-radius: 8px;
+  background: var(--rp-text); color: #ffffff; font-size: 14px; font-weight: 500; line-height: 1.4; text-align: center; }
+.rp a.rp-button { color: #ffffff; }
+
+/* Tiger · Alert history */
+.rp-alerts { list-style: none; margin: 31px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.rp-alert { position: relative; display: block; min-height: 110px; padding: 17px 23px 15px 87px; background: var(--rp-surface);
+  border: 1px solid var(--rp-border); border-radius: 8px; }
+.rp-alert .rp-icon-box { left: 23px; top: 21px; }
+.rp-alert-kind { font-size: 18px; font-weight: 600; line-height: 25px; color: var(--rp-text); }
+.rp-alert-item { margin-top: 5px; font-size: 14px; line-height: 20px; color: var(--rp-muted); overflow-wrap: anywhere; }
+.rp-alert-message { margin-top: 6px; min-height: 20px; font-size: 14px; line-height: 20px; color: var(--rp-text); overflow-wrap: anywhere; }
+
+/* Radix · Findings and Reports */
+.rp-records { margin-top: 35px; background: var(--rp-surface); border: 1px solid var(--rp-border); border-radius: 12px; overflow: hidden; }
+.rp-records-head { display: grid; grid-template-columns: 360px 262px 1fr; height: 43px; padding: 12px 23px 0; background: var(--rp-canvas);
+  font-size: 14px; font-weight: 500; line-height: 17px; color: var(--rp-text); }
+.rp-record { position: relative; display: grid; grid-template-columns: 300px 262px 1fr; align-items: start; min-height: 131px;
+  padding: 0 23px 0 83px; background: var(--rp-surface); }
+.rp-record + .rp-record::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--rp-border); }
+.rp-record .rp-icon-box { left: 23px; top: 32px; }
+.rp-record-name { padding-top: 36px; }
+.rp-record-type { font-size: 20px; font-weight: 600; line-height: 24px; color: var(--rp-text); overflow-wrap: anywhere; }
+.rp-record-status { margin-top: 8px; font-size: 14px; line-height: 17px; color: var(--rp-muted); }
+.rp-record-field { padding-top: 50px; min-width: 0; }
+.rp-record-field .rp-label { display: none; }
+.rp-record-field .rp-value { margin-top: 0; }
+.rp-record-target { width: 220px; }
+.rp-record-done { width: 184px; }
+.rp-record-open { position: absolute; top: 44px; right: 23px; display: flex; align-items: flex-start; gap: 24px; }
+.rp-record-open .rp-icon { margin-top: 11px; }
+.rp-record-open .rp-button { width: 128px; }
+
+/* Radix · Private report */
+.rp-main.rp-report { padding-top: 32px; }
+.rp-back { width: 216px; }
+.rp-report .rp-title { margin-top: 26px; }
+.rp-private { display: flex; align-items: center; gap: 12px; margin-top: 20px; font-size: 15px; font-weight: 500; line-height: 18px; color: var(--rp-muted); }
+.rp-sheet { margin-top: 34px; background: var(--rp-surface); border: 1px solid var(--rp-border); border-radius: 12px; }
+.rp-sheet-facts { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; row-gap: 30px; padding: 23px 23px 35px; }
+.rp-sheet-facts .rp-wide { grid-column: 1 / -1; }
+.rp-sheet-findings { border-top: 1px solid var(--rp-border); padding: 22px 23px 21px; }
+.rp-sheet-findings h2 { font-size: 20px; font-weight: 600; line-height: 24px; color: var(--rp-text); }
+.rp-finding { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; margin-top: 22px; }
+.rp-finding .rp-wide { grid-column: 1 / -1; }
+.rp-finding .rp-explanation { margin-top: 25px; }
+.rp-finding .rp-remediation { margin-top: 17px; }
+
+@media (max-width: 800px) {
+  .rp-header { padding: 21px 16px 0; }
+  .rp-main { padding: 26px 20px 40px; }
+  .rp-title { margin-top: 10px; font-size: 28px; line-height: 34px; }
+  .rp-alerts { margin-top: 24px; }
+  .rp-alert { min-height: 109px; padding: 14px 15px 18px 71px; }
+  .rp-alert .rp-icon-box { left: 15px; top: 17px; }
+  .rp-alert-message { margin-top: 5px; }
+  .rp-records { margin-top: 27px; }
+  .rp-records-head { display: none; }
+  .rp-record:first-of-type { margin-top: -1px; }
+  .rp-record { display: block; min-height: 191px; padding: 19px 15px 14px 71px; }
+  .rp-record .rp-icon-box { left: 15px; top: 16px; }
+  .rp-record-name { padding-top: 0; }
+  .rp-record-type { font-size: 17px; line-height: 21px; }
+  .rp-record-status { margin-top: 6px; }
+  .rp-record-field { position: absolute; top: 85px; padding-top: 0; }
+  .rp-record-field .rp-label { display: block; }
+  .rp-record-field .rp-value { margin-top: 6px; }
+  .rp-record-target { left: 15px; width: 140px; }
+  .rp-record-done { left: 165px; width: 153px; }
+  .rp-record-open { position: static; margin: 69px 0 0 -56px; justify-content: space-between; gap: 0; }
+  .rp-record-open .rp-button { width: 108px; }
+  .rp-main.rp-report { padding-top: 20px; }
+  .rp-back { width: 205px; }
+  .rp-report .rp-title { margin-top: 24px; }
+  .rp-private { margin-top: 14px; }
+  .rp-private span { padding-top: 3px; }
+  .rp-sheet { margin-top: 24px; }
+  .rp-sheet-facts { grid-template-columns: 143.5px; row-gap: 22px; padding: 15px 15px 31px; }
+  .rp-sheet-facts .rp-wide { grid-column: auto; width: 303px; max-width: 100%; }
+  .rp-sheet-findings { padding: 23px 15px 21px; }
+  .rp-finding { column-gap: 16px; }
+}

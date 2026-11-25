@@ -94,7 +94,7 @@ const OWN_SHELL = [
 ] as const;
 
 /** Auth + Autumbra owner pages keep nested screens under the own-shell root (no workspace menu). */
-const OWN_SHELL_NESTED = new Set<string>(["/trigger", "/sign-in", "/sign-up", "/autumbra"]);
+const OWN_SHELL_NESTED = new Set<string>(["/trigger", "/sign-in", "/sign-up", "/autumbra", "/tiger", "/radix"]);
 
 export function cleanPath(pathname: string): string {
   if (!pathname) return "/";
