@@ -136,3 +136,17 @@ def _part(value: str) -> str:
     if not isinstance(value, str) or _PART.fullmatch(value) is None:
         raise SessionKeyError("bad session key")
     return os.path.basename(value)
+
+
+def launch_proxy(environ=None) -> dict:
+    """Browser launch options for the egress proxy.
+
+    On the new servers Tiger's network has no route out: pages load through the crawler egress
+    proxy (TIGER_EGRESS_PROXY, rate limited per site). Unset (Boston): direct, as before.
+    """
+    server = (os.environ if environ is None else environ).get("TIGER_EGRESS_PROXY", "").strip()
+    if not server:
+        return {}
+    if not re.fullmatch(r"http://[a-z0-9.-]+:[0-9]{2,5}", server):
+        raise ValueError("TIGER_EGRESS_PROXY must be http://host:port")
+    return {"proxy": {"server": server, "bypass": "localhost,127.0.0.1"}}

@@ -1,0 +1,344 @@
+#!/usr/bin/env bash
+# Tervory server bootstrap (founder, 25 Nov 2026). One file, two uses:
+#   - cloud-init user-data (a shell script is valid user-data), pasted when ordering the server;
+#   - or by hand on a fresh Ubuntu 24.04 box: sudo bash user-data.sh
+# Safe to run again at any time: every step checks before it changes anything.
+#
+# It sets up: security updates applied automatically, SSH by key only (no password, no root
+# login), a firewall that lets in nothing but SSH from the founder's addresses, Docker Engine and
+# the Compose plugin from Docker's repository at pinned versions, log size limits for journald
+# and Docker, swap, time sync, and the pull-based updater that applies signed releases.
+# No application port is ever opened: the Cloudflare Tunnel (cloudflared, started by the first
+# release) dials out to Cloudflare, so the firewall stays closed.
+#
+# Settings, by name. Fill them below or pass them in the environment. None of these is a secret.
+#   SERVER_ROLE                   a or b
+#   ADMIN_SSH_KEYS                public keys allowed to log in as "tervory", separated by ";"
+#   ADMIN_IPS                     the founder's addresses or ranges for SSH, separated by spaces
+#   RELEASE_SIGNING_PUBLIC_KEY    the public half of the release key (ssh-ed25519 ...)
+#   GHCR_PULL_USER                the GitHub user that owns the GHCR read token
+#   SWAP_GB                       swap size (default 8)
+# The two secrets this server holds are added after the run, never in user-data:
+#   sudo tervory-settings ghcr     paste GHCR_PULL_TOKEN (read:packages); it is never echoed
+#   the age key                   made here, on the server; only its public half is printed
+set -euo pipefail
+
+# ----------------------------------------------------------------- fill in (or set in the environment)
+SERVER_ROLE="${SERVER_ROLE:-}"
+ADMIN_SSH_KEYS="${ADMIN_SSH_KEYS:-}"
+ADMIN_IPS="${ADMIN_IPS:-}"
+RELEASE_SIGNING_PUBLIC_KEY="${RELEASE_SIGNING_PUBLIC_KEY:-}"
+GHCR_PULL_USER="${GHCR_PULL_USER:-}"
+SWAP_GB="${SWAP_GB:-8}"
+# ----------------------------------------------------------------- pinned versions
+DOCKER_VERSION="5:29.9.3-1~ubuntu.24.04~noble"
+COMPOSE_VERSION="5.7.1-1~ubuntu.24.04~noble"
+AGE_VERSION="1.1.1-1ubuntu0.24.04.3"
+# Docker's release signing key (docs.docker.com/engine/install/ubuntu).
+DOCKER_KEY_FINGERPRINT="9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
+RELEASE_REPO="ghcr.io/tervory-ai/tervory-tank/servers-release"
+# The updater, embedded by render_user_data.py (base64 of ops/servers/updater.py).
+TERVORY_UPDATER_B64="${TERVORY_UPDATER_B64:-__UPDATER_PY_BASE64__}"
+
+ETC=/etc/tervory
+export DEBIAN_FRONTEND=noninteractive
+
+say() { printf '[tervory-bootstrap] %s\n' "$*"; }
+die() { printf '[tervory-bootstrap] ERROR: %s\n' "$*" >&2; exit 1; }
+
+# write_if_changed PATH MODE: stdin becomes PATH when it differs; returns 0 when it changed.
+write_if_changed() {
+  local path="$1" mode="$2" tmp
+  tmp="$(mktemp)"
+  cat > "$tmp"
+  if [ -f "$path" ] && cmp -s "$tmp" "$path"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  install -D -m "$mode" "$tmp" "$path"
+  rm -f "$tmp"
+  return 0
+}
+
+check_settings() {
+  [ "$(id -u)" -eq 0 ] || die "run as root (sudo bash $0)"
+  local os_id os_version
+  os_id="$(sed -n 's/^ID=//p' /etc/os-release | tr -d '"')"
+  os_version="$(sed -n 's/^VERSION_ID=//p' /etc/os-release | tr -d '"')"
+  if [ "$os_id" != ubuntu ] || [ "$os_version" != "24.04" ]; then die "this is for Ubuntu 24.04 only"; fi
+  case "$SERVER_ROLE" in a|b) ;; *) die "SERVER_ROLE must be a or b" ;; esac
+  [ -n "$ADMIN_SSH_KEYS" ] || die "ADMIN_SSH_KEYS is empty: without a key nobody could log in"
+  [ -n "$ADMIN_IPS" ] || die "ADMIN_IPS is empty: SSH would be closed to everyone"
+  case "$RELEASE_SIGNING_PUBLIC_KEY" in ssh-ed25519\ *) ;; *) die "RELEASE_SIGNING_PUBLIC_KEY must be an ssh-ed25519 public key" ;; esac
+  [ -n "$GHCR_PULL_USER" ] || die "GHCR_PULL_USER is empty"
+  case "$SWAP_GB" in ''|*[!0-9]*) die "SWAP_GB must be a whole number" ;; esac
+  case "$TERVORY_UPDATER_B64" in __*) die "use the rendered user-data (render_user_data.py), which embeds the updater" ;; esac
+  local ip ips
+  read -r -a ips <<< "$ADMIN_IPS"
+  for ip in "${ips[@]}"; do
+    [[ "$ip" =~ ^[0-9a-fA-F:.]+(/[0-9]{1,3})?$ ]] || die "ADMIN_IPS has something that is not an address: $ip"
+  done
+}
+
+install_packages() {
+  say "packages"
+  apt-get update -q
+  apt-get install -y -q --no-install-recommends ca-certificates curl gnupg unattended-upgrades ufw chrony \
+    openssh-server python3 sudo "age=${AGE_VERSION}"
+  apt-mark hold age >/dev/null
+}
+
+security_updates() {
+  say "automatic security updates"
+  write_if_changed "/etc/apt/apt.conf.d/20auto-upgrades" 0644 <<'EOF' || true
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::AutocleanInterval "7";
+EOF
+  # Reboots when an update needs one, at different hours on the two servers, so one always serves.
+  local hour="03:30"
+  [ "$SERVER_ROLE" = b ] && hour="05:30"
+  write_if_changed "/etc/apt/apt.conf.d/52tervory-unattended" 0644 <<EOF || true
+Unattended-Upgrade::Allowed-Origins {
+        "\${distro_id}:\${distro_codename}-security";
+        "\${distro_id}ESMApps:\${distro_codename}-apps-security";
+        "\${distro_id}ESM:\${distro_codename}-infra-security";
+};
+// Docker is pinned and held; it moves only when this file's pinned versions change.
+Unattended-Upgrade::Package-Blacklist { "docker-ce"; "docker-ce-cli"; "docker-compose-plugin"; "containerd.io"; };
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "${hour}";
+EOF
+  systemctl enable --now unattended-upgrades >/dev/null
+}
+
+admin_user() {
+  say "admin user and SSH keys"
+  id tervory >/dev/null 2>&1 || useradd --create-home --shell /bin/bash tervory
+  # No password exists ("*"), so sudo cannot ask for one; SSH keys are the only way in.
+  usermod --password '*' tervory
+  write_if_changed "/etc/sudoers.d/90-tervory" 0440 <<'EOF' || true
+tervory ALL=(ALL) NOPASSWD:ALL
+EOF
+  visudo -cf "/etc/sudoers.d/90-tervory" >/dev/null
+  install -d -m 0700 -o tervory -g tervory /home/tervory/.ssh
+  local keys key key_list
+  keys=""
+  IFS=';' read -r -a key_list <<< "$ADMIN_SSH_KEYS"
+  for key in "${key_list[@]}"; do
+    key="$(printf '%s' "$key" | sed 's/^ *//; s/ *$//')"
+    [ -z "$key" ] && continue
+    case "$key" in ssh-ed25519\ *|ssh-rsa\ *|ecdsa-sha2-*|sk-ssh-ed25519@openssh.com\ *) ;; *) die "ADMIN_SSH_KEYS has an entry that is not a public key" ;; esac
+    keys="${keys}${key}"$'\n'
+  done
+  [ -n "$keys" ] || die "ADMIN_SSH_KEYS has no usable key"
+  printf '%s' "$keys" | write_if_changed /home/tervory/.ssh/authorized_keys 0600 || true
+  chown tervory:tervory /home/tervory/.ssh/authorized_keys
+}
+
+ssh_keys_only() {
+  say "SSH: keys only, no root login"
+  if write_if_changed "/etc/ssh/sshd_config.d/00-tervory.conf" 0644 <<'EOF'
+# Tervory: keys only, no root, one login.
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+PermitEmptyPasswords no
+X11Forwarding no
+AllowUsers tervory
+EOF
+  then
+    sshd -t
+    # Ubuntu 24.04 starts sshd from ssh.socket; a running sshd is reloaded, a new one reads this file.
+    systemctl try-reload-or-restart ssh.service
+  fi
+}
+
+firewall() {
+  say "firewall: nothing in but SSH from ADMIN_IPS"
+  local want stamp="$ETC/ufw.applied" ip ips
+  read -r -a ips <<< "$ADMIN_IPS"
+  want="$(printf '%s\n' "${ips[@]}" | sort -u)"
+  if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ] && ufw status | grep -q '^Status: active'; then
+    return 0
+  fi
+  ufw --force reset >/dev/null
+  ufw default deny incoming >/dev/null
+  ufw default allow outgoing >/dev/null
+  ufw default deny routed >/dev/null
+  while read -r ip; do
+    ufw allow proto tcp from "$ip" to any port 22 comment 'tervory admin ssh' >/dev/null
+  done <<< "$want"
+  ufw --force enable >/dev/null
+  printf '%s\n' "$want" | write_if_changed "$stamp" 0644 || true
+}
+
+docker_engine() {
+  say "Docker Engine ${DOCKER_VERSION} and Compose ${COMPOSE_VERSION}"
+  install -d -m 0755 "/etc/apt/keyrings"
+  local key="/etc/apt/keyrings/docker.asc" tmp found
+  if [ ! -s "$key" ]; then
+    tmp="$(mktemp)"
+    curl -fsSL --proto '=https' --tlsv1.2 https://download.docker.com/linux/ubuntu/gpg -o "$tmp"
+    found="$(gpg --batch --show-keys --with-colons "$tmp" | awk -F: '$1 == "fpr" {print $10; exit}')"
+    [ "$found" = "$DOCKER_KEY_FINGERPRINT" ] || { rm -f "$tmp"; die "Docker's signing key has an unexpected fingerprint"; }
+    install -m 0644 "$tmp" "$key"
+    rm -f "$tmp"
+  fi
+  if write_if_changed "/etc/apt/sources.list.d/docker.list" 0644 <<EOF
+deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable
+EOF
+  then
+    apt-get update -q
+  fi
+  apt-mark unhold docker-ce docker-ce-cli docker-compose-plugin >/dev/null 2>&1 || true
+  apt-get install -y -q --no-install-recommends --allow-downgrades \
+    "docker-ce=${DOCKER_VERSION}" "docker-ce-cli=${DOCKER_VERSION}" containerd.io \
+    "docker-compose-plugin=${COMPOSE_VERSION}"
+  apt-mark hold docker-ce docker-ce-cli docker-compose-plugin >/dev/null
+  if write_if_changed "/etc/docker/daemon.json" 0644 <<'EOF'
+{
+  "log-driver": "json-file",
+  "log-opts": {"max-size": "20m", "max-file": "5"},
+  "live-restore": true,
+  "userland-proxy": false
+}
+EOF
+  then
+    systemctl restart docker
+  fi
+  systemctl enable --now docker >/dev/null
+}
+
+journald_limits() {
+  say "journald size limits"
+  if write_if_changed "/etc/systemd/journald.conf.d/90-tervory.conf" 0644 <<'EOF'
+[Journal]
+SystemMaxUse=2G
+SystemKeepFree=10G
+MaxRetentionSec=1month
+EOF
+  then
+    systemctl restart systemd-journald
+  fi
+}
+
+swap() {
+  say "swap ${SWAP_GB}G"
+  local file="/swapfile"
+  if [ "$SWAP_GB" -gt 0 ] && [ ! -f "$file" ]; then
+    fallocate -l "${SWAP_GB}G" "$file"
+    chmod 0600 "$file"
+    mkswap "$file" >/dev/null
+  fi
+  if [ "$SWAP_GB" -gt 0 ]; then
+    grep -q '^/swapfile ' "/etc/fstab" 2>/dev/null || echo '/swapfile none swap sw 0 0' >> "/etc/fstab"
+    swapon --show=NAME --noheadings | grep -qx /swapfile || swapon /swapfile
+  fi
+  if write_if_changed "/etc/sysctl.d/90-tervory.conf" 0644 <<'EOF'
+vm.swappiness = 10
+EOF
+  then
+    sysctl --system >/dev/null
+  fi
+}
+
+time_sync() {
+  say "time sync (chrony, UTC)"
+  timedatectl set-timezone UTC
+  systemctl enable --now chrony >/dev/null
+}
+
+tervory_files() {
+  say "release key, server identity, updater"
+  install -d -m 0755 "$ETC"
+  install -d -m 0700 "/var/lib/tervory"
+  printf 'tervory-release namespaces="tervory-release" %s\n' "$RELEASE_SIGNING_PUBLIC_KEY" \
+    | write_if_changed "$ETC/release-signers" 0644 || true
+  printf 'SERVER_ROLE=%s\nRELEASE_REPO=%s\nGHCR_PULL_USER=%s\n' "$SERVER_ROLE" "$RELEASE_REPO" "$GHCR_PULL_USER" \
+    | write_if_changed "$ETC/server.env" 0644 || true
+  if [ ! -s "$ETC/age.key" ]; then
+    (umask 077 && age-keygen -o "$ETC/age.key" 2>/dev/null)
+  fi
+  chmod 0600 "$ETC/age.key"
+  printf '%s' "$TERVORY_UPDATER_B64" | base64 -d | write_if_changed "/usr/local/lib/tervory/updater.py" 0755 || true
+  write_if_changed "/usr/local/bin/tervory-updater" 0755 <<'EOF' || true
+#!/bin/sh
+exec /usr/bin/python3 -I /usr/local/lib/tervory/updater.py "$@"
+EOF
+  write_if_changed "/usr/local/bin/tervory-settings" 0755 <<'EOF' || true
+#!/bin/bash
+# tervory-settings ghcr: store the GHCR read token (asked for, never echoed) as a Docker login.
+set -euo pipefail
+[ "$(id -u)" -eq 0 ] || { echo "run with sudo" >&2; exit 1; }
+case "${1:-}" in
+  ghcr)
+    . /etc/tervory/server.env
+    read -r -s -p "GHCR_PULL_TOKEN (read:packages): " token; echo
+    [ -n "$token" ] || { echo "empty token" >&2; exit 1; }
+    printf '%s' "$token" | docker login ghcr.io -u "$GHCR_PULL_USER" --password-stdin
+    unset token ;;
+  *) echo "usage: tervory-settings ghcr" >&2; exit 2 ;;
+esac
+EOF
+  local changed=0
+  write_if_changed "/etc/systemd/system/tervory-updater.service" 0644 <<'EOF' && changed=1
+[Unit]
+Description=Tervory updater: apply the signed release for this server
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/tervory-updater check
+TimeoutStartSec=3600
+Nice=5
+EOF
+  write_if_changed "/etc/systemd/system/tervory-updater.timer" 0644 <<'EOF' && changed=1
+[Unit]
+Description=Check for a new Tervory release every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+RandomizedDelaySec=10s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+  [ "$changed" -eq 1 ] && systemctl daemon-reload
+  systemctl enable --now tervory-updater.timer >/dev/null
+}
+
+summary() {
+  local recipient
+  recipient="$(grep -o 'age1[0-9a-z]*' "$ETC/age.key" | head -n1)"
+  say "done. Server ${SERVER_ROLE} is ready for its first release."
+  say "Add this as the GitHub variable SERVER_${SERVER_ROLE^^}_AGE_RECIPIENT (a public key):"
+  printf '%s\n' "$recipient"
+  if [ ! -s /root/.docker/config.json ] || ! grep -q ghcr.io /root/.docker/config.json; then
+    say "Then run: sudo tervory-settings ghcr   (paste the GHCR read token when asked)"
+  fi
+}
+
+main() {
+  check_settings
+  install_packages
+  security_updates
+  admin_user
+  ssh_keys_only
+  firewall
+  docker_engine
+  journald_limits
+  swap
+  time_sync
+  tervory_files
+  summary
+}
+
+main "$@"

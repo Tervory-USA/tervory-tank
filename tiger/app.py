@@ -33,7 +33,7 @@ from playwright.async_api import Browser, async_playwright
 from pydantic import BaseModel, Field
 
 from ocr import ocr_png
-from pool import SessionKeyError, idle_expired, render_block, route_continues, session_file
+from pool import SessionKeyError, idle_expired, launch_proxy, render_block, route_continues, session_file
 
 MAX_PAGES = int(os.environ.get("TIGER_MAX_PAGES") or "4")
 DATA_DIR = os.environ.get("DATA_DIR") or "/data"
@@ -89,7 +89,7 @@ class OcrReq(BaseModel):
 async def _start() -> None:
     global _pw, _browser, _ua, _sweeper
     _pw = await async_playwright().start()
-    _browser = await _pw.chromium.launch(args=["--disable-dev-shm-usage", "--no-sandbox"])
+    _browser = await _pw.chromium.launch(args=["--disable-dev-shm-usage", "--no-sandbox"], **launch_proxy())
     ctx = await _browser.new_context()
     page = await ctx.new_page()
     _ua = (await page.evaluate("navigator.userAgent")).replace("HeadlessChrome", "Chrome") + UA_SUFFIX

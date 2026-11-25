@@ -1,0 +1,468 @@
+# Production stack for the two dedicated servers (founder, 25 Nov 2026: "the server move is a
+# move and done"). Both servers run this same file; SERVER_ROLE (a or b) only picks the tunnel
+# and the rollout order. No Coolify, no Traefik, no published port: the Cloudflare Tunnel
+# (cloudflared, below) is the only way in, and it dials out.
+#
+# Rules this file keeps (tests/test_servers_compose.py checks the rendered file):
+#   - every image comes from the signed release (IMAGE_* settings, exact commit tag plus
+#     digest); no service has a build: section, nothing is ever built on a server;
+#   - every long-running service has a CPU and a memory cap, a restart policy and a health check;
+#   - no host paths; named volumes hold caches, plus the room files listed under
+#     x-tervory-volumes, which are still per server (see the pull request);
+#   - Postgres is managed (Neon) and reached through the relay named postgres; Redis and
+#     Qdrant are the settings REDIS_URL and QDRANT_URL (managed, or the paired server);
+#   - Tiger's browser and the market researcher sit on the internal crawl network and leave
+#     only through crawler-egress (rate limits per destination host).
+#
+# Services keep the definitions in the Coolify-era files (extends), so health checks, limits
+# and environments stay in one place; this file only replaces what differs on the servers.
+name: tervory
+
+x-tervory-volumes:
+  # cache: losing it loses nothing a user saved. room-local: tenant files a room keeps on
+  # this server until the chassis FileStore moves to R2 (the load balancer sends all traffic
+  # to server a while b is healthy-standby, so these stay on one server in normal running).
+  cache: [tank_trace_outbox, litellm_trace_outbox, tiger_sessions, base_browser_data, ghost_browser_data,
+          rig_browser_data, tiger_browser_data, rig_forge_data]
+  room-local: [agent_base_data, base_brain_data, agent_ghost_data, threat_queues, agent_market_lab_data,
+               agent_radix_data, agent_rig_data, agent_tiger_data, agent_tisan_data, agent_zenas_data]
+
+x-crawler-proxy: &crawler-proxy
+  HTTP_PROXY: http://crawler-egress:3128
+  HTTPS_PROXY: http://crawler-egress:3128
+  http_proxy: http://crawler-egress:3128
+  https_proxy: http://crawler-egress:3128
+  NO_PROXY: localhost,127.0.0.1,tank,hermes,searxng,postgres
+  no_proxy: localhost,127.0.0.1,tank,hermes,searxng,postgres
+
+
+services:
+  # ------------------------------------------------------------------ edge (new on the servers)
+  cloudflared:
+    # Third-party image, pinned by digest in the signed release (CLOUDFLARED_VERSION variable).
+    image: ${IMAGE_CLOUDFLARED:?release sets the image}
+    command: [tunnel, --no-autoupdate, --metrics, "0.0.0.0:2000", run]
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 1
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?the release sets this server's tunnel token}
+    healthcheck:
+      test: [CMD, cloudflared, tunnel, --metrics, "127.0.0.1:2000", ready]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks: [default, edge]
+
+  crawler-egress:
+    image: ${IMAGE_SERVERS_EDGE:?release sets the image}
+    command: [python, egress_proxy.py]
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 1
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      EGRESS_RATE_PER_MIN: ${EGRESS_RATE_PER_MIN:-60}
+      EGRESS_BURST: ${EGRESS_BURST:-10}
+      EGRESS_MAX_TUNNELS: ${EGRESS_MAX_TUNNELS:-64}
+      EGRESS_MAX_PER_HOST: ${EGRESS_MAX_PER_HOST:-6}
+    healthcheck:
+      test: [CMD, python, -c, "import socket; s=socket.create_connection(('127.0.0.1',3128),3); s.sendall(b'GET /health HTTP/1.1\\r\\nHost: x\\r\\n\\r\\n'); d=s.recv(64); raise SystemExit(0 if b' 200 ' in d else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks: [default, crawl]
+
+  # Named postgres so every service and room keeps its postgres:5432 address.
+  postgres:
+    image: ${IMAGE_SERVERS_EDGE:?release sets the image}
+    command: [python, pg_relay.py]
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 1
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      PG_RELAY_TARGET: ${MANAGED_POSTGRES_HOSTPORT:?host:port of the managed Postgres}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks: [default, tervory-gw-template, tervory-gw-tiger, tervory-gw-trigger, tervory-gw-market_lab,
+               tervory-gw-radix, tervory-gw-tisan, tervory-gw-zenas, tervory-gw-base, tervory-gw-rig,
+               tervory-gw-ghost]
+
+  # ------------------------------------------------------------------ main stack (docker-compose.yml)
+  # One shot: creates the agent_<name> roles in the managed database, then exits 0. Written out
+  # here (not extended): its Coolify definition carries a Coolify-only key Compose rejects.
+  agent-roles:
+    # The image deploy-on-merge builds for this service there (release.py reads this).
+    x-image-from: {file: ../../docker-compose.yml, service: agent-roles}
+    image: ${IMAGE_MAIN_AGENT_ROLES:?release sets the image}
+    restart: "no"
+    mem_limit: 256m
+    cpus: 0.5
+    labels:
+      tervory.oneshot: "true"
+    environment:
+      TRIGGER_SIGNIN_SETUP_TOKEN: "disabled"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-tervory}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      AGENT_DB_PASSWORD_TEMPLATE: ${AGENT_DB_PASSWORD_TEMPLATE:-}
+      AGENT_DB_PASSWORD_TIGER: ${AGENT_DB_PASSWORD_TIGER:-}
+      AGENT_DB_PASSWORD_TRIGGER: ${AGENT_DB_PASSWORD_TRIGGER:-}
+      AGENT_DB_PASSWORD_MARKET_LAB: ${AGENT_DB_PASSWORD_MARKET_LAB:-}
+      AGENT_DB_PASSWORD_RADIX: ${AGENT_DB_PASSWORD_RADIX:-}
+      AGENT_DB_PASSWORD_TISAN: ${AGENT_DB_PASSWORD_TISAN:-}
+      AGENT_DB_PASSWORD_ZENAS: ${AGENT_DB_PASSWORD_ZENAS:-}
+      AGENT_DB_PASSWORD_BASE: ${AGENT_DB_PASSWORD_BASE:-}
+      AGENT_DB_PASSWORD_RIG: ${AGENT_DB_PASSWORD_RIG:-}
+      AGENT_DB_PASSWORD_GHOST: ${AGENT_DB_PASSWORD_GHOST:-}
+    depends_on:
+      postgres: {condition: service_healthy}
+    networks: [default]
+
+  hermes:
+    extends: {file: ../../docker-compose.yml, service: hermes}
+    build: !reset null
+    image: ${IMAGE_MAIN_HERMES:?release sets the image}
+    mem_limit: 4g
+    cpus: 2
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-tervory}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      QDRANT_URL: ${QDRANT_URL:?managed or paired-server Qdrant}
+      TANK_REGION: ${TANK_REGION:-us-east}
+    depends_on: !override
+      postgres: {condition: service_healthy}
+
+  litellm:
+    extends: {file: ../../docker-compose.yml, service: litellm}
+    build: !reset null
+    image: ${IMAGE_MAIN_LITELLM:?release sets the image}
+    mem_limit: 2g
+    cpus: 2
+    environment:
+      LANGFUSE_ENABLED: ${LANGFUSE_ENABLED:-false}
+      # The build-only ChatGPT sign-in refreshes a single-use token; two servers cannot share
+      # it, so it stays off here (CHATGPT_TOKEN_DIR points at a throwaway tmpfs).
+      CHATGPT_TOKEN_DIR: /tmp/litellm-chatgpt
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    volumes: !override [litellm_trace_outbox:/var/lib/litellm-traces]
+    networks: !override [default]
+
+  tank:
+    extends: {file: ../../docker-compose.yml, service: tank}
+    build: !reset null
+    image: ${IMAGE_MAIN_TANK:?release sets the image}
+    mem_limit: 8g
+    cpus: 4
+    ports: !reset []
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-tervory}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      REDIS_URL: ${REDIS_URL:?managed or paired-server Redis}
+      QDRANT_URL: ${QDRANT_URL:?managed or paired-server Qdrant}
+      LANGFUSE_ENABLED: ${LANGFUSE_ENABLED:-false}
+      # /health reports the release this server runs; the deploy waits for it per server.
+      SOURCE_COMMIT: ${RELEASE_SHA:?release sets the commit}
+    depends_on: !override
+      postgres: {condition: service_healthy}
+      litellm: {condition: service_started}
+    networks: !override [default, edge, research-internal, tiger-control, tervory-gw-template, tervory-gw-tiger, tervory-gw-trigger,
+                         tervory-gw-market_lab, tervory-gw-radix, tervory-gw-tisan, tervory-gw-zenas,
+                         tervory-gw-base, tervory-gw-rig, tervory-gw-ghost]
+
+  workspace:
+    extends: {file: ../../docker-compose.yml, service: workspace}
+    build: !reset null
+    image: ${IMAGE_MAIN_WORKSPACE:?release sets the image}
+    mem_limit: 2g
+    cpus: 2
+    labels: !reset {}
+    networks: !override [default, edge]
+
+  mcp:
+    extends: {file: ../../docker-compose.yml, service: mcp}
+    build: !reset null
+    image: ${IMAGE_MAIN_MCP:?release sets the image}
+    mem_limit: 512m
+    cpus: 1
+    labels: !reset {}
+    depends_on: !override [tank]
+    networks: !override [default, edge]
+
+  tiger:
+    extends: {file: ../../docker-compose.yml, service: tiger}
+    build: !reset null
+    image: ${IMAGE_MAIN_TIGER:?release sets the image}
+    mem_limit: 4g
+    cpus: 2
+    environment:
+      TIGER_EGRESS_PROXY: http://crawler-egress:3128
+    volumes: !override [tiger_sessions:/data]
+    # tiger-control: Tank and the Tiger room reach it there; crawl: its only way out.
+    networks: !override [tiger-control, crawl]
+
+  market-research:
+    extends: {file: ../../docker-compose.yml, service: market-research}
+    build: !reset null
+    image: ${IMAGE_MAIN_MARKET_RESEARCH:?release sets the image}
+    mem_limit: 1g
+    cpus: 1
+    environment: *crawler-proxy
+    networks: !override [research-internal, crawl]
+
+  # Search engines are reached through Ferry (Tor), search's own egress, as on Boston.
+  Ferry:
+    extends: {file: ../../docker-compose.yml, service: Ferry}
+    build: !reset null
+    image: ${IMAGE_MAIN_FERRY:?release sets the image}
+    mem_limit: 256m
+    cpus: 0.5
+
+  searxng:
+    extends: {file: ../../docker-compose.yml, service: searxng}
+    build: !reset null
+    image: ${IMAGE_MAIN_SEARXNG:?release sets the image}
+    mem_limit: 512m
+    cpus: 1
+    networks: !override [default, research-internal, tervory-gw-base]
+
+  # ------------------------------------------------------------------ rooms (agents/*/docker-compose.yml)
+  agent-base:
+    extends: {file: ../../agents/base/docker-compose.yml, service: agent-base}
+    build: !reset null
+    image: ${IMAGE_BASE_AGENT_BASE:?release sets the image}
+    environment:
+      DATABASE_URL: postgresql://agent_base:${AGENT_DB_PASSWORD_BASE}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+    networks: !override [tervory-gw-base]
+  base-brain:
+    extends: {file: ../../agents/base/docker-compose.yml, service: base-brain}
+    build: !reset null
+    image: ${IMAGE_BASE_BASE_BRAIN:?release sets the image}
+    networks: !override [tervory-gw-base, base-sandbox]
+  base-sandbox:
+    extends: {file: ../../agents/base/docker-compose.yml, service: base-sandbox}
+    build: !reset null
+    image: ${IMAGE_BASE_BASE_SANDBOX:?release sets the image}
+    networks: !override [base-sandbox]
+  base-browser:
+    extends: {file: ../../agents/base/docker-compose.yml, service: base-browser}
+    build: !reset null
+    image: ${IMAGE_BASE_BASE_BROWSER:?release sets the image}
+    networks: !override [base-browser]
+  base-browser-gateway:
+    extends: {file: ../../agents/base/docker-compose.yml, service: base-browser-gateway}
+    build: !reset null
+    image: ${IMAGE_BASE_BASE_BROWSER_GATEWAY:?release sets the image}
+    environment: *crawler-proxy
+    networks: !override [tervory-gw-base, base-browser, crawl]
+
+  agent-ghost:
+    extends: {file: ../../agents/ghost/docker-compose.yml, service: agent-ghost}
+    build: !reset null
+    image: ${IMAGE_GHOST_AGENT_GHOST:?release sets the image}
+    networks: !override [tervory-gw-ghost]
+  ghost-browser:
+    extends: {file: ../../agents/ghost/docker-compose.yml, service: ghost-browser}
+    build: !reset null
+    image: ${IMAGE_GHOST_GHOST_BROWSER:?release sets the image}
+    environment: *crawler-proxy
+    networks: !override [tervory-gw-ghost, crawl]
+
+  agent-market-lab:
+    extends: {file: ../../agents/market_lab/docker-compose.yml, service: agent-market-lab}
+    build: !reset null
+    image: ${IMAGE_MARKET_LAB_AGENT_MARKET_LAB:?release sets the image}
+    environment:
+      DATABASE_URL: postgresql://agent_market_lab:${AGENT_DB_PASSWORD_MARKET_LAB}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+    networks: !override [tervory-gw-market_lab]
+
+  agent-radix:
+    extends: {file: ../../agents/radix/docker-compose.yml, service: agent-radix}
+    build: !reset null
+    image: ${IMAGE_RADIX_AGENT_RADIX:?release sets the image}
+    environment:
+      DATABASE_URL: postgresql://agent_radix:${AGENT_DB_PASSWORD_RADIX}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+    networks: !override [tervory-gw-radix, radix-proxy-link]
+  # The room dials http://egress-proxy:8080 (baked into the chassis): the alias keeps that name.
+  radix-egress-proxy:
+    extends: {file: ../../agents/radix/docker-compose.yml, service: egress-proxy}
+    build: !reset null
+    image: ${IMAGE_RADIX_EGRESS_PROXY:?release sets the image}
+    networks: !override
+      radix-proxy-link:
+        interface_name: radix-link
+        aliases: [egress-proxy]
+      radix-egress: {}
+  passive-egress:
+    extends: {file: ../../agents/radix/docker-compose.yml, service: passive-egress}
+    build: !reset null
+    image: ${IMAGE_RADIX_PASSIVE_EGRESS:?release sets the image}
+    environment:
+      DATABASE_URL: postgresql://agent_radix:${AGENT_DB_PASSWORD_RADIX}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+    networks: !override [tervory-gw-radix, radix-proxy-link, radix-egress]
+
+  agent-rig:
+    extends: {file: ../../agents/rig/docker-compose.yml, service: agent-rig}
+    build: !reset null
+    image: ${IMAGE_RIG_AGENT_RIG:?release sets the image}
+    labels: !reset []
+    environment:
+      DATABASE_URL: postgresql://agent_rig:${AGENT_DB_PASSWORD_RIG}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+    networks: !override [tervory-gw-rig, edge]
+  rig-browser:
+    extends: {file: ../../agents/rig/docker-compose.yml, service: rig-browser}
+    build: !reset null
+    image: ${IMAGE_RIG_RIG_BROWSER:?release sets the image}
+    networks: !override [rig-browser]
+  rig-browser-gateway:
+    extends: {file: ../../agents/rig/docker-compose.yml, service: rig-browser-gateway}
+    build: !reset null
+    image: ${IMAGE_RIG_RIG_BROWSER_GATEWAY:?release sets the image}
+    environment: *crawler-proxy
+    networks: !override [tervory-gw-rig, rig-browser, crawl]
+  rig-forge:
+    extends: {file: ../../agents/rig/docker-compose.yml, service: rig-forge}
+    build: !reset null
+    image: ${IMAGE_RIG_RIG_FORGE:?release sets the image}
+    networks: !override [rig-forge-control, rig-forge-egress]
+  rig-forge-egress:
+    extends: {file: ../../agents/rig/docker-compose.yml, service: rig-forge-egress}
+    build: !reset null
+    image: ${IMAGE_RIG_RIG_FORGE_EGRESS:?release sets the image}
+    networks: !override [rig-forge-egress, rig-forge-outbound]
+
+  agent-tiger:
+    extends: {file: ../../agents/tiger/docker-compose.yml, service: agent-tiger}
+    build: !reset null
+    image: ${IMAGE_TIGER_AGENT_TIGER:?release sets the image}
+    environment:
+      DATABASE_URL: postgresql://agent_tiger:${AGENT_DB_PASSWORD_TIGER}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+    networks: !override [tervory-gw-tiger, tiger-control]
+  tiger-browser:
+    extends: {file: ../../agents/tiger/docker-compose.yml, service: tiger-browser}
+    build: !reset null
+    image: ${IMAGE_TIGER_TIGER_BROWSER:?release sets the image}
+    networks: !override [tiger-browser]
+  tiger-browser-gateway:
+    extends: {file: ../../agents/tiger/docker-compose.yml, service: tiger-browser-gateway}
+    build: !reset null
+    image: ${IMAGE_TIGER_TIGER_BROWSER_GATEWAY:?release sets the image}
+    environment: *crawler-proxy
+    networks: !override [tervory-gw-tiger, tiger-browser, crawl]
+
+  agent-tisan:
+    extends: {file: ../../agents/tisan/docker-compose.yml, service: agent-tisan}
+    build: !reset null
+    image: ${IMAGE_TISAN_AGENT_TISAN:?release sets the image}
+    environment:
+      DATABASE_URL: postgresql://agent_tisan:${AGENT_DB_PASSWORD_TISAN}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+    networks: !override [tervory-gw-tisan, tisan-figma-internal]
+  figma-egress-proxy:
+    extends: {file: ../../agents/tisan/docker-compose.yml, service: figma-egress-proxy}
+    build: !reset null
+    image: ${IMAGE_TISAN_FIGMA_EGRESS_PROXY:?release sets the image}
+    networks: !override [tisan-figma-internal, tisan-egress]
+
+  agent-trigger:
+    extends: {file: ../../agents/trigger/docker-compose.yml, service: agent-trigger}
+    build: !reset null
+    image: ${IMAGE_TRIGGER_AGENT_TRIGGER:?release sets the image}
+    environment:
+      DATABASE_URL: postgresql://agent_trigger:${AGENT_DB_PASSWORD_TRIGGER}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+    networks: !override [tervory-gw-trigger, trigger-checkers]
+  trigger-languagetool:
+    extends: {file: ../../agents/trigger/docker-compose.yml, service: trigger-languagetool}
+    networks: !override [trigger-checkers]
+
+  agent-zenas:
+    extends: {file: ../../agents/zenas/docker-compose.yml, service: agent-zenas}
+    build: !reset null
+    image: ${IMAGE_ZENAS_AGENT_ZENAS:?release sets the image}
+    environment:
+      DATABASE_URL: postgresql://agent_zenas:${AGENT_DB_PASSWORD_ZENAS}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+    networks: !override [tervory-gw-zenas]
+
+volumes:
+  tank_trace_outbox:
+  litellm_trace_outbox:
+  tiger_sessions:
+  agent_base_data:
+  base_brain_data:
+  base_browser_data:
+  agent_ghost_data:
+  threat_queues:
+  ghost_browser_data:
+  agent_market_lab_data:
+  agent_radix_data:
+  agent_rig_data:
+  rig_browser_data:
+  rig_forge_data:
+  agent_tiger_data:
+  tiger_browser_data:
+  agent_tisan_data:
+  agent_zenas_data:
+
+networks:
+  # The only networks with a route out: the tunnel, the egress and relay helpers, and the
+  # services that call provider APIs (Tank, LiteLLM, Hermes, the Workspace, MCP, Ferry).
+  default:
+    name: tervory-default
+  edge:
+    internal: true
+  crawl:
+    internal: true
+  tiger-control:
+    internal: true
+  research-internal:
+    internal: true
+  # Room corridors keep today's reach (Radix has none: its egress is its own proxies).
+  tervory-gw-template:
+    name: tervory-gw-template
+  tervory-gw-tiger:
+    name: tervory-gw-tiger
+  tervory-gw-trigger:
+    name: tervory-gw-trigger
+  tervory-gw-market_lab:
+    name: tervory-gw-market_lab
+  tervory-gw-radix:
+    name: tervory-gw-radix
+    internal: true
+  tervory-gw-tisan:
+    name: tervory-gw-tisan
+  tervory-gw-zenas:
+    name: tervory-gw-zenas
+  tervory-gw-base:
+    name: tervory-gw-base
+  tervory-gw-rig:
+    name: tervory-gw-rig
+  tervory-gw-ghost:
+    name: tervory-gw-ghost
+  base-sandbox:
+    internal: true
+  base-browser:
+    internal: true
+  radix-proxy-link:
+    internal: true
+  radix-egress: {}
+  rig-browser:
+    internal: true
+  rig-forge-control:
+    internal: true
+  rig-forge-egress:
+    internal: true
+  rig-forge-outbound: {}
+  tiger-browser:
+    internal: true
+  tisan-figma-internal:
+    internal: true
+  tisan-egress: {}
+  trigger-checkers:
+    internal: true

@@ -1,0 +1,83 @@
+# Proofs for the new servers (founder, 25 Nov 2026): the bootstrap, the production compose, the
+# updater, the release logic, the Cloudflare plan and the edge helpers. Nothing here touches a
+# server, Cloudflare or GHCR: every external system is a fake, and the bootstrap runs in a
+# throwaway Ubuntu 24.04 container with the commands that need a network or a booted system
+# replaced by recorders (tests/servers/bootstrap_check.sh).
+name: servers
+
+on:
+  pull_request:
+    paths:
+      - ops/servers/**
+      - tests/servers/**
+      - tests/test_servers_*.py
+      - tiger/pool.py
+      - docker-compose.yml
+      - agents/*/docker-compose*.yml
+      - .github/scripts/deploy_images.py
+      - .github/workflows/servers.yml
+      - .github/workflows/server-release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: servers-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12.14"
+      - name: Install the pinned test tools
+        run: python -m pip install --disable-pip-version-check --require-hashes -r .github/requirements-servers.lock
+      - name: Render the user-data for both servers (settings left empty)
+        run: |
+          mkdir -p "$RUNNER_TEMP/user-data"
+          python3 ops/servers/render_user_data.py --role a --out "$RUNNER_TEMP/user-data/user-data-a.sh"
+          python3 ops/servers/render_user_data.py --role b --out "$RUNNER_TEMP/user-data/user-data-b.sh"
+      - name: shellcheck
+        run: shellcheck -S style ops/servers/bootstrap.sh tests/servers/bootstrap_check.sh "$RUNNER_TEMP"/user-data/*.sh
+      - name: actionlint
+        run: actionlint .github/workflows/servers.yml .github/workflows/server-release.yml
+      - name: Production compose validates
+        run: |
+          python3 - "$RUNNER_TEMP/names.env" <<'EOF'
+          import importlib.util, sys
+          spec = importlib.util.spec_from_file_location("release", "ops/servers/release.py")
+          release = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(release)
+          names, _, _ = release.setting_names()
+          open(sys.argv[1], "w").write("".join(f"{n}=placeholder\n" for n in sorted(names)))
+          EOF
+          docker compose --env-file "$RUNNER_TEMP/names.env" --file ops/servers/docker-compose.production.yml config --quiet
+      - name: Tests (compose rules, updater and release dry runs, Cloudflare plan, edge helpers)
+        run: python -m pytest -q -p no:cacheprovider tests/test_servers_compose.py tests/test_servers_updater.py tests/test_servers_release.py tests/test_servers_cloudflare.py tests/test_servers_edge.py
+      - name: Keep the user-data (founder pastes it when ordering each server)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: server-user-data
+          path: ${{ runner.temp }}/user-data/*.sh
+          retention-days: 30
+
+  bootstrap-ubuntu-2404:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Render the user-data
+        run: python3 ops/servers/render_user_data.py --out "$RUNNER_TEMP/user-data.sh"
+      - name: Run it twice in a fresh Ubuntu 24.04 container and check the result
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/user-data.sh:/user-data.sh:ro" -w /repo \
+            ubuntu:24.04 bash tests/servers/bootstrap_check.sh /user-data.sh

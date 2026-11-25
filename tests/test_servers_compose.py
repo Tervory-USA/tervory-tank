@@ -1,0 +1,190 @@
+"""The production compose for the new servers (ops/servers/docker-compose.production.yml).
+
+Renders the file with `docker compose config` (every setting name given a placeholder value,
+the way a server renders it with real values) and checks the rules the founder set on 25 Nov:
+no build on a server, every service capped, health-checked and restarted, no published port,
+no host path but the read-only config files of the release, Postgres through the relay, and the
+crawlers on a network whose only way out is the egress proxy.
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+PRODUCTION = ROOT / "ops/servers/docker-compose.production.yml"
+
+
+def _load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+release = _load("servers_release", ROOT / "ops/servers/release.py")
+
+# Services that may sit on a network with a route out of the server.
+ROUTE_OUT = {"cloudflared", "crawler-egress", "postgres", "tank", "litellm", "hermes", "workspace", "mcp",
+             "Ferry", "searxng", "agent-roles", "radix-egress-proxy", "passive-egress", "figma-egress-proxy",
+             "rig-forge-egress",
+             # Room corridors keep today's reach (pull request: room crawlers get the proxy settings).
+             "agent-base", "base-brain", "base-browser-gateway", "agent-ghost", "ghost-browser",
+             "agent-market-lab", "agent-rig", "rig-browser-gateway", "agent-tiger", "tiger-browser-gateway",
+             "agent-tisan", "agent-trigger", "agent-zenas"}
+CRAWLERS_SEALED = {"tiger", "market-research"}
+CRAWLERS_WITH_PROXY = {"tiger", "market-research", "base-browser-gateway", "ghost-browser",
+                       "rig-browser-gateway", "tiger-browser-gateway"}
+
+
+@pytest.fixture(scope="module")
+def rendered(tmp_path_factory) -> dict:
+    names, _, _ = release.setting_names()
+    env = tmp_path_factory.mktemp("settings") / "names.env"
+    env.write_text("".join(f"{name}=placeholder-{name.lower()}\n" for name in sorted(names)))
+    result = subprocess.run(["docker", "compose", "--env-file", str(env), "--file", str(PRODUCTION),
+                             "config", "--format", "json"], capture_output=True, text=True, cwd=PRODUCTION.parent)
+    assert result.returncode == 0, result.stderr[-2000:]
+    return json.loads(result.stdout)
+
+
+@pytest.fixture(scope="module")
+def raw() -> dict:
+    return release.load_yaml(PRODUCTION.read_text())
+
+
+def test_compose_config_validates(rendered):
+    assert rendered["name"] == "tervory"
+    assert len(rendered["services"]) >= 30
+
+
+def test_no_service_builds_and_every_image_comes_from_the_release(rendered, raw):
+    for name, service in rendered["services"].items():
+        assert "build" not in service, f"{name} would build on the server"
+    for name, service in raw["services"].items():
+        image = str(service.get("image", ""))
+        if image:
+            assert image.startswith("${IMAGE_") and ":?" in image, f"{name}: image must come from the release"
+        else:
+            # Only a third-party image pinned by digest in its own file may be inherited.
+            assert "@sha256:" in rendered["services"][name]["image"], f"{name}: inherited image is not digest-pinned"
+
+
+def test_every_service_has_a_cpu_and_memory_cap(rendered):
+    for name, service in rendered["services"].items():
+        memory = int(service.get("mem_limit") or 0)
+        cpus = float(service.get("cpus") or 0)
+        assert 0 < memory <= 16 * 1024 ** 3, f"{name}: memory cap {memory}"
+        assert 0 < cpus <= 8, f"{name}: CPU cap {cpus}"
+
+
+def test_restart_policy_and_health_check(rendered):
+    for name, service in rendered["services"].items():
+        if (service.get("labels") or {}).get("tervory.oneshot") == "true":
+            assert service.get("restart") == "no", f"{name}: a one-shot job must not restart"
+            continue
+        assert service.get("restart") in {"unless-stopped", "always"}, f"{name}: restart {service.get('restart')}"
+        check = service.get("healthcheck") or {}
+        assert check.get("test") and not check.get("disable"), f"{name}: no health check"
+
+
+def test_nothing_is_published_or_privileged(rendered):
+    for name, service in rendered["services"].items():
+        assert not service.get("ports"), f"{name} publishes a port"
+        assert not service.get("privileged"), name
+        assert service.get("network_mode") in (None, ""), f"{name} uses network_mode"
+        assert not service.get("cap_add"), f"{name} adds capabilities"
+        for volume in service.get("volumes") or []:
+            assert "docker.sock" not in str(volume.get("source")), name
+
+
+def test_volumes_are_caches_or_listed_room_files(rendered, raw):
+    categories = raw["x-tervory-volumes"]
+    listed = set(categories["cache"]) | set(categories["room-local"])
+    assert not set(categories["cache"]) & set(categories["room-local"])
+    assert listed == set(rendered.get("volumes") or {}), "every volume is listed once, and only those"
+    bundle = {str(ROOT / rel) for rel in release.bundle_files()}
+    for name, service in rendered["services"].items():
+        for volume in service.get("volumes") or []:
+            if volume["type"] == "volume":
+                assert volume["source"] in listed, f"{name}: unlisted volume {volume['source']}"
+            elif volume["type"] == "bind":
+                # Only a config file shipped in the signed release, read-only.
+                assert volume["source"] in bundle and volume.get("read_only"), f"{name}: host path {volume['source']}"
+            else:
+                assert volume["type"] == "tmpfs", f"{name}: {volume['type']}"
+
+
+def test_only_listed_services_have_a_route_out(rendered):
+    networks = rendered["networks"]
+    for name, service in rendered["services"].items():
+        open_nets = [n for n in (service.get("networks") or {}) if not networks[n].get("internal")]
+        if open_nets:
+            assert name in ROUTE_OUT, f"{name} can reach the internet through {open_nets}"
+
+
+def test_crawlers_leave_only_through_the_egress_proxy(rendered):
+    networks, services = rendered["networks"], rendered["services"]
+    assert networks["crawl"].get("internal") is True
+    assert set(services["crawler-egress"]["networks"]) == {"crawl", "default"}
+    for name in CRAWLERS_SEALED:
+        assert all(networks[n].get("internal") for n in services[name]["networks"]), f"{name} has a route out"
+        assert "crawl" in services[name]["networks"]
+    for name in CRAWLERS_WITH_PROXY:
+        env = services[name].get("environment") or {}
+        proxy = env.get("TIGER_EGRESS_PROXY") or env.get("HTTPS_PROXY")
+        assert proxy == "http://crawler-egress:3128", f"{name}: no egress proxy"
+        assert "crawl" in services[name]["networks"], name
+
+
+def test_stores_are_managed_or_paired_by_setting(rendered):
+    services = rendered["services"]
+    assert {"redis", "qdrant"}.isdisjoint(services), "no store runs on the servers"
+    assert services["postgres"]["command"] == ["python", "pg_relay.py"]
+    assert services["postgres"]["environment"]["PG_RELAY_TARGET"] == "placeholder-managed_postgres_hostport"
+    tank = services["tank"]["environment"]
+    assert tank["REDIS_URL"] == "placeholder-redis_url"
+    assert tank["QDRANT_URL"] == "placeholder-qdrant_url"
+    assert services["hermes"]["environment"]["QDRANT_URL"] == "placeholder-qdrant_url"
+    for name, service in services.items():
+        url = (service.get("environment") or {}).get("DATABASE_URL")
+        if url:
+            assert "@postgres:5432/" in url and url.endswith("?placeholder-pg_url_options"), f"{name}: {url}"
+
+
+def test_tank_health_reports_the_release_and_only_the_tunnel_reaches_in(rendered):
+    services = rendered["services"]
+    assert services["tank"]["environment"]["SOURCE_COMMIT"] == "placeholder-release_sha"
+    assert services["cloudflared"]["environment"]["TUNNEL_TOKEN"] == "placeholder-cloudflare_tunnel_token"
+    edge = {name for name, s in services.items() if "edge" in (s.get("networks") or {})}
+    assert edge == {"cloudflared", "workspace", "mcp", "tank", "agent-rig"}
+
+
+def test_room_names_the_rooms_dial_still_resolve(rendered):
+    radix_proxy = rendered["services"]["radix-egress-proxy"]["networks"]["radix-proxy-link"]
+    assert "egress-proxy" in radix_proxy["aliases"]
+    assert radix_proxy["interface_name"] == "radix-link"
+
+
+def test_release_image_settings_match_the_registry_names():
+    wanted = release.needs()
+    assert {n.var for n in wanted} >= {"IMAGE_MAIN_TANK", "IMAGE_MAIN_LITELLM", "IMAGE_MAIN_HERMES",
+                                       "IMAGE_BASE_BASE_BROWSER", "IMAGE_CLOUDFLARED", "IMAGE_SERVERS_EDGE"}
+    for need in wanted:
+        if need.kind == "app":
+            assert need.repo.startswith("ghcr.io/tervory-ai/tervory-tank/")
+
+
+def test_bundle_ships_every_file_the_compose_reads():
+    files = release.bundle_files()
+    assert "ops/servers/docker-compose.production.yml" in files
+    assert "docker-compose.yml" in files
+    assert "agents/trigger/languagetool.properties" in files
+    for rel in files:
+        assert (ROOT / rel).is_file(), rel

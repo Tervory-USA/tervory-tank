@@ -1,0 +1,507 @@
+#!/usr/bin/env python3
+"""Server releases without Coolify (founder, 25 Nov 2026). Runs only in CI (server-release.yml).
+
+A release is one small image, ghcr.io/tervory-ai/tervory-tank/servers-release:<sha>-r<run>, that
+holds the production compose files, every image pinned by commit tag and digest, and each
+server's settings encrypted to that server alone, all listed with their sha256 in release.json
+and signed with the release key (an ssh ed25519 key held only in the production environment).
+Each server's updater (updater.py) pulls the tag server-<role> and applies a signed release.
+
+  plan     --sha S --out plan.json   the image of every production service at commit S: for each
+                                     app, the newest commit at or before S whose images exist in
+                                     GHCR (deploy-on-merge builds only changed apps, #822)
+  build-edge --sha S                 build and push servers-edge:S in CI if it is not there yet
+  bundle   --plan P --out DIR        files, settings (names from the compose files, values from
+                                     the environment's secrets and variables), encryption, signature
+  publish  --dir DIR --tag T         push the release image, print its digest
+  promote  --role R --digest D --sha S   server-R -> D (old one kept as server-R-previous), then
+                                     wait until that server's Tank reports S; on timeout the tag
+                                     goes back and the job fails, so the next server is never touched
+  rollback --role R                  server-R <- server-R-previous (and the reverse), then wait
+
+Reuses deploy_images.py (#822): image names, the registry wrapper and tag compensation.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Callable, Iterable
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _load(name: str, path: Path):
+    """The repo's scripts are not a package: load one by path."""
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+deploy_images = _load("deploy_images", ROOT / ".github" / "scripts" / "deploy_images.py")
+
+PRODUCTION = "ops/servers/docker-compose.production.yml"
+REGISTRY = deploy_images.REGISTRY
+RELEASE_REPO = f"{REGISTRY}/servers-release"
+EDGE_REPO = f"{REGISTRY}/servers-edge"
+CLOUDFLARED_REPO = "docker.io/cloudflare/cloudflared"
+ROLES = ("a", "b")
+SHA = deploy_images.SHA
+VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(:?[?-])?")
+RELEASE_PROVIDED = {"RELEASE_SHA", "SERVER_ROLE", "COMPOSE_PROFILES", "CLOUDFLARE_TUNNEL_TOKEN"}
+# A required setting of a service that does not run on the servers still has to be set,
+# because Compose reads every service of a file it extends. It gets this value instead.
+NOT_ON_SERVERS = "not-used-on-the-servers"
+
+
+# ---------------------------------------------------------------- reading the compose files
+
+def load_yaml(text: str) -> dict:
+    """YAML with Compose's !reset and !override tags (they keep their value, marked)."""
+    import yaml
+
+    class Loader(yaml.SafeLoader):
+        pass
+
+    def tagged(loader, node):
+        if isinstance(node, yaml.MappingNode):
+            return loader.construct_mapping(node, deep=True)
+        if isinstance(node, yaml.SequenceNode):
+            return loader.construct_sequence(node, deep=True)
+        return loader.construct_scalar(node)
+
+    Loader.add_constructor("!reset", tagged)
+    Loader.add_constructor("!override", tagged)
+    return yaml.load(text, Loader=Loader) or {}
+
+
+@dataclass(frozen=True)
+class Need:
+    var: str          # IMAGE_* setting in the production file
+    service: str      # production service name
+    kind: str         # app | edge | cloudflared
+    repo: str = ""
+    compose: str = "" # source compose (repo path) for app images
+    source: str = ""  # source service name
+
+
+def needs(root: Path = ROOT) -> list[Need]:
+    data = load_yaml((root / PRODUCTION).read_text())
+    base = PurePosixPath(PRODUCTION).parent
+    out = []
+    for name, service in data["services"].items():
+        image = str(service.get("image", ""))
+        match = re.fullmatch(r"\$\{(IMAGE_[A-Z0-9_]+):\?[^}]*\}", image)
+        if not match:
+            continue
+        var = match[1]
+        if var == "IMAGE_SERVERS_EDGE":
+            out.append(Need(var, name, "edge", EDGE_REPO))
+        elif var == "IMAGE_CLOUDFLARED":
+            out.append(Need(var, name, "cloudflared", CLOUDFLARED_REPO))
+        else:
+            ext = service.get("extends") or service.get("x-image-from") or {}
+            if not ext.get("file"):
+                raise ValueError(f"{name}: say which compose file builds its image (extends or x-image-from)")
+            compose = str(PurePosixPath(os.path.normpath(str(base / ext["file"]))))
+            source = ext["service"]
+            repo = deploy_images.image_repo(compose, source)
+            expected = "IMAGE_" + re.sub(r"[^A-Z0-9]", "_", repo.rsplit("/", 1)[1].upper())
+            if var != expected:
+                raise ValueError(f"{name}: image setting {var} should be {expected} ({repo})")
+            out.append(Need(var, name, "app", repo, compose, source))
+    return out
+
+
+def bundle_files(root: Path = ROOT) -> list[str]:
+    """Every file the production compose reads on a server, as repo paths."""
+    data = load_yaml((root / PRODUCTION).read_text())
+    base = PurePosixPath(PRODUCTION).parent
+    files = {PRODUCTION}
+    for service in data["services"].values():
+        ext = service.get("extends")
+        if not ext:
+            continue
+        compose = str(PurePosixPath(os.path.normpath(str(base / ext["file"]))))
+        files.add(compose)
+        source = load_yaml((root / compose).read_text())["services"][ext["service"]]
+        for volume in source.get("volumes") or []:
+            text = volume if isinstance(volume, str) else str(volume.get("source", ""))
+            if text.startswith("./"):
+                host = text.split(":", 1)[0]
+                files.add(str(PurePosixPath(os.path.normpath(str(PurePosixPath(compose).parent / host)))))
+    return sorted(files)
+
+
+def setting_names(root: Path = ROOT) -> tuple[set[str], set[str], set[str]]:
+    """(every name, names required anywhere, names used by a service that runs on the servers)."""
+    every, required = set(), set()
+    for rel in bundle_files(root):
+        if not rel.endswith(".yml"):
+            continue
+        for name, mark in VAR.findall((root / rel).read_text()):
+            every.add(name)
+            if mark in (":?", "?"):
+                required.add(name)
+    import yaml
+    used: set[str] = set()
+    production = load_yaml((root / PRODUCTION).read_text())
+    base = PurePosixPath(PRODUCTION).parent
+    for service in production["services"].values():
+        used |= {n for n, _ in VAR.findall(yaml.safe_dump(service))}
+        ext = service.get("extends")
+        if ext:
+            compose = str(PurePosixPath(os.path.normpath(str(base / ext["file"]))))
+            source = load_yaml((root / compose).read_text())["services"][ext["service"]]
+            used |= {n for n, _ in VAR.findall(yaml.safe_dump(source))}
+    return every, required, used
+
+
+# ---------------------------------------------------------------- plan
+
+def ancestors(sha: str, root: Path = ROOT, limit: int = 300) -> list[str]:
+    out = subprocess.run(["git", "rev-list", "--first-parent", f"--max-count={limit}", sha],
+                         cwd=root, capture_output=True, text=True, check=True)
+    return out.stdout.split()
+
+
+def resolve(sha: str, wanted: list[Need], digest: Callable[[str], str], history: list[str], *,
+            cloudflared_version: str) -> dict[str, str]:
+    """IMAGE_* -> repo:tag@sha256:digest. All images of one app come from the same commit."""
+    if not SHA.fullmatch(sha):
+        raise ValueError("the release commit must be a full 40-character sha")
+    refs: dict[str, str] = {}
+    apps: dict[str, list[Need]] = {}
+    for need in wanted:
+        if need.kind == "app":
+            apps.setdefault(need.compose, []).append(need)
+        elif need.kind == "edge":
+            found = digest(f"{need.repo}:{sha}")
+            if not found:
+                raise deploy_images.MissingImage(f"servers-edge has no image for {sha[:8]} (build-edge runs first)")
+            refs[need.var] = f"{need.repo}:{sha}@{found}"
+        else:
+            if not re.fullmatch(r"[0-9]{4}\.[0-9]{1,2}\.[0-9]+", cloudflared_version or ""):
+                raise ValueError("set the repository variable CLOUDFLARED_VERSION to a cloudflared release, like 2026.11.0")
+            found = digest(f"{need.repo}:{cloudflared_version}")
+            if not found:
+                raise deploy_images.MissingImage(f"cloudflared {cloudflared_version} was not found")
+            refs[need.var] = f"{need.repo}:{cloudflared_version}@{found}"
+    for compose, group in sorted(apps.items()):
+        for commit in history:
+            digests = {n.var: digest(f"{n.repo}:{commit}") for n in group}
+            if all(digests.values()):
+                for need in group:
+                    refs[need.var] = f"{need.repo}:{commit}@{digests[need.var]}"
+                break
+        else:
+            names = ", ".join(sorted(n.service for n in group))
+            raise deploy_images.MissingImage(
+                f"{deploy_images.compose_key(compose)}: no commit at or before {sha[:8]} has images for {names}")
+    return refs
+
+
+# ---------------------------------------------------------------- bundle
+
+def settings_text(role: str, values: dict[str, str], tunnel_token: str, root: Path = ROOT) -> str:
+    """This server's settings file body (names from the compose files; values never printed)."""
+    every, required, used = setting_names(root)
+    lines, missing = [], []
+    for name in sorted(every - RELEASE_PROVIDED):
+        if name.startswith("IMAGE_"):
+            continue
+        value = values.get(name, "")
+        if not value and name in required:
+            if name in used:
+                missing.append(name)
+                continue
+            value = NOT_ON_SERVERS
+        if "\n" in value:
+            raise ValueError(f"setting {name} has a line break; settings are one line each")
+        if value:
+            lines.append(f"{name}={value}")
+    if missing:
+        raise SystemExit("These settings are required and not set in the production environment: "
+                         + ", ".join(missing))
+    if not tunnel_token:
+        raise SystemExit(f"no tunnel token for server {role}")
+    lines.append(f"CLOUDFLARE_TUNNEL_TOKEN={tunnel_token}")
+    return "\n".join(lines) + "\n"
+
+
+def file_sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def write_bundle(out: Path, sha: str, images: dict[str, str], settings: dict[str, str], *,
+                 recipients: dict[str, str], run: Callable = subprocess.run, root: Path = ROOT,
+                 profiles: dict[str, list[str]] | None = None) -> dict:
+    """Copy the files, encrypt each server's settings to it, write release.json (unsigned)."""
+    shutil.rmtree(out, ignore_errors=True)
+    (out / "files").mkdir(parents=True)
+    listed = {}
+    for rel in bundle_files(root):
+        target = out / "files" / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(root / rel, target)
+        listed[f"files/{rel}"] = file_sha(target)
+    for role in ROLES:
+        recipient = recipients.get(role, "")
+        if not re.fullmatch(r"age1[0-9a-z]{58}", recipient):
+            raise SystemExit(f"SERVER_{role.upper()}_AGE_RECIPIENT is not an age public key")
+        target = out / f"settings.{role}.age"
+        result = run(["age", "--encrypt", "--recipient", recipient, "--output", str(target)],
+                     input=settings[role].encode(), capture_output=True)
+        if result.returncode != 0:
+            raise SystemExit(f"could not encrypt the settings for server {role}")
+        listed[target.name] = file_sha(target)
+    manifest = {"schema": 1, "sha": sha, "images": dict(sorted(images.items())), "files": listed,
+                "profiles": profiles or {role: [] for role in ROLES},
+                "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    (out / "release.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+    return manifest
+
+
+def sign(out: Path, key_text: str, *, run: Callable = subprocess.run) -> None:
+    if "PRIVATE KEY" not in key_text:
+        raise SystemExit("RELEASE_SIGNING_KEY is not an ssh private key")
+    with tempfile.TemporaryDirectory() as tmp:
+        key = Path(tmp) / "release-key"
+        fd = os.open(key, os.O_WRONLY | os.O_CREAT, 0o600)
+        with os.fdopen(fd, "w") as stream:
+            stream.write(key_text.strip() + "\n")
+        result = run(["ssh-keygen", "-Y", "sign", "-f", str(key), "-n", "tervory-release",
+                      str(out / "release.json")], capture_output=True)
+        if result.returncode != 0:
+            raise SystemExit("could not sign the release")
+
+
+# ---------------------------------------------------------------- promote and rollback
+
+@dataclass
+class Health:
+    ok: bool
+    sha: str
+
+
+def health_url(role: str, domain: str) -> str:
+    return f"https://health-{role}.{domain}/health"
+
+
+def fetch_health(url: str) -> Health:
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/json"}),
+                                    timeout=10) as response:
+            data = json.loads(response.read(4096))
+        return Health(bool(data.get("ok")), str(data.get("sha", "")))
+    except (OSError, ValueError):
+        return Health(False, "")
+
+
+def wait_for(role: str, sha: str, *, probe: Callable[[], Health], timeout_s: int, sleep: Callable = time.sleep,
+             clock: Callable[[], float] = time.monotonic, settle_checks: int = 3) -> bool:
+    """True once the server reports this commit healthy settle_checks times in a row."""
+    deadline, streak = clock() + timeout_s, 0
+    while clock() < deadline:
+        health = probe()
+        streak = streak + 1 if health.ok and health.sha == sha else 0
+        if streak >= settle_checks:
+            return True
+        sleep(20)
+    return False
+
+
+def promote(role: str, digest: str, sha: str, registry, *, probe: Callable[[], Health], timeout_s: int,
+            drain: Callable[[bool], None] = lambda enabled: None, sleep: Callable = time.sleep,
+            clock: Callable[[], float] = time.monotonic) -> bool:
+    """drain(False) takes this server out of the load balancers first (the other one serves
+    everything while it restarts); drain(True) puts it back, whatever happened."""
+    live, previous = f"{RELEASE_REPO}:server-{role}", f"{RELEASE_REPO}:server-{role}-previous"
+    old = registry.digest(live)
+    moves = []
+    if old and old != digest:
+        moves.append((f"{RELEASE_REPO}@{old}", previous))
+    moves.append((f"{RELEASE_REPO}@{digest}", live))
+    drain(False)
+    try:
+        deploy_images.retag(registry, moves)
+        if wait_for(role, sha, probe=probe, timeout_s=timeout_s, sleep=sleep, clock=clock):
+            return True
+        # The server rolled itself back (or never answered). Put the tag back so the server and
+        # the registry agree; the failed release is recorded on the server and not retried.
+        if old and old != digest:
+            deploy_images.retag(registry, [(f"{RELEASE_REPO}@{old}", live)])
+        return False
+    finally:
+        drain(True)
+
+
+def rollback(role: str, registry, *, sha_of: Callable[[str], str], probe: Callable[[], Health], timeout_s: int,
+             drain: Callable[[bool], None] = lambda enabled: None, sleep: Callable = time.sleep,
+             clock: Callable[[], float] = time.monotonic) -> bool:
+    live, previous = f"{RELEASE_REPO}:server-{role}", f"{RELEASE_REPO}:server-{role}-previous"
+    current, target = registry.digest(live), registry.digest(previous)
+    if not target:
+        raise deploy_images.MissingImage(f"server {role} has no previous release to go back to")
+    expected = sha_of(f"{RELEASE_REPO}@{target}")
+    moves = [(f"{RELEASE_REPO}@{target}", live)]
+    if current and current != target:
+        moves.insert(0, (f"{RELEASE_REPO}@{current}", previous))
+    drain(False)
+    try:
+        deploy_images.retag(registry, moves)
+        return wait_for(role, expected, probe=probe, timeout_s=timeout_s, sleep=sleep, clock=clock)
+    finally:
+        drain(True)
+
+
+def release_sha_of(ref: str) -> str:
+    """The commit inside a release image (reads its release.json; the runner is logged in)."""
+    subprocess.run(["docker", "pull", "--quiet", ref], check=True, capture_output=True)
+    container = subprocess.run(["docker", "create", ref, "/none"], check=True, capture_output=True,
+                               text=True).stdout.strip()
+    try:
+        out = subprocess.run(["docker", "cp", f"{container}:/release/release.json", "-"], check=True,
+                             capture_output=True).stdout
+    finally:
+        subprocess.run(["docker", "rm", "-f", container], capture_output=True)
+    import io
+    import tarfile
+    with tarfile.open(fileobj=io.BytesIO(out)) as tar:
+        member = tar.extractfile("release.json")
+        return json.loads(member.read())["sha"]
+
+
+# ---------------------------------------------------------------- CLI
+
+def _output(name: str, value: str) -> None:
+    path = os.environ.get("GITHUB_OUTPUT")
+    if path:
+        with open(path, "a", encoding="utf-8") as stream:
+            stream.write(f"{name}={value}\n")
+    print(f"{name}={value}")
+
+
+def _environment_values() -> dict[str, str]:
+    """Secrets and variables of the production environment (JSON from the workflow)."""
+    values: dict[str, str] = {}
+    for key in ("VARS_JSON", "SECRETS_JSON"):
+        raw = os.environ.get(key) or "{}"
+        data = json.loads(raw)
+        values.update({k: str(v) for k, v in data.items() if isinstance(v, (str, int))})
+    return values
+
+
+def main(argv: Iterable[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Server releases (CI only)")
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("plan")
+    p.add_argument("--sha", required=True)
+    p.add_argument("--out", required=True)
+    p = sub.add_parser("build-edge")
+    p.add_argument("--sha", required=True)
+    p = sub.add_parser("bundle")
+    p.add_argument("--plan", required=True)
+    p.add_argument("--out", required=True)
+    p = sub.add_parser("publish")
+    p.add_argument("--dir", required=True)
+    p.add_argument("--tag", required=True)
+    p = sub.add_parser("promote")
+    p.add_argument("--role", choices=ROLES, required=True)
+    p.add_argument("--digest", required=True)
+    p.add_argument("--sha", required=True)
+    p = sub.add_parser("rollback")
+    p.add_argument("--role", choices=ROLES, required=True)
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    registry = deploy_images.Registry()
+    domain = os.environ.get("SERVER_DOMAIN") or "tervory.com"
+    timeout_s = int(os.environ.get("SERVER_WAIT_S") or 1500)
+
+    if args.command == "plan":
+        images = resolve(args.sha, needs(), registry.digest, ancestors(args.sha),
+                         cloudflared_version=os.environ.get("CLOUDFLARED_VERSION", ""))
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(json.dumps({"sha": args.sha, "images": images}, indent=2))
+        for var, ref in sorted(images.items()):
+            print(f"{var:40} {ref.split('@')[0].rsplit('/', 1)[1]}")
+        return 0
+    if args.command == "build-edge":
+        if registry.digest(f"{EDGE_REPO}:{args.sha}"):
+            print("servers-edge image already exists for this commit")
+            return 0
+        subprocess.run(["docker", "buildx", "build", "--push", "--provenance=false", "--platform", "linux/amd64",
+                        "--tag", f"{EDGE_REPO}:{args.sha}", "--label", f"org.opencontainers.image.revision={args.sha}",
+                        "--label", "org.opencontainers.image.source=https://github.com/Tervory-AI/tervory-tank",
+                        str(ROOT / "ops/servers/edge")], check=True)
+        return 0
+    if args.command == "bundle":
+        plan = json.loads(Path(args.plan).read_text())
+        values = _environment_values()
+        cloudflare_setup = _load("cloudflare_setup", Path(__file__).with_name("cloudflare_setup.py"))
+        cf = cloudflare_setup.Cloudflare(os.environ.get("CLOUDFLARE_API_TOKEN") or values.get("CLOUDFLARE_API_TOKEN", ""))
+        account = os.environ.get("CLOUDFLARE_ACCOUNT_ID") or values.get("CLOUDFLARE_ACCOUNT_ID", "")
+        settings = {}
+        for role in ROLES:
+            token = cloudflare_setup.tunnel_token(cf, account, role)
+            print(f"::add-mask::{token}")
+            settings[role] = settings_text(role, values, token)
+        recipients = {role: values.get(f"SERVER_{role.upper()}_AGE_RECIPIENT", "") for role in ROLES}
+        write_bundle(Path(args.out), plan["sha"], plan["images"], settings, recipients=recipients)
+        sign(Path(args.out), values.get("RELEASE_SIGNING_KEY", ""))
+        print(f"release bundle for {plan['sha'][:12]}: {len(plan['images'])} images, signed")
+        return 0
+    if args.command == "publish":
+        source = Path(args.dir)
+        with tempfile.TemporaryDirectory() as tmp:
+            shutil.copytree(source, Path(tmp) / "release")
+            (Path(tmp) / "Dockerfile").write_text("FROM scratch\nCOPY release /release\n")
+            ref = f"{RELEASE_REPO}:{args.tag}"
+            subprocess.run(["docker", "buildx", "build", "--push", "--provenance=false", "--platform", "linux/amd64",
+                            "--tag", ref, tmp], check=True)
+        digest = registry.digest(ref)
+        if not digest:
+            raise SystemExit("the release image was pushed but has no digest")
+        _output("digest", digest)
+        return 0
+    if args.command in ("promote", "rollback"):
+        values = _environment_values()
+        cloudflare_setup = _load("cloudflare_setup", Path(__file__).with_name("cloudflare_setup.py"))
+        cf = cloudflare_setup.Cloudflare(os.environ.get("CLOUDFLARE_API_TOKEN") or values.get("CLOUDFLARE_API_TOKEN", ""))
+        account = os.environ.get("CLOUDFLARE_ACCOUNT_ID") or values.get("CLOUDFLARE_ACCOUNT_ID", "")
+        other = "b" if args.role == "a" else "a"
+
+        def drain(enabled: bool) -> None:
+            # Never take a server out while the other one is not healthy: that would leave nobody.
+            if not enabled and not fetch_health(health_url(other, domain)).ok:
+                print(f"server {other} is not healthy: server {args.role} stays in the load balancers while it updates")
+                return
+            cloudflare_setup.set_pool_enabled(cf, account, args.role, enabled)
+            print(f"server {args.role}: {'back in' if enabled else 'out of'} the load balancers")
+    if args.command == "promote":
+        ok = promote(args.role, args.digest, args.sha, registry, drain=drain,
+                     probe=lambda: fetch_health(health_url(args.role, domain)), timeout_s=timeout_s)
+        print(f"server {args.role}: {'healthy on ' + args.sha[:12] if ok else 'did not take the release; tag put back'}")
+        return 0 if ok else 1
+    if args.command == "rollback":
+        ok = rollback(args.role, registry, sha_of=release_sha_of, drain=drain,
+                      probe=lambda: fetch_health(health_url(args.role, domain)), timeout_s=timeout_s)
+        print(f"server {args.role}: {'back on the previous release' if ok else 'did not report the previous release'}")
+        return 0 if ok else 1
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
