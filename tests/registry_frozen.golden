@@ -11815,6 +11815,20 @@
         "name": "read"
       },
       {
+        "path": "/v1/command/radix/reports/completed",
+        "methods": [
+          "GET"
+        ],
+        "name": "records"
+      },
+      {
+        "path": "/v1/command/radix/reports/{scan_id}",
+        "methods": [
+          "GET"
+        ],
+        "name": "view"
+      },
+      {
         "path": "/v1/command/radix/reports",
         "methods": [
           "GET"

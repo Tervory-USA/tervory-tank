@@ -62,7 +62,14 @@ async function main() {
       assert.match(html, /No products watched yet/); assert.match(html, /No alerts yet/);
     }
     if (scenario === 'history') {assert.match(html, /<th>When<\/th>/); assert.match(html, /data-empty="true"/); assert.match(html, /—/);}
-    if (scenario === 'alerts') assert.match(html, /0 alerts/);
+    if (scenario === 'alerts') {
+      // Alerts open the approved alert history (Figma 751:9); day zero lists no alert and no sample.
+      const {AlertHistory} = load('app/tiger/alert-history.tsx');
+      const page = render(AlertHistory, {rows: empty.alerts});
+      clean(page);
+      assert.match(page, /<h1 class="rp-title">Alert history<\/h1>/);
+      assert.doesNotMatch(page, /class="rp-alert"/);
+    }
     if (scenario === 'watch') assert.match(html, /0 on the watch list/);
     return;
   }

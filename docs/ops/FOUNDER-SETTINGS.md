@@ -1034,6 +1034,8 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `RADIX_OSV_REAL` | No | The test harness must supply this before the affected check can run. |
 | `RADIX_PASSIVE_TEST_DATABASE_URL` | Yes | The test harness must supply this before the affected check can run. |
 | `READ1_CHROMIUM_EXECUTABLE` | No | The check uses its built-in test configuration. |
+| `RECORD_PAGES_DATA` | No | The test harness must supply this before the affected check can run. |
+| `RECORD_PAGES_VIEW` | No | The test harness must supply this before the affected check can run. |
 | `RESTORE_DRILL_E2E` | No | The test runner receives no override for this check. |
 | `RESTORE_DRILL_PG` | No | The check uses its built-in test configuration. |
 | `RIG2_CONTAINER_IMAGES` | No | The test runner receives no override for this check. |

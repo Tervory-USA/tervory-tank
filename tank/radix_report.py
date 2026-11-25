@@ -106,9 +106,59 @@ async def prepare(actor,scan_id):
             'ledger_id':str(ledger),'cost_usd':0}
 
 
+COMPLETED_SQL={
+    # Code scans the client handed to Radix (radix.repo.scan); the archive name is the target.
+    'scan':"""SELECT id::text AS scan_id,input->>'ref' AS target,finished_at AS completed_at FROM agent_radix.jobs
+        WHERE tenant_id=$1 AND kind='scan' AND status='done' AND finished_at IS NOT NULL
+        ORDER BY finished_at DESC,id LIMIT 100""",
+    # Private website scan reports the room serves at /passive/scans/{id}/report.
+    'report':"""SELECT id::text AS scan_id,target,completed_at FROM agent_radix.passive_scans
+        WHERE tenant_id=$1 AND status='complete' AND completed_at IS NOT NULL
+        ORDER BY completed_at DESC,id LIMIT 100""",
+}
+
+
+@tenant_path('actor')
+async def completed(actor):
+    """The actor's own completed scans and reports, newest first. Rows only; no finding text."""
+    from command import db
+    tables={'scan':'agent_radix.jobs','report':'agent_radix.passive_scans'}
+    rows=[]
+    async with db().acquire() as conn:
+        for kind,sql in COMPLETED_SQL.items():
+            if await conn.fetchval('SELECT to_regclass($1) IS NOT NULL',tables[kind]):
+                rows+=[{'kind':kind,'scan_id':row['scan_id'],'target':row['target'] if isinstance(row['target'],str) else None,
+                        'completed_at':row['completed_at'].isoformat()} for row in await conn.fetch(sql,actor.tenant_id)]
+    rows.sort(key=lambda row:row['completed_at'],reverse=True)
+    return {'records':rows[:100]}
+
+
+@tenant_path('actor')
+async def private_view(actor,scan_id):
+    """One completed record and its findings, from the same tenant-scoped loader as the downloads."""
+    record=next((row for row in (await completed(actor))['records'] if row['scan_id']==str(scan_id)),None)
+    if record is None:
+        raise HTTPException(404,'Radix results are unavailable.')
+    data=await load(actor,scan_id)
+    findings=[{'title':row.get('title') or row.get('explanation') or row.get('rule') or row.get('tool') or '',
+               'severity':row.get('severity'),'explanation':row.get('explanation'),'remediation':row.get('remediation')}
+              for row in data['findings']]
+    return {**record,'status':data['status'],'findings':findings}
+
+
 def build_router():
     from command import Actor,identity,require_tool
     router=APIRouter(prefix='/radix/reports')
+
+    @router.get('/completed')
+    async def records(actor:Actor=Depends(identity)):
+        require_tool(actor,'radix.report')
+        return JSONResponse(await completed(actor),headers={'Cache-Control':'private, no-store'})
+
+    @router.get('/{scan_id}')
+    async def view(scan_id:UUID,actor:Actor=Depends(identity)):
+        require_tool(actor,'radix.report')
+        return JSONResponse(await private_view(actor,scan_id),headers={'Cache-Control':'private, no-store'})
 
     @router.get('')
     async def report(scan_id:UUID,actor:Actor=Depends(identity)):
