@@ -31,7 +31,7 @@
 
 @media (min-width: 800px) {
   .tasks-page .board {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
 
@@ -50,3 +50,21 @@
   margin: 0.5rem 0;
 }
 .tasks-page .meta dd { margin: 0; overflow-wrap: anywhere; }
+.tasks-page .card { min-width: 0; overflow-wrap: anywhere; }
+
+.tasks-page .task-empty {
+  margin: 24px 0;
+  padding: 24px;
+  border: 1px solid #848da3;
+  border-radius: 8px;
+  background: #fff;
+  color: #001840;
+}
+.tasks-page .task-empty h2 {
+  margin: 0 0 16px;
+  font-family: var(--font-inter), sans-serif;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 28px;
+}
+.tasks-page .task-empty p { margin: 0; font-size: 14px; line-height: 20px; }
