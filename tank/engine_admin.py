@@ -19,6 +19,8 @@ class Candidate(BaseModel):
 def build_router(rt):
     router = APIRouter(prefix='/v1/engine', tags=['engine'])
     __import__('codebase_index').register(router, rt, identity, require_founder)
+    # Live proof and side-by-side runs: Workspace service key only, proof tenants from settings.
+    __import__('engine_live').register(router, rt)
 
     @router.get('/status')
     async def status(tenant_id: uuid.UUID, actor: Actor = Depends(identity)):
@@ -153,4 +155,7 @@ async def engine_status(rt, tenant_id):
     if engine_numbers.enabled():
         numbers = await engine_numbers.collect(rt, tenant_id)
         result = [engine_numbers.attach(row, numbers) for row in result]
-    return {'tenant_id': str(tenant_id), 'region': rt.box_region(), 'local_status': engine_runtime.local_status(), 'tasks': result}
+    # The newest live proof and side-by-side run for this tenant (both None for every client tenant).
+    live = await __import__('engine_live').latest(rt, tenant_id)
+    return {'tenant_id': str(tenant_id), 'region': rt.box_region(), 'local_status': engine_runtime.local_status(),
+            'tasks': result, **live}

@@ -14,6 +14,19 @@ from tiger_sheet.test_finish_batch import BATCH, URL
 from test_tiger_competitors import database as database, postgres as postgres
 
 
+@pytest.fixture(autouse=True)
+def tiger_owns_its_flat_modules(monkeypatch):
+    """preview() loads Tiger's app, which imports its flat gates modules by bare name.
+
+    Another room's test (Market Lab ships its own gates_memory.py) may already have cached
+    that name in the same worker; Tiger's own copy must win for these tests, and the other
+    room's module is put back afterwards.
+    """
+    for name in ('gates_memory', 'gates_api'):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    monkeypatch.syspath_prepend(str(ROOT / 'agents/tiger'))
+
+
 def command(script, args):
     result = subprocess.run([sys.executable, str(ROOT/'agents/tiger'/script), *args],
                             capture_output=True, text=True, timeout=30)
