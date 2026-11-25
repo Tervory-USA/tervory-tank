@@ -1,0 +1,159 @@
+# Deploys to the two servers without Coolify (founder, 25 Nov 2026). Runs in the production
+# environment, so every run waits for the founder's approval before any step.
+#
+# Pull, not push: no SSH key for the servers exists in GitHub and no port is open on them. This
+# workflow only publishes a signed release image to GHCR and moves one tag per server; each
+# server's updater (ops/servers/updater.py, every minute) pulls its tag, checks the signature and
+# rolls the services one at a time, waiting for health. Server b moves only after server a reports
+# the new commit healthy; a server is taken out of the load balancers while it restarts.
+#
+#   op=deploy            the commit (default: the tip of main) to server a, then server b
+#   op=rollback          each server back to its previous release (the same order)
+#   op=cloudflare-plan   what the Cloudflare step would change (no writes)
+#   op=cloudflare-apply  tunnels, routes, health DNS, monitor, pools and load balancers
+# After a deploy merged to main builds its images (deploy-on-merge), a deploy of that commit is
+# queued here and waits for approval.
+name: server-release
+
+on:
+  workflow_dispatch:
+    inputs:
+      op:
+        description: "deploy, rollback, cloudflare-plan or cloudflare-apply"
+        type: choice
+        options: [deploy, rollback, cloudflare-plan, cloudflare-apply]
+        default: deploy
+      sha:
+        description: "Commit on main to deploy (empty: the tip of main)"
+        required: false
+        default: ""
+      servers:
+        description: "Which servers, in order"
+        type: choice
+        options: ["a b", "a", "b"]
+        default: "a b"
+  workflow_run:
+    workflows: [deploy-on-merge]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'push' }}
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      # Push the release and servers-edge images, move the server-a / server-b tags.
+      packages: write
+    outputs:
+      op: ${{ steps.what.outputs.op }}
+    env:
+      SERVER_DOMAIN: ${{ vars.SERVER_DOMAIN || 'tervory.com' }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
+      STEERING: ${{ vars.SERVER_STEERING || 'off' }}
+    steps:
+      - name: What to do
+        id: what
+        env:
+          OP: ${{ github.event_name == 'workflow_dispatch' && inputs.op || 'deploy' }}
+          SHA_IN: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || github.event.workflow_run.head_sha }}
+          SERVERS: ${{ github.event_name == 'workflow_dispatch' && inputs.servers || 'a b' }}
+        run: |
+          case "$OP" in deploy|rollback|cloudflare-plan|cloudflare-apply) ;; *) echo "::error::unknown op"; exit 1 ;; esac
+          case "$SERVERS" in "a b"|a|b) ;; *) echo "::error::servers must be 'a b', a or b"; exit 1 ;; esac
+          echo "op=$OP" >> "$GITHUB_OUTPUT"
+          { echo "OP=$OP"; echo "SHA_IN=$SHA_IN"; echo "SERVERS=$SERVERS"; } >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12.14"
+      - name: Install the existing pinned YAML parser (reads the compose files)
+        run: python -m pip install --disable-pip-version-check --require-hashes -r .github/requirements-routing.lock
+      - name: Pick the commit (main only)
+        run: |
+          sha="${SHA_IN:-$(git rev-parse HEAD)}"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the commit must be a full 40-character sha"; exit 1; }
+          git merge-base --is-ancestor "$sha" HEAD || { echo "::error::$sha is not on main"; exit 1; }
+          git checkout --quiet "$sha"
+          echo "SHA=$sha" >> "$GITHUB_ENV"
+      - name: Cloudflare tunnels and load balancing
+        if: ${{ startsWith(env.OP, 'cloudflare-') }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: python3 ops/servers/cloudflare_setup.py "${OP#cloudflare-}"
+      - name: Log in to GHCR
+        if: ${{ env.OP == 'deploy' || env.OP == 'rollback' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker buildx create --use --driver docker-container --name tervory-release
+      - name: Install age (encrypts each server's settings to that server)
+        if: ${{ env.OP == 'deploy' }}
+        run: sudo apt-get install -y -q age=1.1.1-1ubuntu0.24.04.3
+      - name: Build the edge helpers image (CI only, never on a server)
+        if: ${{ env.OP == 'deploy' }}
+        run: python3 ops/servers/release.py build-edge --sha "$SHA"
+      - name: Resolve every image to a commit tag and digest
+        if: ${{ env.OP == 'deploy' }}
+        env:
+          CLOUDFLARED_VERSION: ${{ vars.CLOUDFLARED_VERSION }}
+        run: python3 ops/servers/release.py plan --sha "$SHA" --out "$RUNNER_TEMP/release/plan.json"
+      - name: Bundle, encrypt each server's settings, sign
+        if: ${{ env.OP == 'deploy' }}
+        env:
+          # Names are read from the compose files; only those values leave this step, encrypted.
+          # App settings: one environment secret in .env form (NAME=value per line), so this
+          # step never receives every secret of the repository.
+          SERVER_SETTINGS: ${{ secrets.SERVER_SETTINGS }}
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          VARS_JSON: ${{ toJSON(vars) }}
+        run: python3 ops/servers/release.py bundle --plan "$RUNNER_TEMP/release/plan.json" --out "$RUNNER_TEMP/release/bundle"
+      - name: Publish the release image
+        id: publish
+        if: ${{ env.OP == 'deploy' }}
+        run: python3 ops/servers/release.py publish --dir "$RUNNER_TEMP/release/bundle" --tag "${SHA}-r${{ github.run_number }}"
+      - name: Roll out one server at a time, waiting for each to report the commit healthy
+        if: ${{ env.OP == 'deploy' }}
+        env:
+          DIGEST: ${{ steps.publish.outputs.digest }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          VARS_JSON: ${{ toJSON(vars) }}
+        run: |
+          for role in $SERVERS; do
+            python3 ops/servers/release.py promote --role "$role" --digest "$DIGEST" --sha "$SHA"
+          done
+      - name: Roll back one server at a time
+        if: ${{ env.OP == 'rollback' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          VARS_JSON: ${{ toJSON(vars) }}
+        run: |
+          for role in $SERVERS; do
+            python3 ops/servers/release.py rollback --role "$role"
+          done
+
+  live-check:
+    needs: release
+    if: ${{ needs.release.outputs.op == 'deploy' || needs.release.outputs.op == 'rollback' }}
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/live-check.yml

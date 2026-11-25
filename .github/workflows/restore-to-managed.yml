@@ -1,0 +1,169 @@
+name: Restore a backup into managed Postgres
+# Founder-run only. Reads the encrypted us-east backups in R2 (tervory-uploads), restores
+# Postgres into TARGET_DATABASE_URL and proves it (ops/restore_target.py). Every secret is
+# read by name from the production environment, which must require the founder's approval.
+# backup=list only lists the backups and their sizes; nothing is decrypted or written.
+on:
+  workflow_dispatch:
+    inputs:
+      backup:
+        description: 'Backup date (YYYY-MM-DD), "latest", or "list" to see backups and sizes only'
+        required: true
+        default: latest
+        type: string
+      target_name:
+        description: 'Short name for the target, shown in the report (lowercase, digits, hyphens)'
+        required: true
+        default: neon-us-east
+        type: string
+      replace_existing:
+        description: 'Replace a target that already holds tables or Qdrant points'
+        required: true
+        default: false
+        type: boolean
+      qdrant:
+        description: 'Restore Qdrant snapshots held by the backup'
+        required: true
+        default: restore
+        type: choice
+        options: [restore, skip]
+      tenant_role:
+        description: 'Role for Tank tenant traffic (no RLS bypass); created NOLOGIN if missing'
+        required: true
+        default: tank_tenant
+        type: string
+      create_hyperdrive:
+        description: 'After a verified restore, create or update the Hyperdrive config'
+        required: true
+        default: false
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: restore-to-managed
+  cancel-in-progress: false
+jobs:
+  environment-guard:
+    # Fail closed: without a reviewer on production the restore job would run unapproved.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Production environment requires a reviewer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if ! guarded=$(gh api "repos/$REPO/environments/production" --jq '[.protection_rules[]?.type] | index("required_reviewers") != null'); then
+            echo "::error title=production environment::Create the production environment with you as required reviewer first"
+            exit 1
+          fi
+          if [ "$guarded" != "true" ]; then
+            echo "::error title=production environment::production has no required reviewer; add one before restoring"
+            exit 1
+          fi
+
+  restore:
+    needs: environment-guard
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12.14'
+      - name: Install age, PostgreSQL 16 and 17 client tools and the pinned test runner
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y age postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-16 postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+          python -m pip install --disable-pip-version-check --require-hashes -r .github/requirements-restore.lock
+      - name: Disposable loopback Qdrant to count each snapshot before it reaches the target
+        if: inputs.backup != 'list' && inputs.qdrant == 'restore'
+        run: |
+          set -euo pipefail
+          docker run -d --name verify-qdrant -p 127.0.0.1:6399:6333 qdrant/qdrant:v1.20.0
+          for i in $(seq 60); do curl -fsS http://127.0.0.1:6399/readyz && exit 0; sleep 1; done
+          exit 1
+      - name: Write BACKUP_AGE_KEY to a private file
+        if: inputs.backup != 'list'
+        env:
+          BACKUP_AGE_KEY: ${{ secrets.BACKUP_AGE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "$BACKUP_AGE_KEY" > "$RUNNER_TEMP/backup-age-key"
+          test -s "$RUNNER_TEMP/backup-age-key"
+      - name: List backups and sizes
+        if: inputs.backup == 'list'
+        env:
+          TANK_REGION: us-east
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID_UPLOADS: ${{ secrets.R2_ACCESS_KEY_ID_UPLOADS }}
+          R2_SECRET_ACCESS_KEY_UPLOADS: ${{ secrets.R2_SECRET_ACCESS_KEY_UPLOADS }}
+        run: python ops/restore_target.py list
+      - name: Restore and verify
+        if: inputs.backup != 'list'
+        env:
+          INPUT_BACKUP: ${{ inputs.backup }}
+          INPUT_TARGET: ${{ inputs.target_name }}
+          INPUT_REPLACE: ${{ inputs.replace_existing }}
+          INPUT_QDRANT: ${{ inputs.qdrant }}
+          INPUT_ROLE: ${{ inputs.tenant_role }}
+          TANK_REGION: us-east
+          TARGET_DATABASE_URL: ${{ secrets.TARGET_DATABASE_URL }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID_UPLOADS: ${{ secrets.R2_ACCESS_KEY_ID_UPLOADS }}
+          R2_SECRET_ACCESS_KEY_UPLOADS: ${{ secrets.R2_SECRET_ACCESS_KEY_UPLOADS }}
+          RESTORE_QDRANT_URL: ${{ secrets.RESTORE_QDRANT_URL }}
+          RESTORE_QDRANT_API_KEY: ${{ secrets.RESTORE_QDRANT_API_KEY }}
+        run: |
+          set -euo pipefail
+          args=(restore --backup "$INPUT_BACKUP" --target-name "$INPUT_TARGET"
+                --identity-file "$RUNNER_TEMP/backup-age-key" --tenant-role "$INPUT_ROLE"
+                --qdrant-verify-url http://127.0.0.1:6399)
+          if [ "$INPUT_REPLACE" = "true" ]; then args+=(--replace); fi
+          if [ "$INPUT_QDRANT" = "skip" ]; then args+=(--skip-qdrant); fi
+          python ops/restore_target.py "${args[@]}"
+      - name: Remove the key file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/backup-age-key"
+
+  hyperdrive:
+    needs: [environment-guard, restore]
+    if: inputs.create_hyperdrive && inputs.backup != 'list'
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12.14'
+      - name: Install PostgreSQL 17 client and httpx
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-16 postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+          python -m pip install --disable-pip-version-check --require-hashes -r .github/requirements-restore.lock
+      - name: Create or update the Hyperdrive config (tenant role, caching off)
+        env:
+          TARGET_DATABASE_URL: ${{ secrets.TARGET_DATABASE_URL }}
+          HYPERDRIVE_DATABASE_URL: ${{ secrets.HYPERDRIVE_DATABASE_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: python ops/hyperdrive_target.py --name tervory-tank-pg

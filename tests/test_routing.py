@@ -102,10 +102,32 @@ def compose_files(root=ROOT):
     return [p for p in paths if re.search(r'(?:^|/)(?:docker-)?compose[^/]*\.ya?ml$', p)]
 
 
+class _ComposeLoader(yaml.SafeLoader):
+    """Compose's !reset and !override merge tags (ops/servers/docker-compose.production.yml)."""
+
+
+def _compose_tag(loader, node):
+    if isinstance(node, yaml.MappingNode):
+        return loader.construct_mapping(node, deep=True)
+    if isinstance(node, yaml.SequenceNode):
+        return loader.construct_sequence(node, deep=True)
+    return loader.construct_scalar(node)
+
+
+_ComposeLoader.add_constructor('!reset', _compose_tag)
+_ComposeLoader.add_constructor('!override', _compose_tag)
+
+
 def compose_config(path, root=ROOT, profiles=('engine',)):
     """Use synthetic required inputs, defaults otherwise; never inherit production keys."""
     text = (root / path).read_text()
     required = set(re.findall(r'\$\{([A-Z][A-Z0-9_]*):?\?', text))
+    # A service that extends another file needs that file's required inputs too.
+    for spec in (yaml.load(text, Loader=_ComposeLoader).get('services') or {}).values():
+        extended = (spec or {}).get('extends') or {}
+        if isinstance(extended, dict) and extended.get('file'):
+            source = ((root / path).parent / extended['file']).read_text()
+            required |= set(re.findall(r'\$\{([A-Z][A-Z0-9_]*):?\?', source))
     env = {'PATH': os.defpath + ':/usr/local/bin', 'HOME': '/nonexistent',
            **{key: 'routing-ci' for key in required}}
     # The frozen sign-in compose has a required, public network name.
@@ -113,7 +135,7 @@ def compose_config(path, root=ROOT, profiles=('engine',)):
         env['TRIGGER_SIGNIN_PROXY_NETWORK'] = 'coolify'
     # Coolify strips this boolean metadata before invoking Compose. Preserve it
     # as an x-extension for offline schema validation; never drop runtime fields.
-    for spec in yaml.safe_load(text).get('services', {}).values():
+    for spec in yaml.load(text, Loader=_ComposeLoader).get('services', {}).values():
         if 'exclude_from_hc' in spec and not isinstance(spec['exclude_from_hc'], bool):
             raise ValueError('Invalid Coolify health metadata')
     text = re.sub(r'(?m)^(    )exclude_from_hc:', r'\1x-coolify-exclude-from-hc:', text)

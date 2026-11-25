@@ -1,0 +1,191 @@
+"""The crawler egress proxy and the Postgres relay (ops/servers/edge), plus Tiger's proxy option.
+
+The proxy is exercised over real local sockets: a fake resolver and opener stand in for DNS
+and the internet, so the test sees admissions, refusals and the bytes that pass.
+"""
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+egress = _load("servers_egress", ROOT / "ops/servers/edge/egress_proxy.py")
+relay = _load("servers_pg_relay", ROOT / "ops/servers/edge/pg_relay.py")
+tiger_pool = _load("servers_tiger_pool", ROOT / "tiger/pool.py")
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_rate_limit_is_per_destination_host_and_refills():
+    clock = Clock()
+    gate = egress.Gate(egress.Limits(rate_per_min=60, burst=0, max_tunnels=1000, max_per_host=1000), clock=clock)
+    admitted = [gate.admit("example.com") for _ in range(61)]
+    assert admitted[:60] == [""] * 60 and admitted[60] == "rate limit for this host"
+    assert gate.admit("example.org") == "", "another host has its own budget"
+    clock.now += 1.0
+    assert gate.admit("example.com") == "", "one more connection a second at 60 a minute"
+    assert gate.admit("example.com") == "rate limit for this host"
+
+
+def test_open_connection_caps_per_host_and_in_total():
+    gate = egress.Gate(egress.Limits(rate_per_min=1000, burst=0, max_tunnels=3, max_per_host=2), clock=Clock())
+    assert gate.admit("a.example") == "" and gate.admit("a.example") == ""
+    assert gate.admit("a.example") == "too many open connections to this host"
+    assert gate.admit("b.example") == ""
+    assert gate.admit("c.example") == "too many open connections"
+    gate.release("a.example")
+    assert gate.admit("c.example") == ""
+
+
+@pytest.mark.parametrize("method,target,expected", [
+    ("CONNECT", "example.com:443", ("example.com", 443, "")),
+    ("GET", "http://example.com/a?b=1", ("example.com", 80, "/a?b=1")),
+    ("CONNECT", "example.com:22", None),
+    ("CONNECT", "10.0.0.5:443", None),
+    ("CONNECT", "[::1]:443", None),
+    ("CONNECT", "169.254.169.254:80", None),
+    ("GET", "http://user:pw@example.com/", None),
+    ("GET", "https://example.com/", None),
+    ("CONNECT", "localhost:443", None),
+    ("CONNECT", "postgres:443", None),
+    ("CONNECT", "-bad-.example.com:443", None),
+])
+def test_only_named_public_hosts_on_web_ports(method, target, expected):
+    assert egress.parse_target(method, target) == expected
+
+
+@pytest.mark.parametrize("address,public", [
+    ("93.184.216.34", True), ("10.1.2.3", False), ("172.18.0.2", False), ("192.168.1.1", False),
+    ("127.0.0.1", False), ("169.254.169.254", False), ("100.64.0.1", False), ("::1", False),
+    ("::ffff:10.0.0.1", False), ("2606:4700::1111", True), ("fd00::1", False), ("224.0.0.1", False),
+])
+def test_resolved_addresses_must_be_public(address, public):
+    assert egress.public_address(address) is public
+
+
+def test_a_name_that_resolves_to_a_private_address_is_refused():
+    async def scenario():
+        with pytest.raises(PermissionError):
+            await egress.resolve_public("localhost", 443)
+    asyncio.run(scenario())
+
+
+async def _request(port: int, head: bytes, then: bytes = b"") -> bytes:
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    writer.write(head)
+    await writer.drain()
+    reply = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=5)
+    if then:
+        writer.write(then)
+        await writer.drain()
+        reply += await asyncio.wait_for(reader.read(100), timeout=5)
+    writer.close()
+    return reply
+
+
+def test_connect_tunnel_carries_bytes_and_refusals_are_answered():
+    async def scenario():
+        async def echo(reader, writer):
+            data = await reader.read(100)
+            writer.write(b"echo:" + data)
+            await writer.drain()
+            writer.close()
+        upstream = await asyncio.start_server(echo, "127.0.0.1", 0)
+        upstream_port = upstream.sockets[0].getsockname()[1]
+        dialled = []
+
+        async def resolver(host, port):
+            return "93.184.216.34"
+
+        async def opener(address, port):
+            dialled.append((address, port))
+            return await asyncio.open_connection("127.0.0.1", upstream_port)
+
+        proxy = egress.Proxy(egress.Limits(rate_per_min=1, burst=0), resolver=resolver, opener=opener)
+        server = await asyncio.start_server(proxy.handle, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        async with upstream, server:
+            ok = await _request(port, b"CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n", b"hello")
+            assert ok.startswith(b"HTTP/1.1 200") and ok.endswith(b"echo:hello")
+            assert dialled == [("93.184.216.34", 443)], "connects to the one address it resolved"
+            limited = await _request(port, b"CONNECT example.com:443 HTTP/1.1\r\n\r\n")
+            assert limited.startswith(b"HTTP/1.1 429")
+            blocked = await _request(port, b"CONNECT 10.0.0.1:443 HTTP/1.1\r\n\r\n")
+            assert blocked.startswith(b"HTTP/1.1 403")
+            health = await _request(port, b"GET /health HTTP/1.1\r\nHost: x\r\n\r\n")
+            assert health.startswith(b"HTTP/1.1 200")
+            assert proxy.gate.open_total == 0, "every admitted connection is released"
+    asyncio.run(scenario())
+
+
+def test_plain_http_is_forwarded_in_origin_form_without_proxy_headers():
+    sent = egress.Proxy.origin_form("GET", "/a", version="HTTP/1.1",
+                                    headers=["Host: example.com", "Proxy-Authorization: x", "Connection: keep-alive", ""])
+    assert sent.startswith(b"GET /a HTTP/1.1\r\nHost: example.com\r\n")
+    assert b"Proxy-Authorization" not in sent and sent.endswith(b"Connection: close\r\n\r\n")
+
+
+def test_limits_come_from_settings(monkeypatch):
+    monkeypatch.setenv("EGRESS_RATE_PER_MIN", "30")
+    assert egress.Limits.from_env().rate_per_min == 30
+    monkeypatch.setenv("EGRESS_RATE_PER_MIN", "0")
+    with pytest.raises(ValueError):
+        egress.Limits.from_env()
+
+
+def test_pg_relay_passes_bytes_to_its_one_target_and_answers_health(monkeypatch):
+    async def scenario():
+        async def database(reader, writer):
+            writer.write(b"db:" + await reader.read(100))
+            await writer.drain()
+            writer.close()
+        upstream = await asyncio.start_server(database, "127.0.0.1", 0)
+        target = ("127.0.0.1", upstream.sockets[0].getsockname()[1])
+        server = relay.Relay(target, max_clients=1)
+        listener = await asyncio.start_server(server.handle, "127.0.0.1", 0)
+        probe = await asyncio.start_server(relay.health, "127.0.0.1", 0)
+        async with upstream, listener, probe:
+            reader, writer = await asyncio.open_connection("127.0.0.1", listener.sockets[0].getsockname()[1])
+            writer.write(b"startup")
+            await writer.drain()
+            assert await asyncio.wait_for(reader.read(100), timeout=5) == b"db:startup"
+            writer.close()
+            r, w = await asyncio.open_connection("127.0.0.1", probe.sockets[0].getsockname()[1])
+            w.write(b"GET /health HTTP/1.1\r\n\r\n")
+            await w.drain()
+            assert (await r.read(100)).startswith(b"HTTP/1.1 200")
+            w.close()
+    asyncio.run(scenario())
+    monkeypatch.setenv("PG_RELAY_TARGET", "ep-example.neon.tech:5432")
+    assert relay.target() == ("ep-example.neon.tech", 5432)
+    monkeypatch.setenv("PG_RELAY_TARGET", "postgresql://user@host/db")
+    with pytest.raises(SystemExit):
+        relay.target()
+
+
+def test_tiger_browser_uses_the_egress_proxy_only_when_set():
+    assert tiger_pool.launch_proxy({}) == {}
+    assert tiger_pool.launch_proxy({"TIGER_EGRESS_PROXY": "http://crawler-egress:3128"}) == {
+        "proxy": {"server": "http://crawler-egress:3128", "bypass": "localhost,127.0.0.1"}}
+    with pytest.raises(ValueError):
+        tiger_pool.launch_proxy({"TIGER_EGRESS_PROXY": "socks5://elsewhere:1080"})

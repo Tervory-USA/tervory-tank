@@ -4024,6 +4024,60 @@ END
 $$;
 -- END engine_idempotency
 
+-- BEGIN engine_live
+-- engine_live.py: the live 20-run proof and the side-by-side comparison, one row per run,
+-- written only for the platform proof tenants named by LIVE_PROOF_TENANT / LIVE_PROOF_OTHER_TENANT.
+CREATE TABLE IF NOT EXISTS tank.engine_live_proofs (
+    id uuid PRIMARY KEY,
+    tenant_id uuid NOT NULL,
+    region text NOT NULL CHECK (region IN ('us-east','za')),
+    trigger text NOT NULL CHECK (trigger IN ('deploy','nightly','rollout','manual','schedule')),
+    commit_sha text CHECK (commit_sha IS NULL OR commit_sha ~ '^[0-9a-f]{40}$'),
+    state text NOT NULL CHECK (state IN ('running','passed','failed','capped','error')),
+    cost_usd numeric(18,8) NOT NULL DEFAULT 0,
+    detail jsonb NOT NULL DEFAULT '{}'::jsonb,
+    started_at timestamptz NOT NULL DEFAULT now(),
+    finished_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS engine_live_proofs_recent ON tank.engine_live_proofs(tenant_id, region, started_at DESC);
+CREATE TABLE IF NOT EXISTS tank.engine_side_by_side (
+    id uuid PRIMARY KEY,
+    tenant_id uuid NOT NULL,
+    region text NOT NULL CHECK (region IN ('us-east','za')),
+    trigger text NOT NULL CHECK (trigger IN ('deploy','nightly','rollout','manual','schedule')),
+    product text,
+    state text NOT NULL CHECK (state IN ('running','passed','failed','capped','error')),
+    cost_usd numeric(18,8) NOT NULL DEFAULT 0,
+    detail jsonb NOT NULL DEFAULT '{}'::jsonb,
+    started_at timestamptz NOT NULL DEFAULT now(),
+    finished_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS engine_side_by_side_recent ON tank.engine_side_by_side(tenant_id, region, started_at DESC);
+-- Join an existing tenant-RLS rollout, as the engine tables above do; never start one.
+DO $$
+DECLARE relation text;
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+        FOREACH relation IN ARRAY ARRAY['engine_live_proofs','engine_side_by_side']
+        LOOP
+            EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY',relation);
+            EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY',relation);
+            IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid=format('tank.%I',relation)::regclass AND polname='tenant_access') THEN
+                EXECUTE format('CREATE POLICY tenant_access ON tank.%I FOR ALL TO PUBLIC
+                    USING (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)
+                    WITH CHECK (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)',relation);
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid=format('tank.%I',relation)::regclass AND polname='tenant_boundary') THEN
+                EXECUTE format('CREATE POLICY tenant_boundary ON tank.%I AS RESTRICTIVE FOR ALL TO PUBLIC
+                    USING (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)
+                    WITH CHECK (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)',relation);
+            END IF;
+        END LOOP;
+    END IF;
+END;
+$$;
+-- END engine_live
+
 -- BEGIN GENERATED AGENT MEMORY (hermes/record_schema.py)
 CREATE SCHEMA IF NOT EXISTS agent_tank;
 CREATE TABLE IF NOT EXISTS agent_tank.memory_records (

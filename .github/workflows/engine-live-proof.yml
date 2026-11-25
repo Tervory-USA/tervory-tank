@@ -1,0 +1,62 @@
+# The engine's live proof (founder, 25 Nov: checking is automatic, never a human step).
+# After every production deploy (deploy-on-merge calls this) and every night, Tank runs the
+# 20-run graduation proof on its two platform proof tenants (tank/engine_live.py): run 1 paid,
+# then memory, cache and graduation; runs 10-20 at $0; the second proof tenant sees nothing.
+# Tank records the result on the engine status route and the savings ledger, under its own
+# daily spend cap. This job writes the run summary and keeps one incident issue in step.
+# It sends no tenant and no user, and never prints a key or a setting value.
+name: engine-live-proof
+
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      trigger:
+        type: string
+        required: false
+        default: deploy
+      commit:
+        type: string
+        required: false
+        default: ""
+    secrets:
+      TANK_API_KEY:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    # Up to 40 minutes waiting out a proof already running, then 40 for this one.
+    timeout-minutes: 90
+    # No concurrency group: Tank runs one proof at a time, and a job that finds one running
+    # waits for it and then starts its own, so a post-deploy proof always proves the new deploy.
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Run the live proof on the deployed engine
+        env:
+          TANK_API_KEY: ${{ secrets.TANK_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          TRIGGER: ${{ inputs.trigger || (github.event_name == 'schedule' && 'nightly' || 'manual') }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -- proof --trigger "$TRIGGER" --output "$RUNNER_TEMP/engine-live-proof.json"
+          if [ -n "$COMMIT" ]; then set -- "$@" --commit "$COMMIT"; fi
+          python3 .github/scripts/engine_live_proof.py "$@"
+      - name: Keep the proof result
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: engine-live-proof-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/engine-live-proof.json
+          if-no-files-found: ignore
+          retention-days: 30
