@@ -703,8 +703,10 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `GITHUB_REPOSITORY` | No | The workflow supplies this input for its job. |
 | `GITHUB_RUN_ID` | No | The workflow supplies this input for its job. |
 | `GITHUB_SERVER_URL` | No | The workflow supplies this input for its job. |
+| `GITHUB_SHA` | No | The workflow supplies this input for its job. |
 | `GITHUB_STEP_SUMMARY` | No | The workflow supplies this input for its job. |
 | `GITHUB_TOKEN` | Yes | The workflow supplies this input for its job. |
+| `LAST_GREEN` | No | The workflow supplies this input for its job. |
 | `LIMIT` | No | The workflow supplies this input for its job. |
 | `MAIN_HEAD` | No | The workflow supplies this input for its job. |
 | `MAX_HOLD_S` | No | The workflow supplies this input for its job. |
@@ -721,6 +723,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `SUITE_BUDGET_SCALE` | No | The workflow supplies this input for its job. |
 | `SUITE_JUNIT_DIR` | No | The workflow supplies this input for its job. |
 | `SUITE_MAX_WORKER_RESTART` | No | The workflow supplies this input for its job. |
+| `SUITE_RESULT` | No | The workflow supplies this input for its job. |
 | `SUITE_SHARD` | No | The workflow supplies this input for its job. |
 | `SUITE_SHARDS` | No | The workflow supplies this input for its job. |
 | `SUITE_TEST_TIMEOUT` | No | The workflow supplies this input for its job. |
