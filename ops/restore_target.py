@@ -196,6 +196,15 @@ class Target:
               '-f', str(path)], self.env, what=what)
 
 
+def match_client(env: dict[str, str], major: int) -> dict[str, str]:
+    """Use pg_restore/psql of the server's own major when installed: a newer pg_restore
+    sends settings an older server rejects (17 sends transaction_timeout to 16)."""
+    bindir = Path(f'/usr/lib/postgresql/{major}/bin')
+    if (bindir / 'pg_restore').is_file():
+        return {**env, 'PATH': f"{bindir}:{env.get('PATH', '')}"}
+    return env
+
+
 def server_facts(target: Target) -> dict:
     row = json.loads(target.sql("""SELECT json_build_object(
         'version', current_setting('server_version_num')::int,
@@ -250,10 +259,11 @@ END
 $clear$;""")
 
 
-def dump_counts(dump: Path) -> dict[str, int]:
+def dump_counts(dump: Path, env: dict[str, str] | None = None) -> dict[str, int]:
     """Rows per table read from the dump's own COPY sections. Lines are counted, never kept."""
+    tools = {k: v for k, v in (env or SAFE_ENV).items() if k in SAFE_ENV or k == 'PATH'}
     process = subprocess.Popen(['pg_restore', '--data-only', '--file=-', str(dump)],
-                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=SAFE_ENV)
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=tools)
     counts: dict[str, int] = {}
     current = None
     assert process.stdout is not None
@@ -493,6 +503,8 @@ async def restore(*, store, backup: str, target_name: str, target_url: str, iden
     facts = server_facts(target)
     if facts['version'] < MIN_SERVER:
         raise RestoreError('Target must run PostgreSQL 16 or newer')
+    env = match_client(env, facts['version'] // 10000)
+    target = Target(env)
     if not (facts['superuser'] or (facts['bypassrls'] and facts['createrole'])):
         raise RestoreError('Target login must be superuser, or BYPASSRLS with CREATEROLE (Tank admin login)')
     existing = user_objects(target)
@@ -523,7 +535,7 @@ async def restore(*, store, backup: str, target_name: str, target_url: str, iden
             decrypt(folder / 'database.age', plain, identity)
             (folder / 'database.age').unlink()
             phase('decrypt')
-            expected = dump_counts(plain)
+            expected = dump_counts(plain, env)
             phase('count_dump_rows')
             if replace and existing:
                 clear_target(target)

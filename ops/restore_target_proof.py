@@ -146,6 +146,9 @@ def main() -> int:
             source_rows = int(psql(source_url, 'SELECT count(*) FROM tank.ledger'))
             check(source_rows == 3, 'source holds synthetic rows under forced RLS')
             # Qdrant source on http://qdrant:6333, the only address backup.py accepts.
+            # Same major for pg_dump and pg_restore as the server, as on the real box.
+            major = int(psql(admin, "SELECT current_setting('server_version_num')")) // 10000
+            os.environ['PATH'] = rt.match_client({'PATH': os.environ['PATH']}, major)['PATH']
             os.environ.update({'DATABASE_URL': source_url, 'R2_BACKUP_RECIPIENT': recipient,
                                'QDRANT_URL': 'http://qdrant:6333', 'QDRANT_API_KEY': qdrant_key})
             source_qdrant = rt.Qdrant('http://qdrant:6333', {'api-key': qdrant_key})

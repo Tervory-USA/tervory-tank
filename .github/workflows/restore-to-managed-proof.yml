@@ -56,15 +56,15 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12.14'
-      - name: Install age, PostgreSQL 17 client tools and the pinned test runner
+      - name: Install age, PostgreSQL 16 and 17 client tools and the pinned test runner
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y age postgresql-common
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y postgresql-client-17
+          sudo apt-get install -y postgresql-client-16 postgresql-client-17
           echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
-          pip install pytest==9.1.1 pytest-asyncio==1.4.1 httpx==0.28.1
+          python -m pip install --disable-pip-version-check --require-hashes -r .github/requirements-restore.lock
       - name: Name the source Qdrant the way backup.py requires and wait for all three
         run: |
           set -euo pipefail
