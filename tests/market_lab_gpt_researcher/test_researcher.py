@@ -40,11 +40,42 @@ def stack(monkeypatch):
     monkeypatch.setenv("TANK_KEY", "offline-room")
     monkeypatch.setenv("TANK_REGION", "us-east")
     monkeypatch.delenv("TANK_PROVIDER_ALLOW", raising=False)
+    import engine_ladder
     import main as tank
+    import paid_steps
+    import routing_data
     policy = {"model": "offline-model", "priority": "standard", "rung": 1,
               "system_prompt": "Answer with source evidence", "max_tokens_out": 2048,
               "cache_scope": "none", "candidate_model": None, "shadow_rate": 0}
-    conn = SimpleNamespace(execute=AsyncMock(), fetchval=AsyncMock(return_value=False),
+    homes = {UUID(TENANT_A): "us-east", UUID(TENANT_B): "us-east"}
+    engine_state = {}
+    model_step = paid_steps.model_step("market.research", policy["model"], agent="market_lab")
+
+    async def execute(sql, *args):
+        if "INSERT INTO tank.engine_state(" in sql:
+            engine_state[args[:3]] = args[3]
+
+    async def fetchval(sql, *args):
+        if sql == "SELECT home_region FROM tank.tenants WHERE tenant_id=$1":
+            return homes.get(args[0])
+        if sql == "SELECT value FROM tank.controls WHERE tenant_id=$1 AND name='paid_paused'":
+            return flags["paid_paused"] if args[0] == tank.PLATFORM_TENANT else None
+        if "SELECT model FROM tank.engine_state" in sql:
+            return engine_state.get(args)
+        if "SELECT mode FROM tank.paid_step_settings" in sql:
+            return "auto" if args[0] in homes and args[1] == model_step else None
+        raise AssertionError(f"Unexpected scalar query: {sql}")
+
+    async def fetchrow(sql, *args):
+        if "INSERT INTO tank.paid_step_calls" in sql:
+            return {"state": "executing"}
+        if "INSERT INTO tank.paid_step_approvals" in sql:
+            return {"id": args[0], "step_id": args[3], "state": args[5], "authorization_mode": args[6]}
+        if any(table in sql for table in ("FROM tank.skills", "FROM tank.engine_graduations", "FROM tank.paid_step_approvals")):
+            return None
+        raise AssertionError(f"Unexpected row query: {sql}")
+
+    conn = SimpleNamespace(execute=AsyncMock(side_effect=execute), fetchval=fetchval, fetchrow=fetchrow,
                            fetch=AsyncMock(return_value=[]))
 
     @asynccontextmanager
@@ -54,11 +85,17 @@ def stack(monkeypatch):
     conn.transaction = acquire
     monkeypatch.setattr(tank, "pool", lambda: SimpleNamespace(acquire=acquire))
     monkeypatch.setattr(tank, "load_policy", AsyncMock(return_value=policy))
+    # The fixture gateway serves only the policy's offline model.
+    monkeypatch.setattr(engine_ladder, "OPEN", (policy["model"],))
+    roster = [{"model_name": policy["model"], "litellm_params": {"model": policy["model"]},
+               "model_info": {"input_cost_per_token": 0.00004, "output_cost_per_token": 0.00007}}]
+    monkeypatch.setattr(tank, "_roster_models", AsyncMock(return_value=roster))
+    monkeypatch.setattr(routing_data, "catalog", AsyncMock(return_value=routing_data._catalog(roster, [])))
     monkeypatch.setattr(tank, "_redis", None)
     monkeypatch.setattr(tank, "_pool", None)
     monkeypatch.setattr(tank, "TANK_API_KEY", "offline-workspace")
     calls, searches, pages, routed = [], [], [], []
-    flags = {"wrong_url": False, "bad_quote": False, "model_failure": False, "empty": False}
+    flags = {"wrong_url": False, "bad_quote": False, "model_failure": False, "empty": False, "paid_paused": False}
 
     def provider(request):
         assert request.url.path == "/v1/chat/completions"
@@ -146,6 +183,19 @@ def ledger_rows(stack):
 
 
 @pytest.mark.asyncio
+async def test_tank_home_directory_knows_only_the_research_tenants(stack):
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=stack.tank_app),
+                                 base_url="http://tank", headers={"X-Tank-Key": stack.tank.TANK_API_KEY}) as client:
+        for tenant in (TENANT_A, TENANT_B):
+            response = await client.get(f"/v1/tenants/{tenant}/home")
+            assert response.status_code == 200
+            assert response.json() == {"tenant_id": tenant, "home_region": "us-east"}
+        missing = await client.get(f"/v1/tenants/{UUID(int=0)}/home")
+        assert missing.status_code == 404
+        assert missing.json()["detail"]["code"] == "tenant_home_missing"
+
+
+@pytest.mark.asyncio
 async def test_real_researcher_cites_fetched_search_page_and_tank_ledgers_every_call(stack, capsys):
     response = await ask(stack)
     assert response.status_code == 200, response.text
@@ -185,6 +235,7 @@ async def test_unfetched_urls_and_invented_source_quotes_are_rejected(stack, def
     stack.flags[defect] = True
     response = await ask(stack)
     assert response.status_code == 503
+    assert stack.pages == [URL_A] and len(stack.calls) == len(ledger_rows(stack)) == 2
     assert "facts" not in response.json() and not stack.app.state.runs
 
 
@@ -214,13 +265,11 @@ async def test_provider_failure_is_ledgered_once_and_cancels_upstream_retries(st
 
 
 @pytest.mark.asyncio
-async def test_paid_pause_stops_before_provider(stack, monkeypatch):
-    from fastapi import HTTPException
-    import controls
-    async def paused(**kwargs):
-        raise HTTPException(503, "paid work is paused")
-    monkeypatch.setattr(controls, "refuse_paid", paused)
+async def test_paid_pause_stops_before_provider(stack):
+    stack.flags["paid_paused"] = True
     assert (await asyncio.wait_for(ask(stack), 10)).status_code == 503
+    assert any("INSERT INTO tank.control_log" in call.args[0] and "'paid_refused'" in call.args[0]
+               for call in stack.conn.execute.call_args_list)
     assert not stack.calls
 
 
