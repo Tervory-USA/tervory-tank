@@ -70,7 +70,7 @@ const wrangler = join("node_modules", ".bin", "wrangler");
 let logs = "";
 const child = spawn(wrangler, ["dev", "--local", "--ip", "127.0.0.1", "--port", String(port), "--persist-to", state,
   "--show-interactive-dev-session=false", "--live-reload=false"], { stdio: ["ignore", "pipe", "pipe"],
-  env: { ...process.env, WRANGLER_SEND_METRICS: "false", XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME ?? join(state, "config") } });
+  env: { ...process.env, WRANGLER_SEND_METRICS: "false", XDG_CONFIG_HOME: join(state, "config") } });
 child.stdout.on("data", chunk => { logs += chunk.toString(); });
 child.stderr.on("data", chunk => { logs += chunk.toString(); });
 const base = `http://127.0.0.1:${port}`;
@@ -128,7 +128,7 @@ try {
 for (const email of ["grace@example.com", "june@example.com"]) {
   const key = `release-signups/${createHash("sha256").update(email).digest("hex")}.json`;
   const read = spawnSync(wrangler, ["r2", "object", "get", `site-release-signups/${key}`, "--local", "--persist-to", state, "--pipe"],
-    { encoding: "utf8", env: { ...process.env, WRANGLER_SEND_METRICS: "false", XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME ?? join(state, "config") } });
+    { encoding: "utf8", env: { ...process.env, WRANGLER_SEND_METRICS: "false", XDG_CONFIG_HOME: join(state, "config") } });
   assert(read.status === 0, `could not read the local bucket: ${read.stderr.slice(-500)}`);
   assert(JSON.parse(read.stdout).email === email, "the bucket does not hold the stored address");
 }
