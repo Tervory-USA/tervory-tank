@@ -19,8 +19,17 @@ from command_tools._opli.gates_memory import (
 )
 
 
-def _usage_from_code_turn_result(result: dict[str, Any]) -> tuple[float, int, int]:
-    cost = 0.0
+def _usage_from_code_turn_result(result: dict[str, Any]) -> dict[str, Any]:
+    """Usage of one Tank code turn. A missing price stays unknown, never $0.
+
+    Tank receipt rows carry ``cost_usd: None`` when the price is not set. A turn
+    is priced only when every row is: then ``cost_usd`` is the total. Otherwise
+    ``cost_usd`` is None, ``cost_status`` is "unknown" (no row priced) or
+    "partial" (some rows priced), and ``known_cost_usd`` is the priced part only.
+    """
+    known = 0.0
+    priced = 0
+    unpriced = 0
     tokens_in = 0
     tokens_out = 0
     receipt = result.get("receipt") if isinstance(result, dict) else None
@@ -28,14 +37,24 @@ def _usage_from_code_turn_result(result: dict[str, Any]) -> tuple[float, int, in
     for row in rows or []:
         if not isinstance(row, dict):
             continue
-        cost += float(row.get("cost_usd") or 0)
+        if row.get("cost_usd") is None:
+            unpriced += 1
+        else:
+            priced += 1
+            known += float(row["cost_usd"])
         tokens_in += int(row.get("tokens_in") or 0)
         tokens_out += int(row.get("tokens_out") or 0)
     # Some Tank fixtures expose a turn cost summary instead of per-row tokens.
     turn = result.get("turn") if isinstance(result, dict) else None
-    if isinstance(turn, dict) and cost == 0.0 and turn.get("cost_usd") is not None:
-        cost = float(turn.get("cost_usd") or 0)
-    return cost, tokens_in, tokens_out
+    if not unpriced and isinstance(turn, dict) and known == 0.0 and turn.get("cost_usd") is not None:
+        known = float(turn["cost_usd"])
+    if unpriced:
+        status = "partial" if priced else "unknown"
+        return {"cost_usd": None, "cost_status": status,
+                "known_cost_usd": known if priced else None, "unpriced_calls": unpriced,
+                "priced_calls": priced, "tokens_in": tokens_in, "tokens_out": tokens_out}
+    return {"cost_usd": known, "cost_status": "recorded", "known_cost_usd": known,
+            "unpriced_calls": 0, "priced_calls": priced, "tokens_in": tokens_in, "tokens_out": tokens_out}
 
 
 async def run_opli_code_turn_with_memory(
@@ -84,7 +103,7 @@ async def run_opli_code_turn_with_memory(
     async def tank_agent_call(task_payload: dict[str, Any]) -> dict[str, Any]:
         # REAL Tank agent path — do not replace this with a label/fake in product code.
         result = await command.code_turn(thread_id, body, actor)
-        cost, tokens_in, tokens_out = _usage_from_code_turn_result(result)
+        usage = _usage_from_code_turn_result(result)
         answer = ""
         if isinstance(result, dict):
             answer = str(result.get("answer") or "")
@@ -111,12 +130,17 @@ async def run_opli_code_turn_with_memory(
             outcome = str(turn.get("model") or "").strip()
         if not outcome:
             outcome = f"code-turn:{task_payload.get('task_type') or 'command.code'}"
+        # An unpriced row is still a paid call: its price is unknown, not zero.
+        paid_rows = sum(1 for row in (result.get("receipt") or {}).get("rows", [])
+                        if row.get("cost_usd") is None or float(row["cost_usd"]) > 0)
         return {
-            "cost_usd": cost,
-            "paid_calls": sum(1 for row in (result.get("receipt") or {}).get("rows", [])
-                              if row.get("cost_usd") is not None and float(row["cost_usd"]) > 0),
-            "tokens_in": tokens_in,
-            "tokens_out": tokens_out,
+            "cost_usd": usage["cost_usd"],
+            "cost_status": usage["cost_status"],
+            "known_cost_usd": usage["known_cost_usd"],
+            "unpriced_calls": usage["unpriced_calls"],
+            "paid_calls": paid_rows,
+            "tokens_in": usage["tokens_in"],
+            "tokens_out": usage["tokens_out"],
             "result": {
                 "repo": repo or task_payload.get("repo") or None,
                 "outcome": outcome[:500],
@@ -141,6 +165,9 @@ async def run_opli_code_turn_with_memory(
     bracket = {
         "paid_calls": receipt["paid_calls"],
         "cost_usd": receipt["cost_usd"],
+        "cost_status": receipt.get("cost_status", "recorded"),
+        "known_cost_usd": receipt.get("known_cost_usd", receipt["cost_usd"]),
+        "unpriced_calls": receipt.get("unpriced_calls", 0),
         "tokens_in": receipt["tokens_in"],
         "tokens_out": receipt["tokens_out"],
         "steps": receipt["steps"],
@@ -149,6 +176,10 @@ async def run_opli_code_turn_with_memory(
         "input_hash": receipt.get("input_hash"),
         "memory_unavailable": receipt.get("memory_unavailable", False),
         "would_have_cost_usd": receipt.get("would_have_cost_usd", receipt["cost_usd"]),
+        "would_have_cost_status": receipt.get(
+            "would_have_cost_status", receipt.get("cost_status", "recorded")),
+        "would_have_known_cost_usd": receipt.get(
+            "would_have_known_cost_usd", receipt.get("known_cost_usd", receipt["cost_usd"])),
         "would_have_tokens_in": receipt.get("would_have_tokens_in", receipt["tokens_in"]),
         "would_have_tokens_out": receipt.get("would_have_tokens_out", receipt["tokens_out"]),
     }

@@ -4,6 +4,7 @@ import io
 import pytest
 from types import SimpleNamespace
 from test_agent1_isolation import browser, runner
+from test_agent1_isolation import brain as isolation_brain
 from brain.reader import read_page, model_page
 
 
@@ -99,6 +100,9 @@ def test_runner_records_reading_counters_and_extraction_receipts(tmp_path, monke
     import sys
     import types
     import uuid
+    # The brain package is registered by test_agent1_isolation, not found on sys.path;
+    # keep it registered here so an earlier test's teardown can't leave it missing.
+    monkeypatch.setitem(sys.modules, 'brain', isolation_brain)
     tenant, task, record, second_record = (str(uuid.uuid4()) for _ in range(4))
     (tmp_path / 'request.json').write_text(json.dumps({'tenant_id': tenant, 'task_id': task, 'batch': 'pilot', 'count': 1, 'memories': []}))
     monkeypatch.setenv('HERMES_HOME', str(tmp_path / 'home'))

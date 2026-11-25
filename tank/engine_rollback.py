@@ -56,9 +56,21 @@ async def blocked(rt, req, policy: dict, candidate: dict) -> bool:
 async def step_back(rt, req, policy: dict, selected: dict) -> dict:
     """Serve the rung a graduation replaced when that graduation slipped."""
     async with rt.pool().acquire() as conn:
+        if enabled():
+            # A rejection also changes the tenant's shadow policy and hence the
+            # proof revision. Check the outgoing graduation before engine_state
+            # is replaced, even if this selection has already fallen back.
+            outgoing = await conn.fetchrow('''SELECT g.model,g.revision FROM tank.engine_state s
+                JOIN tank.engine_graduations g USING(tenant_id,region,task_type,model)
+                WHERE s.tenant_id=$1 AND s.region=$2 AND s.task_type=$3 AND s.model<>$4
+                ORDER BY g.created_at DESC LIMIT 1''', req.tenant_id, rt.box_region(), req.task_type, selected['model'])
+        else:
+            outgoing = None
         row = await conn.fetchrow('''SELECT model,revision,previous_model FROM tank.engine_graduations
             WHERE tenant_id=$1 AND region=$2 AND task_type=$3 AND model=$4
             ORDER BY created_at DESC LIMIT 1''', req.tenant_id, rt.box_region(), req.task_type, selected['model'])
+    if outgoing is not None:
+        await blocked(rt, req, policy, outgoing)
     if row is None or not await blocked(rt, req, policy, dict(row)):
         return selected
     import engine_ladder

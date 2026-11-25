@@ -3981,6 +3981,47 @@ CREATE TABLE IF NOT EXISTS tank.code_fix_memory (
 );
 CREATE INDEX IF NOT EXISTS code_fix_memory_recent ON tank.code_fix_memory(tenant_id, updated_at DESC);
 
+-- BEGIN engine_idempotency
+-- idempotency.py: one row per tenant + user + route + Idempotency-Key, written only
+-- when ENGINE_IDEMPOTENCY_ENABLED=true. The raw key is never stored, only its hash.
+CREATE TABLE IF NOT EXISTS tank.idempotency_keys (
+    tenant_id uuid NOT NULL,
+    user_id text NOT NULL CHECK (length(user_id) BETWEEN 1 AND 300),
+    route text NOT NULL CHECK (length(route) BETWEEN 1 AND 2000),
+    key_hash text NOT NULL CHECK (key_hash ~ '^[0-9a-f]{64}$'),
+    request_hash text NOT NULL CHECK (request_hash ~ '^[0-9a-f]{64}$'),
+    status text NOT NULL CHECK (status IN ('running','done','unknown')),
+    response_status integer,
+    response_headers jsonb,
+    response_body bytea,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    lease_until timestamptz NOT NULL,
+    completed_at timestamptz,
+    expires_at timestamptz NOT NULL,
+    PRIMARY KEY (tenant_id, user_id, route, key_hash)
+);
+CREATE INDEX IF NOT EXISTS idempotency_keys_expiry ON tank.idempotency_keys(tenant_id, expires_at);
+-- Match oauth_codes/mcp_sessions: follow an existing tenant RLS rollout, never start one.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+        ALTER TABLE tank.idempotency_keys ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE tank.idempotency_keys FORCE ROW LEVEL SECURITY;
+        IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.idempotency_keys'::regclass AND polname='tenant_access') THEN
+            CREATE POLICY tenant_access ON tank.idempotency_keys FOR ALL TO PUBLIC
+                USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.idempotency_keys'::regclass AND polname='tenant_boundary') THEN
+            CREATE POLICY tenant_boundary ON tank.idempotency_keys AS RESTRICTIVE FOR ALL TO PUBLIC
+                USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+        END IF;
+    END IF;
+END
+$$;
+-- END engine_idempotency
+
 -- BEGIN GENERATED AGENT MEMORY (hermes/record_schema.py)
 CREATE SCHEMA IF NOT EXISTS agent_tank;
 CREATE TABLE IF NOT EXISTS agent_tank.memory_records (
