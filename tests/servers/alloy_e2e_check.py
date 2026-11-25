@@ -104,9 +104,14 @@ def main() -> int:
     ran = 0
     for where, source, expr in queries:
         expr = fill(expr)
-        base, path = (LOKI, "/loki/api/v1/query") if "logs" in source else (PROMETHEUS, "/api/v1/query")
         try:
-            data = get(base, path, query=expr)
+            if "logs" in source:
+                # Range queries: Loki answers log queries (the Logs panel) only as a range.
+                now = int(time.time())
+                data = get(LOKI, "/loki/api/v1/query_range", query=expr, start=str(now - 3600), end=str(now),
+                           step="60", limit="100")
+            else:
+                data = get(PROMETHEUS, "/api/v1/query", query=expr)
         except urllib.error.HTTPError as error:
             failures.append(f"{where}: HTTP {error.code} {error.read(300).decode(errors='replace')}")
             continue
