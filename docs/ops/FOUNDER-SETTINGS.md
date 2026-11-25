@@ -909,6 +909,12 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `PGSSLMODE` | No | The backup job leaves this TLS client option to PostgreSQL tooling. |
 | `PGSSLROOTCERT` | No | The backup job leaves this TLS client option to PostgreSQL tooling. |
 | `R2_BUCKET` | No | Uses the bucket derived from the owning room. |
+| `CLOUDFLARE_ACCOUNT_ID` | No | The restore workflow's Hyperdrive job stops before calling Cloudflare. |
+| `CLOUDFLARE_API_TOKEN` | Yes | The restore workflow's Hyperdrive job stops before calling Cloudflare. |
+| `HYPERDRIVE_DATABASE_URL` | Yes | The restore workflow's Hyperdrive job stops; nothing is created. |
+| `RESTORE_QDRANT_API_KEY` | Yes | The restore sends no Qdrant API key (loopback or keyless Qdrant only). |
+| `RESTORE_QDRANT_URL` | No | A restore of a backup holding Qdrant snapshots stops in preflight unless run with qdrant=skip. |
+| `TARGET_DATABASE_URL` | Yes | The restore workflow stops in preflight; nothing is written. |
 
 ### Tank
 
@@ -1041,6 +1047,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `RECORD_PAGES_VIEW` | No | The test harness must supply this before the affected check can run. |
 | `RESTORE_DRILL_E2E` | No | The test runner receives no override for this check. |
 | `RESTORE_DRILL_PG` | No | The check uses its built-in test configuration. |
+| `RESTORE_TARGET_RUN` | No | The check uses its built-in test configuration. |
 | `RIG2_CONTAINER_IMAGES` | No | The test runner receives no override for this check. |
 | `RIG2_DOCKER` | No | The check uses its built-in test configuration. |
 | `RIG2_HERMES_IMAGE` | No | The test harness must supply this before the affected check can run. |
