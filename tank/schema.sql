@@ -3691,6 +3691,41 @@ CREATE TABLE IF NOT EXISTS tank.trigger_signin_founders (
     region text PRIMARY KEY REFERENCES tank.trigger_signin_config(region),
     subject text NOT NULL
 );
+CREATE TABLE IF NOT EXISTS tank.customer_signins (
+    tenant_id uuid NOT NULL REFERENCES tank.tenants(tenant_id), user_id text NOT NULL, region text NOT NULL,
+    first_seen timestamptz NOT NULL DEFAULT now(), contact_at timestamptz,
+    choice text CHECK (choice IN ('yes','no','withdrawn')), consent_version text,
+    PRIMARY KEY (tenant_id,user_id)
+);
+CREATE TABLE IF NOT EXISTS tank.customer_consent_events (
+    tenant_id uuid NOT NULL, user_id text NOT NULL, choice text NOT NULL CHECK (choice IN ('yes','no','withdrawn')),
+    consent_version text NOT NULL, marketing boolean NOT NULL, decided_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    ip_class text NOT NULL, user_agent text NOT NULL,
+    FOREIGN KEY (tenant_id,user_id) REFERENCES tank.customer_signins(tenant_id,user_id)
+);
+CREATE TABLE IF NOT EXISTS tank.customer_login_events (
+    tenant_id uuid NOT NULL, user_id text NOT NULL, session_hash bytea NOT NULL, region text NOT NULL,
+    signed_in_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (tenant_id,user_id,session_hash),
+    FOREIGN KEY (tenant_id,user_id) REFERENCES tank.customer_signins(tenant_id,user_id)
+);
+DO $$
+DECLARE relation text;
+BEGIN
+ -- Follow an existing RLS rollout; do not turn it on for a legacy installation.
+ IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+  RETURN;
+ END IF;
+ FOREACH relation IN ARRAY ARRAY['customer_signins','customer_consent_events','customer_login_events'] LOOP
+  EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY', relation);
+  EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY', relation);
+  IF NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid=to_regclass('tank.' || relation) AND polname='tenant_access') THEN
+   EXECUTE format('CREATE POLICY tenant_access ON tank.%I FOR ALL TO PUBLIC USING (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid) WITH CHECK (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)', relation);
+  END IF;
+  IF NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid=to_regclass('tank.' || relation) AND polname='tenant_boundary') THEN
+   EXECUTE format('CREATE POLICY tenant_boundary ON tank.%I AS RESTRICTIVE FOR ALL TO PUBLIC USING (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid) WITH CHECK (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)', relation);
+  END IF;
+ END LOOP;
+END $$;
 -- END trigger_signin
 
 -- BEGIN opli

@@ -128,3 +128,13 @@ def test_cloudflare_account_id_is_one_value_for_every_workflow():
         text = (settings.ROOT / ".github/workflows" / f"{workflow}.yml").read_text()
         assert "${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}" in text, workflow
         assert "${{ vars.CLOUDFLARE_ACCOUNT_ID }}" not in text, workflow
+
+
+def test_customer_settings_are_declared_once():
+    prefix = "TRIGGER_CUSTOMER_"
+    template = [s.split("=", 1)[0] for s in (settings.ROOT / ".env.example").read_text().splitlines()
+                if s.startswith(prefix)]
+    checklist = [line.split("`")[1] for line in (settings.ROOT / "docs/ops/FOUNDER-SETTINGS.md").read_text().splitlines()
+                 if line.startswith("| `" + prefix)]
+    assert template and sorted(template) == sorted(checklist) == sorted(set(template))
+    assert {read.name for read in settings.inventory() if read.name.startswith(prefix)} == set(template)
