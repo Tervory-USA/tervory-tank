@@ -412,7 +412,7 @@ async function main(): Promise<void> {
       if (width === 375) await click("#shell-menu");
       await click("#squad-button");
       await check('document.activeElement?.dataset.squadHref === "/skala"', "Opening must focus current member");
-      await check('document.querySelectorAll("[data-squad-member]").length === 9', "Founder must see nine members");
+      await check('document.querySelectorAll("[data-squad-member]").length === 11', "Founder must see eleven members");
       await check('[...document.querySelectorAll(".squad-row img")].every(i=>i.complete && i.naturalWidth && i.getBoundingClientRect().height===22 && Math.abs(i.getBoundingClientRect().width / 22 - i.naturalWidth/i.naturalHeight)<.02)', "Logos must be loaded at equal 22px heights with original proportions");
       await check('[...document.querySelectorAll(".squad-row")].every(i=>i.getBoundingClientRect().height===56)', "Rows must be 56px");
       await check('[...document.querySelectorAll(".squad-job")].every(i=>i.scrollWidth<=i.clientWidth)', "Job descriptions must fit without clipping");
@@ -441,7 +441,7 @@ async function main(): Promise<void> {
     await navigate(cdp, fixtureUrl("actual-customer.html", actualShellHtml(false)));
     await check('!!document.getElementById("squad-popout")', "Customer portal must mount");
     await click("#squad-button");
-    await check('document.querySelectorAll("[data-squad-member]").length===7 && !document.querySelector(".squad-platform")', "Customer must not see platform members");
+    await check('document.querySelectorAll("[data-squad-member]").length===9 && !document.querySelector(".squad-platform")', "Customer must not see platform members");
 
     for (const route of process.env.SQUAD_ONLY ? [] : SHELL_ROUTES) {
       await setViewport(cdp, 375, 812);

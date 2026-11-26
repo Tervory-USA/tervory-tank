@@ -29,9 +29,9 @@ test("sidebar order is Dashboard, Projects, Chats, Squad, then the page section,
   assert.ok(labels.indexOf("Support") > labels.indexOf("Settings"));
 });
 
-test("the nine squad names are not a list in the sidebar", () => {
+test("the squad names are not a list in the sidebar", () => {
   const labels = sidebarLabels("/ledger", true, true);
-  for (const name of ["Tiger", "Market Lab", "Rig", "Tisan", "Radix", "Zenas", "Skala", "Tank"]) {
+  for (const name of ["Tiger", "Market Lab", "Rig", "Tisan", "Radix", "Zenas", "Trigger CRM", "Skala", "Tank"]) {
     assert.equal(labels.includes(name), false, name);
   }
   assert.equal(labels.includes("Squad"), true);
@@ -40,8 +40,8 @@ test("the nine squad names are not a list in the sidebar", () => {
 test("founders see Skala and Tank in the squad pop-out, and other people do not", () => {
   const founder = squadMembers(true).map((member) => member.label);
   const customer = squadMembers(false).map((member) => member.label);
-  assert.deepEqual(founder, ["Base", "Tiger", "Market Lab", "Rig", "Tisan", "Radix", "Zenas", "Skala", "Tank"]);
-  assert.deepEqual(customer, ["Base", "Tiger", "Market Lab", "Rig", "Tisan", "Radix", "Zenas"]);
+  assert.deepEqual(founder, ["Base", "Tiger", "Market Lab", "Rig", "Tisan", "Radix", "Zenas", "Autumbra", "Trigger CRM", "Skala", "Tank"]);
+  assert.deepEqual(customer, ["Base", "Tiger", "Market Lab", "Rig", "Tisan", "Radix", "Zenas", "Autumbra", "Trigger CRM"]);
   assert.equal(sidebarLabels("/admin", true, false).includes("Admin"), true);
   assert.equal(sidebarLabels("/admin", false, false).includes("Admin"), false);
   assert.equal(sidebarLabels("/review", false, true).includes("Review"), true);
