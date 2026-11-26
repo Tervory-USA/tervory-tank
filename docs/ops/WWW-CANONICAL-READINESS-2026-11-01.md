@@ -29,7 +29,7 @@ Durable read-only evidence is in
 
 ## Origin change and regression checks
 
-`site/server.mjs` returns 308 only for the actual www Host header, with a fixed
+`tervory-site/site/server.mjs` returns 308 only for the actual www Host header, with a fixed
 `https://tervory.com` origin and the original escaped request path and query.
 It ignores forwarded-host input. Apex, localhost health probes, exported pages
 and the release signup handler retain their behavior. POST uses 308 so a client
@@ -98,7 +98,7 @@ Use normal DNS and TLS verification, without --resolve or insecure TLS flags:
   behavior remain healthy. Use isolated acceptance fixtures for signup writes,
   not production signup records.
 
-Deployment scope of `site/` changes is the main app and `tervory-tank-za` under
+Deployment scope of `tervory-site/site/` changes is the main app and `tervory-tank-za` under
 `deploy_changed.py` MAIN_PREFIXES. This task performs no merge or deployment.
 Rollback removes only the new www DNS record and chosen www-only redirect/domain
 addition, restoring the owner's captured pre-change settings; revert the origin

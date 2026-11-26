@@ -1,6 +1,6 @@
 """The same source-to-app mapping for deployment selection and Radix findings."""
 MAIN_PREFIXES = (
-    'tank/', 'workspace/', 'litellm/', 'hermes/', 'db/', 'searxng/', 'tiger/', 'site/', 'tor/',
+    'tank/', 'workspace/', 'litellm/', 'hermes/', 'db/', 'searxng/', 'tiger/', 'tor/',
     'docker-compose.yml', 'docker-compose.za.yml', 'jobs/train/backup.py',
     'jobs/train/r2_archive.py', 'jobs/train/Dockerfile.backup',
 )

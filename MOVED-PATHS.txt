@@ -18,3 +18,12 @@ skala Tervory-AI/tervory-skala tests/test_skills_offline.py
 skala Tervory-AI/tervory-skala tests/test_skill_temp_sweep.py
 skala Tervory-AI/tervory-skala tests/test_skala_compose_brief_minor.py
 skala Tervory-AI/tervory-skala tests/test_skala_series_fetch_minor.py
+
+# tervory.com (founder, 25 Nov 2026). The site, its Cloudflare deploy and its tests now live in
+# Tervory-AI/tervory-site; nothing in Tank loads them, so there is no mirror.
+site Tervory-AI/tervory-site site/
+site Tervory-AI/tervory-site .github/workflows/site-deploy.yml
+site Tervory-AI/tervory-site tests/test_site_homepage.py
+site Tervory-AI/tervory-site tests/test_site_canonical.py
+site Tervory-AI/tervory-site tests/test_site_canonical.mjs
+site Tervory-AI/tervory-site tests/site_fonts/

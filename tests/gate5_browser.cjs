@@ -8,15 +8,15 @@ const base=path.join(root,'workspace');
  import React from 'react';import {createRoot} from 'react-dom/client';
  import {Shell} from './app/shell';import Tasks from './app/tasks/page';import Data from './app/data/page';
  import Onboarding from './app/onboarding/page';import {TriggerSigninButton,OrganisationSwitcher,SignoutButton} from './app/trigger-signin-provider';
- import {ReleaseForm} from '../site/app/release-form';import {BillingScreen} from './app/billing/screen';import {emptyBilling} from './app/billing/billing';
+ import {BillingScreen} from './app/billing/screen';import {emptyBilling} from './app/billing/billing';
  const pathname=location.pathname;
- const body=pathname==='/tasks'?<Tasks/>:pathname==='/data'?<Data/>:pathname==='/onboarding'?<Onboarding/>:pathname==='/billing'?<BillingScreen tab={new URLSearchParams(location.search).get('tab')||'plans'} view={emptyBilling(true)} notice={null}/>:<section><h1>Trigger sign-in</h1><TriggerSigninButton/><ReleaseForm/></section>;
+ const body=pathname==='/tasks'?<Tasks/>:pathname==='/data'?<Data/>:pathname==='/onboarding'?<Onboarding/>:pathname==='/billing'?<BillingScreen tab={new URLSearchParams(location.search).get('tab')||'plans'} view={emptyBilling(true)} notice={null}/>:<section><h1>Trigger sign-in</h1><TriggerSigninButton/></section>;
  createRoot(document.getElementById('root')).render(<><nav aria-label="Launch journeys"><a href="/sign-in">Sign in</a><a href="/tasks">Task board</a><a href="/data">Files</a><a href="/billing">Billing</a></nav><Shell founder={false} reviewer={false} readAccess={async()=>({founder:false,reviewer:false})}>{body}<OrganisationSwitcher/><SignoutButton/></Shell></>);
  `,resolveDir:base,loader:'tsx'},bundle:true,write:false,alias:{'react':path.join(base,'node_modules/react'),'react-dom':path.join(base,'node_modules/react-dom')},jsx:'automatic',outfile:'/tmp/gate5-ui.js',loader:{'.svg':'file'},define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'identity-boundary',setup(b){b.onResolve({filter:/^next\/navigation$/},()=>({path:'navigation',namespace:'fake'}));b.onResolve({filter:/^next\/link$/},()=>({path:'link',namespace:'fake'}));b.onResolve({filter:/^next-auth\/react$/},()=>({path:'session',namespace:'fake'}));b.onResolve({filter:/billing\/actions$|^\.\/actions$/},args=>args.importer.includes('/billing/')?({path:'actions',namespace:'fake'}):undefined);b.onLoad({filter:/.*/,namespace:'fake'},({path:p})=>({contents:p==='link'?`import React from 'react';export default function Link({children,...props}){return <a {...props}>{children}</a>}`:p==='session'?session:p==='actions'?'export async function startCheckout(){return {error:"No payment was started."}}':`export function useSelectedLayoutSegments(){return location.pathname.split("/").filter(Boolean)} export function usePathname(){return location.pathname} export function useSearchParams(){return new URLSearchParams(location.search)} export function useRouter(){return {refresh(){location.reload()}}}`,loader:'jsx',resolveDir:base}));}}]});
  const resources=new Map(bundle.outputFiles.map(f=>['/'+path.basename(f.path),f.contents]));
  const css=fs.readFileSync(path.join(base,'app/globals.css'),'utf8')+'\n'+new TextDecoder().decode(resources.get('/gate5-ui.css')||new Uint8Array());
  const html=`<!doctype html><html lang="en"><head><title>Workspace launch journeys</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:0}${css}</style></head><body><div id="root"></div><script src="/gate5-ui.js"></script></body></html>`;
- const accepted=new Map();let conflictNext=false,dropNext=false;let tasks=[],taskPosts=0,feedback=0,failRead=true,signup=0,filePosts=0;
+ const accepted=new Map();let conflictNext=false,dropNext=false;let tasks=[],taskPosts=0,feedback=0,failRead=true,filePosts=0;
  const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,'http://local');
   if(resources.has(url.pathname)){res.setHeader('content-type',url.pathname.endsWith('.css')?'text/css':'text/javascript');return res.end(resources.get(url.pathname));}
@@ -26,7 +26,6 @@ const base=path.join(root,'workspace');
   if(url.pathname==='/api/feedback'){feedback++;return json({ok:true});}
   if(url.pathname==='/api/base'&&req.method==='GET')return json([]);
   if(url.pathname==='/api/base'&&req.method==='POST'){filePosts++;return json({labels:['own-upload']},202);}
-  if(url.pathname==='/api/release-notice'){signup++;return json({stored:signup>1},signup>1?200:503);}
   if(url.pathname.startsWith('/brand/')||url.pathname.startsWith('/fonts/')){const p=path.join(base,url.pathname.startsWith('/brand/')?'public':'app',url.pathname);if(fs.existsSync(p))return res.end(fs.readFileSync(p));res.writeHead(404);return res.end();}
   res.setHeader('content-type','text/html');res.end(html);
  });
@@ -42,9 +41,7 @@ const base=path.join(root,'workspace');
   const cdp=await context.newCDPSession(page);await cdp.send('Emulation.setCPUThrottlingRate',{rate:4});
   const audit=async()=>{await page.addScriptTag({path:path.join(tools,'axe-core/axe.min.js')});const result=await page.evaluate(()=>axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}));assert.deepEqual(result.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>({target:n.target,reason:n.failureSummary}))})),[]);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert(await page.evaluate(()=>window.__layoutShift<0.1),"Unexpected layout shift");assert(await page.evaluate(()=>performance.getEntriesByType("navigation")[0].domContentLoadedEventEnd<5000),"Slow phone bootstrap exceeded budget");};
   await page.goto(origin+'/sign-in?fail-signin=1');
-  await page.getByRole('textbox',{name:'Get early access',exact:true}).fill('new@example.invalid');
-  await page.getByRole('button',{name:'Join the list',exact:true}).click();await page.getByRole('status').filter({hasText:'not saved'}).waitFor();
-  await page.getByRole('button',{name:'Join the list',exact:true}).click();await page.getByRole('status').filter({hasText:'Saved.'}).waitFor();assert.equal(signup,2);await audit();
+  await page.getByRole('button',{name:'Continue to Trigger sign-in'}).waitFor();await audit();
   await page.getByRole('button',{name:'Continue to Trigger sign-in'}).click();await page.getByRole('alert').filter({hasText:'Sign-in could not be completed'}).waitFor();await page.getByRole('button',{name:'Continue to Trigger sign-in'}).click();await page.waitForURL('**/onboarding');
   await page.getByRole('heading').first().waitFor();
   await page.goto(origin+'/tasks');await page.getByRole('alert').filter({hasText:'Something went wrong'}).waitFor();
@@ -65,6 +62,6 @@ const base=path.join(root,'workspace');
   for(const tab of ['plans','usage','invoices']){await page.goto(origin+'/billing?tab='+tab);await page.getByRole('heading',{level:1}).waitFor();await audit();}
   await page.goto(origin+'/tasks');await page.keyboard.press('Tab');assert(await page.evaluate(()=>document.activeElement.tagName==='A'));await page.getByRole('button',{name:'Sign out of Trigger sign-in'}).click();await page.waitForURL('**/sign-in');
   assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);
-  console.log('Gate 5 browser journeys passed: first signup/error/retry, sign-in/day zero, task/result/receipt/feedback without duplicate submission, file upload, billing tabs, keyboard/phone accessibility and sign-out.');
+  console.log('Gate 5 browser journeys passed: sign-in/day zero, task/result/receipt/feedback without duplicate submission, file upload, billing tabs, keyboard/phone accessibility and sign-out.');
  } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(error=>{console.error(error);process.exitCode=1;});

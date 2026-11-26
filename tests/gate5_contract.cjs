@@ -62,12 +62,6 @@ async function main(){
  const good=new NextRequest('https://app.tervory.com/api/tasks',{method:'POST',headers:{host:'app.tervory.com',origin:'https://app.tervory.com'}});
  assert.equal((await middleware(good)).status,200);
  for(const [name,value]of Object.entries(previous)){if(value===undefined)delete process.env[name];else process.env[name]=value;}
- const os=require('node:os');const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'workspace-signups-'));
- try {
-  const {storeAddress}=await import('../site/release-store.mjs');const file=path.join(temporary,'signups.jsonl');
-  await Promise.all([storeAddress(file,'new@example.invalid'),storeAddress(file,'new@example.invalid')]);
-  assert.equal(fs.readFileSync(file,'utf8').trim().split('\n').length,1);
- } finally {fs.rmSync(temporary,{recursive:true,force:true});}
  const config=require('../workspace/next.config.ts').default;const security=(await config.headers()).find(row=>row.source==='/:path*').headers;
  assert(security.some(row=>row.key==='X-Content-Type-Options'&&row.value==='nosniff'));
  const claimsModule=require('../workspace/lib/trigger-signin-principal.ts');

@@ -1,6 +1,6 @@
 # Deploy the Workspace (workspace/, app.tervory.com) to Cloudflare Workers (founder,
 # 25 Nov 2026: "the server move is a move and done"). Tank is the single source for
-# the Workspace and deploys it, as it deploys site/ (site-deploy.yml); this moved
+# the Workspace and deploys it (tervory.com deploys from Tervory-AI/tervory-site); this moved
 # here from tervory-workspace's deploy.yml. Every build runs here on GitHub's
 # runners, never on a server.
 #   1. staging: build with OpenNext, dry-run both targets, smoke the build under

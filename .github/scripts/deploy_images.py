@@ -55,9 +55,9 @@ RECORD_NAME = "deploy-record"
 SETTLE_S = 1200
 MAX_HOLD_S = 3600
 
-# Paths that rebuild the main stack (Tank, Workspace, LiteLLM, Hermes, SearXNG, site, shared compose).
+# Paths that rebuild the main stack (Tank, Workspace, LiteLLM, Hermes, SearXNG, shared compose).
 MAIN_PREFIXES = (
-    "tank/", "workspace/", "litellm/", "hermes/", "db/", "searxng/", "tiger/", "site/", "tor/",
+    "tank/", "workspace/", "litellm/", "hermes/", "db/", "searxng/", "tiger/", "tor/",
     "docker-compose.yml",
     # Backup workers live in the main and ZA stacks (r2-backup, r2-backup-za).
     "docker-compose.za.yml", "jobs/train/backup.py", "jobs/train/r2_archive.py",

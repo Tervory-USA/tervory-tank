@@ -14,7 +14,6 @@ on:
       - 'agents/**'
       - 'litellm/**'
       - 'searxng/**'
-      - 'site/**'
       - 'tests/test_tenant_rls.py'
       - 'tests/tenant_rls/**'
       - '.github/workflows/tenant-rls.yml'

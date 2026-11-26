@@ -70,11 +70,6 @@ async function main(){
   const {SavingsSet}=require('../workspace/app/tank/proof/savings-set.tsx');
   html=render(React.createElement(SavingsSet,{data:savings,title:'What you saved',loadRows:async()=>{throw Error('not requested');},client:true}));
   assert(html.includes('Ask for work in Chats'));assert(html.includes('12,150 588,150'));assert.equal((html.match(/<svg /g)||[]).length,2);assert(!html.includes('NaN'));assert(!html.includes('Infinity'));assert(html.includes('$0.00'));
-  const {ReceiptExample}=require('../site/app/home-interactions.tsx');
-  html=render(React.createElement(ReceiptExample));assert(html.includes('Sign in and ask for work'));assert(html.includes('$0.00'));
-  for(const demo of ['1,284','312.40','led_7f3a','Ana','Sam','0.9728'])assert(!html.includes(demo),demo);
-  const {RigProductDemo}=require('../site/app/rig/rig-product-demo.tsx');
-  html=render(React.createElement(RigProductDemo));assert(html.includes('Connect your store'));assert(html.includes('Start a store search'));assert(!html.includes('690'));
   const {BillingScreen}=require('../workspace/app/billing/screen.tsx');
   const {emptyBilling}=require('../workspace/app/billing/billing.ts');
   for(const tab of ['plans','usage','invoices']){
@@ -82,7 +77,7 @@ async function main(){
     assert(!html.includes('NaN'));assert(!html.includes('$19'));assert(!html.includes('offline-placeholder'));
     assert(html.includes(tab==='usage'?'Choose a plan':tab==='invoices'?'Receipts appear here':'Nothing is charged'));
   }
-  console.log('Gate 4: empty dashboard, ledger, tasks, files, billing, savings charts and public receipts passed; each missing Workspace setting refuses auth without a request.');
+  console.log('Gate 4: empty dashboard, ledger, tasks, files, billing and savings charts passed; each missing Workspace setting refuses auth without a request.');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>{
   Module._load=originalLoad;Module._resolveFilename=originalResolve;
