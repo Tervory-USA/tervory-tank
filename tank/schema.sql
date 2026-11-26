@@ -3100,6 +3100,45 @@ ALTER TABLE tank.trigger_bot_config ADD COLUMN IF NOT EXISTS settings jsonb NOT 
 ALTER TABLE tank.trigger_bot_messages ADD COLUMN IF NOT EXISTS person text;
 
 -- BEGIN trigger (new blocks for trigger go here)
+CREATE TABLE IF NOT EXISTS tank.trigger_payee_changes (
+    tenant_id uuid NOT NULL,
+    id uuid NOT NULL,
+    actor_id text NOT NULL,
+    previous_id uuid,
+    details_sealed text NOT NULL,
+    last_four text NOT NULL CHECK (last_four ~ '^[0-9]{4}$'),
+    old_last_four text CHECK (old_last_four ~ '^[0-9]{4}$'),
+    cooling_hours integer NOT NULL CHECK (cooling_hours >= 24),
+    code_digest bytea,
+    address_digest bytea NOT NULL,
+    expires_at timestamptz NOT NULL,
+    verified_at timestamptz,
+    card_id uuid,
+    confirmed_at timestamptz,
+    effective_at timestamptz,
+    PRIMARY KEY (tenant_id, id),
+    FOREIGN KEY (tenant_id, previous_id) REFERENCES tank.trigger_payee_changes(tenant_id, id),
+    CHECK ((verified_at IS NULL) = (code_digest IS NOT NULL)),
+    CHECK ((confirmed_at IS NULL) = (card_id IS NULL)),
+    CHECK ((confirmed_at IS NULL) = (effective_at IS NULL)),
+    CHECK (confirmed_at IS NULL OR (verified_at IS NOT NULL AND effective_at >= confirmed_at + interval '24 hours'))
+);
+CREATE INDEX IF NOT EXISTS trigger_payee_history ON tank.trigger_payee_changes(tenant_id, confirmed_at DESC)
+    WHERE confirmed_at IS NOT NULL;
+ALTER TABLE tank.trigger_payee_changes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tank.trigger_payee_changes FORCE ROW LEVEL SECURITY;
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.trigger_payee_changes'::regclass AND polname='tenant_access') THEN
+        CREATE POLICY tenant_access ON tank.trigger_payee_changes
+            USING (tenant_id = NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+            WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.trigger_payee_changes'::regclass AND polname='tenant_boundary') THEN
+        CREATE POLICY tenant_boundary ON tank.trigger_payee_changes AS RESTRICTIVE
+            USING (tenant_id = NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+            WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+    END IF;
+END $$;
 -- END trigger
 -- BEGIN base (new blocks for base go here)
 -- FFL dealers: public facts derived from the platform ATF reference. No tenant data.
