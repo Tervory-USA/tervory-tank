@@ -7,9 +7,9 @@ from typing import Literal
 
 import engine_quality
 import tervor_base
-import tervor_eval
+from training_jobs import tervor_eval
 import tervor_gpu
-import tervor_neutrality
+from training_jobs import tervor_neutrality
 import tervor_registry
 
 
@@ -141,8 +141,8 @@ async def private_record(conn, tenant, model_id, *, region: str):
     reports = await tervor_eval.reports(conn, tenant, model_id, region=region)
     moves = await conn.fetch('''SELECT task_type,previous_model,samples,agreement FROM tank.engine_graduations
         WHERE tenant_id=$1 AND model=$2 AND region=$3 ORDER BY created_at DESC''', tenant, model_id, region)
-    import tervor_bakeoff
-    import tervor_continuous
+    from training_jobs import tervor_bakeoff
+    from training_jobs import tervor_continuous
     record = dict(manifest=model, promotion_reports=reports, graduations=[dict(row) for row in moves],
                   neutrality_reports=await tervor_neutrality.reports(conn, tenant, model_id, region=region),
                   decisions=await tervor_continuous.decisions(conn, tenant, region, model_id=model_id))

@@ -9,14 +9,13 @@ from fastapi import HTTPException
 import engine_ladder
 import engine_quality
 import graduate
-import tervor_eval
+from training_jobs import tervor_eval
 import tervor_registry
 import tervor_serving
 from test_tank_tenant_boundaries import boundary as _boundary
 from test_engine_ladder import setup_engine
 from test_tervor_registry import sample
-from test_tervor_eval import gold_set
-from tervor_neutrality_fixtures import censoring_answer, clear_base, report_for
+from tervor_neutrality_fixtures import censoring_answer, clear_base, gold_set, report_for
 
 boundary = _boundary
 

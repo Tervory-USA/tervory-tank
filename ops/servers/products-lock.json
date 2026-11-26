@@ -10,6 +10,16 @@
         "path": "tank/skills",
         "tree": "1843095faa8d9ca3cbb0c2461be935af920f02d1"
       }
+    },
+    "tervor": {
+      "repo": "Tervory-AI/tervory-tervor",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/tervor",
+      "digest": null,
+      "mirror": {
+        "path": "tank/training_jobs",
+        "tree": "373c1129a88f46cad2da6b58bfbc629c05105813"
+      }
     }
   }
 }

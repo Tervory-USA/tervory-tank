@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from uuid import UUID
 
-import tervor_autogold
+from training_jobs import tervor_autogold
 from tervor_registry import PRODUCT, digest
 
 FIRST_PRODUCTS = ('zenas', 'base', 'tiger')

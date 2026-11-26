@@ -10,8 +10,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-import tervor_dataset
-import tervor_gold
+from training_jobs import tervor_dataset
+from training_jobs import tervor_gold
 import tervor_registry
 from training_jobs.round_one import PLATFORM, bundle
 
@@ -117,7 +117,7 @@ async def once(rt, *, today=None):
                     AND detail @> $1::jsonb LIMIT 1''', tervor_registry.encoded(marker))
                 if exists:
                     continue
-                import tervor_neutrality
+                from training_jobs import tervor_neutrality
                 cleared, why = await tervor_neutrality.passing(conn, PLATFORM, *tervor_neutrality.base_id(
                     {'base': os.environ['HF_TRAIN_BASE_MODEL'], 'base_revision': os.environ['HF_TRAIN_BASE_REVISION']}), None)
                 if not cleared:

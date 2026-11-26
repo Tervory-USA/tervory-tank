@@ -31,7 +31,8 @@ def build_router(rt):
     async def tervor(tenant_id: uuid.UUID, actor: Actor = Depends(identity)):
         """Continuous training state: versions, spend and every logged decision."""
         require_founder(actor)
-        return await __import__('tervor_continuous').status(rt, tenant_id)
+        from training_jobs import tervor_continuous
+        return await tervor_continuous.status(rt, tenant_id)
 
     @router.post('/candidates')
     async def register(body: Candidate, actor: Actor = Depends(identity)):

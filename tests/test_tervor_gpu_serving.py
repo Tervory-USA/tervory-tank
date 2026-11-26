@@ -15,7 +15,7 @@ import pytest
 from pydantic import ValidationError
 
 import engine_quality
-import tervor_eval
+from training_jobs import tervor_eval
 import tervor_gpu
 import tervor_registry
 import tervor_serving
@@ -23,8 +23,7 @@ from fake_vllm import FakeVllm
 from test_tank_tenant_boundaries import boundary as _boundary
 from test_engine_ladder import setup_engine
 from test_tervor_registry import sample
-from test_tervor_eval import gold_set
-from tervor_neutrality_fixtures import clear_base, report_for
+from tervor_neutrality_fixtures import clear_base, gold_set, report_for
 
 boundary = _boundary
 ROOT = Path(__file__).resolve().parents[1]

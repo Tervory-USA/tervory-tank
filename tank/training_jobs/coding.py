@@ -20,7 +20,7 @@ else:
     import tervor_code as baseline
     from tervor_registry import digest, identity, manifest
 import tervor_base
-import tervor_dataset
+from training_jobs import tervor_dataset
 from . import train
 
 SELECTION_FIELDS = ('base_model', 'base_revision', 'licence', 'licence_evidence',

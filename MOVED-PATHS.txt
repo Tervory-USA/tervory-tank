@@ -18,3 +18,43 @@ skala Tervory-AI/tervory-skala tests/test_skills_offline.py
 skala Tervory-AI/tervory-skala tests/test_skill_temp_sweep.py
 skala Tervory-AI/tervory-skala tests/test_skala_compose_brief_minor.py
 skala Tervory-AI/tervory-skala tests/test_skala_series_fetch_minor.py
+
+# Tervor, the model factory (founder, 25 Nov 2026 19:03 PT). Tank keeps the serving side the engine
+# routes through: tank/tervor_registry.py (registry lookup), tank/tervor_serving.py, tank/tervor_gpu.py
+# and ops/servers' GPU role, plus tank/tervor_base.py (the pinned base serving and the GPU route check)
+# and tank/tervor_code.py (the Tervor Code cases tank/engine_live.py proves). The factory the engine
+# still runs in-process stays as a mirror in tank/training_jobs: tank/training.py starts the
+# retraining and continuous loops and runs training_jobs/run.py (the HF Jobs runs), tank/engine_admin.py
+# serves the continuous status, and tervor_serving.py / tervor_registry.py call the neutrality gate
+# (training_jobs/tervor_neutrality.py) and the evaluation on every registration, shadow, promotion and
+# graduation. tank/Dockerfile bakes the folder into the engine image.
+# The mirror line "tervor Tervory-AI/tervory-tervor tank/training_jobs/ mirror" follows in the next
+# pull request: this one moves nine factory modules into tank/training_jobs, and the guard refuses any
+# change under a mirror path except a lock bump to a built image (none exists yet). The lock entry
+# below already records the tree, which equals tervory-tervor's.
+tervor Tervory-AI/tervory-tervor tank/tervor_code_behaviour.py
+tervor Tervory-AI/tervory-tervor tank/tervor_code_contract.py
+tervor Tervory-AI/tervory-tervor tank/tervor_code_expression.py
+tervor Tervory-AI/tervory-tervor tank/tervor_code_worker.py
+tervor Tervory-AI/tervory-tervor tank/tervor_code_own.py
+tervor Tervory-AI/tervory-tervor tank/tervor_corpus.py
+tervor Tervory-AI/tervory-tervor tests/tervor_tiny_pipeline.py
+tervor Tervory-AI/tervory-tervor tests/test_tervor_autogold.py
+tervor Tervory-AI/tervory-tervor tests/test_tervor_base.py
+tervor Tervory-AI/tervory-tervor tests/test_tervor_code_base.py
+tervor Tervory-AI/tervory-tervor tests/test_tervor_code_behaviour.py
+tervor Tervory-AI/tervory-tervor tests/test_tervor_code_contract.py
+tervor Tervory-AI/tervory-tervor tests/test_tervor_code_flat_layout.py
+tervor Tervory-AI/tervory-tervor tests/test_tervor_code_training.py
+tervor Tervory-AI/tervory-tervor tests/test_tervor_continuous.py
+tervor Tervory-AI/tervory-tervor tests/test_tervor_dataset.py
+tervor Tervory-AI/tervory-tervor tests/test_tervor_eval.py
+tervor Tervory-AI/tervory-tervor tests/test_tervor_full_worker.py
+tervor Tervory-AI/tervory-tervor tests/test_tervor_gold.py
+tervor Tervory-AI/tervory-tervor tests/test_tervor_jobs.py
+tervor Tervory-AI/tervory-tervor tests/test_tervor_neutrality.py
+tervor Tervory-AI/tervory-tervor tests/test_tervor_retrain.py
+tervor Tervory-AI/tervory-tervor tests/test_tervor_round_one.py
+tervor Tervory-AI/tervory-tervor .github/workflows/tervor-training.yml
+tervor Tervory-AI/tervory-tervor .github/requirements-tervor-training.txt
+tervor Tervory-AI/tervory-tervor .github/requirements-tervor-training.lock

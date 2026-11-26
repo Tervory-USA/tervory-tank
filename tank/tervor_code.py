@@ -120,8 +120,8 @@ def shared_bundle(data: dict) -> dict:
 
     This small smoke set deliberately fails M9's 200-reviewed-case launch gate.
     """
-    from tervor_dataset import build
-    from tervor_gold import verify
+    from training_jobs.tervor_dataset import build
+    from training_jobs.tervor_gold import verify
     parts = snapshots(data)
     heldout = [row['input'] for split in ('validation', 'gold') for row in parts[split]['rows']]
     training = build(PLATFORM, PRODUCT, parts['train']['rows'], gold_inputs=heldout)

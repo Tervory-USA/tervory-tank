@@ -168,8 +168,8 @@ def prepare_bundle(args, agent):
 async def check_database_holdouts(conn, prepared, agent, region):
     if prepared is None:
         return
-    import tervor_dataset
-    import tervor_gold
+    from training_jobs import tervor_dataset
+    from training_jobs import tervor_gold
     forbidden = await tervor_gold.forbidden_inputs(conn, PLATFORM, region)
     tervor_dataset.build(PLATFORM, agent, prepared['training']['rows'], gold_inputs=forbidden)
     if agent == 'opli':

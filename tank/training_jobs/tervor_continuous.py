@@ -36,10 +36,10 @@ from types import SimpleNamespace
 from uuid import UUID
 
 import graduate
-import tervor_dataset
-import tervor_eval
-import tervor_gold
-import tervor_neutrality
+from training_jobs import tervor_dataset
+from training_jobs import tervor_eval
+from training_jobs import tervor_gold
+from training_jobs import tervor_neutrality
 import tervor_registry
 
 log = logging.getLogger('tank.tervor_continuous')
@@ -159,7 +159,7 @@ async def spent(conn, tenant) -> tuple[Decimal, Decimal]:
 
 
 async def invoke(arguments):
-    from tervor_retrain import invoke as reuse
+    from training_jobs.tervor_retrain import invoke as reuse
     return await reuse(arguments)
 
 
@@ -357,7 +357,7 @@ async def gate(rt, tenant, product: str, *, make_request=None) -> list[dict]:
 
 async def settle_gold(rt, tenant, product: str, *, make_request=None, limit: int = 50) -> list[dict]:
     """Waiting held-out candidates are verified by consensus judges, never by a person."""
-    import tervor_autogold
+    from training_jobs import tervor_autogold
     models = tervor_autogold.judge_models(os.environ.get(JUDGES))
     if len(models) < tervor_autogold.MIN_JUDGES:
         return []
@@ -375,7 +375,7 @@ async def settle_gold(rt, tenant, product: str, *, make_request=None, limit: int
 
 async def settle_probes(rt, tenant, *, make_request=None, fetch=None) -> list[dict]:
     """Neutrality probes are verified like gold: sources or independent judges, never a person."""
-    import tervor_autogold
+    from training_jobs import tervor_autogold
     models = tervor_autogold.judge_models(os.environ.get(JUDGES))
     if len(models) < tervor_autogold.MIN_JUDGES:
         return []
@@ -492,7 +492,7 @@ async def status(rt, tenant) -> dict:
         models = {product: await tervor_registry.list_models(conn, tenant, product) for product in products(region)}
         recent = await decisions(conn, tenant, region)
         all_time, today = await spent(conn, tenant)
-    import tervor_bakeoff
+    from training_jobs import tervor_bakeoff
     return dict(tenant_id=str(tenant), region=region, enabled=enabled(),
                 neutrality=dict(thresholds=tervor_neutrality.THRESHOLDS, version=tervor_neutrality.VERSION),
                 code_base_bakeoff=tervor_bakeoff.summary(),

@@ -8,8 +8,8 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 import engine_quality
-import tervor_gold
-import tervor_neutrality
+from training_jobs import tervor_gold
+from training_jobs import tervor_neutrality
 import tervor_registry
 
 MIN_CASES = 200
