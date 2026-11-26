@@ -11,6 +11,7 @@ import signal
 import time
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import UUID
 
@@ -298,9 +299,25 @@ async def test_normal_routes_restart_search_delete_and_scope(
     assert (directory / "archive.zip").is_file() and (
         directory / "preview.sqlite"
     ).is_file()
-    await import_jobs.run_one(pool, objects, tenant, job)
+    # PostgreSQL may still be finishing a batch when the OS reaps the client.
+    # Start the normal polling worker, which claims the job once that lock is released.
+    async with asyncpg.create_pool(database, min_size=1, max_size=1) as admin:
+        runtime = SimpleNamespace(_admin_pool=admin, pool=lambda: pool)
+        recovery = asyncio.create_task(import_jobs.loop(runtime))
+        try:
+            async with asyncio.timeout(120):
+                while True:
+                    if recovery.done():
+                        await recovery
+                    finished = (await call("GET", target + "/status")).json()
+                    if finished["state"] != "confirmed":
+                        break
+                    await asyncio.sleep(0.05)
+        finally:
+            recovery.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await recovery
     assert not directory.exists()
-    finished = (await call("GET", target + "/status")).json()
     assert finished["state"] == "complete" and finished["processed"] == 100001
     elapsed = time.perf_counter() - tick
     print(
