@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sys
 import uuid
+from pathlib import Path
 from types import SimpleNamespace
 
 import asyncpg
@@ -21,6 +22,7 @@ import zinzan_console
 from tenant_db import TenantPool, bind_tenant_endpoints, tenant_scope
 import test_idempotency_replay as disposable_postgres
 
+ROOT = Path(__file__).resolve().parents[1]
 A = uuid.UUID("00000000-0000-0000-0000-0000000000a1")
 B = uuid.UUID("00000000-0000-0000-0000-0000000000b2")
 ROOM_TABLE = """CREATE SCHEMA IF NOT EXISTS agent_rig;
@@ -160,3 +162,34 @@ async def test_workspace_identity_is_required(monkeypatch):
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tank") as http:
         response = await http.get("/v1/access/zinzan/analytics", headers={"x-tervory-tenant": str(A)})
     assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_dealer_no_reply_time_is_each_tenants_own(room):
+    schema = (ROOT / "tank/schema.sql").read_text()
+    await room.owner.execute(schema)
+    await room.owner.execute("ALTER TABLE tank.command_threads ENABLE ROW LEVEL SECURITY")
+    await room.owner.execute(schema)  # Joins the tenant-RLS rollout, as the other tenant tables do.
+    assert await room.owner.fetchval(
+        "SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid='tank.zinzan_settings'::regclass")
+    await room.owner.execute(f'GRANT USAGE ON SCHEMA tank TO "{room.role}"')
+    await room.owner.execute(f'GRANT SELECT,INSERT,UPDATE ON tank.zinzan_settings TO "{room.role}"')
+    async with client(room, actor(A)) as http:
+        assert (await http.get("/v1/access/zinzan/settings")).json() == {"no_reply_hours": 48, "set": False}
+        saved = await http.post("/v1/access/zinzan/settings", json={"no_reply_hours": 72})
+        assert saved.status_code == 200 and saved.json() == {"no_reply_hours": 72, "set": True}
+        assert (await http.get("/v1/access/zinzan/settings")).json() == {"no_reply_hours": 72, "set": True}
+        for bad in ({"no_reply_hours": 0}, {"no_reply_hours": 721}, {"no_reply_hours": 72, "tenant_id": str(B)}, {}):
+            assert (await http.post("/v1/access/zinzan/settings", json=bad)).status_code == 422, bad
+    async with client(room, actor(B)) as http:
+        assert (await http.get("/v1/access/zinzan/settings")).json() == {"no_reply_hours": 48, "set": False}
+        assert (await http.post("/v1/access/zinzan/settings", json={"no_reply_hours": 6})).json()["no_reply_hours"] == 6
+    async with client(room, actor(A)) as http:
+        assert (await http.get("/v1/access/zinzan/settings")).json() == {"no_reply_hours": 72, "set": True}
+    with tenant_scope(None):
+        async with room.pool.acquire() as conn:
+            assert await conn.fetchval("SELECT count(*) FROM tank.zinzan_settings") == 0
+    with tenant_scope(B):
+        async with room.pool.acquire() as conn:
+            assert await conn.fetchval("SELECT no_reply_hours FROM tank.zinzan_settings WHERE tenant_id=$1", A) is None
+            assert await conn.execute("UPDATE tank.zinzan_settings SET no_reply_hours=1 WHERE tenant_id=$1", A) == "UPDATE 0"

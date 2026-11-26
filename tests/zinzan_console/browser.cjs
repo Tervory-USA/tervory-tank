@@ -24,22 +24,21 @@ const shots = process.argv[2];
 const LIMIT = 0.08;
 
 const ID = n => `00000000-0000-4000-8000-00000000000${n}`;
-const person = { name: '[Buyer name]', email: '[Email]', phone: '[Phone]', home_address: '[Home address]' };
-const dealer = { name: '[Dealer name]', premises_address: '[Premises address]', licence_number: '[licence number]' };
-const row = (n, status, licence, extra = {}) => ({
-  id: ID(n), order_ref: '[Order no.]', status, sent_at: '2026-11-20T15:04:00Z', decided_at: null, no_reply_at: null,
-  buyer: person, dealer, licence, state_law: null, ...extra,
+// tank/ffl_transfers.py transfer_out (PR #882) shape, with the frame's bracket text as values.
+const person = { name: '[Buyer name]', state: 'KS', email: '[Email]', phone: '[Phone]', home_address: '[Home address]' };
+const dealer = { name: '[Dealer name]', premises: { street: '[Premises address]' }, licence_number: '[licence number]' };
+const row = (n, status, licence_check, extra = {}) => ({
+  id: ID(n), order_reference: '[Order no.]', status, channel: 'email', created_at: '2026-11-20T15:04:00Z',
+  reply_by: '2026-11-22T15:04:00Z', buyer: person, dealer, check_state_law: false, state_check: { state: '[state]' },
+  licence_check, licence_matched_on: '2026-11-20T15:00:00Z', ...extra,
 });
-const matched = { on_record: true, matched_on: '2026-11-20T15:00:00Z', ezcheck_at: null };
-const confirmed = { on_record: true, matched_on: '2026-11-20T15:00:00Z', ezcheck_at: '2026-11-21T09:00:00Z' };
-const missing = { on_record: false, matched_on: null, ezcheck_at: null };
 const ORDERS = { no_reply_hours: 48, transfers: [
-  row(1, 'requested', matched),
-  row(2, 'accepted', confirmed, { state_law: { state: '[state]' }, decided_at: '2026-11-21T10:00:00Z' }),
-  row(3, 'declined', confirmed, { decided_at: '2026-11-21T10:00:00Z' }),
-  row(4, 'no_reply', missing, { no_reply_at: '2026-11-22T15:04:00Z' }),
+  row(1, 'requested', 'matched'),
+  row(2, 'accepted', 'ezcheck_confirmed', { check_state_law: true }),
+  row(3, 'declined', 'ezcheck_confirmed'),
+  row(4, 'no_reply', 'not_on_record'),
 ] };
-const DETAIL = { ...row(5, 'no_reply', matched, { order_ref: '[order no.]', state_law: { state: '[state]' }, no_reply_at: '2026-11-22T15:04:00Z' }), no_reply_hours: 48 };
+const DETAIL = row(5, 'no_reply', 'matched', { order_reference: '[order no.]', check_state_law: true });
 const ZERO = { views: 0, dots_shown: 0, taps: 0, adds_to_cart: 0, checkouts: 0, orders: 0, first_tap_to_order_ms: null };
 const ANALYTICS = { by: 'video', totals: ZERO, rows: [] };
 
@@ -88,7 +87,7 @@ const { view, data, by } = window.FIXTURE;
 const record = name => async form => { window.calls.push([name, Object.fromEntries(form.entries())]); };
 const actions = { confirm: record('confirm'), resend: record('resend'), saveHours: record('saveHours') };
 const element = view === 'orders' ? <OrdersView page={data} actions={actions} />
-  : view === 'detail' ? <OrderDetailView transfer={data} hours={data.no_reply_hours} actions={actions} />
+  : view === 'detail' ? <OrderDetailView transfer={data} actions={actions} />
   : <AnalyticsView data={data} by={by || 'video'} />;
 createRoot(document.getElementById('root')).render(element);
 `;
@@ -240,14 +239,15 @@ async function axe(page, label) {
     }
 
     // Order detail states that the frame implies: confirmed in eZ Check (no pending line or
-    // actions), accepted (no resend), no state-law flag (no section, no flag).
+    // actions), accepted (no resend), no state-law flag (no section, no flag), and only the
+    // buyer and dealer lines Tank holds (#882 stores no buyer home address).
     {
-      const done = { ...DETAIL, status: 'accepted', decided_at: '2026-11-21T10:00:00Z', no_reply_at: null, licence: confirmed, state_law: null };
+      const done = { ...DETAIL, status: 'accepted', licence_check: 'ezcheck_confirmed', check_state_law: false,
+        buyer: { name: '[Buyer name]', state: 'KS', email: '[Email]', phone: null }, dealer: { ...dealer, premises: null } };
       const { page } = await open(browser, origin, 375, 'detail', done);
       assert.deepEqual(lines(await page.locator('.zz').innerText()), ['Orders', 'Dot analytics', 'Orders', 'Order [order no.]', 'Dealer accepted',
-        'Licence check', 'Confirmed in FFL eZ Check', "The licence number matched our copy of ATF's FFL list on 20 Nov 2026.",
-        'Transfer request', 'Request sent', '20 Nov 2026, 15:04', 'Dealer accepted', '21 Nov 2026, 10:00',
-        'Buyer', '[Buyer name]', '[Email]', '[Phone]', '[Home address]', 'Dealer', '[Dealer name]', '[Premises address]', 'FFL [licence number]']);
+        'Licence check', 'Confirmed in FFL eZ Check', 'Transfer request', 'Request sent', '20 Nov 2026, 15:04',
+        'Buyer', '[Buyer name]', '[Email]', 'Dealer', '[Dealer name]', 'FFL [licence number]']);
       await axe(page, 'detail accepted');
       await page.close();
     }

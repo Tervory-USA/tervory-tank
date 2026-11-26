@@ -5,8 +5,8 @@ import Link from "next/link";
 import { NoReplySetting } from "./no-reply";
 import {
   COUNT_KEYS, EZ_CHECK_URL, LICENCE_ICON, WORDS, canResend, formatCount, formatDate, formatDateTime,
-  formatDuration, licenceState, statusLabel,
-  type Analytics, type Counts, type Grouping, type Transfer, type TransferPage, type TransferStatus,
+  formatDuration, licenceState, premisesLine, replyHours, stateLaw, statusLabel,
+  type Analytics, type Counts, type Grouping, type OrdersData, type Transfer,
 } from "./model";
 
 export type FormAction = (form: FormData) => void | Promise<void>;
@@ -25,8 +25,8 @@ export function SectionTabs({ current }: { current: "orders" | "analytics" }) {
   );
 }
 
-export function TransferPill({ status, hours }: { status: TransferStatus; hours: number }) {
-  return <span className={`zz-pill zz-pill-${status}`}>{statusLabel(status, hours)}</span>;
+export function TransferPill({ transfer }: { transfer: Transfer }) {
+  return <span className={`zz-pill zz-pill-${transfer.status}`}>{statusLabel(transfer.status, replyHours(transfer))}</span>;
 }
 
 export function StateLawFlag() {
@@ -49,9 +49,9 @@ function ResendForm({ transfer, action, wide }: { transfer: Transfer; action: Fo
 
 const detailHref = (transfer: Transfer) => `/zinzan/orders/${encodeURIComponent(transfer.id)}`;
 
-export function OrdersView({ page, actions }: { page: TransferPage | null; actions: ConsoleActions }) {
-  const transfers = page?.transfers ?? [];
-  const hours = page?.no_reply_hours ?? null;
+export function OrdersView({ page, actions }: { page: OrdersData; actions: ConsoleActions }) {
+  const transfers = page.transfers;
+  const hours = page.no_reply_hours;
   return (
     <div className="zz">
       <h1 className="zz-title">{WORDS.orders}</h1>
@@ -69,15 +69,15 @@ export function OrdersView({ page, actions }: { page: TransferPage | null; actio
           {transfers.map(transfer => (
             <tr key={transfer.id}>
               <th scope="row" className="zz-order">
-                <Link href={detailHref(transfer)}>{transfer.order_ref}</Link>
-                {transfer.state_law && <StateLawFlag />}
+                <Link href={detailHref(transfer)}>{transfer.order_reference}</Link>
+                {stateLaw(transfer) !== null && <StateLawFlag />}
               </th>
               <td>{transfer.buyer.name}</td>
               <td>{transfer.dealer.name}</td>
               <td><Licence transfer={transfer} /></td>
-              <td><TransferPill status={transfer.status} hours={hours ?? 0} /></td>
-              <td className="zz-muted">{formatDate(transfer.sent_at)}</td>
-              <td>{canResend(transfer.status) && <ResendForm transfer={transfer} action={actions.resend} />}</td>
+              <td><TransferPill transfer={transfer} /></td>
+              <td className="zz-muted">{formatDate(transfer.created_at)}</td>
+              <td>{canResend(transfer) && <ResendForm transfer={transfer} action={actions.resend} />}</td>
             </tr>
           ))}
         </tbody>
@@ -86,16 +86,16 @@ export function OrdersView({ page, actions }: { page: TransferPage | null; actio
         {transfers.map(transfer => (
           <li key={transfer.id} className="zz-card">
             <div className="zz-card-row">
-              <Link className="zz-card-order" href={detailHref(transfer)}>{transfer.order_ref}</Link>
-              <TransferPill status={transfer.status} hours={hours ?? 0} />
+              <Link className="zz-card-order" href={detailHref(transfer)}>{transfer.order_reference}</Link>
+              <TransferPill transfer={transfer} />
             </div>
-            {transfer.state_law && <StateLawFlag />}
+            {stateLaw(transfer) !== null && <StateLawFlag />}
             <p className="zz-card-names">{transfer.buyer.name} · {transfer.dealer.name}</p>
             <div className="zz-card-row">
               <Licence transfer={transfer} />
-              <span className="zz-muted">{formatDate(transfer.sent_at)}</span>
+              <span className="zz-muted">{formatDate(transfer.created_at)}</span>
             </div>
-            {canResend(transfer.status) && <ResendForm transfer={transfer} action={actions.resend} wide />}
+            {canResend(transfer) && <ResendForm transfer={transfer} action={actions.resend} wide />}
           </li>
         ))}
       </ul>
@@ -103,30 +103,31 @@ export function OrdersView({ page, actions }: { page: TransferPage | null; actio
   );
 }
 
-export function OrderDetailView({ transfer, hours, actions }: { transfer: Transfer; hours: number; actions: ConsoleActions }) {
+export function OrderDetailView({ transfer, actions }: { transfer: Transfer; actions: ConsoleActions }) {
   const state = licenceState(transfer);
+  const law = stateLaw(transfer);
   return (
     <div className="zz">
       <SectionTabs current="orders" />
       <Link href="/zinzan" className="zz-back"><Icon src="/zinzan/back.svg" size={18} />{WORDS.orders}</Link>
       <div className="zz-heading">
-        <h1 className="zz-title">{WORDS.orderTitle(transfer.order_ref)}</h1>
-        <TransferPill status={transfer.status} hours={hours} />
-        {transfer.state_law && <StateLawFlag />}
+        <h1 className="zz-title">{WORDS.orderTitle(transfer.order_reference)}</h1>
+        <TransferPill transfer={transfer} />
+        {law !== null && <StateLawFlag />}
       </div>
       <div className="zz-sections-grid">
-        {transfer.state_law && (
+        {law !== null && (
           <section className="zz-box" aria-labelledby="zz-state-law">
             <h2 id="zz-state-law">{WORDS.stateLaw}</h2>
             <div><StateLawFlag /></div>
-            <p>{WORDS.stateLawBody(transfer.state_law.state)}</p>
+            <p>{WORDS.stateLawBody(law)}</p>
           </section>
         )}
         <section className="zz-box" aria-labelledby="zz-licence">
           <h2 id="zz-licence">{WORDS.licenceCheck}</h2>
           <Licence transfer={transfer} />
-          {transfer.licence.on_record && transfer.licence.matched_on && (
-            <p className="zz-muted">{WORDS.matchedBody(formatDate(transfer.licence.matched_on))}</p>
+          {state === "matched" && transfer.licence_matched_on && (
+            <p className="zz-muted">{WORDS.matchedBody(formatDate(transfer.licence_matched_on))}</p>
           )}
           {state !== "ezcheck" && (
             <>
@@ -145,14 +146,11 @@ export function OrderDetailView({ transfer, hours, actions }: { transfer: Transf
         </section>
         <section className="zz-box" aria-labelledby="zz-transfer">
           <h2 id="zz-transfer">{WORDS.transferRequest}</h2>
-          <p className="zz-event"><span>{WORDS.requestSent}</span><span className="zz-muted">{formatDateTime(transfer.sent_at)}</span></p>
-          {transfer.status === "no_reply" && transfer.no_reply_at && (
-            <p className="zz-event"><span>{WORDS.noReplyEvent(hours)}</span><span className="zz-muted">{formatDateTime(transfer.no_reply_at)}</span></p>
+          <p className="zz-event"><span>{WORDS.requestSent}</span><span className="zz-muted">{formatDateTime(transfer.created_at)}</span></p>
+          {transfer.status === "no_reply" && (
+            <p className="zz-event"><span>{WORDS.noReplyEvent(replyHours(transfer))}</span><span className="zz-muted">{formatDateTime(transfer.reply_by)}</span></p>
           )}
-          {(transfer.status === "accepted" || transfer.status === "declined") && transfer.decided_at && (
-            <p className="zz-event"><span>{WORDS.status[transfer.status]}</span><span className="zz-muted">{formatDateTime(transfer.decided_at)}</span></p>
-          )}
-          {canResend(transfer.status) && (
+          {canResend(transfer) && (
             <form action={actions.resend}>
               <input type="hidden" name="id" value={transfer.id} />
               <button type="submit" className="zz-button primary">{WORDS.resendRequest}</button>
@@ -161,15 +159,13 @@ export function OrderDetailView({ transfer, hours, actions }: { transfer: Transf
         </section>
         <section className="zz-box" aria-labelledby="zz-buyer">
           <h2 id="zz-buyer">{WORDS.buyer}</h2>
-          <p>{transfer.buyer.name}</p>
-          <p>{transfer.buyer.email}</p>
-          <p>{transfer.buyer.phone}</p>
-          <p>{transfer.buyer.home_address}</p>
+          {[transfer.buyer.name, transfer.buyer.email, transfer.buyer.phone, transfer.buyer.home_address]
+            .filter(Boolean).map((line, index) => <p key={index}>{line}</p>)}
         </section>
         <section className="zz-box" aria-labelledby="zz-dealer">
           <h2 id="zz-dealer">{WORDS.dealer}</h2>
           <p>{transfer.dealer.name}</p>
-          <p>{transfer.dealer.premises_address}</p>
+          {premisesLine(transfer.dealer.premises) && <p>{premisesLine(transfer.dealer.premises)}</p>}
           <p>{WORDS.fflLine(transfer.dealer.licence_number)}</p>
         </section>
       </div>

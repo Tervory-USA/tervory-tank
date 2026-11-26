@@ -39,21 +39,31 @@ export const WORDS = {
 
 export const EZ_CHECK_URL = "https://fflezcheck.atf.gov";
 
-// Contract of the FFL transfer-request routes in Tank (prompt 3, branch codex/ffl-nearest-dealer).
+// Contract of Tank's FFL transfer-request routes (tank/ffl_transfers.py transfer_out, PR #882,
+// branch claude/ffl-nearest-dealer): GET /v1/access/ffl/transfers, GET /transfers/{id},
+// POST /transfers/{id}/resend, POST /transfers/{id}/ezcheck. Only the fields the console shows.
 export type TransferStatus = "requested" | "accepted" | "declined" | "no_reply";
+export type Premises = { street?: string | null; city?: string | null; state?: string | null; zip?: string | null };
 export type Transfer = {
   id: string;
-  order_ref: string;
+  order_reference: string;
   status: TransferStatus;
-  sent_at: string;
-  decided_at: string | null;
-  no_reply_at: string | null;
-  buyer: { name: string; email: string; phone: string; home_address: string };
-  dealer: { name: string; premises_address: string; licence_number: string };
-  licence: { on_record: boolean; matched_on: string | null; ezcheck_at: string | null };
-  state_law: { state: string } | null;
+  channel: "email" | "call";
+  created_at: string;
+  reply_by: string;
+  dealer: { licence_number: string; name: string; premises: Premises | null };
+  /** #882 keeps the buyer's name, state and contact; it stores no home address. */
+  buyer: { name: string; email?: string | null; phone?: string | null; home_address?: string | null };
+  check_state_law: boolean;
+  state_check: { state?: string } | null;
+  licence_check: "matched" | "ezcheck_confirmed" | "not_on_record";
+  /** The date our copy of ATF's list matched. Not in #882's answer yet; the line shows when it is. */
+  licence_matched_on?: string | null;
 };
-export type TransferPage = { transfers: Transfer[]; no_reply_hours: number };
+export type OrdersData = { transfers: Transfer[]; no_reply_hours: number | null };
+
+// Contract of Tank's /v1/access/zinzan/settings (tank/zinzan_console.py).
+export type ConsoleSettings = { no_reply_hours: number; set: boolean };
 
 // Contract of Tank's /v1/access/zinzan/analytics (tank/zinzan_console.py).
 export type Grouping = "video" | "product";
@@ -66,9 +76,26 @@ export const COUNT_KEYS = ["views", "dots_shown", "taps", "adds_to_cart", "check
 
 export type LicenceState = keyof typeof WORDS.licence;
 
-export function licenceState(transfer: Pick<Transfer, "licence">): LicenceState {
-  if (transfer.licence.ezcheck_at) return "ezcheck";
-  return transfer.licence.on_record ? "matched" : "not_found";
+export function licenceState(transfer: Pick<Transfer, "licence_check">): LicenceState {
+  if (transfer.licence_check === "ezcheck_confirmed") return "ezcheck";
+  return transfer.licence_check === "matched" ? "matched" : "not_found";
+}
+
+/** The hours this request was given before "no reply" (reply_by minus when it was made). */
+export function replyHours(transfer: Pick<Transfer, "created_at" | "reply_by">): number {
+  const hours = (Date.parse(transfer.reply_by) - Date.parse(transfer.created_at)) / 3_600_000;
+  return Number.isFinite(hours) && hours > 0 ? Math.round(hours) : 0;
+}
+
+/** The buyer's state when the order carries the "Check state law" flag; null otherwise. */
+export function stateLaw(transfer: Pick<Transfer, "check_state_law" | "state_check">): string | null {
+  return transfer.check_state_law ? transfer.state_check?.state ?? "" : null;
+}
+
+export function premisesLine(premises: Premises | null): string {
+  if (!premises) return "";
+  const place = [premises.state, premises.zip].filter(Boolean).join(" ");
+  return [premises.street, premises.city, place].filter(Boolean).join(", ");
 }
 
 export const LICENCE_ICON: Record<LicenceState, string> = {
@@ -81,9 +108,9 @@ export function statusLabel(status: TransferStatus, noReplyHours: number): strin
   return status === "no_reply" ? WORDS.noReply(`${noReplyHours} hours`) : WORDS.status[status];
 }
 
-/** Resend is drawn for a declined request and for one with no reply. */
-export function canResend(status: TransferStatus): boolean {
-  return status === "declined" || status === "no_reply";
+/** Resend is drawn for a declined request and for one with no reply, and needs a dealer email. */
+export function canResend(transfer: Pick<Transfer, "status" | "channel">): boolean {
+  return transfer.channel === "email" && (transfer.status === "declined" || transfer.status === "no_reply");
 }
 
 const UTC_DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });

@@ -13,13 +13,13 @@ const file = join(tmpdir(), `zinzan-model-${process.pid}.mjs`);
 writeFileSync(file, stripTypeScriptTypes(source, { mode: "strip" }));
 const model = await import(pathToFileURL(file).href);
 
+// The shape of tank/ffl_transfers.py transfer_out (PR #882), fields the console reads.
 const transfer = (overrides = {}) => ({
-  id: "00000000-0000-4000-8000-000000000001", order_ref: "1001", status: "requested",
-  sent_at: "2026-11-20T15:04:00Z", decided_at: null, no_reply_at: null,
-  buyer: { name: "", email: "", phone: "", home_address: "" },
-  dealer: { name: "", premises_address: "", licence_number: "" },
-  licence: { on_record: true, matched_on: "2026-11-20T15:00:00Z", ezcheck_at: null },
-  state_law: null, ...overrides,
+  id: "00000000-0000-4000-8000-000000000001", order_reference: "1001", status: "requested", channel: "email",
+  created_at: "2026-11-20T15:04:00Z", reply_by: "2026-11-22T15:04:00Z",
+  buyer: { name: "", state: "KS", email: "", phone: null },
+  dealer: { name: "", licence_number: "", premises: null },
+  check_state_law: false, state_check: { state: "KS", client_check: false }, licence_check: "matched", ...overrides,
 });
 
 test("transfer status: request sent, dealer accepted, dealer declined, no reply after the client's time", () => {
@@ -30,21 +30,34 @@ test("transfer status: request sent, dealer accepted, dealer declined, no reply 
   assert.equal(model.statusLabel("no_reply", 6), "No reply after 6 hours");
 });
 
-test("resend is offered only where it is drawn: declined and no reply", () => {
-  assert.deepEqual(["requested", "accepted", "declined", "no_reply"].filter(model.canResend), ["declined", "no_reply"]);
+test("resend is offered only where it is drawn: declined and no reply, to a dealer with an email", () => {
+  const statuses = ["requested", "accepted", "declined", "no_reply"];
+  assert.deepEqual(statuses.filter(status => model.canResend(transfer({ status }))), ["declined", "no_reply"]);
+  assert.deepEqual(statuses.filter(status => model.canResend(transfer({ status, channel: "call" }))), []);
+});
+
+test("no reply after the hours this request was given", () => {
+  assert.equal(model.replyHours(transfer()), 48);
+  assert.equal(model.replyHours(transfer({ reply_by: "2026-11-20T21:04:00Z" })), 6);
+  assert.equal(model.replyHours(transfer({ reply_by: "not a date" })), 0);
+  assert.equal(model.statusLabel("no_reply", model.replyHours(transfer())), "No reply after 48 hours");
 });
 
 test("licence check: matched our records, confirmed in FFL eZ Check, not on our records", () => {
   assert.equal(model.licenceState(transfer()), "matched");
-  assert.equal(model.licenceState(transfer({ licence: { on_record: true, matched_on: null, ezcheck_at: "2026-11-21T09:00:00Z" } })), "ezcheck");
-  assert.equal(model.licenceState(transfer({ licence: { on_record: false, matched_on: null, ezcheck_at: null } })), "not_found");
-  // The client's own eZ Check confirmation stands even when our copy has no match.
-  assert.equal(model.licenceState(transfer({ licence: { on_record: false, matched_on: null, ezcheck_at: "2026-11-21T09:00:00Z" } })), "ezcheck");
+  assert.equal(model.licenceState(transfer({ licence_check: "ezcheck_confirmed" })), "ezcheck");
+  assert.equal(model.licenceState(transfer({ licence_check: "not_on_record" })), "not_found");
   assert.deepEqual(model.WORDS.licence, { matched: "Matched our records", ezcheck: "Confirmed in FFL eZ Check", not_found: "Not on our records" });
   assert.deepEqual(Object.values(model.LICENCE_ICON), ["/zinzan/licence-records.svg", "/zinzan/licence-ezcheck.svg", "/zinzan/licence-none.svg"]);
 });
 
 test("state law flag and section wording fill only the state", () => {
+  assert.equal(model.stateLaw(transfer()), null);
+  assert.equal(model.stateLaw(transfer({ check_state_law: true })), "KS");
+  assert.equal(model.stateLaw(transfer({ check_state_law: true, state_check: null })), "");
+  assert.equal(model.premisesLine({ street: "1 Main St", city: "Olathe", state: "KS", zip: "66061" }), "1 Main St, Olathe, KS 66061");
+  assert.equal(model.premisesLine({ street: null, city: "Olathe", state: "KS" }), "Olathe, KS");
+  assert.equal(model.premisesLine(null), "");
   assert.equal(model.WORDS.flag, "Check state law");
   assert.equal(model.WORDS.stateLawBody("Texas"),
     "This item needs state registration in Texas, or Texas's rule for it isn't on our records yet. Check the law before you ship.");

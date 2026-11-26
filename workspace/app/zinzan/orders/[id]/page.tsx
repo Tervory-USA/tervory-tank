@@ -11,6 +11,5 @@ export default async function ZinzanOrderPage({ params }: { params: Promise<{ id
   if (!isTransferId(id)) notFound();
   const transfer = await zinzanTank.transfer(await consoleIdentity(), id).catch(() => null);
   if (!transfer) notFound();
-  return <OrderDetailView transfer={transfer} hours={transfer.no_reply_hours}
-    actions={{ confirm: confirmEzCheck, resend: resendTransfer, saveHours: saveNoReplyHours }} />;
+  return <OrderDetailView transfer={transfer} actions={{ confirm: confirmEzCheck, resend: resendTransfer, saveHours: saveNoReplyHours }} />;
 }
