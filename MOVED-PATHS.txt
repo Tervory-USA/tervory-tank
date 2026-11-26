@@ -28,10 +28,7 @@ skala Tervory-AI/tervory-skala tests/test_skala_series_fetch_minor.py
 # serves the continuous status, and tervor_serving.py / tervor_registry.py call the neutrality gate
 # (training_jobs/tervor_neutrality.py) and the evaluation on every registration, shadow, promotion and
 # graduation. tank/Dockerfile bakes the folder into the engine image.
-# The mirror line "tervor Tervory-AI/tervory-tervor tank/training_jobs/ mirror" follows in the next
-# pull request: this one moves nine factory modules into tank/training_jobs, and the guard refuses any
-# change under a mirror path except a lock bump to a built image (none exists yet). The lock entry
-# below already records the tree, which equals tervory-tervor's.
+tervor Tervory-AI/tervory-tervor tank/training_jobs/ mirror
 tervor Tervory-AI/tervory-tervor tank/tervor_code_behaviour.py
 tervor Tervory-AI/tervory-tervor tank/tervor_code_contract.py
 tervor Tervory-AI/tervory-tervor tank/tervor_code_expression.py
