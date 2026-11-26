@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from typing import Annotated, Literal
+from typing import Annotated
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -13,11 +13,18 @@ from command import Actor, authorized_actor, identity, require_tool
 from fastapi import APIRouter, Depends, HTTPException, Request
 from jsonschema import Draft4Validator, FormatChecker
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from trigger_crm_schema import ROOTS, SCHEMAS
+from trigger_crm_schema import ROOTS, SCHEMAS, Resource
 
 router = APIRouter(prefix="/v1/trigger/crm", tags=["trigger-crm"])
-Resource = Literal["leads", "contacts", "estimates", "invoices"]
-PATHS = {"leads": "/api/leads/", "contacts": "/api/contacts/", "estimates": "/api/invoices/estimates/", "invoices": "/api/invoices/"}
+PATHS = {
+    "leads": "/api/leads/", "contacts": "/api/contacts/",
+    "estimates": "/api/invoices/estimates/", "invoices": "/api/invoices/",
+    "companies": "/api/accounts/", "opportunities": "/api/opportunities/",
+}
+DETAIL_KEYS = {
+    "leads": "lead_obj", "contacts": "contact_obj", "estimates": "estimate",
+    "invoices": "invoice", "companies": "account_obj", "opportunities": "opportunity_obj",
+}
 FIELDS = frozenset({"id", "title", "first_name", "last_name", "email", "phone", "status", "source",
                     "organization", "company_name", "city", "state", "country", "description", "created_at",
                     "estimate_number", "client_name", "account_name", "contact_name", "issue_date", "expiry_date",
@@ -146,16 +153,19 @@ async def upstream(actor: Actor, resource: Resource, *, record_id: UUID | None =
         raise HTTPException(503, "CRM is unavailable") from None
 
 
-def project(item: dict) -> dict:
+def project(item: dict, resource: Resource | None = None) -> dict:
     if not isinstance(item, dict) or not isinstance(item.get("id"), str):
         raise HTTPException(502, "Invalid CRM response")
     try:
         UUID(item["id"])
     except ValueError:
         raise HTTPException(502, "Invalid CRM response") from None
+    fields = FIELDS
+    if resource in {"companies", "opportunities"}:
+        fields = fields | SCHEMAS[ROOTS[resource]]["properties"].keys()
     return {key: projected({k: v for k, v in value.items() if k in {'id', 'name', 'first_name', 'last_name'}}
                            if key in {'created_by', 'updated_by', 'first_response_by', 'first_response_by_details'} and isinstance(value, dict)
-                           else value) for key, value in item.items() if key in FIELDS}
+                           else value) for key, value in item.items() if key in fields}
 
 
 def projected(value, depth=0):
@@ -193,22 +203,29 @@ async def listing(resource: Resource, request: Request, actor: Annotated[Actor, 
     # Pinned BottleCRM views use DRF LimitOffsetPagination, not a page parameter.
     params = {key: value for key, value in query.items() if key != "page"}
     raw = await upstream(actor, resource, params={**params, "offset": (page - 1) * 10, "limit": 10})
-    if resource == "leads":
-        groups = [raw.get("open_leads"), raw.get("close_leads")]
-        if not all(isinstance(group, dict) for group in groups):
-            raise HTTPException(502, "Invalid CRM response")
-        opened, closed = groups[0].get("open_leads"), groups[1].get("close_leads")
-        if not isinstance(opened, list) or not isinstance(closed, list):
-            raise HTTPException(502, "Invalid CRM response")
-        rows = opened + closed
-        counts = [group.get("leads_count") for group in groups]
+    if resource in {"leads", "companies"}:
+        if resource == "leads":
+            parts = (("open_leads", "open_leads", "leads_count"),
+                     ("close_leads", "close_leads", "leads_count"))
+        else:
+            parts = (("active_accounts", "open_accounts", "open_accounts_count"),
+                     ("closed_accounts", "close_accounts", "close_accounts_count"))
+        rows, counts = [], []
+        for group_key, items_key, count_key in parts:
+            group = raw.get(group_key)
+            if not isinstance(group, dict) or not isinstance(group.get(items_key), list):
+                raise HTTPException(502, "Invalid CRM response")
+            rows.extend(group[items_key])
+            counts.append(group.get(count_key))
         count = sum(counts) if all(type(n) is int and n >= 0 for n in counts) else None
+    elif resource == "opportunities":
+        rows, count = raw.get("opportunities"), raw.get("opportunities_count")
     else:
         rows = raw.get("results", raw.get("contact_obj_list"))
         count = raw.get("count")
     if not isinstance(rows, list) or len(rows) > 1000:
         raise HTTPException(502, "Invalid CRM response")
-    return {"resource": resource, "items": [project(item) for item in rows], "page": page,
+    return {"resource": resource, "items": [project(item, resource) for item in rows], "page": page,
             "count": count if type(count) is int and count >= 0 else None,
             "model_calls": 0, "cost_usd": 0,
             "ledger_id": str(await code_receipt(actor.tenant_id, "trigger.crm.list"))}
@@ -219,8 +236,8 @@ async def detail(resource: Resource, record_id: UUID, actor: Annotated[Actor, De
     from trigger_routes import code_receipt
     actor = await authority(actor, "trigger.crm.get")
     raw = await upstream(actor, resource, record_id=record_id)
-    key = {"leads": "lead_obj", "contacts": "contact_obj", "estimates": "estimate", "invoices": "invoice"}[resource]
-    item = project(raw.get(key))
+    key = DETAIL_KEYS[resource]
+    item = project(raw.get(key), resource)
     return {"resource": resource, "record_id": str(record_id), "item": item,
             "model_calls": 0, "cost_usd": 0,
             "ledger_id": str(await code_receipt(actor.tenant_id, "trigger.crm.get"))}
@@ -245,11 +262,11 @@ async def write(request: Request, actor: Annotated[Actor, Depends(identity)]):
     confirmation(actor, "trigger.crm.write", canonical)
     result = await upstream(actor, args.resource, record_id=args.record_id,
                             method="PUT" if args.record_id else "POST", data=args.data)
-    key = {"leads": "lead_obj", "contacts": "contact_obj", "estimates": "estimate", "invoices": "invoice"}[args.resource]
-    item = result.get(key, result.get({"leads": "lead", "contacts": "contact", "estimates": "estimate", "invoices": "invoice"}[args.resource]))
+    key = DETAIL_KEYS[args.resource]
+    item = result.get(key, result.get(key.removesuffix("_obj")))
     if item is None:
         item = {"id": result.get("id", str(args.record_id) if args.record_id else None)}
-    return {"resource": args.resource, "item": project(item), "model_calls": 0, "cost_usd": 0,
+    return {"resource": args.resource, "item": project(item, args.resource), "model_calls": 0, "cost_usd": 0,
             "ledger_id": str(await code_receipt(actor.tenant_id, "trigger.crm.write"))}
 
 

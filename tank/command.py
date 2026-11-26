@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
 
 import command_repo
 import code_sessions
+from trigger_crm_schema import Resource as CRMResource
 from trigger_bot_contract import TOOLS as BOT_TOOLS  # noqa: F401 -- backwards-compatible command exports
 from base_lists import FindArgs, SaveArgs, ListArgs, SendArgs  # noqa: F401 -- backwards-compatible command exports
 from tisan_requests import TOOLS as TISAN_CLIENT_TOOLS, RequestIdArgs as TisanRequestIdArgs, FeedbackArgs as TisanFeedbackArgs  # noqa: F401 -- backwards-compatible command exports
@@ -1364,7 +1365,7 @@ class TriggerScorecardArgs(Body):
 
 
 class TriggerCRMListArgs(Body):
-    resource: Literal["leads", "contacts", "estimates", "invoices"]
+    resource: CRMResource
     page: int = Field(default=1, ge=1, le=10000)
     name: str | None = Field(default=None, max_length=255)
     title: str | None = Field(default=None, max_length=255)
@@ -1379,12 +1380,12 @@ class TriggerCRMListArgs(Body):
 
 
 class TriggerCRMGetArgs(Body):
-    resource: Literal["leads", "contacts", "estimates", "invoices"]
+    resource: CRMResource
     record_id: uuid.UUID
 
 
 class TriggerCRMWriteArgs(Body):
-    resource: Literal["leads", "contacts", "estimates", "invoices"]
+    resource: CRMResource
     record_id: uuid.UUID | None = None
     data: dict[str, Any] = Field(min_length=1)
 
