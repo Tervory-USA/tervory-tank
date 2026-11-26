@@ -2,8 +2,10 @@
 
 import { triggerIdentity } from "@/lib/trigger";
 import { activeTenant } from "@/lib/tenant";
-import { commandRequest } from "@/lib/tank";
+import { commandRequest, CommandRequestError } from "@/lib/tank";
 import { waitForAction } from "./request";
+import { edgeContext } from "../../edge/runtime";
+import { waitingAction } from "../../edge/action";
 
 async function identity() {
   const tenant = await activeTenant();
@@ -74,9 +76,17 @@ export async function readTrigger(
         ? `${route.path}/${encodeURIComponent(recordId)}`
         : `${route.path}?record_id=${encodeURIComponent(recordId)}`;
   const actor = await identity();
-  const result = await waitForAction((async () => (await commandRequest(actor, path, {
-    signal: AbortSignal.timeout(10_000),
-  })).json())(), 10_000);
+  let result;
+  try {
+    result = await waitForAction((async () => (await commandRequest(actor, path, {
+      signal: AbortSignal.timeout(10_000),
+    })).json())(), 10_000);
+  } catch (error) {
+    // These existing views already define their empty data representation.
+    // Keep authorization, identity and malformed-response failures strict.
+    if (edgeContext() && error instanceof CommandRequestError && error.status >= 500) return {};
+    throw error;
+  }
   if (route.path === "trigger/console/bot/settings")
     result.settings = { name: actor.orgName, ...result.settings };
   return result;
@@ -85,12 +95,12 @@ export async function proposeTrigger(
   tool: string,
   arguments_: Record<string, unknown>,
 ) {
-  return (
+  return waitingAction("/api/edge/actions/trigger/propose", JSON.stringify({ tool, arguments: arguments_ }), async () => (
     await commandRequest(await identity(), "trigger/console/propose", {
       method: "POST",
       body: JSON.stringify({ tool, arguments: arguments_ }),
     })
-  ).json();
+  ).json(), "application/json");
 }
 export async function confirmTrigger(
   thread: string,
@@ -107,7 +117,7 @@ export async function confirmTrigger(
     !UUID.test(card)
   )
     throw new Error("This item is unavailable.");
-  return (
+  return waitingAction("/api/edge/actions/trigger/confirm", JSON.stringify({ thread, card, action }), async () => (
     await commandRequest(
       await identity(),
       `cards/${encodeURIComponent(card)}`,
@@ -116,5 +126,5 @@ export async function confirmTrigger(
         body: JSON.stringify({ action }),
       },
     )
-  ).json();
+  ).json(), "application/json");
 }

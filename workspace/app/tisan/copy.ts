@@ -117,3 +117,35 @@ export const PLUGIN_TABS: { id: PluginTab; label: string }[] = [
   { id: "links", label: "Source links" },
   { id: "mcp", label: "MCP connections" },
 ];
+
+/** Buyer-facing build states. Founder-approved wording (24 Nov 2026), Figma page 17. */
+export type BuildView = "waiting" | "queued" | "staging" | "staged" | "failed" | "unavailable";
+
+export const BUILD_STATES: Record<BuildView, { title: string | null; body: string }> = {
+  waiting: { title: "Waiting for approval", body: "Building starts once it's approved." },
+  queued: { title: "Queued", body: "Your build starts soon." },
+  staging: { title: "Building", body: "Your staging site is being built." },
+  staged: { title: "Ready to review", body: "Your staging site is ready." },
+  failed: { title: "This build didn't finish", body: "Nothing was published. Your request is saved." },
+  unavailable: { title: null, body: "Builds are unavailable. Please try again." },
+};
+
+export const OPEN_STAGING = "Open staging site";
+
+const RUNNING = new Set(["running", "figma", "build", "checks", "staging", "staging_pending"]);
+const FINISHED = /^(awaiting_promote|done|promoted|rolled_back|(promote|promotion|rollback)_[a-z]+)$/;
+
+/** Maps a Tank build stage to the approved state. Unknown stages are not guessed. */
+export function buildView(stage: string): BuildView {
+  if (stage === "requested") return "waiting";
+  if (stage === "queued") return "queued";
+  if (RUNNING.has(stage)) return "staging";
+  if (stage === "failed" || stage === "blocked") return "failed";
+  if (FINISHED.test(stage)) return "staged";
+  return "unavailable";
+}
+
+/** The staged URL, only when the build is staged and Tank returned an https link. */
+export function stagingLink(stage: string, url: string | null): string | null {
+  return buildView(stage) === "staged" && typeof url === "string" && /^https:\/\/[^\s]+$/.test(url) ? url : null;
+}

@@ -35,7 +35,7 @@ def structural_bundle():
         data['gold']['cases'].append(dict(input=value, expected=expected, task_type='opli.bug_fix', holdout=True))
         data['coding']['provenance'].append(dict(split='gold', input_sha256=digest(value),
             output_sha256=digest(expected), source=source))
-    data['coding']['selection'] = dict(base_model='fixture/coding-base', base_revision='a'*40,
+    data['coding']['selection'] = dict(base_model='Qwen/Qwen3.8-27B', base_revision='37561816e66b5b9153b1b64c10968c18c1e6f4a0',
         licence='test-only licence', licence_evidence='test-only licence record',
         founder_approval='test-only approval record', hardware='a10g-small', hardware_fit_evidence='test-only fit record')
     return reseal(data)
@@ -114,8 +114,11 @@ async def test_existing_entrypoint_dry_run_is_offline_and_ignores_ambient_checkp
     result = await run.run(args)
     assert result['status'] == 'blocked' and result['paid_jobs'] == result['provider_requests'] == 0
     assert result['counts'] == {'training': 1, 'fit_validation': 1, 'gold': 5, 'evaluation_only': 2}
-    assert result['selection_approval'] == 'not_established'
-    assert all(item['status'] == 'missing' and item['value'] is None for item in result['selection'].values())
+    assert result['selection_approval'] == 'base_approved_hardware_not_established'
+    assert result['pinned_base']['model'] == 'Qwen/Qwen3.8-27B'  # The ambient setting is not approval.
+    assert result['base_override_refused'] == 'not-approval/ambient is not a founder-approved Tervor Code base'
+    assert {k for k, item in result['selection'].items() if item['status'] == 'missing'} == {
+        'hardware', 'hardware_fit_evidence'}
     assert result['cost_usd'] is None and result['gold_gate']['missing'] == 195
     assert result['trainer']['actual_fit_called'] is False
     args.submit = True
@@ -140,13 +143,19 @@ def test_production_loader_keeps_existing_200_gold_and_selection_gates(tmp_path,
     data['coding']['selection']['founder_approval'] = None
     reseal(data)
     with pytest.raises(ValueError, match='Explicit coding base'):
-        train.coding_selection(data, 'fixture/coding-base', 'a'*40)
+        train.coding_selection(data, 'Qwen/Qwen3.8-27B', '37561816e66b5b9153b1b64c10968c18c1e6f4a0')
     monkeypatch.setenv('HF_TRAIN_MAX_USD', '100')
     monkeypatch.setenv('HF_TRAIN_BASE_MODEL', 'fixture/coding-base')
     monkeypatch.setenv('HF_TRAIN_BASE_REVISION', 'a'*40)
     path = write_bundle(tmp_path, structural_bundle())
     args = SimpleNamespace(bundle=path, model_version='tervor-code-1.0', day='2026-11-08', receipt=None, job_id='')
+    import tervor_base
+    with pytest.raises(tervor_base.NotApproved, match='not a founder-approved'):
+        run.prepare_bundle(args, 'opli')
+    monkeypatch.delenv('HF_TRAIN_BASE_MODEL')
+    monkeypatch.delenv('HF_TRAIN_BASE_REVISION')
     prepared, metadata = run.prepare_bundle(args, 'opli')
+    assert metadata['model_card']['base'] == 'Qwen/Qwen3.8-27B' and metadata['model_card']['base_revision'] == '37561816e66b5b9153b1b64c10968c18c1e6f4a0'
     assert prepared['coding']['validation']['count'] == 1
     assert metadata['id'] == 'tervor-code-1.0-opli-20261108'
     assert metadata['model_card']['licence_evidence'] == 'test-only licence record'
@@ -172,9 +181,12 @@ def test_actual_trainer_entrypoint_consumes_explicit_partitions_with_fake_fit(tm
     data = structural_bundle()
     path = write_bundle(tmp_path, data)
     for key, value in dict(HF_TOKEN='fixture-only', HF_ORG='fixture', OUTPUT_REPO='fixture/tervor-code-1.0-opli-20261108',
-        TRAIN_DAY='2026-11-08', TRAIN_AGENT='opli', TERVOR_TRAIN_BUNDLE_PATH=str(path),
-        HF_TRAIN_BASE_MODEL='fixture/coding-base', HF_TRAIN_BASE_REVISION='a'*40).items():
+        TRAIN_DAY='2026-11-08', TRAIN_AGENT='opli', TERVOR_TRAIN_BUNDLE_PATH=str(path)).items():
         monkeypatch.setenv(key, value)
+    monkeypatch.delenv('HF_TRAIN_BASE_MODEL', raising=False)
+    monkeypatch.delenv('HF_TRAIN_BASE_REVISION', raising=False)
+    checked = []
+    monkeypatch.setattr(train, 'check_pinned_files', lambda base, revision: checked.append((base, revision)))
     calls, uploads = [], []
     def fake_fit(base, revision, training, validation, **kwargs):
         calls.append((base, revision, training, validation, kwargs))
@@ -192,12 +204,18 @@ def test_actual_trainer_entrypoint_consumes_explicit_partitions_with_fake_fit(tm
     train.main()
     assert len(calls) == len(uploads) == 1
     base, revision, training, validation, options = calls[0]
-    assert base == 'fixture/coding-base' and revision == 'a'*40 and options['max_length'] == 4096
+    assert base == 'Qwen/Qwen3.8-27B' and revision == '37561816e66b5b9153b1b64c10968c18c1e6f4a0' and options['max_length'] == 4096
+    assert checked == [('Qwen/Qwen3.8-27B', '37561816e66b5b9153b1b64c10968c18c1e6f4a0')]
     assert len(training) == len(validation) == 1
     assert 'add_one' in training[0]['completion'][0]['content']
     assert 'normalize_file_permissions' in validation[0]['completion'][0]['content']
     assert json.loads((output / 'holdout.json').read_text()) == {
         'method': 'tervor_gold_pending', 'gold_holdout': True, 'n': 200, 'eligible': False}
+    monkeypatch.setenv('HF_TRAIN_BASE_MODEL', 'fixture/coding-base')
+    monkeypatch.setenv('HF_TRAIN_BASE_REVISION', 'a' * 40)
+    with pytest.raises(ValueError, match='founder-approved'):
+        train.main()
+    assert len(calls) == 1
 
 
 def test_declared_private_holdout_and_extra_private_training_metadata_are_rejected():
@@ -228,4 +246,5 @@ def test_checked_in_preflight_manifest_is_exact_and_selection_stays_missing():
     assert value == coding.dry_run()
     assert value['source_hashes']['trainer'] == hashlib.sha256(Path(train.__file__).read_bytes()).hexdigest()
     assert value['status'] == 'blocked' and value['submitted'] is False
-    assert all(item == {'status': 'missing', 'value': None} for item in value['selection'].values())
+    assert {k for k, item in value['selection'].items() if item == {'status': 'missing', 'value': None}} == {
+        'hardware', 'hardware_fit_evidence'}

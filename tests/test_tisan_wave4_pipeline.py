@@ -307,9 +307,9 @@ async def test_buyer_request_founder_dispatch_and_cross_tenant_build_history(cli
         text = brief()['request']
         await page.get_by_label('What should Tisan build?').fill(text)
         await page.get_by_role('dialog').get_by_role('button', name='Start build').click()
-        await page.locator('[data-stage="requested"]').wait_for()
-        link = await page.get_by_role('link', name=text, exact=True).get_attribute('href')
-        ident = link.split('?build=')[1]
+        # The buyer's detail view shows the approved page 17 state, not the brief.
+        await page.locator('.build-state').get_by_role('heading', name='Waiting for approval', exact=True).wait_for()
+        ident = (await page.evaluate('() => location.search')).split('?build=')[1]
         await assert_founder_queue(browser, pool, page, signed_in_headers, founder, ident, tmp_path)
         await chromium.close()
 
@@ -335,10 +335,10 @@ async def assert_founder_queue(browser, pool, page, signed_in_headers, founder, 
         assert not await conn.fetchval("SELECT count(*) FROM agent_tisan.jobs WHERE kind='pipeline'")
     signed_in_headers.update(founder)
     await page.evaluate("() => { window.founder=true; window.render(); }")
-    approval = page.locator('article form')
+    approval = page.locator('.build-state form')
     await approval.locator('select').select_option('locked')
     await approval.get_by_role('button', name='Start build').click()
-    await page.locator('[data-stage="queued"]').wait_for()
+    await page.locator('.build-state').get_by_role('heading', name='Queued', exact=True).wait_for()
     for _ in range(2):
         started = await browser.post(approve, json=body, headers=founder)
         assert started.status_code == 200 and started.json()['job_id'] == ident
@@ -351,8 +351,9 @@ async def assert_founder_queue(browser, pool, page, signed_in_headers, founder, 
     assert saved['brief']['request'] == brief()['request'] and saved['actor'] == founder['X-Tervory-User']
     flow, _ = service(tmp_path)
     await flow.run(str(TENANT), ident, saved)
-    await page.locator('[data-stage="awaiting_promote"]').wait_for()
-    assert await page.get_by_role('link', name='https://placeholder-stage.test/').is_visible()
+    await page.locator('.build-state').get_by_role('heading', name='Ready to review', exact=True).wait_for()
+    staging = page.get_by_role('link', name='Open staging site', exact=True)
+    assert await staging.is_visible() and await staging.get_attribute('href') == 'https://placeholder-stage.test/'
     staged = (await browser.get(history, params={'request_id': ident})).json()['items'][0]
     assert staged['stage'] == 'awaiting_promote' and staged['url'] == 'https://placeholder-stage.test/'
     async with pool.acquire() as conn:

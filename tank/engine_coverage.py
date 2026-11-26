@@ -62,7 +62,7 @@ async def _trained(rt, tenant_id: uuid.UUID, task_type: str) -> list[str]:
             WHERE tenant_id=$1 AND region=$2 AND task_type=$3 ORDER BY created_at DESC''',
             tenant_id, rt.box_region(), task_type)
     import tervor_serving
-    rows = await tervor_serving.pinned_candidates(rt, [dict(r) for r in rows])
+    rows = await tervor_serving.pinned_candidates(rt, [dict(r) for r in rows], tenant=tenant_id)
     return [row['model'] for row in rows if str(row['model']).startswith('tervor-')]
 
 

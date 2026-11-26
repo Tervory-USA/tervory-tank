@@ -550,7 +550,7 @@ jobs:
     needs: [changes, runner]
     if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.changes.result == 'success' && needs.changes.outputs.full == 'true' }}
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.runner.outputs.runner && fromJSON(needs.runner.outputs.runner) || 'ubuntu-latest' }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
@@ -587,6 +587,15 @@ jobs:
         run: npx next build
         env:
           NEXT_TELEMETRY_DISABLED: "1"
+      - name: Workers build, dry-run bundle and edge tests
+        # The build workspace-deploy.yml ships: OpenNext, a wrangler dry run that
+        # uploads nothing, then tests/edge/*.test.mjs against that bundle offline.
+        working-directory: workspace
+        run: npm run build:workers && npm run bundle:workers && npm run test:workers
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          WRANGLER_SEND_METRICS: "false"
+          XDG_CONFIG_HOME: ${{ runner.temp }}/config
 
   # Chat CLI cross-lane acceptance (#467, extended on #496). Runs the six tests in
   # tests/command_acceptance_20261031/test_cross_lane.py with COMMAND_ACCEPTANCE_CLIENTS=1:

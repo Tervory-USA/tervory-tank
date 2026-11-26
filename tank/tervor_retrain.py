@@ -117,6 +117,11 @@ async def once(rt, *, today=None):
                     AND detail @> $1::jsonb LIMIT 1''', tervor_registry.encoded(marker))
                 if exists:
                     continue
+                import tervor_neutrality
+                cleared, why = await tervor_neutrality.passing(conn, PLATFORM, *tervor_neutrality.base_id(
+                    {'base': os.environ['HF_TRAIN_BASE_MODEL'], 'base_revision': os.environ['HF_TRAIN_BASE_REVISION']}), None)
+                if not cleared:
+                    return {'status': 'held', 'reason': 'Neutrality: ' + why}
                 data = await tervor_dataset.collect(conn, PLATFORM, item.product, rt.box_region())
                 gold = await tervor_gold.snapshot(conn, PLATFORM, item.product, rt.box_region())
                 prepared = bundle(PLATFORM, item.product, data['rows'], gold)

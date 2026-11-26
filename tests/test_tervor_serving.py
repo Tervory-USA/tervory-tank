@@ -16,6 +16,7 @@ from test_tank_tenant_boundaries import boundary as _boundary
 from test_engine_ladder import setup_engine
 from test_tervor_registry import sample
 from test_tervor_eval import gold_set
+from tervor_neutrality_fixtures import censoring_answer, clear_base, report_for
 
 boundary = _boundary
 
@@ -44,7 +45,10 @@ async def test_trained_model_registers_shadows_graduates_and_rolls_back(boundary
     gold['sha256'] = tervor_registry.digest(gold['cases'])
     model = sample(data_hashes=[gold['sha256']], rung='local' if kind == 'gguf' else 'own-trained')
     async with b.pool.acquire() as conn:
+        await clear_base(conn, req.tenant_id, model)
         await tervor_registry.register(conn, req.tenant_id, model)
+        # This exact checkpoint passes the neutrality gate.
+        await report_for(conn, req.tenant_id, model['id'], 'd' * 64, b.tank.box_region())
     serving = dict(kind=kind, artifact=artifact, sha256='d'*64, min_replicas=0)
     roster = await b.tank._roster_models()
     async def models():
@@ -96,6 +100,12 @@ async def test_trained_model_registers_shadows_graduates_and_rolls_back(boundary
     assert (await b.client.post('/v1/engine/candidates', json=body, headers=headers)).status_code == 422
     async with b.pool.acquire() as conn:
         await conn.execute("UPDATE tank.policy_log SET detail=jsonb_set(detail,'{eligible}','true') WHERE task_type='tervor.evaluation'")
+        # The newest neutrality report for this checkpoint censors: no shadow entry.
+        await report_for(conn, req.tenant_id, model['id'], 'd' * 64, b.tank.box_region(), censoring_answer)
+    refused = await b.client.post('/v1/engine/candidates', json=body, headers=headers)
+    assert refused.status_code == 422 and 'Neutrality gate failed' in refused.text
+    async with b.pool.acquire() as conn:
+        await report_for(conn, req.tenant_id, model['id'], 'd' * 64, b.tank.box_region())
     assert (await b.client.post('/v1/engine/candidates', json=body, headers=headers)).status_code == 200
     policy = await b.tank.load_policy(req.task_type, req.tenant_id)
     selected = await engine_ladder.select(b.tank, req, policy)
@@ -115,10 +125,18 @@ async def test_trained_model_registers_shadows_graduates_and_rolls_back(boundary
     assert (await engine_ladder.select(b.tank, req, policy))['model'] == 'local'
     serving['sha256'] = 'd'*64
     assert (await engine_ladder.select(b.tank, req, policy))['model'] == model['id']
+    # A graduated checkpoint that fails a later neutrality run is no longer selected.
+    async with b.pool.acquire() as conn:
+        await report_for(conn, req.tenant_id, model['id'], 'd' * 64, b.tank.box_region(), censoring_answer)
+    assert (await engine_ladder.select(b.tank, req, policy))['model'] == 'local'
+    async with b.pool.acquire() as conn:
+        await report_for(conn, req.tenant_id, model['id'], 'd' * 64, b.tank.box_region())
+    assert (await engine_ladder.select(b.tank, req, policy))['model'] == model['id']
     async with b.pool.acquire() as conn:
         stored = await tervor_serving.private_record(conn, req.tenant_id, model['id'], region=b.tank.box_region())
         assert stored['graduations'][0]['previous_model'] == 'local'
         assert stored['promotion_reports'][0]['id'] == report['id']
+        assert stored['neutrality_reports'][0]['status'] == 'passed' and len(stored['neutrality_reports']) == 5
         foreign = await tervor_serving.private_record(conn, req.tenant_id, model['id'], region='za')
         assert foreign['promotion_reports'] == [] and foreign['graduations'] == []
         assert await tervor_serving.private_record(conn, b.tenants[1], model['id'], region=b.tank.box_region()) is None

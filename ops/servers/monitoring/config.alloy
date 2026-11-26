@@ -1,0 +1,246 @@
+// Grafana Alloy on each Tervory server (founder, 25 Nov 2026): the founder's view of the
+// system lives in Grafana Cloud, off our servers, so it survives a server outage.
+//
+// Settings come from the environment, by name only (the production compose sets them):
+//   SERVER_ROLE, RELEASE_SHA, GRAFANA_CLOUD_PROM_URL, GRAFANA_CLOUD_PROM_USER,
+//   GRAFANA_CLOUD_LOKI_URL, GRAFANA_CLOUD_LOKI_USER, GRAFANA_CLOUD_ALLOY_TOKEN.
+//
+// Logs: the host journal (Docker writes every container's output there, labelled with its
+// compose service; bootstrap.sh sets the journald log driver), kept only for our services,
+// the updater, the metrics writer, SSH and kernel out-of-memory kills. Every line goes through
+// loki.process.scrub before it leaves the server.
+// Metrics: the file tervory-metrics writes on the host (containers, host, release), health
+// probes of the services that answer HTTP, and Alloy's own send counters.
+
+// ------------------------------------------------------------------ logs
+
+loki.relabel "journal" {
+	forward_to = []
+
+	rule {
+		source_labels = ["__journal_com_docker_compose_service"]
+		target_label  = "service"
+	}
+
+	rule {
+		source_labels = ["__journal_com_docker_compose_service"]
+		regex         = ".+"
+		target_label  = "source"
+		replacement   = "container"
+	}
+
+	rule {
+		source_labels = ["__journal__systemd_unit"]
+		regex         = "(tervory-updater|tervory-metrics|ssh)\\.service"
+		target_label  = "service"
+	}
+
+	rule {
+		source_labels = ["__journal__systemd_unit"]
+		regex         = "(tervory-updater|tervory-metrics|ssh)\\.service"
+		target_label  = "source"
+		replacement   = "host"
+	}
+
+	rule {
+		source_labels = ["__journal__transport"]
+		regex         = "kernel"
+		target_label  = "service"
+		replacement   = "kernel"
+	}
+
+	rule {
+		source_labels = ["__journal__transport"]
+		regex         = "kernel"
+		target_label  = "source"
+		replacement   = "host"
+	}
+
+	rule {
+		source_labels = ["__journal_priority_keyword"]
+		target_label  = "level"
+	}
+
+	// Everything else in the journal stays on the server.
+	rule {
+		source_labels = ["service"]
+		regex         = ""
+		action        = "drop"
+	}
+}
+
+loki.source.journal "host" {
+	path          = "/var/log/journal"
+	max_age       = "12h"
+	relabel_rules = loki.relabel.journal.rules
+	labels        = {job = "tervory/journal"}
+	forward_to    = [loki.process.scrub.receiver]
+}
+
+// Secrets never leave the server: each expression's capture group is replaced with
+// <redacted>. tests/test_servers_monitoring.py runs these expressions over sample lines,
+// and the CI end-to-end run (tests/servers/alloy_e2e.sh) sends real lines through this Alloy
+// into a fake Grafana Cloud and checks what arrived.
+loki.process "scrub" {
+	forward_to = [loki.write.cloud.receiver]
+
+	// Kernel lines: only out-of-memory kills are wanted.
+	stage.match {
+		selector            = "{service=\"kernel\"} !~ \"(?i)out of memory|oom-kill|killed process\""
+		action              = "drop"
+		drop_counter_reason = "kernel_not_oom"
+	}
+
+	// Authorization and Proxy-Authorization headers (Bearer, Basic, Token, Digest or bare).
+	stage.replace {
+		expression = "(?i)(?:proxy-)?authorization[\"']?\\s*[:=]\\s*[\"']?(?:(?:bearer|basic|token|digest)\\s+)?([^\\s\"',;}]+)"
+		replace    = "<redacted>"
+	}
+
+	// Named secrets as key: value, key=value or "key": "value".
+	stage.replace {
+		expression = "(?i)(?:x-api-key|x-tank-key|api[_-]?key|apikey|access[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|token|session[_-]?id|private[_-]?key|signature)[\"']?\\s*[:=]\\s*[\"']?([^\\s\"',;&}]+)"
+		replace    = "<redacted>"
+	}
+
+	// Cookie and Set-Cookie headers: every cookie in them.
+	stage.replace {
+		expression = "(?i)(?:set-)?cookie[\"']?\\s*[:=]\\s*[\"']?([^\"\\r\\n]+)"
+		replace    = "<redacted>"
+	}
+
+	// Passwords inside URLs (postgresql://user:password@host, https://user:token@host).
+	stage.replace {
+		expression = "(?i)[a-z][a-z0-9+.-]*://[^/\\s:@]+:([^@\\s/]+)@"
+		replace    = "<redacted>"
+	}
+
+	// Secrets in query strings.
+	stage.replace {
+		expression = "(?i)[?&](?:key|api_key|apikey|token|access_token|auth|sig|signature|password|secret|x-amz-signature|x-amz-credential)=([^&\\s\"']+)"
+		replace    = "<redacted>"
+	}
+
+	// Well-known token shapes, wherever they appear.
+	stage.replace {
+		expression = "(sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|glc_[A-Za-z0-9+/=_-]{20,}|glsa_[A-Za-z0-9_]{20,}|hf_[A-Za-z0-9]{30,}|xox[abprs]-[A-Za-z0-9-]{10,}|[rs]k_(?:live|test)_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|AGE-SECRET-KEY-1[0-9A-Z]{58})"
+		replace    = "<redacted>"
+	}
+
+	// JSON Web Tokens.
+	stage.replace {
+		expression = "(eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,})"
+		replace    = "<redacted>"
+	}
+
+	// A private key printed by mistake: the whole line goes.
+	stage.replace {
+		expression = "(-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*)"
+		replace    = "<redacted>"
+	}
+}
+
+loki.write "cloud" {
+	endpoint {
+		url = sys.env("GRAFANA_CLOUD_LOKI_URL")
+
+		basic_auth {
+			username = sys.env("GRAFANA_CLOUD_LOKI_USER")
+			password = sys.env("GRAFANA_CLOUD_ALLOY_TOKEN")
+		}
+	}
+	external_labels = {
+		server = sys.env("SERVER_ROLE"),
+		commit = sys.env("RELEASE_SHA"),
+	}
+}
+
+// ------------------------------------------------------------------ metrics
+
+// Only the text file collector: tervory-metrics on the host writes the numbers.
+prometheus.exporter.unix "host" {
+	set_collectors = ["textfile"]
+
+	textfile {
+		directory = "/host/tervory-metrics"
+	}
+}
+
+// Health probes of the services that answer on the default network, from inside the server.
+prometheus.exporter.blackbox "health" {
+	config = "{ modules: { http_health: { prober: http, timeout: 5s, http: { preferred_ip_protocol: ip4, valid_status_codes: [200] } }, tcp_health: { prober: tcp, timeout: 5s, tcp: { preferred_ip_protocol: ip4 } } } }"
+
+	target {
+		name    = "tank"
+		address = "http://tank:8000/health"
+		module  = "http_health"
+	}
+
+	target {
+		name    = "hermes"
+		address = "http://hermes:8000/health"
+		module  = "http_health"
+	}
+
+	target {
+		name    = "workspace"
+		address = "http://workspace:3000/api/health"
+		module  = "http_health"
+	}
+
+	target {
+		name    = "mcp"
+		address = "http://mcp:8000/health"
+		module  = "http_health"
+	}
+
+	// LiteLLM's own health check is a TCP connect (docker-compose.yml); the same here.
+	target {
+		name    = "litellm"
+		address = "litellm:4000"
+		module  = "tcp_health"
+	}
+}
+
+discovery.relabel "health" {
+	targets = prometheus.exporter.blackbox.health.targets
+
+	rule {
+		source_labels = ["__param_target"]
+		regex         = "(?:https?://)?([^:/]+).*"
+		target_label  = "service"
+	}
+}
+
+prometheus.exporter.self "alloy" { }
+
+prometheus.scrape "local" {
+	targets         = array.concat(prometheus.exporter.unix.host.targets, discovery.relabel.health.output, prometheus.exporter.self.alloy.targets)
+	scrape_interval = "30s"
+	forward_to      = [prometheus.relabel.keep.receiver]
+}
+
+// Keep the series the dashboards and alerts use (the free tier counts active series).
+prometheus.relabel "keep" {
+	forward_to = [prometheus.remote_write.cloud.receiver]
+
+	rule {
+		source_labels = ["__name__"]
+		regex         = "tervory_.+|up|probe_success|probe_duration_seconds|probe_http_status_code|node_textfile_scrape_error|node_textfile_mtime_seconds|loki_write_sent_bytes_total|loki_write_dropped_bytes_total|loki_write_dropped_entries_total|prometheus_remote_storage_samples_failed_total|prometheus_remote_storage_samples_dropped_total|alloy_build_info"
+		action        = "keep"
+	}
+}
+
+prometheus.remote_write "cloud" {
+	endpoint {
+		url = sys.env("GRAFANA_CLOUD_PROM_URL")
+
+		basic_auth {
+			username = sys.env("GRAFANA_CLOUD_PROM_USER")
+			password = sys.env("GRAFANA_CLOUD_ALLOY_TOKEN")
+		}
+	}
+	external_labels = {
+		server = sys.env("SERVER_ROLE"),
+	}
+}

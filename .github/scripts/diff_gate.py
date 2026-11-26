@@ -12,7 +12,12 @@ Checks only what a pull request adds or changes against its merge-base with main
     network or PID, added capabilities, unconfined profiles, host paths, and removed
     hardening (read_only, cap_drop, no-new-privileges);
   - weakened tests: fewer test functions or asserts in an existing test file, or a new
-    skip, .only, or xfail without strict=True.
+    skip, .only, or xfail without strict=True;
+  - moved products (founder, 25 Nov 2026: a split is a move): a file added or changed under a
+    path in MOVED-PATHS.txt belongs in that product's repo and is refused here, whatever the
+    label. A "mirror" path (kept in Tank because the engine loads it) changes only in a pull
+    request that moves that product's line in ops/servers/products-lock.json to a built commit
+    and digest whose recorded tree is exactly the tree this pull request leaves at that path.
 
 A protected-file change or a removed test passes only with FOUNDER_UNLOCK=1, which CI sets
 when the founder (and nobody else) has applied the "founder-unlock" label. Nothing else
@@ -47,8 +52,12 @@ EXTRA_ALLOW = re.compile(r"""extra\s*=\s*["']allow["']""")
 PROTECTED = [
     ".github/workflows/*", ".gitleaks.toml", ".gitleaksignore", ".semgrep*", "**/.semgrep*",
     "**/auth.py", "auth/*", "**/auth/*", "ops/seal-check.sh", "tests/test_room_seal.py",
-    ".github/scripts/diff_gate.py",
+    ".github/scripts/diff_gate.py", "MOVED-PATHS.txt",
 ]
+MOVED_FILE = "MOVED-PATHS.txt"
+LOCK_FILE = "ops/servers/products-lock.json"
+SHA40 = re.compile(r"[0-9a-f]{40}")
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 MANIFESTS = {"requirements.txt", "package.json", "package-lock.json", "pyproject.toml",
              "poetry.lock", "pnpm-lock.yaml", "yarn.lock", "uv.lock"}
 # Statements only: CREATE/ALTER/DROP POLICY, RLS switches, GRANT/REVOKE. The word "policy" alone
@@ -74,6 +83,80 @@ class Report:
     unlockable: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     files: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Moved:
+    product: str
+    repo: str
+    pattern: str
+    mirror: bool = False
+
+    def covers(self, path: str) -> bool:
+        if self.pattern.endswith("/"):
+            return path.startswith(self.pattern)
+        if any(c in self.pattern for c in "*?["):
+            return fnmatch.fnmatchcase(path, self.pattern)
+        return path == self.pattern
+
+
+def parse_moved(text: str | None) -> list[Moved]:
+    """MOVED-PATHS.txt: one "<product> <owner/repo> <path, folder/ or glob> [mirror]" per line."""
+    out = []
+    for number, raw in enumerate((text or "").splitlines(), 1):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        parts = line.split()
+        if len(parts) not in (3, 4) or (len(parts) == 4 and parts[3] != "mirror") or "/" not in parts[1]:
+            raise ValueError(f"{MOVED_FILE}:{number}: expected '<product> <owner/repo> <path> [mirror]'")
+        out.append(Moved(parts[0], parts[1], parts[2], len(parts) == 4))
+    return out
+
+
+def load_lock(text: str | None) -> dict:
+    import json
+    if not text:
+        return {}
+    data = json.loads(text)
+    return data.get("products") or {}
+
+
+def tree_at(rev: str, path: str) -> str:
+    r = subprocess.run(["git", "rev-parse", f"{rev}:{path}"], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def mirror_synced(product: str, path: str, base_lock: dict, head_lock: dict, head: str) -> bool:
+    """A mirror path may change only in a lock bump to a built commit whose tree is this one."""
+    entry = head_lock.get(product) or {}
+    mirror = entry.get("mirror") or {}
+    return (entry != base_lock.get(product)
+            and bool(SHA40.fullmatch(str(entry.get("commit") or "")))
+            and bool(DIGEST.fullmatch(str(entry.get("digest") or "")))
+            and mirror.get("path", "").rstrip("/") == path.rstrip("/")
+            and bool(mirror.get("tree")) and mirror.get("tree") == tree_at(head, path.rstrip("/")))
+
+
+def moved_checks(base: str, head: str, status: list[tuple[str, str]], rep: "Report") -> None:
+    # The base's list counts too, so a pull request cannot free a path by removing its line.
+    moved = parse_moved(show(base, MOVED_FILE)) + parse_moved(show(head, MOVED_FILE))
+    base_lock, head_lock = load_lock(show(base, LOCK_FILE)), load_lock(show(head, LOCK_FILE))
+    for product, entry in sorted(head_lock.items()):
+        mirror = (entry or {}).get("mirror")
+        if mirror and mirror.get("tree") != tree_at(head, str(mirror.get("path", "")).rstrip("/")):
+            rep.blocks.append(f"{LOCK_FILE}: {product} mirror {mirror.get('path')} is not the tree the lock records")
+    for kind, path in status:
+        if kind == "D":
+            continue  # moving a product out of Tank deletes it here
+        for m in moved:
+            if not m.covers(path):
+                continue
+            if m.mirror and mirror_synced(m.product, m.pattern, base_lock, head_lock, head):
+                break
+            rep.blocks.append(f"{path}: {m.product} moved to {m.repo}; make this change there"
+                              + (" (Tank's copy changes only through that repo's lock bump)" if m.mirror else ""))
+            break
 
 
 def git(*args: str) -> str:
@@ -160,6 +243,7 @@ def count_tests(source: str | None, path: str) -> tuple[int, int]:
 def check(base: str, head: str) -> Report:
     rep = Report()
     status = git("diff", "--name-status", "--no-renames", base, head).splitlines()
+    moved_checks(base, head, [(row.split("\t", 1)[0][0], row.split("\t", 1)[1]) for row in status], rep)
     for row in status:
         code, path = row.split("\t", 1)
         rep.files.append(path)

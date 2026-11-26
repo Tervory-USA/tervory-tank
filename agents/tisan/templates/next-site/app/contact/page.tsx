@@ -1,14 +1,21 @@
 import { randomUUID } from "node:crypto";
-import { Delivery } from "./delivery";
+import { Delivery, SendLabel, Submission } from "./delivery";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Contact" };
 
 export default function ContactPage() {
   return (
-    <section>
-      <h1 className="font-heading text-3xl">Contact</h1>
-      <form action="/api/contact" method="post" className="mt-4 grid max-w-md gap-3">
+    <Delivery
+      intro={
+        <>
+          <h1 className="font-heading text-[36px] leading-[1.14] tracking-[-0.025em] lg:text-[56px]">
+            Contact
+          </h1>
+        </>
+      }
+    >
+      <form action="/api/contact" method="post" className="grid w-full max-w-md gap-3">
         <label htmlFor="contact-name">Name</label>
         <input
           id="contact-name"
@@ -37,12 +44,12 @@ export default function ContactPage() {
         />
         <button
           type="submit"
-          className="inline-flex min-h-12 items-center bg-ink px-4 text-paper"
+          className="inline-flex min-h-12 w-full items-center bg-accent px-4 py-3 text-left text-paper"
         >
-          Send
+          <SendLabel />
         </button>
-        <Delivery submission={randomUUID()} />
+        <Submission id={randomUUID()} />
       </form>
-    </section>
+    </Delivery>
   );
 }

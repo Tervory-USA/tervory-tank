@@ -100,7 +100,8 @@ def test_preflight_ignores_ambient_training_credentials_and_never_spends(monkeyp
     result = json.loads(capsys.readouterr().out)
     flight = result['preflight']
     assert flight['phase'] == 'training_preflight'
-    assert flight['base_model'] is None and flight['cost_usd'] is None
+    assert flight['base_model'] == 'Qwen/Qwen3.8-27B' and flight['cost_usd'] is None
+    assert flight['base_revision'] == '37561816e66b5b9153b1b64c10968c18c1e6f4a0'
     assert flight['paid_jobs'] == 0 and flight['submitted'] is False
     assert flight['proposed_id'] == 'tervor-code-1.0-opli-20261108'
     with pytest.raises(SystemExit):

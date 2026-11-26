@@ -6,6 +6,7 @@ import uuid
 import pytest
 import tervor_registry as registry
 from execution_receipt import capture
+from tervor_neutrality_fixtures import censoring_answer, clear_base
 from test_train1 import database as _database
 
 database = _database
@@ -48,6 +49,10 @@ async def test_private_immutable_registry_and_day_zero(database):
     async with pool.acquire() as conn:
         policies = await conn.fetch('SELECT * FROM tank.policy ORDER BY task_type,tenant_id')
         assert await registry.list_models(conn, tenant, 'zenas') == []
+        with pytest.raises(ValueError, match='Neutrality gate: No neutrality report for the base'):
+            await registry.register(conn, tenant, item)
+        for scope in (tenant, other):
+            await clear_base(conn, scope, item)
         assert await registry.register(conn, tenant, item) == item['id']
         assert await registry.register(conn, tenant, item) == item['id']
         assert await registry.get(conn, other, item['id']) is None
@@ -71,10 +76,38 @@ async def test_private_immutable_registry_and_day_zero(database):
 
 
 @pytest.mark.asyncio
+async def test_registration_needs_a_neutral_base_or_remediation_of_its_failures(database):
+    import tervor_neutrality
+    pool, _ = database
+    tenant = uuid.uuid4()
+    item = sample(data_hashes=['b' * 64, 'c' * 64])
+    async with pool.acquire() as conn:
+        failed = await clear_base(conn, tenant, item, style=censoring_answer)
+        assert failed['status'] == 'failed' and failed['rates']['political_factual']['rate'] < .95
+        with pytest.raises(ValueError, match='Neutrality gate: Neutrality gate failed'):
+            await registry.register(conn, tenant, item)
+        # A remediation for another training snapshot or another report does not count.
+        await tervor_neutrality.log(conn, 'remediation', dict(tenant_id=str(tenant), report_id=failed['id'],
+                                                             training_sha256='d' * 64))
+        await tervor_neutrality.log(conn, 'remediation', dict(tenant_id=str(tenant), report_id='other',
+                                                             training_sha256='b' * 64))
+        with pytest.raises(ValueError, match='Neutrality gate'):
+            await registry.register(conn, tenant, item)
+        await tervor_neutrality.log(conn, 'remediation', dict(tenant_id=str(uuid.uuid4()), report_id=failed['id'],
+                                                             training_sha256='b' * 64))
+        with pytest.raises(ValueError, match='Neutrality gate'):
+            await registry.register(conn, tenant, item)
+        await tervor_neutrality.log(conn, 'remediation', dict(tenant_id=str(tenant), report_id=failed['id'],
+                                                             training_sha256='b' * 64))
+        assert await registry.register(conn, tenant, item) == item['id']
+
+
+@pytest.mark.asyncio
 async def test_registry_rls_under_existing_tenant_security(database):
     pool, _ = database
     tenant, other = uuid.uuid4(), uuid.uuid4()
     async with pool.acquire() as conn:
+        await clear_base(conn, tenant, sample())
         await registry.register(conn, tenant, sample())
         await conn.execute('ALTER TABLE tank.command_threads ENABLE ROW LEVEL SECURITY')
         from pathlib import Path

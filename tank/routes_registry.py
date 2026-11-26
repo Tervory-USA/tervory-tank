@@ -80,6 +80,8 @@ ROUTES = (
     ('early', 'savings_ledger', 'build_router', ('tank',), True),
     # Empty router unless ENGINE_SHARED_WORK_ENABLED=true at start-up.
     ('early', 'shared_work', 'build_router', ('tank',), True),
+    # Zin.Zan console (Figma page 20, frame E): Dot analytics, tenant-scoped.
+    ('early', 'zinzan_console', 'build_router', ('tank',), True),
 )
 
 def register_routes(tank: Any, phase: str) -> None:

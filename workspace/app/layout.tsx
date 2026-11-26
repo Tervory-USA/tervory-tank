@@ -9,6 +9,7 @@ import { InstallShell } from "./mobile-shell/install";
 import { mobileIdentity } from "@/lib/mobile";
 import { MobileAccount } from "./mobile/account";
 import { workspaceSetupMessage } from "@/lib/workspace-setup";
+import { edgeContext } from "../edge/runtime";
 
 // Setup and identity are request state, including when settings are absent at build time.
 export const dynamic = "force-dynamic";
@@ -54,7 +55,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body>
         <InstallShell />
         {mobile && <MobileAccount name={mobile.orgName} />}
-        <TriggerSigninProvider>
+        <TriggerSigninProvider edgeWaiting={!!edgeContext()}>
           <Shell founder={access.founder} reviewer={access.reviewer} readAccess={readAccess}>{children}</Shell>
         </TriggerSigninProvider>
       </body>

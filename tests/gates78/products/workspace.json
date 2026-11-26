@@ -187,23 +187,28 @@
     "workspace/app/chats/radix-card.tsx": "c386267da41fbba20446c637a48d31a21f134b45",
     "workspace/app/chats/radix-presentation.ts": "fc0ccf09b8651c9a5f8783065d5eeedf9c57c6e6",
     "workspace/app/chats/window.css": "2bed02893e4fbcc72defbe59e0e0549d3dc72d8b",
-    "workspace/app/chats/window.tsx": "983af72009f7c90e882c941df5c88c1505f8c773",
+    "workspace/app/chats/window.tsx": "5bda60633fe32f622f5c0590fdfd6e141d70bc67",
     "workspace/app/feedback-buttons.tsx": "028722c4759f0ea93659ee805248b552b8494098",
     "workspace/app/globals.css": "5a85761e55412c10476a5fa81eb569a8e1b75760",
-    "workspace/app/squad-links.tsx": "683817d2899e93c7f3aea9e3f2cf292b183c6d71",
+    "workspace/app/squad-links.tsx": "fa0df9382a69ad862e3a26feb2c29ecd49be69e4",
     "workspace/app/tasks/page.tsx": "75bc4b2d98fe5c62004ac695d9dc0e168493801e",
     "workspace/app/tasks/receipt.tsx": "28f3c6f5e500e0c5e613f1c27125dc35f947b64e",
     "workspace/app/tasks/tasks.css": "4d9febed1e22b92a77ba1fbd45ec4d61ec87d354",
-    "workspace/lib/request.ts": "d21da86c0539d335dc9faa2972a38da107de6ed7",
+    "workspace/lib/request.ts": "0f8349e83e9d9efa570f72b0280edf9f13a52ac2",
     "workspace/lib/route-input.ts": "d1ffed1d60baf0e674d8510240bed50b6851972c",
     "workspace/lib/workspace-gates.ts": "cca7c5e818f6e69f6ddaa6aac85708831f6ad25e",
     "workspace/app/tasks/board.ts": "741b49fcc456ceafc2f311169ea8916f7bffc7da"
   },
   "browser_source_reviews": {
+    "workspace/app/squad-links.tsx": {
+      "tank_commit": "6706760e3407463acf1088ee49f0413fe9661fa5",
+      "reason": "Add the Autumbra (/autumbra) and Trigger CRM (/trigger) Squad rows approved on Figma page 18 (88f0f479, #881), then the Zin.Zan (/zinzan) row after Trigger CRM (page 18 frames 761:78, 761:149, 761:223, 761:309), visible to clients and founders, with the existing on-dark logo files on the navy tile. Only SQUAD_MEMBERS data changes; the panel, keyboard, focus and screen-reader code is unchanged.",
+      "proof": "tests/test_shell_1.py; tests/test_shell_nav.py; tests/shell_navigation_browser.mjs; tests/gates78/products/test_workspace.py::test_legacy_requirements_and_product_browser_entrypoints_are_retained"
+    },
     "workspace/lib/request.ts": {
-      "tank_commit": "ae18ce56f37138233a627b27b3c34354064be886",
-      "reason": "Preserve upstream 401 by cancelling the reader before aborting; genuine cancellation errors still propagate.",
-      "proof": "tests/test_workspace_request_cancel.py and all three tests/test_gate5.py contracts"
+      "tank_commit": "d4b69c4698b7ec40cd2203f740e05d95f0c5322d",
+      "reason": "Workspace catch-up into Tank (PR #880): on the Workers edge, a write to Tank's own /v1/ origins (TANK_URL, TANK_URL_US, TANK_URL_ZA) carries the request's Idempotency-Key; 5xx and interrupted or failed transport mark the request unavailable and 401/403 mark it denied for the edge queue; transport failures are raised as TypeError with the same message. One attempt only and the reviewed 401 cancellation behaviour are unchanged. Builds on the review at ae18ce56f37138233a627b27b3c34354064be886 (preserve upstream 401 by cancelling the reader before aborting; genuine cancellation errors still propagate), which still holds.",
+      "proof": "tests/workspace_request_cancel.cjs (PASS: 401 cancellation, single attempt, genuine error propagation); tests/test_workspace_request_cancel.py; tests/test_gate5.py; tests/edge/*.test.mjs"
     },
     "workspace/app/tasks/page.tsx": {
       "tank_commit": "049b7bb7c0164f69b507add1a601fe384ab3291b",
@@ -219,6 +224,11 @@
       "tank_commit": "049b7bb7c0164f69b507add1a601fe384ab3291b",
       "reason": "Validate the actual board DTO and follow every stable cursor, rejecting duplicate IDs, malformed status/receipt data and non-progressing cursors. Preserve the last complete view on paging failure and display only recorded results/notes with unknown costs withheld; identity is never taken from query input. The shared empty renderer uses only the approved frame copy.",
       "proof": "tests/test_task_board_client.py::test_task_board_paging_and_proxy_contracts; tests/test_task_board_client.py::test_task_board_browser; tests/test_platform_workspace.py::test_board_cursor_validation_and_empty_tenant; tests/test_platform_workspace.py::test_result_cursor_survives_concurrent_insert; tests/acceptance/test_platform.py::test_p19_recorded_results"
+    },
+    "workspace/app/chats/window.tsx": {
+      "tank_commit": "d4b69c4698b7ec40cd2203f740e05d95f0c5322d",
+      "reason": "Workspace catch-up into Tank (PR #880): chat writes send a fresh Idempotency-Key and, when a thread is open, X-Workspace-Thread; an attachment finished by the edge recovery queue (workspace-work-recovered event for this thread only) is added to the composer once. Reads, rendering, keyboard and focus code are unchanged.",
+      "proof": "tests/test_gate5.py; tests/edge/*.test.mjs; tests/gates78/products/test_workspace.py::test_legacy_requirements_and_product_browser_entrypoints_are_retained"
     }
   }
 }

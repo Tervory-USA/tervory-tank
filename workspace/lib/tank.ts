@@ -1694,6 +1694,7 @@ export async function tenantDestination(tenantId: string, timeoutMs = 10_000, si
     async response => ({ status: response.status, body: await response.json().catch(() => null) }),
   );
   const body = response.body;
+  if ([408, 429].includes(response.status) || response.status >= 500) throw new TypeError("The tenant home region is unavailable.");
   const object = body !== null && typeof body === "object" && !Array.isArray(body);
   if (response.status === 404 && object && Object.hasOwn(body, "detail") &&
       body.detail !== null && typeof body.detail === "object" && Object.hasOwn(body.detail, "code") &&

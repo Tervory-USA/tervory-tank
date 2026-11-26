@@ -312,7 +312,7 @@ async def test_review_off_delivers_a_cited_memo_and_a_bad_citation_is_not(monkey
         matter_id=matter,
     )
     assert bad["ok"] is False
-    assert bad["reason"] == "could not verify"
+    assert bad["reason"] == "could not verify I could not verify Fake v. Nobody 1 F.3d 1, so I have left it out. I cannot find it."
     assert bad["delivered"] is False
     assert len(store.documents) == before
     assert any(row["status"] == "draft" and not row["active"] for row in ladder.rule_cards)

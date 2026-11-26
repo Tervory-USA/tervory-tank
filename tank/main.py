@@ -900,11 +900,21 @@ def tank_sha() -> str:
     return "unknown"
 
 
+def release_id() -> str:
+    """The server release this container runs (RELEASE_ID, set by the release, never by hand).
+
+    Two releases of one commit (an engine switch changed) differ only by this id, so the
+    deploy waits for the exact release. Anything that is not 16 hex characters reads as ''.
+    """
+    value = os.environ.get("RELEASE_ID", "").strip().lower()
+    return value if re.fullmatch(r"[0-9a-f]{16}", value) else ""
+
+
 @app.get("/health")
 async def health() -> dict[str, Any]:
     async with pool().acquire() as conn:
         await conn.fetchval("SELECT 1")
-    return {"ok": True, "region": DEFAULT_REGION, "sha": tank_sha()}
+    return {"ok": True, "region": DEFAULT_REGION, "sha": tank_sha(), "release": release_id()}
 
 
 # ---------- policy ----------
@@ -1971,6 +1981,8 @@ def _roster_row(item: Any) -> dict[str, Any] | None:
             **{key: value for key in ("cache_read_input_token_cost", "cache_creation_input_token_cost")
                if (value := price(key)) is not None},
             **({"offpeak": info["offpeak"]} if isinstance(info.get("offpeak"), dict) else {}),
+            # A Tervor row's pinned serving spec (no key), so registration can compare it.
+            **({"tervor_serving": info["tervor_serving"]} if isinstance(info.get("tervor_serving"), dict) else {}),
         },
     }
 

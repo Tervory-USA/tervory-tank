@@ -1,0 +1,195 @@
+"""Zin.Zan console Dot analytics (Figma page 20, frame E): totals, grouping, tenant isolation.
+
+A disposable PostgreSQL cluster holds the room's events table exactly as
+tervory-zinzan video_events.PgEvents creates it (app.tenant_id RLS policy), read
+through Tank's TenantPool as a role without BYPASSRLS.
+"""
+from __future__ import annotations
+
+import sys
+import uuid
+from pathlib import Path
+from types import SimpleNamespace
+
+import asyncpg
+import httpx
+import pytest
+import pytest_asyncio
+from fastapi import FastAPI
+
+import command
+import zinzan_console
+from tenant_db import TenantPool, bind_tenant_endpoints, tenant_scope
+import test_idempotency_replay as disposable_postgres
+
+ROOT = Path(__file__).resolve().parents[1]
+A = uuid.UUID("00000000-0000-0000-0000-0000000000a1")
+B = uuid.UUID("00000000-0000-0000-0000-0000000000b2")
+ROOM_TABLE = """CREATE SCHEMA IF NOT EXISTS agent_rig;
+CREATE TABLE IF NOT EXISTS agent_rig.video_shop_events (
+    tenant_id uuid NOT NULL, id uuid NOT NULL, video_id text NOT NULL, type text NOT NULL,
+    moment text, sku text, at timestamptz NOT NULL, received_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(tenant_id, id));
+ALTER TABLE agent_rig.video_shop_events ENABLE ROW LEVEL SECURITY;
+CREATE POLICY video_shop_events_tenant ON agent_rig.video_shop_events
+    USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+    WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);"""
+# The module-scoped throwaway Postgres server and DSN helper from the idempotency proof.
+server_url = disposable_postgres.server_url
+_dsn = disposable_postgres._dsn
+ZERO = {"views": 0, "dots_shown": 0, "taps": 0, "adds_to_cart": 0, "checkouts": 0, "orders": 0,
+        "first_tap_to_order_ms": None}
+
+
+@pytest_asyncio.fixture
+async def room(server_url):
+    admin = await asyncpg.connect(server_url)
+    name, role = "zinzan_" + uuid.uuid4().hex, "zinzan_tenant_" + uuid.uuid4().hex[:12]
+    await admin.execute(f'CREATE DATABASE "{name}"')
+    await admin.execute(f'CREATE ROLE "{role}" LOGIN NOSUPERUSER NOBYPASSRLS')
+    owner = await asyncpg.connect(_dsn(server_url, name))
+    pool = None
+    try:
+        pool = await asyncpg.create_pool(_dsn(server_url, name, role), min_size=1, max_size=2)
+        yield SimpleNamespace(owner=owner, role=role, pool=TenantPool(pool))
+    finally:
+        if pool is not None:
+            await pool.close()
+        await owner.close()
+        await admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        await admin.execute(f'DROP ROLE IF EXISTS "{role}"')
+        await admin.close()
+
+
+async def create_room_table(room):
+    await room.owner.execute(ROOM_TABLE)
+    await room.owner.execute(f'GRANT USAGE ON SCHEMA agent_rig TO "{room.role}"')
+    await room.owner.execute(f'GRANT SELECT ON agent_rig.video_shop_events TO "{room.role}"')
+
+
+async def add(room, tenant, video, kind, sku=None, count=1):
+    # The owner writes as the room does, with the tenant set for the RLS check.
+    async with room.owner.transaction():
+        await room.owner.execute("SELECT set_config('app.tenant_id',$1,true)", str(tenant))
+        for _ in range(count):
+            await room.owner.execute("""INSERT INTO agent_rig.video_shop_events(tenant_id,id,video_id,type,moment,sku,at)
+                VALUES($1,$2,$3,$4,NULL,$5,now())""", tenant, uuid.uuid4(), video, kind, sku)
+
+
+def client(room, actor):
+    app = FastAPI()
+    app.include_router(zinzan_console.build_router(SimpleNamespace(pool=lambda: room.pool)))
+    app.dependency_overrides[command.identity] = lambda: actor
+    bind_tenant_endpoints(app)
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tank")
+
+
+def actor(tenant):
+    return command.Actor(tenant, "user-" + str(tenant)[-2:], False)
+
+
+@pytest.mark.asyncio
+async def test_starts_at_zero_before_the_room_has_any_events(room):
+    async with client(room, actor(A)) as http:
+        for by in ("video", "product"):
+            response = await http.get("/v1/access/zinzan/analytics", params={"by": by})
+            assert response.status_code == 200
+            assert response.headers["cache-control"] == "private, no-store"
+            assert response.json() == {"by": by, "totals": ZERO, "rows": []}
+    await create_room_table(room)
+    async with client(room, actor(A)) as http:
+        assert (await http.get("/v1/access/zinzan/analytics")).json() == {"by": "video", "totals": ZERO, "rows": []}
+
+
+@pytest.mark.asyncio
+async def test_totals_per_video_and_per_product(room):
+    await create_room_table(room)
+    await add(room, A, "draft-one", "video_view", count=3)
+    await add(room, A, "draft-one", "dot_shown", "SKU-1", count=4)
+    await add(room, A, "draft-one", "dot_tap", "SKU-1", count=2)
+    await add(room, A, "draft-one", "add_to_cart", "SKU-1")
+    await add(room, A, "draft-two", "video_view")
+    await add(room, A, "draft-two", "dot_tap", "SKU-2")
+    await add(room, A, "draft-two", "checkout_started", None)
+    async with client(room, actor(A)) as http:
+        videos = (await http.get("/v1/access/zinzan/analytics", params={"by": "video"})).json()
+        products = (await http.get("/v1/access/zinzan/analytics", params={"by": "product"})).json()
+    totals = {**ZERO, "views": 4, "dots_shown": 4, "taps": 3, "adds_to_cart": 1, "checkouts": 1}
+    assert videos["totals"] == totals and products["totals"] == totals
+    assert videos["rows"] == [
+        {"key": "draft-one", **ZERO, "views": 3, "dots_shown": 4, "taps": 2, "adds_to_cart": 1},
+        {"key": "draft-two", **ZERO, "views": 1, "taps": 1, "checkouts": 1},
+    ]
+    # A checkout from the product list has no SKU and belongs to no product row.
+    assert products["rows"] == [
+        {"key": "SKU-1", **ZERO, "dots_shown": 4, "taps": 2, "adds_to_cart": 1},
+        {"key": "SKU-2", **ZERO, "taps": 1},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_each_tenant_sees_only_its_own_events(room):
+    await create_room_table(room)
+    await add(room, A, "draft-a", "video_view", count=5)
+    await add(room, B, "draft-b", "video_view", count=2)
+    async with client(room, actor(A)) as http:
+        mine = (await http.get("/v1/access/zinzan/analytics")).json()
+    async with client(room, actor(B)) as http:
+        theirs = (await http.get("/v1/access/zinzan/analytics")).json()
+    assert mine["totals"]["views"] == 5 and [row["key"] for row in mine["rows"]] == ["draft-a"]
+    assert theirs["totals"]["views"] == 2 and [row["key"] for row in theirs["rows"]] == ["draft-b"]
+    # The policy, not only the WHERE clause, keeps tenants apart.
+    with tenant_scope(B):
+        assert await room.pool.raw.fetchval("SELECT count(*) FROM agent_rig.video_shop_events") == 0
+        async with room.pool.acquire() as conn:
+            assert await conn.fetchval("SELECT count(*) FROM agent_rig.video_shop_events WHERE tenant_id=$1", A) == 0
+    with tenant_scope(None):
+        async with room.pool.acquire() as conn:
+            assert await conn.fetchval("SELECT count(*) FROM agent_rig.video_shop_events") == 0
+
+
+@pytest.mark.asyncio
+async def test_unknown_grouping_is_refused(room):
+    async with client(room, actor(A)) as http:
+        assert (await http.get("/v1/access/zinzan/analytics", params={"by": "buyer"})).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_workspace_identity_is_required(monkeypatch):
+    monkeypatch.setitem(sys.modules, "main", SimpleNamespace(TANK_API_KEY="placeholder-key"))
+    app = FastAPI()
+    app.include_router(zinzan_console.build_router(SimpleNamespace(pool=lambda: None)))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tank") as http:
+        response = await http.get("/v1/access/zinzan/analytics", headers={"x-tervory-tenant": str(A)})
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_dealer_no_reply_time_is_each_tenants_own(room):
+    schema = (ROOT / "tank/schema.sql").read_text()
+    await room.owner.execute(schema)
+    await room.owner.execute("ALTER TABLE tank.command_threads ENABLE ROW LEVEL SECURITY")
+    await room.owner.execute(schema)  # Joins the tenant-RLS rollout, as the other tenant tables do.
+    assert await room.owner.fetchval(
+        "SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid='tank.zinzan_settings'::regclass")
+    await room.owner.execute(f'GRANT USAGE ON SCHEMA tank TO "{room.role}"')
+    await room.owner.execute(f'GRANT SELECT,INSERT,UPDATE ON tank.zinzan_settings TO "{room.role}"')
+    async with client(room, actor(A)) as http:
+        assert (await http.get("/v1/access/zinzan/settings")).json() == {"no_reply_hours": 48, "set": False}
+        saved = await http.post("/v1/access/zinzan/settings", json={"no_reply_hours": 72})
+        assert saved.status_code == 200 and saved.json() == {"no_reply_hours": 72, "set": True}
+        assert (await http.get("/v1/access/zinzan/settings")).json() == {"no_reply_hours": 72, "set": True}
+        for bad in ({"no_reply_hours": 0}, {"no_reply_hours": 721}, {"no_reply_hours": 72, "tenant_id": str(B)}, {}):
+            assert (await http.post("/v1/access/zinzan/settings", json=bad)).status_code == 422, bad
+    async with client(room, actor(B)) as http:
+        assert (await http.get("/v1/access/zinzan/settings")).json() == {"no_reply_hours": 48, "set": False}
+        assert (await http.post("/v1/access/zinzan/settings", json={"no_reply_hours": 6})).json()["no_reply_hours"] == 6
+    async with client(room, actor(A)) as http:
+        assert (await http.get("/v1/access/zinzan/settings")).json() == {"no_reply_hours": 72, "set": True}
+    with tenant_scope(None):
+        async with room.pool.acquire() as conn:
+            assert await conn.fetchval("SELECT count(*) FROM tank.zinzan_settings") == 0
+    with tenant_scope(B):
+        async with room.pool.acquire() as conn:
+            assert await conn.fetchval("SELECT no_reply_hours FROM tank.zinzan_settings WHERE tenant_id=$1", A) is None
+            assert await conn.execute("UPDATE tank.zinzan_settings SET no_reply_hours=1 WHERE tenant_id=$1", A) == "UPDATE 0"

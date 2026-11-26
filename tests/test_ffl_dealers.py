@@ -18,11 +18,13 @@ import io
 import json
 import logging
 import math
+import re
 import sys
 import uuid
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import urlparse
 
 import httpx
 import pytest
@@ -66,7 +68,8 @@ def test_transfer_types_follow_atf_licence_definitions(kind, ok):
     assert facts["type_transfers"] is ok and facts["transfers"] is ok
     assert facts["reason"] == (None if ok else "type")
     assert transfer.TRANSFER_TYPES | transfer.EXCLUDED_TYPES == reference.TYPES
-    assert "478.41" in transfer.__doc__ and "atf.gov" in transfer.__doc__
+    cited = {urlparse(url).hostname for url in re.findall(r"https://\S+", transfer.__doc__)}
+    assert "478.41" in transfer.__doc__ and cited >= {"atf.gov", "www.ecfr.gov"}
 
 
 def test_expiry_comes_from_the_licence_number_itself():

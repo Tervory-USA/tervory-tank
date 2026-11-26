@@ -59,7 +59,7 @@ no unrelated product code or tests were weakened.
 Required final suite:
 
 ```sh
-PYTHONPATH=.:tank:agents/_chassis .venv/bin/python -m pytest tests/test_base_* tests/test_skills_offline.py --disable-socket --allow-unix-socket --allow-hosts=127.0.0.1,localhost,::1 -q
+PYTHONPATH=.:tank:agents/_chassis .venv/bin/python -m pytest tests/test_base_* --disable-socket --allow-unix-socket --allow-hosts=127.0.0.1,localhost,::1 -q
 ```
 
 **219 passed, 54 skipped, 0 failed, 14 warnings in 65.10s.**

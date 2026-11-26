@@ -42,7 +42,8 @@ def test_each_app_takes_the_newest_commit_that_has_all_its_images():
     rooms = [n for n in wanted if n.kind == "app" and n.compose != "docker-compose.yml"]
     present = {f"{n.repo}:{C[2]}" for n in main} | {f"{n.repo}:{C[0]}" for n in main[:-1]}  # C0 is incomplete
     present |= {f"{n.repo}:{C[4]}" for n in rooms}
-    present |= {f"{release.EDGE_REPO}:{C[0]}", f"{release.CLOUDFLARED_REPO}:2026.11.0"}
+    present |= {f"{release.EDGE_REPO}:{C[0]}", f"{release.CLOUDFLARED_REPO}:2026.11.0",
+                f"{release.ALLOY_REPO}:{release.ALLOY_VERSION}"}
     refs = release.resolve(C[0], wanted, fake_digest(present), C, cloudflared_version="2026.11.0")
     for n in main:
         assert refs[n.var] == f"{n.repo}:{C[2]}@{DIGEST}", "a half-built commit is skipped for the whole app"
@@ -50,6 +51,7 @@ def test_each_app_takes_the_newest_commit_that_has_all_its_images():
         assert refs[n.var].startswith(f"{n.repo}:{C[4]}@")
     assert refs["IMAGE_SERVERS_EDGE"] == f"{release.EDGE_REPO}:{C[0]}@{DIGEST}"
     assert refs["IMAGE_CLOUDFLARED"] == f"{release.CLOUDFLARED_REPO}:2026.11.0@{DIGEST}"
+    assert refs["IMAGE_ALLOY"] == f"{release.ALLOY_REPO}:{release.ALLOY_VERSION}@{DIGEST}"
     for ref in refs.values():
         assert any(rule.fullmatch(ref) for rule in updater.IMAGE_RULES), f"the server would refuse {ref}"
 
@@ -57,7 +59,8 @@ def test_each_app_takes_the_newest_commit_that_has_all_its_images():
 def test_missing_images_stop_the_release_with_the_app_named():
     with pytest.raises(deploy_images.MissingImage, match="no commit at or before ffffffff has images for"):
         release.resolve(C[0], release.needs(), fake_digest({f"{release.EDGE_REPO}:{C[0]}",
-                                                            f"{release.CLOUDFLARED_REPO}:2026.11.0"}),
+                                                            f"{release.CLOUDFLARED_REPO}:2026.11.0",
+                                                            f"{release.ALLOY_REPO}:{release.ALLOY_VERSION}"}),
                         C, cloudflared_version="2026.11.0")
 
 
@@ -229,3 +232,278 @@ def test_settings_secret_is_parsed_by_name_and_bad_lines_are_refused_without_val
     with pytest.raises(SystemExit) as stopped:
         release.parse_settings("TANK_API_KEY=abc\nthis is not a setting with-secret-value\n")
     assert "line 2" in str(stopped.value) and "secret-value" not in str(stopped.value)
+
+
+# ---------------------------------------------------------------- engine switches
+
+ORDER = release.ENGINE_ORDER
+SWITCH_FILE = ROOT / release.SWITCHES
+
+
+def through(step: str) -> dict[str, bool]:
+    upto = ORDER.index(f"ENGINE_{step}_ENABLED")
+    return {name: i <= upto for i, name in enumerate(ORDER)}
+
+
+def test_the_committed_switch_file_is_valid_and_every_switch_reaches_tank_on_the_servers():
+    state = release.load_switches(SWITCH_FILE)
+    assert set(state) == set(ORDER)
+    assert SWITCH_FILE.read_text() == release.switch_file(state), "one line per switch, in the agreed order"
+    _, _, used = release.setting_names()
+    assert set(ORDER) <= used, "compose passes no other setting: every switch must be named for a server service"
+    production = release.load_yaml((ROOT / release.PRODUCTION).read_text())["services"]["tank"]["environment"]
+    base = release.load_yaml((ROOT / "docker-compose.yml").read_text())["services"]["tank"]["environment"]
+    for name in ORDER:
+        assert name in production or name in base, f"{name} never reaches Tank"
+
+
+@pytest.mark.parametrize("change, match", [
+    ({"ENGINE_NOT_A_SWITCH_ENABLED": "true"}, "not engine switches: ENGINE_NOT_A_SWITCH_ENABLED"),
+    ({"TANK_API_KEY": "false"}, "not engine switches: TANK_API_KEY"),
+    ({"ENGINE_LEDGER_ENABLED": "yes"}, "only \"true\", \"1\" or \"false\": ENGINE_LEDGER_ENABLED"),
+    ({"ENGINE_LEDGER_ENABLED": True}, "ENGINE_LEDGER_ENABLED"),
+    ({"ENGINE_LEDGER_ENABLED": "TRUE"}, "ENGINE_LEDGER_ENABLED"),
+    ({"ENGINE_C1_ENABLED": "1"}, "LEDGER is off but later steps are on: C1"),
+])
+def test_switch_file_refuses_anything_but_switches_in_order(change, match):
+    data = {name: "false" for name in ORDER} | change
+    with pytest.raises(release.SwitchError, match=match):
+        release.parse_switches(data)
+
+
+def test_switch_file_needs_every_switch_and_accepts_true_1_false():
+    with pytest.raises(release.SwitchError, match="missing switches: ENGINE_STRIPE_METERING_ENABLED"):
+        release.parse_switches({name: "false" for name in ORDER[:-1]})
+    with pytest.raises(release.SwitchError, match="one JSON object"):
+        release.parse_switches(["ENGINE_LEDGER_ENABLED"])
+    data = {name: "false" for name in ORDER} | {"ENGINE_LEDGER_ENABLED": "1", "ENGINE_STATUS_NUMBERS_ENABLED": "true",
+                                                 "ENGINE_C1_ENABLED": "true"}
+    assert release.parse_switches(data) == through("C1")
+    # Tank reads C1, C4 and I8 as '1' and every other switch as 'true': the settings say exactly that.
+    settings = release.switch_settings(through("C4"))
+    assert settings["ENGINE_C1_ENABLED"] == settings["ENGINE_C4_ENABLED"] == "1"
+    assert settings["ENGINE_LEDGER_ENABLED"] == "true" and settings["ENGINE_ROUTER_ENABLED"] == "false"
+
+
+def test_a_switch_in_server_settings_or_a_variable_is_refused_by_name_only(monkeypatch):
+    monkeypatch.setenv("SERVER_SETTINGS", "TANK_API_KEY=placeholder-value-never-printed\nENGINE_C1_ENABLED=1\n")
+    monkeypatch.setenv("VARS_JSON", '{"ENGINE_ROUTER_ENABLED": "true", "SERVER_DOMAIN": "tervory.com"}')
+    with pytest.raises(release.SwitchError) as stopped:
+        release._environment_values(release.load_switches(SWITCH_FILE))
+    message = str(stopped.value)
+    assert "SERVER_SETTINGS secret: ENGINE_C1_ENABLED" in message
+    assert "repository variables: ENGINE_ROUTER_ENABLED" in message
+    assert "placeholder-value-never-printed" not in message and "=1" not in message
+    monkeypatch.setenv("SERVER_SETTINGS", "TANK_API_KEY=placeholder-value-never-printed\n")
+    monkeypatch.setenv("VARS_JSON", '{"SERVER_DOMAIN": "tervory.com"}')
+    values = release._environment_values(through("LEDGER"))
+    assert values["ENGINE_LEDGER_ENABLED"] == "true" and values["ENGINE_STATUS_NUMBERS_ENABLED"] == "false"
+    text = release.settings_text("a", all_values() | values, "t" * 60, release_id="ab" * 8)
+    assert "ENGINE_LEDGER_ENABLED=true\n" in text and "ENGINE_C1_ENABLED=false\n" in text
+    assert text.endswith("RELEASE_ID=" + "ab" * 8 + "\n")
+
+
+def test_settings_never_take_the_release_id_from_the_environment():
+    text = release.settings_text("a", all_values() | {"RELEASE_ID": "f" * 16}, "t" * 60)
+    assert "RELEASE_ID=" not in text
+    with pytest.raises(SystemExit, match="16 hex"):
+        release.settings_text("a", all_values(), "t" * 60, release_id="not-hex")
+
+
+def live(role, step=None, source="file"):
+    return release.Live(role, through(step) if step else {n: False for n in ORDER}, source)
+
+
+def test_a_normal_release_never_switches_on_and_never_undoes_an_unmerged_rollout():
+    with pytest.raises(release.SwitchError, match="would switch on ROUTER. Switch-ons go through engine-rollout"):
+        release.check_change([live("a", "ROUTER_LATENCY"), live("b", "ROUTER_LATENCY")], through("ROUTER"), rollout=False)
+    with pytest.raises(release.SwitchError, match="would switch on LEDGER"):
+        release.check_change([release.Live("a", None, "file"), live("b")], through("LEDGER"), rollout=False)
+    # A reviewed revert of the file switches off.
+    release.check_change([live("a", "ROUTER"), live("b", "ROUTER")], through("ROUTER_LATENCY"), rollout=False)
+    # The same file as the live rollout: fine (that is the merged switch-file pull request).
+    release.check_change([live("a", "C4", "rollout"), live("b", "C4", "rollout")], through("C4"), rollout=False)
+    with pytest.raises(release.SwitchError, match="Server a and b runs switches from an engine-rollout"):
+        release.check_change([live("a", "C4", "rollout"), live("b", "C4", "rollout")], through("C1"), rollout=False)
+    release.check_change([live("a", "C1"), live("b", "C1")], through("C4"), rollout=True)
+
+
+def test_live_releases_read_each_servers_recorded_switches():
+    registry = FakeRegistry({LIVE_A: OLD})
+    seen = []
+
+    def manifest_of(ref):
+        seen.append(ref)
+        return {"sha": C[0], "engine_switches": through("C1"), "engine_switches_source": "rollout"}
+    found = release.live_releases(registry, manifest_of)
+    assert seen == [f"{release.RELEASE_REPO}@{OLD}"]
+    assert found == [release.Live("a", through("C1"), "rollout"), release.Live("b", {n: False for n in ORDER}, "file")]
+    assert release.live_releases(registry, lambda ref: {"sha": C[0]})[0].switches is None
+
+
+def test_bundle_records_switches_and_release_id_and_still_verifies(tmp_path):
+    key = tmp_path / "release-key"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+    out = tmp_path / "bundle"
+    extra = {"release_id": "c" * 16, "engine_switches": through("C4"), "engine_switches_source": "rollout"}
+    release.write_bundle(out, C[0], {}, {"a": "A=1\n", "b": "B=2\n"}, run=fake_age, extra=extra,
+                         recipients={"a": "age1" + "q" * 58, "b": "age1" + "p" * 58})
+    release.sign(out, key.read_text())
+    etc = tmp_path / "etc"
+    etc.mkdir()
+    (etc / "release-signers").write_text(
+        f'tervory-release namespaces="tervory-release" {key.with_suffix(".pub").read_text().strip()}\n')
+    server = updater.Updater(updater.Paths(etc=etc, state_dir=tmp_path / "s", run_dir=tmp_path / "r"),
+                             updater.Runner(), role="a", release_repo=release.RELEASE_REPO)
+    checked = server.verify(out)
+    assert checked["release_id"] == "c" * 16 and checked["engine_switches"] == through("C4")
+
+
+def test_promote_waits_for_the_exact_release_not_just_the_commit():
+    registry, clock = FakeRegistry({LIVE_A: OLD}), Clock()
+    # The server keeps reporting the old release of the same commit: not healthy on the new one.
+    ok = release.promote("a", NEW, C[0], registry, probe=lambda: release.Health(True, C[0], "1" * 16),
+                         timeout_s=300, sleep=clock.sleep, clock=clock, release="2" * 16)
+    assert not ok and registry.tags[LIVE_A] == OLD
+    answers = iter([release.Health(True, C[0], "1" * 16)] + [release.Health(True, C[0], "2" * 16)] * 3)
+    assert release.promote("a", NEW, C[0], FakeRegistry({LIVE_A: OLD}), probe=lambda: next(answers), timeout_s=600,
+                           sleep=Clock().sleep, clock=Clock(), release="2" * 16)
+
+
+def test_rollback_waits_for_the_previous_release_id():
+    registry, clock = FakeRegistry({LIVE_A: NEW, PREV_A: OLD}), Clock()
+    manifest = {"sha": C[0], "release_id": "1" * 16}
+    assert not release.rollback("a", FakeRegistry({LIVE_A: NEW, PREV_A: OLD}), sha_of=lambda ref: manifest,
+                                probe=lambda: release.Health(True, C[0], "2" * 16), timeout_s=100,
+                                sleep=clock.sleep, clock=clock)
+    assert release.rollback("a", registry, sha_of=lambda ref: manifest, probe=lambda: release.Health(True, C[0], "1" * 16),
+                            timeout_s=100, sleep=Clock().sleep, clock=Clock())
+    assert registry.tags[LIVE_A] == OLD
+
+
+def test_switches_command_checks_the_committed_file(capsys):
+    assert release.main(["switches"]) == 0
+    assert "engine switches: 0 of 26 on, through none" in capsys.readouterr().out
+
+
+def test_alloy_is_pinned_by_the_repository_version_and_its_digest():
+    assert re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", release.ALLOY_VERSION)
+    wanted = [n for n in release.needs() if n.kind == "alloy"]
+    assert [n.var for n in wanted] == ["IMAGE_ALLOY"]
+    with pytest.raises(deploy_images.MissingImage, match="grafana/alloy"):
+        release.resolve(C[0], wanted, fake_digest(set()), C, cloudflared_version="2026.11.0")
+    with pytest.raises(ValueError, match="alloy-version"):
+        release.resolve(C[0], wanted, fake_digest(set()), C, cloudflared_version="2026.11.0", alloy_version="latest")
+    refs = release.resolve(C[0], wanted, fake_digest({f"{release.ALLOY_REPO}:{release.ALLOY_VERSION}"}), C,
+                           cloudflared_version="2026.11.0")
+    assert any(rule.fullmatch(refs["IMAGE_ALLOY"]) for rule in updater.IMAGE_RULES), "the server accepts it"
+    assert not any(rule.fullmatch(f"{release.ALLOY_REPO}:latest@{DIGEST}") for rule in updater.IMAGE_RULES)
+
+
+# ---------------------------------------------------------------- products moved to their own repos
+
+PRODUCT_COMMIT = "1" * 40
+PRODUCT_DIGEST = "sha256:" + "7" * 64
+
+
+def _product_lock(commit=PRODUCT_COMMIT, digest=PRODUCT_DIGEST, mirror=None):
+    entry = {"repo": "Tervory-AI/tervory-tiger", "commit": commit, "image": "ghcr.io/tervory-ai/tiger",
+             "digest": digest}
+    if mirror:
+        entry["mirror"] = mirror
+    return {"tiger": entry}
+
+
+def _product_root(tmp_path, lock):
+    import json
+    (tmp_path / "ops/servers").mkdir(parents=True)
+    (tmp_path / release.PRODUCTION).write_text(
+        "services:\n"
+        "  agent-tiger:\n"
+        "    image: ${IMAGE_PRODUCT_TIGER:?release sets the image}\n"
+        "    x-product: tiger\n")
+    (tmp_path / release.LOCK).write_text(json.dumps({"schema": 1, "products": lock}))
+    return tmp_path
+
+
+def test_moved_product_image_comes_from_the_lock_pinned_by_digest(tmp_path):
+    lock = _product_lock()
+    wanted = release.needs(_product_root(tmp_path, lock))
+    assert wanted == [release.Need("IMAGE_PRODUCT_TIGER", "agent-tiger", "product", "ghcr.io/tervory-ai/tiger",
+                                   source="tiger")]
+    digest = lambda ref: PRODUCT_DIGEST if ref == f"ghcr.io/tervory-ai/tiger:{PRODUCT_COMMIT}" else ""
+    refs = release.resolve(C[0], wanted, digest, C, cloudflared_version="2026.11.0", lock=lock)
+    assert refs == {"IMAGE_PRODUCT_TIGER": f"ghcr.io/tervory-ai/tiger:{PRODUCT_COMMIT}@{PRODUCT_DIGEST}"}
+    assert any(rule.fullmatch(refs["IMAGE_PRODUCT_TIGER"]) for rule in updater.IMAGE_RULES), "the server accepts it"
+    assert not any(rule.fullmatch(f"ghcr.io/tervory-ai/tiger:latest@{PRODUCT_DIGEST}") for rule in updater.IMAGE_RULES)
+    assert not any(rule.fullmatch(f"ghcr.io/tervory-ai/tervory-tank:{PRODUCT_COMMIT}@{PRODUCT_DIGEST}")
+                   for rule in updater.IMAGE_RULES)
+
+
+def test_moved_product_with_missing_or_mismatched_digest_is_refused(tmp_path):
+    wanted = release.needs(_product_root(tmp_path, _product_lock()))
+    with pytest.raises(deploy_images.MissingImage, match="was not found"):
+        release.resolve(C[0], wanted, lambda ref: "", C, cloudflared_version="2026.11.0", lock=_product_lock())
+    other = "sha256:" + "8" * 64
+    with pytest.raises(deploy_images.MissingImage, match="not the digest in ops/servers/products-lock.json"):
+        release.resolve(C[0], wanted, lambda ref: other, C, cloudflared_version="2026.11.0", lock=_product_lock())
+    unbuilt = _product_lock(None, None)
+    with pytest.raises(deploy_images.MissingImage, match="no built commit and digest"):
+        release.resolve(C[0], wanted, lambda ref: PRODUCT_DIGEST, C, cloudflared_version="2026.11.0", lock=unbuilt)
+
+
+@pytest.mark.parametrize("entry, message", [
+    ({"commit": PRODUCT_COMMIT, "digest": None}, "both a commit and a digest"),
+    ({"commit": "abc", "digest": PRODUCT_DIGEST}, "full sha"),
+    ({"digest": "sha256:short"}, "full sha"),
+    ({"image": "ghcr.io/tervory-ai/tervory-tank/tiger"}, "image must be ghcr.io/tervory-ai/tiger"),
+    ({"repo": "someone/else"}, "Tervory-AI repo"),
+])
+def test_malformed_lock_lines_stop_the_release(tmp_path, entry, message):
+    lock = _product_lock()
+    lock["tiger"].update(entry)
+    root = _product_root(tmp_path, lock)
+    with pytest.raises(ValueError, match=message):
+        release.load_lock(root)
+
+
+def test_product_service_must_have_a_lock_line_and_the_right_setting(tmp_path):
+    root = _product_root(tmp_path, {})
+    with pytest.raises(ValueError, match="no line in ops/servers/products-lock.json"):
+        release.needs(root)
+    root = _product_root(tmp_path / "b", _product_lock())
+    (root / release.PRODUCTION).write_text((root / release.PRODUCTION).read_text().replace(
+        "IMAGE_PRODUCT_TIGER", "IMAGE_TIGER"))
+    with pytest.raises(ValueError, match="should be IMAGE_PRODUCT_TIGER"):
+        release.needs(root)
+
+
+def test_mirror_must_be_the_tree_the_locked_image_was_built_from():
+    tree = "e" * 40
+    mirror = {"path": "tank/skills", "tree": tree}
+    good_labels = {"org.opencontainers.image.revision": PRODUCT_COMMIT, release.MIRROR_TREE_LABEL: tree}
+    digest = lambda ref: PRODUCT_DIGEST
+    # built and matching
+    release.check_mirrors(C[0], _product_lock(mirror=mirror), digest,
+                          tree=lambda sha, path: tree, labels=lambda ref: good_labels)
+    # not built yet: only Tank's tree is checked (the tree it held when the product moved)
+    release.check_mirrors(C[0], _product_lock(None, None, mirror), digest,
+                          tree=lambda sha, path: tree, labels=lambda ref: {})
+    with pytest.raises(deploy_images.MissingImage, match="is not the tree"):
+        release.check_mirrors(C[0], _product_lock(None, None, mirror), digest,
+                              tree=lambda sha, path: "f" * 40, labels=lambda ref: {})
+    with pytest.raises(deploy_images.MissingImage, match="was not built from"):
+        release.check_mirrors(C[0], _product_lock(mirror=mirror), digest, tree=lambda sha, path: tree,
+                              labels=lambda ref: good_labels | {release.MIRROR_TREE_LABEL: "f" * 40})
+    with pytest.raises(deploy_images.MissingImage, match="not the digest"):
+        release.check_mirrors(C[0], _product_lock(mirror=mirror), lambda ref: "sha256:" + "9" * 64,
+                              tree=lambda sha, path: tree, labels=lambda ref: good_labels)
+
+
+def test_the_repository_lock_is_valid_and_its_mirrors_match_this_tree():
+    lock = release.load_lock()
+    assert "skala" in lock
+    head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    release.check_mirrors(head, {k: v for k, v in lock.items() if not v.get("commit")}, lambda ref: "")
+    # No production service takes a product image yet; unmoved products keep today's path.
+    assert not [n for n in release.needs() if n.kind == "product"]

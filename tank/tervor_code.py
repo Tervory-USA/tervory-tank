@@ -179,14 +179,15 @@ def compare(data: dict, predictions: dict | None = None, *, split: str = 'gold')
 
 
 def preflight(data: dict) -> dict:
-    # MODEL.md gives no exact coding checkpoint. Do not infer one from Lite's
-    # legacy Qwen3-4B default, ambient HF settings, or a tiny CI test checkpoint.
+    # The founder pinned the coding base (tervor_base); training hardware for it is undecided.
+    import tervor_base
+    base, refused = tervor_base.for_report()
     parts = snapshots(data)
     return dict(status='blocked', phase='training_preflight', model_code='tervor-code', product=PRODUCT,
         proposed_id=identity('tervor-code-1.0', PRODUCT, '2026-11-08'),
-        base_model=None, base_revision=None, base_licence=None,
-        base_evidence='tervory-build/MODEL.md: Tervor Code: a Qwen coder base; exact choice undecided',
-        missing=['Founder-approved coding base model ID, immutable revision and commercial licence evidence',
+        base_model=base.model, base_revision=base.revision, base_licence=base.licence,
+        base_evidence=base.decision, base_override_refused=refused,
+        missing=['Founder-approved training hardware that fits a 27.8B LoRA (a10g-small cannot), with fit evidence',
                  'Reviewed, adequately sized public coding training and fit-validation corpus',
                  'At least 200 independently reviewed gold cases and calibrated Tank/DeepEval evaluation'],
         split_hashes={key: value['sha256'] for key, value in parts.items()},
