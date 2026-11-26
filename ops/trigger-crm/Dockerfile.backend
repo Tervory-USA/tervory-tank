@@ -7,3 +7,4 @@
 # container, so file-based configs became host bind mounts that do not exist.
 FROM crm-pinned
 COPY --chmod=0444 tervory_crm_middleware.py tervory_connector_wsgi.py /run/tervory/
+COPY --chmod=0555 tervory_exchange /run/tervory/tervory_exchange

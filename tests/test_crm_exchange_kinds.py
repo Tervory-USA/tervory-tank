@@ -56,3 +56,30 @@ async def test_new_crm_writes_require_bound_confirmation(kind, monkeypatch):
             ledger.assert_awaited_once_with(actor.tenant_id, "trigger.crm.write")
         finally:
             trigger_commands.CONFIRMED.reset(token)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("undo,method", [("delete", "DELETE"), ("restore", "PATCH")])
+async def test_undo_requires_confirmation_for_exact_import_and_actor(undo, method, monkeypatch):
+    actor = command.Actor(uuid4(), str(uuid4()), True)
+    identifier = str(uuid4())
+    args = {"resource":"companies", "record_id":identifier, "import_id":str(uuid4()), "row_number":1, "undo":undo}
+    app = FastAPI()
+    app.include_router(trigger_crm.router)
+    app.dependency_overrides[command.identity] = lambda: actor
+    monkeypatch.setattr(trigger_crm, "authorized_actor", AsyncMock(return_value=actor))
+    transport = AsyncMock(return_value={"id":identifier})
+    monkeypatch.setattr(trigger_crm, "upstream", transport)
+    monkeypatch.setattr(trigger_routes, "code_receipt", AsyncMock(return_value=uuid4()))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url="http://test") as client:
+        url = "/v1/trigger/crm/write"
+        assert (await client.post(url, json=args)).status_code == 409
+        transport.assert_not_awaited()
+        token = trigger_commands.CONFIRMED.set((actor.tenant_id, actor.user_id, uuid4(), "trigger.crm.write", args))
+        try:
+            assert (await client.post(url, json={**args,"row_number":2})).status_code == 409
+            assert (await client.post(url, json=args)).status_code == 200
+            assert transport.await_args.kwargs["method"] == method
+            assert transport.await_args.kwargs["import_headers"]["X-Tervory-Import-Tenant"] == str(actor.tenant_id)
+        finally:
+            trigger_commands.CONFIRMED.reset(token)

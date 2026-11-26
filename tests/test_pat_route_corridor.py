@@ -29,6 +29,10 @@ import personal_tokens as pat
 TENANT = uuid.UUID("00000000-0000-0000-0000-000000000011")
 SAMPLE = {"uuid.UUID": str(uuid.UUID(int=7))}
 CORRIDOR = {
+    ("POST", "/v1/command/exchange/imports"), ("GET", "/v1/command/exchange/imports/{job}"),
+    ("GET", "/v1/command/exchange/imports/{job}/rejected"), ("POST", "/v1/command/exchange/imports/{job}/chunks"),
+    ("POST", "/v1/command/exchange/imports/{job}/preview"), ("POST", "/v1/command/exchange/imports/{job}/confirm"),
+    ("POST", "/v1/command/exchange/imports/{job}/undo"), ("POST", "/v1/command/exchange/exports/{name}"),
     ("GET", "/v1/command/code-models"), ("GET", "/v1/command/code-sessions"),
     ("GET", "/v1/command/code-sessions/{thread_id}"), ("GET", "/v1/command/code-mcp-policy"),
     ("PUT", "/v1/command/code-mcp-policy"), ("POST", "/v1/command/code-attachments"),
@@ -70,6 +74,7 @@ def endpoints(routes=None, prefix=""):
 
 
 def concrete(path: str) -> str:
+    path = path.replace("/exchange/exports/{name}", "/exchange/exports/contacts")
     return re.sub(r"\{[^}]+\}", str(uuid.UUID(int=7)), path)
 
 
@@ -107,8 +112,8 @@ def lookups(monkeypatch):
 
 def test_corridor_list_matches_the_workspace_proxy_plus_founder_roster():
     source = open("workspace/lib/tank.ts").read()
-    assert "GET: new RegExp(`^(tools|code-mcp-policy|code-models|code-sessions|code-sessions/${id}|threads|threads/${id}(/events)?|tasks/${id}/receipts)$`)" in source
-    assert "POST: new RegExp(`^(code-attachments|complete|threads|threads/${id}/(turn|actions|code-turn|code-stream)|cards/${id}|build)$`)" in source
+    assert "GET: new RegExp(`^(exchange/imports/${id}(/rejected)?|tools|code-mcp-policy|code-models|code-sessions|code-sessions/${id}|threads|threads/${id}(/events)?|tasks/${id}/receipts)$`)" in source
+    assert "POST: new RegExp(`^(exchange/(imports|imports/${id}/(chunks|preview|confirm|undo)|exports/[a-z][a-z0-9-]*)|code-attachments|complete|threads|threads/${id}/(turn|actions|code-turn|code-stream)|cards/${id}|build)$`)" in source
     assert "PATCH: new RegExp(`^threads/${id}$`)" in source
     assert "PUT: /^code-mcp-policy$/" in source
     routes = set(endpoints())

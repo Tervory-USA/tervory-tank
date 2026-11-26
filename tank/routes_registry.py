@@ -49,6 +49,8 @@ ROUTES = (
     ('late', 'mcp_server', 'register', ('app',), False),
     ('late', 'trigger_routes', 'router', None, True),
     ('late', 'trigger_marketing_api', 'router', None, True),
+    ('late', 'exchange_sync', 'router', None, True),
+    ('late', 'exchange_routes', 'router', None, True),
     ('late', 'trigger_crm', 'router', None, True),
     ('late', 'trigger_bot_api', 'router', None, True),
     ('late', 'trigger_console', 'router', None, True),
@@ -103,6 +105,7 @@ class ProductHook:
 
 
 PRODUCT_HOOKS = (
+    ProductHook("_exchange_task", "exchange_jobs", "loop"),
     ProductHook("_bot_task", "trigger_bot", "refresh_loop"),
     ProductHook("_marketing_task", "trigger_publisher", "publish_loop"),
     ProductHook("_morning_report_task", "morning_report", "loop"),

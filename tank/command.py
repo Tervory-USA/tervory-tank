@@ -1387,12 +1387,25 @@ class TriggerCRMGetArgs(Body):
 class TriggerCRMWriteArgs(Body):
     resource: CRMResource
     record_id: uuid.UUID | None = None
-    data: dict[str, Any] = Field(min_length=1)
+    data: dict[str, Any] | None = Field(default=None, min_length=1)
+    import_id: uuid.UUID | None = None
+    row_number: int | None = Field(default=None, gt=0)
+    undo: Literal["delete", "restore"] | None = None
 
     @model_validator(mode="after")
     def pinned_crm_contract(self):
         from trigger_crm import validate_data
-        validate_data(self.resource, self.data, self.record_id is not None)
+        if (self.import_id is None) != (self.row_number is None):
+            raise ValueError("Invalid import row")
+        if self.import_id and self.resource not in {"contacts", "companies", "opportunities", "leads"}:
+            raise ValueError("Invalid import resource")
+        if self.undo:
+            if not self.import_id or not self.record_id or self.data is not None:
+                raise ValueError("Invalid import undo")
+        else:
+            if not self.data:
+                raise ValueError("Missing CRM data")
+            validate_data(self.resource, self.data, self.record_id is not None)
         return self
 
 
