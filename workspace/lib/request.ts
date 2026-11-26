@@ -2,8 +2,8 @@ export type EdgeObservation = { unavailable: boolean; denied?: boolean; idempote
 type EdgeContext = { env: Record<string, unknown>; ctx: { workspaceEdge?: EdgeObservation } };
 
 /** OpenNext's request-local context; absent in Node and the public site.
- * Keep this transport module import-free: standalone contract harnesses compile it
- * directly. (tervory.com keeps its own copy in Tervory-AI/tervory-site.)
+ * Keep this shared transport module import-free: site/lib/request.ts is a
+ * source symlink and standalone contract harnesses compile it directly.
  */
 export function edgeContext() {
   return (globalThis as unknown as Record<symbol, EdgeContext | undefined>)[Symbol.for("__cloudflare-context__")] ?? null;
