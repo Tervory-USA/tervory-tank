@@ -11,6 +11,8 @@
 #   op=rollback          each server back to its previous release (the same order)
 #   op=cloudflare-plan   what the Cloudflare step would change (no writes)
 #   op=cloudflare-apply  tunnels, routes, health DNS, monitor, pools and load balancers
+#   op=cloudflare-tunnels  tunnels, routes and health-a/-b DNS only: no public host moves (the
+#                        first release needs the tunnels; cloudflare-apply moves the hosts later)
 #   op=release-plan      no writes to any server, tag or Cloudflare: build the edge helpers image,
 #                        resolve every image and list, by name, what a deploy would stop on
 #                        (missing settings, age public keys, the signing key). Run it before
@@ -28,9 +30,9 @@ on:
   workflow_dispatch:
     inputs:
       op:
-        description: "deploy, rollback, cloudflare-plan, cloudflare-apply or release-plan"
+        description: "deploy, rollback, cloudflare-plan, cloudflare-tunnels, cloudflare-apply or release-plan"
         type: choice
-        options: [deploy, rollback, cloudflare-plan, cloudflare-apply, release-plan]
+        options: [deploy, rollback, cloudflare-plan, cloudflare-tunnels, cloudflare-apply, release-plan]
         default: deploy
       sha:
         description: "Commit on main to deploy (empty: the tip of main)"
@@ -81,7 +83,7 @@ jobs:
           SHA_IN: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || github.event.workflow_run.head_sha }}
           SERVERS: ${{ github.event_name == 'workflow_dispatch' && inputs.servers || 'a b' }}
         run: |
-          case "$OP" in deploy|rollback|cloudflare-plan|cloudflare-apply|release-plan) ;; *) echo "::error::unknown op"; exit 1 ;; esac
+          case "$OP" in deploy|rollback|cloudflare-plan|cloudflare-tunnels|cloudflare-apply|release-plan) ;; *) echo "::error::unknown op"; exit 1 ;; esac
           case "$SERVERS" in "a b"|a|b|gpu) ;; *) echo "::error::servers must be 'a b', a, b or gpu"; exit 1 ;; esac
           echo "op=$OP" >> "$GITHUB_OUTPUT"
           { echo "OP=$OP"; echo "SHA_IN=$SHA_IN"; echo "SERVERS=$SERVERS"; } >> "$GITHUB_ENV"
@@ -109,7 +111,12 @@ jobs:
         if: ${{ startsWith(env.OP, 'cloudflare-') }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: python3 ops/servers/cloudflare_setup.py "${OP#cloudflare-}"
+        run: |
+          if [ "$OP" = cloudflare-tunnels ]; then
+            python3 ops/servers/cloudflare_setup.py apply --tunnels-only
+          else
+            python3 ops/servers/cloudflare_setup.py "${OP#cloudflare-}"
+          fi
       - name: Log in to GHCR
         if: ${{ env.OP == 'deploy' || env.OP == 'rollback' || env.OP == 'release-plan' }}
         env:

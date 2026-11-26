@@ -920,7 +920,9 @@ def main(argv: Iterable[str] | None = None) -> int:
             if not enabled and not fetch_health(health_url(other, domain)).ok:
                 print(f"server {other} is not healthy: server {args.role} stays in the load balancers while it updates")
                 return
-            cloudflare_setup.set_pool_enabled(cf, account, args.role, enabled)
+            if not cloudflare_setup.set_pool_enabled(cf, account, args.role, enabled, missing_ok=True):
+                print(f"server {args.role}: in no load balancer yet (tunnels only), nothing to drain")
+                return
             print(f"server {args.role}: {'back in' if enabled else 'out of'} the load balancers")
     if args.command == "promote":
         if args.release_id and not RELEASE_ID.fullmatch(args.release_id):

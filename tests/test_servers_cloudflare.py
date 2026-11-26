@@ -137,3 +137,23 @@ def test_tunnel_token_and_pool_drain():
     assert pool_b["enabled"] is False
     with pytest.raises(SystemExit):
         cf_setup.tunnel_token(FakeCloudflare(), "acc", "a")
+
+
+def test_tunnels_only_moves_no_public_host_and_a_later_apply_adds_the_balancers():
+    fake = FakeCloudflare()
+    changes = cf_setup.Plan(fake, "acc", "zone", DOMAIN, apply=True, balancers=False).run()
+    assert sorted(t["name"] for t in fake.items["/accounts/acc/cfd_tunnel"]) == ["tervory-server-a", "tervory-server-b"]
+    assert sorted(d["name"] for d in fake.items["/zones/zone/dns_records"]) == [f"health-a.{DOMAIN}", f"health-b.{DOMAIN}"]
+    for collection in ("/zones/zone/load_balancers", "/accounts/acc/load_balancers/pools",
+                       "/accounts/acc/load_balancers/monitors"):
+        assert collection not in fake.items, collection
+    assert not any("load balancer" in c or "pool" in c or "monitor" in c for c in changes)
+    assert cf_setup.tunnel_token(fake, "acc", "a").startswith("token-"), "the first release can read its token"
+    # A release before the hosts move has nothing to drain, and says so instead of failing.
+    assert cf_setup.set_pool_enabled(fake, "acc", "a", False, missing_ok=True) is False
+    with pytest.raises(SystemExit):
+        cf_setup.set_pool_enabled(fake, "acc", "a", False)
+    later = run(fake)
+    assert sorted(b["name"] for b in fake.items["/zones/zone/load_balancers"]) == sorted(cf_setup.public_hosts(DOMAIN))
+    assert not any("create tunnel" in c for c in later), "the tunnels are reused"
+    assert cf_setup.set_pool_enabled(fake, "acc", "a", True, missing_ok=True) is True
