@@ -30,18 +30,15 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 
+import census_geocoder
+import command
+import ffl_dealers
+import ffl_transfer_wording
+from agents.base.engines.ffl import reference, transfer
+from test_command import command_pool as command_pool
+from trigger_signin_fakes import set_founders
+
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-import census_geocoder  # noqa: E402
-import command  # noqa: E402
-import ffl_dealers  # noqa: E402
-import ffl_transfer_wording  # noqa: E402
-from agents.base.engines.ffl import reference, transfer  # noqa: E402
-from test_command import command_pool as command_pool  # noqa: E402,F401
-from trigger_signin_fakes import set_founders  # noqa: E402
-
 FIXTURES = ROOT / "tests/fixtures/ffl_dealers"
 TENANT = uuid.UUID("31111111-1111-4111-8111-111111111111")
 OTHER = uuid.UUID("32222222-2222-4222-8222-222222222222")
