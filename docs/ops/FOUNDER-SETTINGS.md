@@ -141,13 +141,19 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | Name | Secret | When unset |
 | --- | --- | --- |
 | `CLOUDFLARED_VERSION` | No | Optional server-release variable that overrides the cloudflared release pinned in `ops/servers/cloudflared-version` for one release. |
-| `CLOUDFLARE_ACCOUNT_ID` | No | server-release, restore and monitoring variable (one value). The Cloudflare step and the release stop and name it; the restore workflow's Hyperdrive job stops before calling Cloudflare. |
+| `CLOUDFLARE_ACCOUNT_ID` | No | One value for every workflow: the repository secret the Workspace deploy and the restore already read (server-release, engine-rollout and monitoring read the variable of the same name first, then that secret). The Cloudflare step and the release stop and name it; the restore workflow's Hyperdrive job stops before calling Cloudflare. |
 | `CLOUDFLARE_API_TOKEN` | Yes | server-release and restore secret (one token: Tunnel, Load Balancing, DNS and Notifications edit, plus what the restore workflow's Hyperdrive job needs). The Cloudflare step and the release stop and name it; the Hyperdrive job stops before calling Cloudflare. |
 | `CLOUDFLARE_ZONE_ID` | No | server-release variable. The Cloudflare step stops and names it. |
 | `MANAGED_POSTGRES_HOSTPORT` | No | In SERVER_SETTINGS (host:port of Neon). Compose refuses to start the Postgres relay without it. |
 | `PG_URL_OPTIONS` | No | In SERVER_SETTINGS. Compose supplies sslmode=require; Neon also needs options=endpoint%3D<id>. |
 | `RELEASE_SIGNING_KEY` | Yes | server-release secret (ssh ed25519 private key). The release stops before publishing. |
 | `SERVER_SETTINGS` | Yes | server-release secret: every app setting, one NAME=value per line. The release lists each missing required name and stops. |
+| `SERVER_A_AGE_RECIPIENT` | No | server-release variable: server a's age public key, printed at the end of its bootstrap. The release stops before encrypting anything and names it. |
+| `SERVER_B_AGE_RECIPIENT` | No | server-release variable: server b's age public key, printed at the end of its bootstrap. The release stops before encrypting anything and names it. |
+| `SERVER_GPU_AGE_RECIPIENT` | No | server-release variable: the GPU server's age public key, printed at the end of its bootstrap. With TERVOR_GPU_SERVER true, the release stops and names it. |
+| `SERVER_STEERING` | No | server-release variable. Uses off: server a while it is healthy, server b the moment it is not (failover). random spreads traffic over both. |
+| `BACKUP_AGE_KEY` | Yes | restore-to-managed secret (production environment): the age identity that decrypts the R2 backups. The restore stops before reading a backup. |
+| `TANK_LOCK_PR_TOKEN` | Yes | Secret in each product repo (tervory-tiger, -tisan, -skala, -tervor, -trigger, -zenas, -autumbra): opens Tank's products-lock pull request after an image builds. The image is built but no lock pull request opens. |
 
 ### Monitoring (Grafana Cloud, off the servers)
 
