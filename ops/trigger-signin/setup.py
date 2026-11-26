@@ -142,6 +142,10 @@ class Configure:
                 clients[name] = config['clientId']
             else:
                 clients[name] = self.request('POST', root + '/apps/oidc', json=desired)['clientId']
+        self.configure_login()
+        return {**clients, 'project_id': project_id, 'owner_org_id': org}
+
+    def configure_login(self):
         for name, desired in [('login', LOGIN), ('lockout', LOCKOUT)]:
             path = '/admin/v1/policies/' + name
             current = self.request('GET', path).get('policy', {})
@@ -163,8 +167,6 @@ class Configure:
             for factor in wanted:
                 if factor not in existing:
                     self.request('POST', '/admin/v1/policies/login/' + suffix, json={'type': factor})
-        # Bootstrap volume contains resource identifiers only in this file.
-        return {**clients, 'project_id': project_id, 'owner_org_id': org}
 
 
 def completed_setup(bootstrap: Path) -> dict | None:
@@ -185,10 +187,7 @@ def completed_setup(bootstrap: Path) -> dict | None:
     return result
 
 
-def main(bootstrap: Path = Path('/bootstrap')):
-    os.umask(0o077)
-    issuer, host = issuer_settings()
-    region = 'us-east'
+def machine_credential(client, issuer, bootstrap):
     credential = os.environ.get('TRIGGER_SIGNIN_MACHINE_TOKEN', '')
     if not credential:
         if completed_setup(bootstrap) is not None:
@@ -200,16 +199,24 @@ def main(bootstrap: Path = Path('/bootstrap')):
         assertion = jwt.encode({'iss': key['userId'], 'sub': key['userId'], 'aud': issuer,
                                 'iat': now, 'exp': now + 60}, key['key'], algorithm='RS256',
                                headers={'kid': key['keyId']})
+    if not credential:
+        response = client.post('/oauth/v2/token', data={
+            'grant_type': 'urn:ietf:params:oauth:grant-type:jwt-bearer', 'assertion': assertion,
+            'scope': 'openid urn:zitadel:iam:org:project:id:zitadel:aud',
+        })
+        if not response.is_success:
+            raise SetupError('Bootstrap authentication refused')
+        credential = response.json()['access_token']
+    return credential
+
+
+def main(bootstrap: Path = Path('/bootstrap')):
+    os.umask(0o077)
+    issuer, host = issuer_settings()
+    region = 'us-east'
     with httpx.Client(base_url='http://trigger-signin-api:8080', headers={'Host': host},
                       timeout=30, trust_env=False, follow_redirects=False) as client:
-        if not credential:
-            response = client.post('/oauth/v2/token', data={
-                'grant_type': 'urn:ietf:params:oauth:grant-type:jwt-bearer', 'assertion': assertion,
-                'scope': 'openid urn:zitadel:iam:org:project:id:zitadel:aud',
-            })
-            if not response.is_success:
-                raise SetupError('Bootstrap authentication refused')
-            credential = response.json()['access_token']
+        credential = machine_credential(client, issuer, bootstrap)
         client.headers['Authorization'] = 'Bearer ' + credential
         api = Configure(client)
         result = api.run()

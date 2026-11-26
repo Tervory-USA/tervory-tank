@@ -99,3 +99,13 @@ def test_discovers_reads_and_reports_either_missing_entry(tmp_path):
         + "".join(f"| `{n}` | No | Uses the fixture default. |\n" for n in sorted(expected - {"PY_REQUIRED"}))
     )
     assert set(omissions(tmp_path, reads)) == {"PY_REQUIRED", "JS_OBJECT"}
+
+
+def test_customer_settings_are_declared_once():
+    prefix = "TRIGGER_CUSTOMER_"
+    template = [s.split("=", 1)[0] for s in (settings.ROOT / ".env.example").read_text().splitlines()
+                if s.startswith(prefix)]
+    checklist = [line.split("`")[1] for line in (settings.ROOT / "docs/ops/FOUNDER-SETTINGS.md").read_text().splitlines()
+                 if line.startswith("| `" + prefix)]
+    assert template and sorted(template) == sorted(checklist) == sorted(set(template))
+    assert {read.name for read in settings.inventory() if read.name.startswith(prefix)} == set(template)

@@ -1316,6 +1316,38 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `TERVORY_ADMIN_USER_IDS` | No | Supplied by Trigger sign-in setup. |
 | `TRIGGER_SIGNIN_ADMIN_DISPLAY_NAME` | No | Uses the sign-in service’s built-in setup behavior. |
 | `TRIGGER_SIGNIN_CLIENT_ID` | No | Supplied by Trigger sign-in setup. |
+| `TRIGGER_CUSTOMER_ADMIN_DISPLAY_NAME` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_CRM_ENABLED` | No | Enables the customer contact endpoint only in the CRM connector. |
+| `TRIGGER_CUSTOMER_ADMIN_EMAIL` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_ADMIN_TEMP_PASSWORD` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_BACKUP_ACCESS_ID` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_BACKUP_ACCESS_SECRET` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_BACKUP_ACCOUNT` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_BACKUP_BUCKET` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_BACKUP_IMAGE` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_BACKUP_RECIPIENT` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_BOOTSTRAP_KEY_EXPIRATION` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_DB_PASSWORD` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_EDGE_NETWORK` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_LOGIN_CLIENT_PAT_EXPIRATION` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_MACHINE_TOKEN` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_MASTERKEY` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_LOKD_ORIGINS` | No | Exact production and test HTTPS origins for this client. |
+| `TRIGGER_CUSTOMER_TNGO_TV_ORIGINS` | No | Exact production and test HTTPS origins for this client. |
+| `TRIGGER_CUSTOMER_CUSTOM_NATION_ORIGINS` | No | Exact production and test HTTPS origins for this client. |
+| `TRIGGER_CUSTOMER_AMMOSYNC_ORIGINS` | No | Exact production and test HTTPS origins for this client. |
+| `TRIGGER_CUSTOMER_ORGANISATIONS` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_POSTGRES_ADMIN_PASSWORD` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_SESSION_COOKIE_SECRET` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_SETUP_IMAGE` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_SMTP_FROM` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_SMTP_FROM_NAME` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_SMTP_HOST` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_SMTP_PASSWORD` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_SMTP_PORT` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_SMTP_USER` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_WIDGET_CLIENTS` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_WIDGET_WORDING` | No | Only used by customer sign-in when configured. |
 | `TRIGGER_SIGNIN_ISSUER` | No | Supplied by Trigger sign-in setup. |
 | `TRIGGER_SIGNIN_ORG_TENANTS` | No | Supplied by Trigger sign-in setup. |
 | `TRIGGER_SIGNIN_PROJECT_ID` | No | Supplied by Trigger sign-in setup. |
