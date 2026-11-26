@@ -120,12 +120,11 @@ mapfile -t tests < <(printf '%s\n' "${expanded[@]}" | sort -u)
 echo "${#tests[@]} test files"
 xdist=()
 python3 -c "import xdist" 2>/dev/null && xdist=(-n auto)
-for suite in main tests/tiger_g5 tests/zenas_regulation_alerts; do
+for suite in main tests/tiger_g5; do
   selected=()
   for test in "${tests[@]}"; do
     case "$test" in
       tests/tiger_g5|tests/tiger_g5/*) group=tests/tiger_g5 ;;
-      tests/zenas_regulation_alerts|tests/zenas_regulation_alerts/*) group=tests/zenas_regulation_alerts ;;
       *) group=main ;;
     esac
     [ "$group" != "$suite" ] || selected+=("$test")

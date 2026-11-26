@@ -36,6 +36,12 @@ def fake_digest(present: set[str]):
     return lambda ref: DIGEST if ref in present else ""
 
 
+# Production runs Zenas from Tervory-AI/tervory-zenas's image, pinned in ops/servers/products-lock.json.
+# The release tests below give it a built line, so what they check is the apps.
+BUILT_LOCK = {**release.load_lock(), "zenas": {**release.load_lock()["zenas"], "commit": "1" * 40, "digest": DIGEST}}
+BUILT_PRODUCTS = {f"ghcr.io/tervory-ai/zenas:{'1' * 40}"}
+
+
 def test_each_app_takes_the_newest_commit_that_has_all_its_images():
     wanted = release.needs()
     main = [n for n in wanted if n.compose == "docker-compose.yml"]
@@ -43,8 +49,8 @@ def test_each_app_takes_the_newest_commit_that_has_all_its_images():
     present = {f"{n.repo}:{C[2]}" for n in main} | {f"{n.repo}:{C[0]}" for n in main[:-1]}  # C0 is incomplete
     present |= {f"{n.repo}:{C[4]}" for n in rooms}
     present |= {f"{release.EDGE_REPO}:{C[0]}", f"{release.CLOUDFLARED_REPO}:2026.11.0",
-                f"{release.ALLOY_REPO}:{release.ALLOY_VERSION}"}
-    refs = release.resolve(C[0], wanted, fake_digest(present), C, cloudflared_version="2026.11.0")
+                f"{release.ALLOY_REPO}:{release.ALLOY_VERSION}"} | BUILT_PRODUCTS
+    refs = release.resolve(C[0], wanted, fake_digest(present), C, cloudflared_version="2026.11.0", lock=BUILT_LOCK)
     for n in main:
         assert refs[n.var] == f"{n.repo}:{C[2]}@{DIGEST}", "a half-built commit is skipped for the whole app"
     for n in rooms:
@@ -60,8 +66,8 @@ def test_missing_images_stop_the_release_with_the_app_named():
     with pytest.raises(deploy_images.MissingImage, match="no commit at or before ffffffff has images for"):
         release.resolve(C[0], release.needs(), fake_digest({f"{release.EDGE_REPO}:{C[0]}",
                                                             f"{release.CLOUDFLARED_REPO}:2026.11.0",
-                                                            f"{release.ALLOY_REPO}:{release.ALLOY_VERSION}"}),
-                        C, cloudflared_version="2026.11.0")
+                                                            f"{release.ALLOY_REPO}:{release.ALLOY_VERSION}"} | BUILT_PRODUCTS),
+                        C, cloudflared_version="2026.11.0", lock=BUILT_LOCK)
 
 
 def test_cloudflared_version_must_be_set_and_exact():
@@ -505,5 +511,9 @@ def test_the_repository_lock_is_valid_and_its_mirrors_match_this_tree():
     assert "skala" in lock
     head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     release.check_mirrors(head, {k: v for k, v in lock.items() if not v.get("commit")}, lambda ref: "")
-    # No production service takes a product image yet; unmoved products keep today's path.
-    assert not [n for n in release.needs() if n.kind == "product"]
+    # Zenas is the one production service that takes a product image; unmoved products keep
+    # today's path. Until its line has a built commit and digest, the release refuses to plan.
+    assert [(n.service, n.source) for n in release.needs() if n.kind == "product"] == [("agent-zenas", "zenas")]
+    if not lock["zenas"].get("commit"):
+        with pytest.raises(deploy_images.MissingImage, match="zenas: ops/servers/products-lock.json has no built commit"):
+            release.resolve(C[0], release.needs(), lambda ref: DIGEST, C, cloudflared_version="2026.11.0")

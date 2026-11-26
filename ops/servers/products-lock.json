@@ -20,6 +20,12 @@
         "path": "tank/training_jobs",
         "tree": "373c1129a88f46cad2da6b58bfbc629c05105813"
       }
+    },
+    "zenas": {
+      "repo": "Tervory-AI/tervory-zenas",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/zenas",
+      "digest": null
     }
   }
 }
