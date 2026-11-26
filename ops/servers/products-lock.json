@@ -45,7 +45,11 @@
       "repo": "Tervory-AI/tervory-trigger",
       "commit": "77bb65f78b6d1054547faa3703df0d14f2f14afe",
       "image": "ghcr.io/tervory-ai/trigger",
-      "digest": "sha256:90da2eff2ed4e9d190668c7a6d9ef95c9c3047348e76d2f39c9b4260a295f657"
+      "digest": "sha256:90da2eff2ed4e9d190668c7a6d9ef95c9c3047348e76d2f39c9b4260a295f657",
+      "mirror": {
+        "path": "agents/trigger",
+        "tree": "eb3aaa878356dc2c80d0df3faf6b577b13632c94"
+      }
     },
     "zenas": {
       "repo": "Tervory-AI/tervory-zenas",

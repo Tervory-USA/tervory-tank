@@ -429,8 +429,7 @@ autumbra Tervory-AI/tervory-autumbra .github/workflows/autumbra-cloudflare-hand.
 # acceptance sheet, CRM Figma folder, proposed Tank patches and dry run live in
 # Tervory-AI/tervory-trigger; the servers run the room (agent-trigger) from the image that repo
 # builds, at the commit and digest ops/servers/products-lock.json records. agents/trigger stays
-# here and becomes a mirror in a one-line follow-up (this pull request changes its compose file,
-# and a mirror line cannot be added in the pull request that changes its files): production's
+# here as a mirror (tervory-trigger's tree, changed only by its lock bump): production's
 # trigger-languagetool extends its compose file and mounts languagetool.properties, the room
 # brain suite (tests/room_brains) checks its compose file, tank/requirements-dev.txt installs its
 # requirements, and the Skala intake, access, case-study, servers and tenant-RLS tests load it.
@@ -443,6 +442,7 @@ autumbra Tervory-AI/tervory-autumbra .github/workflows/autumbra-cloudflare-hand.
 # tests/room_brains, tests/seal_check_trigger_radix (Trigger and Radix),
 # db/migrations/tenant_rls/agent_trigger.sql, cli/, docs/ops/TRIGGER-*.md (the engine-side
 # settings above) and the Workspace and Window Figma evidence.
+trigger Tervory-AI/tervory-trigger agents/trigger/ mirror
 trigger Tervory-AI/tervory-trigger docs/acceptance/trigger.md
 trigger Tervory-AI/tervory-trigger docs/figma/crm/
 trigger Tervory-AI/tervory-trigger scripts/dry-run.sh
