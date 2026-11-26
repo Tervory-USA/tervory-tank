@@ -36,7 +36,7 @@ def fake_digest(present: set[str]):
     return lambda ref: DIGEST if ref in present else ""
 
 
-# Production runs Tiger's browser, Tisan and Zenas from their product repositories' images, pinned in
+# Production runs Tiger's browser, Tisan, the Workspace and Zenas from their product repositories' images, pinned in
 # ops/servers/products-lock.json; a line with no commit and digest yet stops the release (see
 # test_a_product_with_no_built_line_stops_the_release_with_the_product_named). The app tests below
 # are about images built from this repository's commits, so they run against a lock whose
@@ -544,11 +544,12 @@ def test_the_repository_lock_is_valid_and_its_mirrors_match_this_tree():
     assert "skala" in lock
     head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     release.check_mirrors(head, {k: v for k, v in lock.items() if not v.get("commit")}, lambda ref: "")
-    # Tiger's browser, Tisan, the Trigger (CRM) room and Zenas are the production services that take a
-    # moved product's image; every other service keeps today's path (built from this repository). Until
+    # Tiger's browser, Tisan, the Trigger (CRM) room, the Workspace and Zenas are the production services
+    # that take a moved product's image; every other service keeps today's path (built from this repository). Until
     # a product's line has a built commit and digest, the release refuses to plan and names it.
     assert sorted((n.service, n.source) for n in release.needs() if n.kind == "product") == [
-        ("agent-tisan", "tisan"), ("agent-trigger", "trigger"), ("agent-zenas", "zenas"), ("tiger", "tiger")]
+        ("agent-tisan", "tisan"), ("agent-trigger", "trigger"), ("agent-zenas", "zenas"), ("tiger", "tiger"),
+        ("workspace", "workspace")]
     unbuilt = [p for p in PRODUCTS if not (lock[p].get("commit") and lock[p].get("digest"))]
     if unbuilt:
         with pytest.raises(deploy_images.MissingImage,
