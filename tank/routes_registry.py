@@ -54,6 +54,7 @@ ROUTES = (
     ('late', 'trigger_console', 'router', None, True),
     ('late', 'trigger_widget', 'router', None, True),
     ('late', 'access', 'router', None, True),
+    ('late', 'jurisdiction_rules', 'router', None, True),
     ('late', 'ffl_dealers', 'router', None, True),
     ('late', 'ffl_transfers', 'router', None, True),
     ('late', 'rig_forge_routes', 'build_router', ('tank',), True),

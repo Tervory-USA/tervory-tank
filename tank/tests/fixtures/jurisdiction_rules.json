@@ -1,0 +1,12 @@
+{
+  "state": "OR",
+  "city": "Fixture City",
+  "class": "fixture_product",
+  "unlisted": "fixture_unlisted",
+  "citation_url": "https://example.org/fixture-rule",
+  "as_of": "2026-01-01",
+  "confirmed_by": "Fixture reviewer",
+  "confirmed_on": "2026-01-02",
+  "conditions": "Fixture condition",
+  "revised_conditions": "Revised fixture condition"
+}
