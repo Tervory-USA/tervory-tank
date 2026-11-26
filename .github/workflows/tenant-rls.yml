@@ -164,7 +164,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install PyYAML==6.0.3
-      - name: Build and start all four services without network or root
+      - name: Build and start the three services without network or root
         shell: bash
         run: |
           set -o pipefail
