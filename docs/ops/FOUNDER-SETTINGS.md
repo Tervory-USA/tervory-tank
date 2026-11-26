@@ -381,6 +381,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 
 | Name | Secret | When unset |
 | --- | --- | --- |
+| `TAX_REPORTING_ENABLED` | No | Enables the signed tax order receiver when set to true. |
 | `ACCESS_BROWSER_KEY_RIG` | Yes | Authenticated access to the matching source or room browser is unavailable. |
 | `RIG_3D_PRICE_ID` | No | The paid Rig 3D add-on is unavailable. |
 | `RIG_ADMIN_KEY` | Yes | Operations that require this credential cannot authenticate. |
