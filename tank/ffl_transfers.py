@@ -1,6 +1,8 @@
 """FFL transfer requests: the client's console asks the chosen dealer to take a buyer's transfer.
 
-Access layer routes (/v1/access/ffl), Workspace callers only, scoped to the calling tenant.
+Access layer routes (/v1/access/ffl), scoped to the calling tenant. Workspace callers, plus the
+Rig room that hosts Zin.Zan (its own key, tenant_id named) on two routes only: creating a transfer
+and reading transfers by order_reference. Room calls are rate-limited like the dealer lookups.
 Email wording is the approved Figma frame F (ffl_transfer_wording). The dealer answers through
 a signed, single-use, expiring link. The ATF eZ Check is done by the client; Tank never submits to it.
 """
@@ -23,7 +25,7 @@ from typing import Any, Literal
 from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import Field, model_validator
+from pydantic import Field, ValidationError, model_validator
 
 import ffl_dealers as dealers
 import ffl_transfer_wording as wording
@@ -74,6 +76,7 @@ class OtherDealer(Contact):
 
 
 class NewTransfer(Body):
+    tenant_id: uuid.UUID | None = None  # the Rig room names its tenant; a Workspace user may name only their own
     order_reference: str = Field(min_length=1, max_length=120, pattern=ORDER)
     licence_key: str | None = Field(default=None, pattern=r"^\d-\d{2}-\d{5}$")
     dealer: OtherDealer | None = None
@@ -294,6 +297,53 @@ async def workspace_actor(request: Request) -> Actor:
     return await dealers.caller(request, None, room_allowed=False)
 
 
+ROOM_BODY_LIMIT = 16000
+
+
+async def room_body(request: Request) -> tuple[bytes, uuid.UUID | None]:
+    """The raw body and the tenant it names, read only when the Rig room's key is presented."""
+    data = bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data) > ROOM_BODY_LIMIT:
+            raise HTTPException(413, "Connection request is too large.")
+    try:
+        named = json.loads(bytes(data) or b"null")
+        tenant = uuid.UUID(str(named["tenant_id"])) if isinstance(named, dict) and named.get("tenant_id") else None
+    except (ValueError, TypeError):
+        tenant = None
+    return bytes(data), tenant
+
+
+async def new_transfer(request: Request) -> tuple[Actor, NewTransfer, bool]:
+    """(actor, body, room). Without a named tenant the room key is not a Workspace sign-in: 401."""
+    if not dealers.room_key(request):
+        actor = await workspace_actor(request)
+        body = await parse(request, NewTransfer)
+        if body.tenant_id not in {None, actor.tenant_id}:
+            raise HTTPException(403, "This room is not enabled for this account.")
+        return actor, body, False
+    data, tenant = await room_body(request)
+    if tenant is None:
+        await workspace_actor(request)  # raises 401: the room key alone is not a Workspace caller
+    actor = await dealers.caller(request, tenant, room_allowed=True)
+    try:
+        body = NewTransfer.model_validate_json(data)
+    except (ValidationError, ValueError):
+        raise HTTPException(422, "Check the connection fields and try again.") from None
+    return actor, body, True
+
+
+def room_tenant(request: Request) -> uuid.UUID | None:
+    """tenant_id from the query, read only when the Rig room's key is presented."""
+    if not dealers.room_key(request):
+        return None
+    try:
+        return uuid.UUID(request.query_params.get("tenant_id") or "")
+    except ValueError:
+        return None
+
+
 async def owned(conn, actor: Actor, transfer_id: uuid.UUID, *, lock: bool = False) -> Any:
     row = await conn.fetchrow("SELECT * FROM tank.ffl_transfer_requests WHERE tenant_id=$1 AND id=$2" + (" FOR UPDATE" if lock else ""),
                               actor.tenant_id, transfer_id)
@@ -339,13 +389,14 @@ async def shipper(request: Request) -> dict[str, Any]:
 
 
 async def create_transfer(request: Request) -> dict[str, Any]:
-    actor = await workspace_actor(request)
-    body = await parse(request, NewTransfer)
+    actor, body, room = await new_transfer(request)
     if body.buyer.state not in dealers.STATES:
         raise HTTPException(422, "Check the fields. Nothing was changed.")
     classes = sorted({item.item_class for item in body.items})
     with tenant_scope(actor.tenant_id):
         async with dealers.db().acquire() as conn:
+            if room:
+                await dealers.limit(conn, actor.tenant_id, "transfers")
             check = await dealers.state_check(conn, body.buyer.state, classes)
             if check["banned"]:
                 raise HTTPException(409, "item_banned_in_state")
@@ -436,11 +487,19 @@ async def ezcheck_confirm(request: Request, transfer_id: uuid.UUID) -> dict[str,
 
 
 async def transfers(request: Request) -> dict[str, Any]:
-    actor = await workspace_actor(request)
+    tenant = room_tenant(request)
     order = request.query_params.get("order_reference")
     flagged = request.query_params.get("check_state_law") == "true"
+    if tenant is None:
+        actor = await workspace_actor(request)
+    else:
+        actor = await dealers.caller(request, tenant, room_allowed=True)
+        if not order or len(order) > 120 or not re.fullmatch(ORDER, order):
+            raise HTTPException(422, "order_reference_required")  # the room reads one order at a time
     with tenant_scope(actor.tenant_id):
         async with dealers.db().acquire() as conn:
+            if tenant is not None:
+                await dealers.limit(conn, actor.tenant_id, "transfers_list")
             await expire_overdue(conn, actor.tenant_id)
             rows = await conn.fetch("""SELECT * FROM tank.ffl_transfer_requests WHERE tenant_id=$1
                 AND ($2::text IS NULL OR order_reference=$2) AND (NOT $3 OR check_state_law)

@@ -282,6 +282,16 @@ async def test_nearest_offers_only_home_state_dealers_near_a_state_line(journey,
     bass = next(d for d in body["dealers"] if d["licence_key"] == "5-48-05600")
     assert bass["has_email"] is True and bass["phone"] == "4178735598" and "email" not in bass
     assert set(bass) == {"licence_key", "name", "premises", "phone", "has_email", "distance_miles"}
+    assert set(body) == {"status", "state_check", "dealers"}  # existing callers: unchanged without map_points
+    # Map points: each dealer's own geocoded premises and the matched address, rounded to 3 decimals.
+    mapped = (await journey.client.post("/v1/access/ffl/dealers/nearest", headers=ROOM,
+                                        json={"tenant_id": str(TENANT), "address": BUYER, "map_points": True})).json()
+    assert [d["licence_key"] for d in mapped["dealers"]] == [d["licence_key"] for d in body["dealers"]]
+    assert all({**d, "lat": None, "lon": None} == {**plain, "lat": None, "lon": None}
+               for d, plain in zip(mapped["dealers"], body["dealers"]))
+    assert all((d["lat"], d["lon"]) == POSITIONS[d["premises"]["street"]] for d in mapped["dealers"])
+    assert next((d["lat"], d["lon"]) for d in mapped["dealers"] if d["licence_key"] == "5-48-05600") == (39.12, -94.81)
+    assert mapped["location"] == {"lat": 39.06, "lon": -94.615}
     capped = await journey.client.post("/v1/access/ffl/dealers/nearest", headers=workspace(),
                                        json={"address": BUYER, "limit": 2})
     assert [d["licence_key"] for d in capped.json()["dealers"]] == ["5-48-05985", "5-48-06199"]
@@ -289,17 +299,31 @@ async def test_nearest_offers_only_home_state_dealers_near_a_state_line(journey,
     assert [d["licence_key"] for d in close.json()["dealers"]] == ["5-48-05985"]
     far = await journey.client.post("/v1/access/ffl/dealers/nearest", headers=workspace(), json={"address": BUYER, "radius_miles": 1})
     assert far.json() == {"status": "no_dealers", "state_check": far.json()["state_check"], "dealers": []}
+    far_map = await journey.client.post("/v1/access/ffl/dealers/nearest", headers=workspace(),
+                                        json={"address": BUYER, "radius_miles": 1, "map_points": True})
+    assert far_map.json() == {"status": "no_dealers", "state_check": far.json()["state_check"],
+                              "location": {"lat": 39.06, "lon": -94.615}, "dealers": []}
     none = await journey.client.post("/v1/access/ffl/dealers/nearest", headers=workspace(), json={"address": "1 Nowhere Rd, Nowhere"})
     assert none.json() == {"status": "address_not_found", "dealers": []}
+    unmatched = await journey.client.post("/v1/access/ffl/dealers/nearest", headers=workspace(),
+                                          json={"address": "1 Nowhere Rd, Nowhere", "map_points": True})
+    assert unmatched.json() == {"status": "address_not_found", "dealers": []}  # no matched address, no point
     too_many = await journey.client.post("/v1/access/ffl/dealers/nearest", headers=workspace(), json={"address": BUYER, "limit": 26})
     assert too_many.status_code == 422
     logged = " ".join(r.getMessage() for r in caplog.records if r.name == "tank.ffl")
     assert "zip3=662 results=4" in logged and "Placeholder" not in logged and "4900" not in logged
+    assert "39.06" not in logged and "94.615" not in logged  # the buyer's point is never logged
+
+
+def test_map_points_round_to_three_decimals_and_missing_stays_missing():
+    assert ffl_dealers.point(39.1234567, -94.8104) == {"lat": 39.123, "lon": -94.81}
+    assert ffl_dealers.point(None, None) == {"lat": None, "lon": None}
 
 
 @pytest.mark.asyncio
 async def test_buyer_address_is_not_stored_anywhere(journey):
     await journey.client.post("/v1/access/ffl/dealers/nearest", headers=workspace(), json={"address": BUYER})
+    await journey.client.post("/v1/access/ffl/dealers/nearest", headers=workspace(), json={"address": BUYER, "map_points": True})
     async with journey.pool.acquire() as conn:
         tables = await conn.fetch("""SELECT table_schema,table_name FROM information_schema.tables
             WHERE table_type='BASE TABLE' AND table_schema NOT IN ('pg_catalog','information_schema')""")
@@ -307,6 +331,9 @@ async def test_buyer_address_is_not_stored_anywhere(journey):
             found = await conn.fetchval(f'SELECT count(*) FROM "{table["table_schema"]}"."{table["table_name"]}" t WHERE t::text ILIKE $1',
                                         "%4900 Placeholder%")
             assert found == 0, table["table_name"]
+            point = await conn.fetchval(f'SELECT count(*) FROM "{table["table_schema"]}"."{table["table_name"]}" t WHERE t::text LIKE $1',
+                                        "%-94.615%")
+            assert point == 0, table["table_name"]  # nor the buyer's matched point
 
 
 @pytest.mark.asyncio
@@ -322,9 +349,17 @@ async def test_banned_item_stops_before_the_dealer_step_and_unknown_is_marked(jo
     banned = (await journey.client.post("/v1/access/ffl/dealers/nearest", headers=workspace(),
                                         json={"address": BUYER, "item_classes": ["none", "sbs"]})).json()
     assert banned["status"] == "item_banned_in_state" and banned["dealers"] == [] and banned["state_check"]["banned"] == ["sbs"]
+    own = (await journey.client.post("/v1/access/ffl/dealers/verify", headers=ROOM, json={
+        "tenant_id": str(TENANT), "licence_number": "5-48-209-01-7E-05600", "item_classes": ["sbs", "suppressor"]})).json()
+    # The same counsel-confirmed rows as nearest and search, for the dealer buyer's own licence state.
+    assert own["result"] == "found" and own["state_check"] == {"state": "KS", "banned": ["sbs"], "client_check": True, "items": [
+        {"item_class": "sbs", "rule": "banned", "citation_url": "https://placeholder.ks.gov/statute", "as_of": "2026-01-01"},
+        {"item_class": "suppressor", "rule": "unknown", "citation_url": None, "as_of": None}]}
+    assert own["state_check"]["items"][0] == banned["state_check"]["items"][0]
     search = (await journey.client.post("/v1/access/ffl/dealers/search", headers=workspace(),
                                         json={"query": "pawn", "state": "KS", "item_classes": ["sbs"]})).json()
     assert search["status"] == "item_banned_in_state" and search["dealers"] == []
+    assert own["state_check"]["banned"] == search["state_check"]["banned"] == ["sbs"]
     order = {"order_reference": "placeholder-order-ban", "licence_key": "5-48-06199", "reply_hours": 48,
              "buyer": {"name": "Placeholder Buyer", "phone": "5550100000", "state": "KS"},
              "items": [{"name": "Placeholder item", "quantity": 1, "item_class": "sbs"}]}
@@ -384,6 +419,50 @@ async def test_dealer_buyer_verifies_their_own_licence(journey, number, result):
                                        json={"tenant_id": str(TENANT), "licence_number": number})
     assert answer.status_code == 200, answer.text
     assert answer.json()["result"] == result
+
+
+@pytest.mark.asyncio
+async def test_verify_returns_the_same_identity_as_nearest_and_its_state_check(journey):
+    own = (await journey.client.post("/v1/access/ffl/dealers/verify", headers=ROOM,
+                                     json={"tenant_id": str(TENANT), "licence_number": "548209017e05600"})).json()
+    near = (await journey.client.post("/v1/access/ffl/dealers/nearest", headers=workspace(), json={"address": BUYER})).json()
+    bass = next(d for d in near["dealers"] if d["licence_key"] == "5-48-05600")
+    assert own["licence_key"] == bass["licence_key"] == "5-48-05600"
+    assert own["licence_number"] == "5-48-209-01-7E-05600" and own["number_matches"] is True
+    assert own["dealer_name"] == bass["name"] == "BASS PRO OUTDOOR WORLD 408"
+    assert own["name"] == "BASS PRO OUTDOOR WORLD, LLC"  # unchanged for existing callers: the licence name
+    # No item classes: an empty check in the licence's state, never a guess.
+    assert own["state_check"] == {"state": "KS", "items": [], "banned": [], "client_check": False}
+    # A newer number on record: the entered number, normalised, and the mismatch is reported.
+    newer = (await journey.client.post("/v1/access/ffl/dealers/verify", headers=ROOM,
+                                       json={"tenant_id": str(TENANT), "licence_number": "5-48-209-01-8E-05600"})).json()
+    assert newer["licence_number"] == "5-48-209-01-8E-05600" and newer["number_matches"] is False
+    unknown = (await journey.client.post("/v1/access/ffl/dealers/verify", headers=ROOM, json={
+        "tenant_id": str(TENANT), "licence_number": "5-48-209-01-7E-05600", "item_classes": ["sbr"]})).json()
+    assert unknown["state_check"]["items"] == [{"item_class": "sbr", "rule": "unknown", "citation_url": None, "as_of": None}]
+    assert unknown["state_check"]["client_check"] is True and unknown["state_check"]["banned"] == []
+    for refused in (["machine_gun"], ["destructive_device"]):
+        answer = await journey.client.post("/v1/access/ffl/dealers/verify", headers=ROOM, json={
+            "tenant_id": str(TENANT), "licence_number": "5-48-209-01-7E-05600", "item_classes": refused})
+        assert answer.status_code == 422
+    assert (await journey.client.post("/v1/access/ffl/dealers/verify", headers=ROOM, json={
+        "tenant_id": str(TENANT), "licence_number": "5-48-209-01-7E-99999"})).json() == {"result": "not_found"}
+
+
+@pytest.mark.asyncio
+async def test_search_rows_carry_map_points(journey):
+    plain = (await journey.client.post("/v1/access/ffl/dealers/search", headers=ROOM,
+                                       json={"tenant_id": str(TENANT), "query": "kansas", "state": "KS"})).json()
+    assert plain["dealers"] and all("lat" not in d and "lon" not in d for d in plain["dealers"])
+    found = (await journey.client.post("/v1/access/ffl/dealers/search", headers=ROOM,
+                                       json={"tenant_id": str(TENANT), "query": "kansas", "state": "KS", "map_points": True})).json()
+    assert found["dealers"] and all((d["lat"], d["lon"]) == POSITIONS[d["premises"]["street"]] for d in found["dealers"])
+    assert "location" not in found and all("distance_miles" not in d for d in found["dealers"])
+    async with journey.pool.acquire() as conn:  # a premises the geocoder could not place has no point
+        await conn.execute("UPDATE tank.ffl_dealer_locations SET match='no_match',lat=NULL,lon=NULL WHERE licence_key='5-48-05600'")
+    unplaced = (await journey.client.post("/v1/access/ffl/dealers/search", headers=ROOM,
+                                          json={"tenant_id": str(TENANT), "query": "66111", "state": "KS", "map_points": True})).json()["dealers"]
+    assert [(d["licence_key"], d["lat"], d["lon"]) for d in unplaced] == [("5-48-05600", None, None)]
 
 
 @pytest.mark.asyncio
