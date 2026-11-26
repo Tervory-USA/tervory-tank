@@ -8,8 +8,9 @@
 #       secrets: { TANK_LOCK_PR_TOKEN: "${{ secrets.TANK_LOCK_PR_TOKEN }}" }
 #       permissions: { contents: read, packages: write }
 #
-# 1. image: the product's own check (scripts/check.sh, the same steps as its check.yml), then
-#    build its Dockerfile and push ghcr.io/tervory-ai/<product>:<commit> with the product
+# 1. check, then image: the product's own check (scripts/check.sh, Tank's hash-locked
+#    dependencies at the vendored SOURCE, read-only token), then build its Dockerfile and
+#    push ghcr.io/tervory-ai/<product>:<commit> with the product
 #    repo's GITHUB_TOKEN. Labels: the commit, the source repo and, for a product Tank keeps a
 #    mirror of, the git tree of that path (release.py checks it).
 # 2. lock-pr: a pull request in Tank that moves the product's line in
@@ -51,11 +52,46 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  image:
-    # Only the default branch builds production images.
+  check:
+    # Only the default branch builds production images. The product's own check runs here with
+    # read-only permissions; the job that can push images installs nothing.
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12.14"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "22"
+      - name: Tank source at the vendored commit
+        run: |
+          src=$(tr -d '[:space:]' < vendor/tervory-tank/SOURCE)
+          git init -q "$RUNNER_TEMP/tank-src"
+          git -C "$RUNNER_TEMP/tank-src" fetch -q --depth 1 https://github.com/Tervory-AI/tervory-tank.git "$src"
+          git -C "$RUNNER_TEMP/tank-src" checkout -q FETCH_HEAD
+          echo "TANK_SOURCE_REPO=$RUNNER_TEMP/tank-src" >> "$GITHUB_ENV"
+      - name: Install Tank's hash-locked dependencies at that commit
+        working-directory: ${{ runner.temp }}/tank-src
+        run: |
+          python -m pip install --disable-pip-version-check --require-hashes -r tank/requirements.lock -r tank/requirements-dev.lock
+          echo "TANK_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
+          echo "TIGER_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
+      - name: Use the runner's Chrome for browser tests
+        run: sudo ln -sf "$(command -v google-chrome)" /usr/bin/chromium && /usr/bin/chromium --version
+      - name: Product check (the image is built only from a commit that passes it)
+        run: scripts/check.sh
+
+  image:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: write
@@ -66,43 +102,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: "3.12"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        with:
-          node-version: "22"
-      - name: Tank source at the vendored commit
-        run: |
-          if [ -f vendor/tervory-tank/SOURCE ]; then
-            src=$(tr -d '[:space:]' < vendor/tervory-tank/SOURCE)
-            git init -q "$RUNNER_TEMP/tank-src"
-            git -C "$RUNNER_TEMP/tank-src" fetch -q --depth 1 https://github.com/Tervory-AI/tervory-tank.git "$src"
-            git -C "$RUNNER_TEMP/tank-src" checkout -q FETCH_HEAD
-            echo "TANK_SOURCE_REPO=$RUNNER_TEMP/tank-src" >> "$GITHUB_ENV"
-          fi
-      - name: Install dependencies
-        run: |
-          python -m pip install --disable-pip-version-check --upgrade pip
-          if [ -d "$RUNNER_TEMP/tank-src/tank" ]; then
-            (cd "$RUNNER_TEMP/tank-src/tank" && pip install -r requirements.txt -r requirements-dev.txt)
-          fi
-          if [ -f scripts/locks/tank-dev.lock ]; then pip install -r scripts/locks/tank-dev.lock; fi
-          echo "TANK_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
-          echo "TIGER_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
-          if [ -f scripts/locks/researcher.lock ]; then
-            python -m venv "$RUNNER_TEMP/researcher"
-            "$RUNNER_TEMP/researcher/bin/pip" install -q --require-hashes -r scripts/locks/researcher.lock
-            echo "RESEARCHER_PYTHON=$RUNNER_TEMP/researcher/bin/python" >> "$GITHUB_ENV"
-          fi
-          if [ -f requirements-test.lock ]; then
-            python -m venv .venv
-            .venv/bin/pip install -q --require-hashes -r requirements-test.lock
-          fi
-      - name: Use the runner's Chrome for browser tests
-        run: sudo ln -sf "$(command -v google-chrome)" /usr/bin/chromium && /usr/bin/chromium --version
-      - name: Product check (the image is built only from a commit that passes it)
-        run: scripts/check.sh
       - name: Build and push ghcr.io/tervory-ai/${{ inputs.product }}:<commit>
         id: push
         env:
