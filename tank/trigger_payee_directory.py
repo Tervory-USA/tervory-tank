@@ -56,8 +56,8 @@ async def admin_addresses(actor) -> dict[str, str]:
                 user = (await request("GET", "/management/v1/users/" + subject))["user"]
                 if user["id"] != subject:
                     raise ValueError
-                if user["state"] != "USER_STATE_ACTIVE":
-                    continue
+                if subject == actor.user_id and user["state"] != "USER_STATE_ACTIVE":
+                    raise HTTPException(403)
                 mail = user["human"]["email"]
                 address = Address(addr_spec=mail["email"])
                 if mail.get("isEmailVerified") is not True or not address.domain or not address.username:

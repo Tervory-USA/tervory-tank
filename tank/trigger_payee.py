@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import json
+import os
 import secrets
 from typing import Annotated
 from uuid import UUID, uuid4
@@ -132,7 +133,7 @@ async def confirm(request: Request, actor: Actor):
     card_id = confirmation(actor, CONFIRM_TOOL, action.model_dump(mode="json"))
     with tenant_scope(tenant):
         async with command.db().acquire() as conn, conn.transaction():
-            await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", "trigger-payee:" + str(tenant))
+            await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended('trigger-payee:' || $1, 0))", str(tenant))
             change = await conn.fetchrow("""SELECT previous_id, address_digest, card_id, effective_at,
                 verified_at, expires_at > clock_timestamp() AS fresh FROM tank.trigger_payee_changes
                 WHERE tenant_id=$1 AND id=$2 AND actor_id=$3 FOR UPDATE""", tenant, action.change_id, actor.user_id)
@@ -171,11 +172,14 @@ async def history(actor: Actor):
 
 
 @router.get("/audit/proof")
-async def proof(actor: Actor):
-    """Read the effective payee for the signed-in tenant and attest its audit evidence."""
-    actor = await bank_admin(actor)
-    await admin_addresses(actor)
-    tenant = actor.tenant_id
+async def proof(request: Request):
+    """The proof credential can attest only the store selected in deployment settings."""
+    if not command.key_matches(request.headers.get("x-payee-audit", ""), os.environ.get("TRIGGER_PAYEE_PROOF_TOKEN", "")):
+        raise HTTPException(404)
+    try:
+        tenant = UUID(os.environ.get("TRIGGER_PAYEE_PROOF_TENANT", ""))
+    except ValueError:
+        raise HTTPException(503) from None
     with tenant_scope(tenant):
         async with command.db().acquire(readonly=True) as conn:
             row = await conn.fetchrow("""SELECT id,details_sealed,last_four FROM tank.trigger_payee_changes

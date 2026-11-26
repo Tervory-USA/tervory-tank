@@ -1,28 +1,22 @@
 """Read only the configured store's payee attestation after an approved deployment."""
 
 import http.client
-import json
 import os
-import re
 from uuid import UUID
+
+from engine_live_proof import fetch
 
 
 def verify():
     token = os.environ.get("TRIGGER_PAYEE_PROOF_TOKEN", "")
-    # The existing CLI credential specifies its home box and tenant. Fail before sending
-    # it if the selected store differs, and never follow a redirect with its credential.
-    match = re.fullmatch(r"tv1\.(us-east|za)\.([0-9a-f]{32})\.[A-Za-z0-9_-]{43}", token)
     tenant = UUID(os.environ.get("TRIGGER_PAYEE_PROOF_TENANT", ""))
-    if not match or UUID(match[2]) != tenant:
+    origin = os.environ.get("TANK_URL") or "https://tank.tervory.com"
+    if not token or origin not in {"https://tank.tervory.com", "https://za.tervory.com"}:
         return False
-    host = {"us-east": "tank.tervory.com", "za": "za.tervory.com"}[match[1]]
-    conn = http.client.HTTPSConnection(host, timeout=30)
-    try:
-        conn.request("GET", "/v1/trigger/crm/payee/audit/proof", headers={"Authorization": "Bearer " + token})
-        response = conn.getresponse()
-        return response.status == 200 and json.loads(response.read(512)) == {"tenant_id": str(tenant), "verified": True}
-    finally:
-        conn.close()
+    read = fetch(token, credential_header="X-Payee-Audit")
+    status, evidence = read("GET", "/v1/trigger/crm/payee/audit/proof", None)
+    return (status == 200 and isinstance(evidence, dict) and set(evidence) == {"tenant_id", "verified"}
+            and evidence["tenant_id"] == str(tenant) and evidence["verified"] is True)
 
 
 if __name__ == "__main__":

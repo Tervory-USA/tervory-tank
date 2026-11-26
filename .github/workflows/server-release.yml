@@ -221,6 +221,7 @@ jobs:
           persist-credentials: false
       - name: Verify the configured store's effective payee audit
         env:
+          TANK_URL: ${{ vars.TANK_URL }}
           TRIGGER_PAYEE_PROOF_TENANT: ${{ vars.TRIGGER_PAYEE_PROOF_TENANT }}
           TRIGGER_PAYEE_PROOF_TOKEN: ${{ secrets.TRIGGER_PAYEE_PROOF_TOKEN }}
         run: python3 .github/scripts/payee_audit_proof.py

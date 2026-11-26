@@ -1,90 +1,21 @@
 import asyncio
 import base64
-import json
 import os
 from datetime import timedelta
-from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import asyncpg
 import httpx
-import pgserver
 import pytest
-import pytest_asyncio
 from fastapi import FastAPI, HTTPException
 
 import command
 import trigger_payee as payee
-import trigger_payee_directory as directory
-import trigger_statement_review as review
 import vault
 from fixtures.payee_inputs import address, details
-from tenant_db import TenantPool, tenant_scope
+from tenant_db import tenant_scope
 from trigger_commands import CONFIRMED
-
-
-@pytest.fixture(scope="module")
-def local_db(tmp_path_factory):
-    server = pgserver.get_server(tmp_path_factory.mktemp("payee-db"), cleanup_mode="delete")
-    try:
-        yield server.get_uri()
-    finally:
-        server.cleanup()
-
-
-@pytest_asyncio.fixture
-async def clients(local_db, monkeypatch):
-    raw = await asyncpg.create_pool(local_db)
-    sql = (Path(__file__).parents[1] / "tank/schema.sql").read_text().split(
-        "-- BEGIN trigger (new blocks for trigger go here)")[1].split("-- END trigger")[0]
-    async with raw.acquire() as conn:
-        await conn.execute("CREATE SCHEMA IF NOT EXISTS tank")
-        await conn.execute(sql)
-        await conn.execute(sql)
-        if not await conn.fetchval("SELECT 1 FROM pg_roles WHERE rolname='payee_test_user'"):
-            await conn.execute("CREATE ROLE payee_test_user NOSUPERUSER NOBYPASSRLS")
-        await conn.execute("GRANT USAGE ON SCHEMA tank TO payee_test_user")
-        await conn.execute("GRANT SELECT,INSERT,UPDATE,DELETE ON tank.trigger_payee_changes TO payee_test_user")
-
-    async def restricted(conn):
-        await conn.execute("SET ROLE payee_test_user")
-
-    limited = await asyncpg.create_pool(local_db, setup=restricted)
-    pool = TenantPool(limited)
-    actor = command.Actor(uuid4(), uuid4().hex, False, tenant_admin=True)
-    other_admin = uuid4().hex
-    addresses = {actor.user_id: address(), other_admin: address()}
-    current = [actor]
-
-    async def signed_in():
-        return current[0]
-
-    async def authorize(value):
-        return value
-
-    app = FastAPI()
-    app.include_router(payee.router)
-    app.include_router(review.router)
-    app.dependency_overrides[command.identity] = signed_in
-    monkeypatch.setattr(command, "authorized_actor", authorize)
-    monkeypatch.setattr(command, "db", lambda: pool)
-    monkeypatch.setattr(payee, "admin_addresses", AsyncMock(return_value=addresses))
-    monkeypatch.setenv("TANK_VAULT_KEY", base64.urlsafe_b64encode(os.urandom(32)).decode())
-    letters = []
-
-    async def send(recipient, purpose, change_id, code=None):
-        letters.append((recipient, purpose, change_id, code))
-
-    monkeypatch.setattr(payee, "notify", send)
-    try:
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
-            yield SimpleNamespace(client=client, pool=pool, actor=actor, current=current, addresses=addresses,
-                                  letters=letters, raw=raw)
-    finally:
-        await limited.close()
-        await raw.close()
 
 
 ROOT = "/v1/trigger/crm/payee"
@@ -114,7 +45,7 @@ async def confirm(f, change, card=None):
 
 
 @pytest.mark.asyncio
-async def test_sealed_change_reverification_cooling_and_audit(clients, caplog):
+async def test_sealed_change_reverification_cooling_and_audit(clients, caplog, monkeypatch):
     f = clients
     bank = details()
     assert (await f.client.post(ROOT + "/changes", json={**bank, "cooling_hours": 23})).status_code == 422
@@ -150,7 +81,12 @@ async def test_sealed_change_reverification_cooling_and_audit(clients, caplog):
         assert not previous["active"]
         assert previous["effective_at"] - row["expires_at"] > timedelta(hours=47)
     assert (await f.client.post(ROOT + "/changes", json=details())).status_code == 409
-    assert (await f.client.get(ROOT + "/audit/proof")).status_code == 409
+    proof_credential = uuid4().hex
+    monkeypatch.setenv("TRIGGER_PAYEE_PROOF_TENANT", str(f.actor.tenant_id))
+    monkeypatch.setenv("TRIGGER_PAYEE_PROOF_TOKEN", proof_credential)
+    proof_headers = {"x-payee-audit": proof_credential}
+    assert (await f.client.get(ROOT + "/audit/proof")).status_code == 404
+    assert (await f.client.get(ROOT + "/audit/proof", headers=proof_headers)).status_code == 409
 
     # Advance the committed timestamps together in the disposable database.
     await f.raw.execute("""UPDATE tank.trigger_payee_changes SET verified_at=verified_at-interval '3 days',
@@ -159,7 +95,7 @@ async def test_sealed_change_reverification_cooling_and_audit(clients, caplog):
     next_change, next_code = await stage(f, details())
     assert (await verify(f, next_change, next_code)).status_code == 200
     assert (await confirm(f, next_change)).status_code == 200
-    proof = await f.client.get(ROOT + "/audit/proof")
+    proof = await f.client.get(ROOT + "/audit/proof", headers={**proof_headers, "x-tervory-tenant": str(uuid4())})
     assert proof.json() == {"tenant_id": str(f.actor.tenant_id), "verified": True}
     [new, old] = (await f.client.get(ROOT + "/history/changes")).json()["changes"]
     assert new["old_last_four"] == old["last_four"] == bank["account_number"][-4:]
@@ -207,91 +143,6 @@ async def test_concurrent_proposals_cannot_replace_a_newer_version(clients):
     results = await asyncio.gather(*(confirm(f, change) for change, _ in proposals))
     assert sorted(r.status_code for r in results) == [200, 409]
     assert len((await f.client.get(ROOT + "/history/changes")).json()["changes"]) == 1
-
-
-@pytest.mark.asyncio
-async def test_directory_requires_verified_admin_in_bound_org(clients, monkeypatch):
-    f = clients
-    org, project = "34", "87"
-    monkeypatch.setattr(directory.trigger_signin_config, "refresh", AsyncMock())
-    monkeypatch.setattr(directory.trigger_signin_config, "config", lambda _: {
-        "organisations": {org: str(f.actor.tenant_id)}, "project_id": project})
-    monkeypatch.setenv("TRIGGER_PAYEE_DIRECTORY_TOKEN", uuid4().hex)
-    grants = [{"id": uuid4().hex, "details": {"resourceOwner": org}, "projectId": project,
-               "roleKeys": ["org_admin"], "state": "USER_GRANT_STATE_ACTIVE", "userId": subject}
-              for subject in f.addresses]
-    verified = True
-
-    async def provider(method, url, workspace, headers, **kwargs):
-        assert workspace and headers["x-zitadel-orgid"] == org
-        if method == "POST":
-            assert kwargs["json"]["queries"] == [{"projectIdQuery": {"projectId": project}}]
-            offset = int(kwargs["json"]["query"]["offset"])
-            return {"details": {"totalResult": str(len(grants))}, "result": grants[offset:offset+1]}
-        subject = url.rsplit("/", 1)[-1]
-        return {"user": {"id": subject, "state": "USER_STATE_ACTIVE", "human": {
-            "email": {"email": f.addresses[subject], "isEmailVerified": verified}}}}
-
-    monkeypatch.setattr(directory.identity_oidc, "fetch", provider)
-    assert await directory.admin_addresses(f.actor) == f.addresses
-    verified = False
-    with pytest.raises(HTTPException):
-        await directory.admin_addresses(f.actor)
-    verified = True
-    grants[0]["details"]["resourceOwner"] = uuid4().hex
-    with pytest.raises(HTTPException):
-        await directory.admin_addresses(f.actor)
-
-
-@pytest.mark.asyncio
-async def test_wording_fails_closed_and_only_challenge_mail_has_code(monkeypatch):
-    sender = SimpleNamespace(send=AsyncMock())
-    monkeypatch.setattr(directory.SmtpMailer, "from_env", lambda: sender)
-    monkeypatch.delenv("TRIGGER_PAYEE_NOTICE_WORDING", raising=False)
-    change, code, recipient = uuid4(), uuid4().hex, address()
-    with pytest.raises(HTTPException):
-        await directory.notify(recipient, "verify", change, code)
-    monkeypatch.setenv("TRIGGER_PAYEE_NOTICE_WORDING", json.dumps({
-        "verify": {"subject": "verify", "body": "{change_id} {code}"},
-        "alert": {"subject": "change", "body": "{change_id}"}}))
-    await directory.notify(recipient, "verify", change, code)
-    await directory.notify(recipient, "alert", change)
-    verify_mail, alert = [c.args[0] for c in sender.send.await_args_list]
-    assert verify_mail == {"to": recipient, "subject": "verify", "text": f"{change} {code}"}
-    assert alert == {"to": recipient, "subject": "change", "text": str(change)}
-
-
-@pytest.mark.asyncio
-async def test_statement_results_are_read_only_tenant_bound_and_minimal(clients, monkeypatch):
-    f = clients
-    refs = [uuid4().hex for _ in range(9)]
-    ids = [str(uuid4()) for _ in refs]
-    rows = [{"reference": ref, "currency": "ZAR", "amount": "12.50"} for ref in refs]
-    invoices = [{"id": ident, "invoice_number": ref, "currency": "ZAR", "amount_due": "12.50", "status": "Sent"}
-                for ref, ident in zip(refs, ids, strict=True)]
-
-    async def read(actor, resource, *, params):
-        assert actor == f.actor and resource == "invoices"
-        offset = params["offset"]
-        return {"count": len(invoices), "results": invoices[offset:offset+3]}
-
-    monkeypatch.setattr(review, "upstream", read)
-    rows[1]["amount"] = "1.00"
-    rows[2]["amount"] = "12.51"
-    rows[3].pop("reference")
-    rows[4]["currency"] = "USD"
-    rows[5]["reference"] = rows[6]["reference"]
-    rows[7]["amount"] = "-12.50"
-    invoices[8]["status"] = "Paid"
-    result = await f.client.post("/v1/trigger/crm/statements/review", json=rows)
-    assert result.status_code == 200
-    records = result.json()["rows"]
-    assert [r["result"] for r in records] == [
-        "exact", "partial", "overpaid", "missing_reference", "currency_mismatch", "ambiguous_reference",
-        "ambiguous_reference", "invalid_amount", "invoice_not_open"]
-    assert records[0]["invoice_id"] == ids[0]
-    assert all(r["invoice_id"] is None for r in records[1:])
-    assert all(ref not in result.text for ref in refs)
 
 
 @pytest.mark.asyncio

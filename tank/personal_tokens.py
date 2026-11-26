@@ -83,8 +83,7 @@ CLI_ROUTES = {
 
 def cli_route(request: Request) -> bool:
     pattern = CLI_ROUTES.get(request.method)
-    return ((request.method == "GET" and request.url.path == "/v1/trigger/crm/payee/audit/proof")
-            or (pattern is not None and pattern.fullmatch(request.url.path) is not None))
+    return pattern is not None and pattern.fullmatch(request.url.path) is not None
 
 
 async def identity(request: Request) -> command.Actor:
