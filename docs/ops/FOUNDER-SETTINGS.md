@@ -141,13 +141,29 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | Name | Secret | When unset |
 | --- | --- | --- |
 | `CLOUDFLARED_VERSION` | No | Optional server-release variable that overrides the cloudflared release pinned in `ops/servers/cloudflared-version` for one release. |
-| `CLOUDFLARE_ACCOUNT_ID` | No | server-release variable. The Cloudflare step and the release stop and name it. The restore workflow's Hyperdrive job also stops before calling Cloudflare. |
-| `CLOUDFLARE_API_TOKEN` | Yes | server-release secret (Tunnel, Load Balancing and DNS edit). The Cloudflare step and the release stop and name it. The restore workflow's Hyperdrive job also stops before calling Cloudflare. |
+| `CLOUDFLARE_ACCOUNT_ID` | No | server-release, restore and monitoring variable (one value). The Cloudflare step and the release stop and name it; the restore workflow's Hyperdrive job stops before calling Cloudflare. |
+| `CLOUDFLARE_API_TOKEN` | Yes | server-release and restore secret (one token: Tunnel, Load Balancing, DNS and Notifications edit, plus what the restore workflow's Hyperdrive job needs). The Cloudflare step and the release stop and name it; the Hyperdrive job stops before calling Cloudflare. |
 | `CLOUDFLARE_ZONE_ID` | No | server-release variable. The Cloudflare step stops and names it. |
 | `MANAGED_POSTGRES_HOSTPORT` | No | In SERVER_SETTINGS (host:port of Neon). Compose refuses to start the Postgres relay without it. |
 | `PG_URL_OPTIONS` | No | In SERVER_SETTINGS. Compose supplies sslmode=require; Neon also needs options=endpoint%3D<id>. |
 | `RELEASE_SIGNING_KEY` | Yes | server-release secret (ssh ed25519 private key). The release stops before publishing. |
 | `SERVER_SETTINGS` | Yes | server-release secret: every app setting, one NAME=value per line. The release lists each missing required name and stops. |
+
+### Monitoring (Grafana Cloud, off the servers)
+
+| Name | Secret | When unset |
+| --- | --- | --- |
+| `ALERT_EMAIL` | No | monitoring variable: alert email addresses, separated by ";". Provisioning stops and names it. |
+| `ALERT_ONCALL_URL` | Yes | monitoring secret: the Grafana IRM integration URL (push to the founder's phone). Provisioning stops and names it. |
+| `ALERT_WEBHOOK_URL` | Yes | Optional monitoring secret: another channel that takes Grafana's webhook. Left out of the contact point. |
+| `CLOUDFLARE_ALERT_WEBHOOK_URL` | Yes | Optional monitoring secret: Grafana IRM webhook URL for Cloudflare's load balancer health alerts. Those alerts then go by email only. |
+| `GRAFANA_CLOUD_ALLOY_TOKEN` | Yes | In SERVER_SETTINGS: Grafana Cloud access policy token with metrics:write and logs:write. The release lists it as missing and stops. |
+| `GRAFANA_CLOUD_LOKI_URL` | No | In SERVER_SETTINGS: the stack's Loki push URL. The release lists it as missing and stops. |
+| `GRAFANA_CLOUD_LOKI_USER` | No | In SERVER_SETTINGS: the stack's Loki user (a number). The release lists it as missing and stops. |
+| `GRAFANA_CLOUD_PROM_URL` | No | In SERVER_SETTINGS: the stack's Prometheus remote write URL. The release lists it as missing and stops. |
+| `GRAFANA_CLOUD_PROM_USER` | No | In SERVER_SETTINGS: the stack's Prometheus user (a number). The release lists it as missing and stops. |
+| `GRAFANA_CLOUD_STACK_URL` | No | monitoring variable: https://<stack>.grafana.net. Provisioning stops and names it. |
+| `GRAFANA_CLOUD_TOKEN` | Yes | monitoring secret: Grafana service account token (Admin), for provisioning only. Provisioning stops and names it. |
 
 ### Workers
 
@@ -1290,6 +1306,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `IMAGE_BASE_BASE_BROWSER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_BASE_BASE_BROWSER_GATEWAY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_BASE_BASE_SANDBOX` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_ALLOY` | No | Set by the release (grafana/alloy at the version in ops/servers/monitoring/alloy-version, by digest); never set by hand. Compose refuses to start Alloy without it. |
 | `IMAGE_CLOUDFLARED` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_GHOST_AGENT_GHOST` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_GHOST_GHOST_BROWSER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
@@ -1324,6 +1341,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `PG_RELAY_TARGET` | No | Compose sets it from MANAGED_POSTGRES_HOSTPORT; the relay stops if it is missing. |
 | `RELEASE_ID` | No | Set by the release; never set by hand. Tank's /health reports it, so a deploy waits for that exact release (two releases of one commit differ only by their engine switches). |
 | `RELEASE_SHA` | No | Set by the release; never set by hand. Compose refuses to start Tank without it. |
+| `SERVER_ROLE` | No | Set by the updater on each server (a or b, from bootstrap); never set by hand. Compose refuses to start Alloy without it. |
 | `SERVER_DOMAIN` | No | server-release variable. Uses tervory.com. |
 | `SERVER_WAIT_S` | No | Uses the consumer’s built-in fallback (1500 s per server). |
 | `STEERING` | No | Set from the server-release variable SERVER_STEERING. Uses off (failover). |
