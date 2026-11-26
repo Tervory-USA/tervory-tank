@@ -29,9 +29,9 @@ PLATFORM = UUID('00000000-0000-0000-0000-000000000001')
 
 
 def bundle(tenant, product, training, gold):
-    cases = tervor_gold.verify(gold, tenant, product)
+    cases = tervor_gold.verified(gold, tenant, product)
     if len(cases) < 200:
-        raise ValueError('Round one needs at least 200 distinct gold cases per product')
+        raise ValueError('Round one needs at least 200 distinct verified gold cases per product')
     snapshot = tervor_dataset.build(tenant, product, training, gold_inputs=[case['input'] for case in cases])
     if not snapshot['count']:
         raise ValueError('Round one needs training rows for every product')

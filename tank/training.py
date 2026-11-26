@@ -521,6 +521,9 @@ async def lifespan(_app):
     import tervor_retrain
     if tervor_retrain.enabled():
         tasks.append(asyncio.create_task(tervor_retrain.loop(runtime())))
+    import tervor_continuous
+    if tervor_continuous.enabled():
+        tasks.append(asyncio.create_task(tervor_continuous.loop(runtime())))
     try:
         yield
     finally:

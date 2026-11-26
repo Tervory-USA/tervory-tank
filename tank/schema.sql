@@ -3709,6 +3709,8 @@ BEGIN
  END IF;
 END;
 $$;
+-- Tervor automatic gold (tervor_autogold.py): how each case was verified, with its evidence.
+ALTER TABLE tank.gold_examples ADD COLUMN IF NOT EXISTS verification jsonb;
 -- END tervor
 
 -- BEGIN moot_media

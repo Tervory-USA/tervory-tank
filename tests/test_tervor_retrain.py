@@ -72,7 +72,7 @@ async def prepare(pool, monkeypatch, path):
         for i in range(20):
             await training.save_pair(conn, tenant=run.PLATFORM, agent='base', task='base.extract',
                 value={'text':f'train {i}'}, output='checked', approved_by='fixture', source='teacher',
-                ref=str(i), teacher_model='fixture/model')
+                ref=str(i), teacher_model='deepseek-pro')
         for i in range(200):
             ident = await gold.add_candidate(conn, tenant=run.PLATFORM, skill='base.extract', agent='base',
                 value={'text':f'gold {i}'}, expected='checked', source='public', ref=str(i), holdout=True)

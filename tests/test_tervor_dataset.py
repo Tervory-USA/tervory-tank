@@ -13,19 +13,27 @@ def example(tenant, **changes):
         input={'text': 'fixture'}, output={'answer': 'fixture'}) | changes))
 
 
-def test_all_sources_and_providers_retained_with_reproducible_hashes():
+def test_all_sources_and_trainable_providers_retained_with_reproducible_hashes():
     tenant = uuid4()
     rows = [example(tenant, kind=kind, provider=provider, licence=licence, source_ref=kind)
             for kind, provider, licence in zip(sorted(dataset.KINDS),
-            ['OpenAI', 'Anthropic', 'Google', 'public publisher'],
-            ['unknown', 'restricted', 'Apache-2.0', 'counsel pending'], strict=True)]
+            ['human', 'tervory', 'public publisher', 'deepseek-pro', 'openai/gpt-oss-120b'],
+            ['unknown', 'restricted', 'Apache-2.0', 'counsel pending', 'Apache-2.0'], strict=True)]
     result = dataset.build(tenant, 'base', rows)
-    assert result['count'] == 4
+    assert result['count'] == 5
     assert result['source_counts'] == dict.fromkeys(dataset.KINDS, 1)
     assert dataset.build(tenant, 'base', reversed(rows)) == result
     assert dataset.build(tenant, 'base', rows + rows) == result
     assert {r['provider'] for r in result['rows']} == {r['provider'] for r in rows}
     assert {r['licence'] for r in result['rows']} == {r['licence'] for r in rows}
+
+
+@pytest.mark.parametrize('kind', sorted(dataset.KINDS))
+@pytest.mark.parametrize('provider', ['OpenAI', 'Anthropic', 'Google', 'xai/grok-4.7', 'moonshot/kimi-k3',
+                                      'sonnet', 'luna', 'argon', 'kimi-open', 'openai/moonshotai/Kimi-K3:baseten'])
+def test_barred_providers_never_author_a_training_row(kind, provider):
+    with pytest.raises(ValueError, match='rule 3'):
+        example(uuid4(), kind=kind, provider=provider)
 
 
 @pytest.mark.parametrize('change', [{'provider': ''}, {'licence': ''}, {'source': ''},
@@ -57,17 +65,17 @@ async def test_shadow_source_joins_receipts_and_transcripts_under_same_tenant(da
         for scope in (tenant, other):
             receipt = await conn.fetchval('''INSERT INTO tank.ledger
                 (tenant_id,region,agent,task_type,model,priority,cost_usd,outcome)
-                VALUES ($1,'us-east','base','base.extract','teacher','batch',0,'delivered') RETURNING id''', scope)
+                VALUES ($1,'us-east','base','base.extract','deepseek-pro','batch',0,'delivered') RETURNING id''', scope)
             await conn.execute('''INSERT INTO tank.transcripts(ledger_id,tenant_id,task_type,messages,content)
                 VALUES ($1,$2,'base.extract',$3::jsonb,'checked answer')''', receipt, scope,
                 json.dumps([{'role': 'user', 'content': 'fixture input'}]))
             await conn.execute('''INSERT INTO tank.shadow
                 (ledger_id,tenant_id,task_type,primary_model,candidate_model,primary_content,candidate_content,agreement,method)
-                VALUES ($1,$2,'base.extract','teacher','candidate','checked answer','checked answer',1,'exact')''', receipt, scope)
+                VALUES ($1,$2,'base.extract','deepseek-pro','candidate','checked answer','checked answer',1,'exact')''', receipt, scope)
         result = await dataset.collect(conn, tenant, 'base', 'us-east')
         assert result['count'] == 1
         assert result['source_counts']['shadow'] == 1
-        assert result['rows'][0]['provider'] == 'teacher'
+        assert result['rows'][0]['provider'] == 'deepseek-pro'
         assert result['rows'][0]['tenant_id'] == str(tenant)
 
 
@@ -81,7 +89,7 @@ async def test_collects_real_scoped_training_and_memory_records(database):
         for scope in (tenant, other):
             await training.save_pair(conn, tenant=scope, agent='base', task='base.extract',
                 value={'text': 'teacher'}, output={'answer': 'checked'}, approved_by='fixture',
-                source='teacher', ref='fixture', teacher_model='any-provider/model')
+                source='teacher', ref='fixture', teacher_model='qwen-small')
             await conn.execute('''INSERT INTO agent_tank.memory_records(id,tenant_id,claim,kind,meta)
                 VALUES ($1,$2,'corrected answer','correction',$3::jsonb)''', uuid4(), scope,
                 json.dumps({'product': 'base', 'task_type': 'base.extract', 'input': {'text': 'memory'}}))

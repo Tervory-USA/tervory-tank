@@ -16,7 +16,8 @@ def fixture_bundle(product):
         source='synthetic pipeline fixture', provider='Tervory', licence='counsel pending', source_ref=str(i),
         task_type=product+'.answer', input={'text': 'training fixture '+str(i)}, output={'answer': str(i)}) for i in range(20)]
     cases = [dict(input={'text': 'held-out fixture '+str(i)}, expected={'answer': str(i)},
-                  task_type=product+'.answer', holdout=True) for i in range(200)]
+                  task_type=product+'.answer', holdout=True,
+                  verification={'method': 'reviewed', 'checked_by': 'fixture'}) for i in range(200)]
     gold = dict(tenant_id=str(tenant), product=product, region='za' if product=='zenas' else 'us-east',
                 cases=cases, count=200, sha256=tervor_registry.digest(cases), holdout=True)
     return round_one.bundle(tenant, product, rows, gold)
