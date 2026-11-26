@@ -145,6 +145,8 @@ def test_container_cannot_reach_a_host_outside_the_allow_list() -> None:
         ("evil.example", 443),
         ("api.openai.com", 443),
         ("1.1.1.1", 443),
+        ("169.254.169.254", 80),
+        ("fd00:ec2::254", 80),
         ("litellm", 4000),
         ("github.com", 22),
         ("10.90.0.1", 443),
@@ -288,6 +290,9 @@ def test_fresh_podman_container_is_sealed() -> None:
 def test_aider_and_model_calls_go_only_to_tank() -> None:
     argv = aider_argv("/tmp/worker-message.txt", ["docs/workers/README.md"], proxy_port=8765)
     blob = " ".join(argv)
+    assert argv[argv.index("--edit-format") + 1] == "whole"
+    assert "--architect" not in argv
+    assert "--message-file" in argv
     assert "http://127.0.0.1:8765/v1" in blob
     assert "--openai-api-key" not in argv
     for banned in ("api.openai.com", "anthropic.com", "openrouter.ai"):
