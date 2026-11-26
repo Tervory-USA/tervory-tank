@@ -1,0 +1,18 @@
+{
+  "kind": "sale",
+  "order_id": "order-1",
+  "store_platform": "woocommerce",
+  "paid_at": "2026-11-01T00:00:00Z",
+  "currency": "USD",
+  "ship_to": {"country": "US", "state": "CO", "county": "Denver", "city": "Denver", "postal_code": "80202"},
+  "lines": [
+    {"line_id": "1", "sku": null, "catalogue_id": "catalogue-1", "regulated_class": null,
+     "quantity": 1.0000000000000000001, "net_amount": "20.00", "tax_charged": "0.58",
+     "tax_lines": [{"name": "State", "rate": "0.029", "amount": "0.58"}]}
+  ],
+  "shipping": {"net_amount": "3.00", "tax_charged": "0.00"},
+  "fees": [{"name": "Handling", "net_amount": "1.00", "tax_charged": "0.00"}],
+  "tax_total": "0.58",
+  "order_total": "24.58",
+  "idempotency_key": "event-1"
+}

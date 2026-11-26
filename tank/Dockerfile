@@ -37,6 +37,7 @@ COPY --from=widget /widget/node_modules/jwt-decode/LICENSE ./customer_widget/jwt
 COPY customer_widget/widget.js ./customer_widget/
 COPY *.py schema.sql cl100k_base.tiktoken cl100k_base.LICENSE ./
 COPY model_candidates.csv ./
+COPY tax_data ./tax_data
 COPY command_tools ./command_tools
 COPY fonts ./fonts
 COPY skills ./skills
