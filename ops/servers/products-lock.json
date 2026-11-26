@@ -46,6 +46,12 @@
       "commit": "5db156a13e8f701df4169357b4588cd9c666bfab",
       "image": "ghcr.io/tervory-ai/zenas",
       "digest": "sha256:19152a3ab789a12edf21e2374d42ea4eefb730d4542bf7829946dd864a59b401"
+    },
+    "tisan": {
+      "repo": "Tervory-AI/tervory-tisan",
+      "commit": "d9938226192a1ca4995dc9ef73e325b4270eded9",
+      "image": "ghcr.io/tervory-ai/tisan",
+      "digest": "sha256:fc0dca505a4c48001b0a182985d1d7e00d39f20291d459e49411b8e003e7434b"
     }
   }
 }
