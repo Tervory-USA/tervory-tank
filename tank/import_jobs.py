@@ -7,12 +7,15 @@ import csv
 import hashlib
 import json
 import logging
+import os
+import shutil
 import sqlite3
+import stat
 import zipfile
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
-from tempfile import TemporaryDirectory
-from uuid import uuid5
+from tempfile import gettempdir
+from uuid import UUID, uuid5
 
 import asyncpg
 import embedding_cache
@@ -380,8 +383,30 @@ async def remove(pool, storage, job):
     await Uploads(pool, storage, identity(job)).delete_archive(jid)
 
 
+def staging_path(jid):
+    root = Path(gettempdir()) / f"tank-assistant-imports-{os.getuid()}"
+    root.mkdir(mode=0o700, exist_ok=True)
+    info = root.lstat()
+    if (
+        not stat.S_ISDIR(info.st_mode)
+        or info.st_uid != os.getuid()
+        or info.st_mode & 0o077
+    ):
+        raise OSError("Unsafe import staging directory")
+    return root / str(UUID(str(jid)))
+
+
+@contextmanager
+def stage_directory(path):
+    path.mkdir(mode=0o700)
+    try:
+        yield path
+    finally:
+        shutil.rmtree(path)
+
+
 async def run_one(pool, storage, tenant, jid):
-    with tenant_scope(tenant), TemporaryDirectory(prefix="tank-import-") as directory:
+    with tenant_scope(tenant):
         async with pool.acquire() as lease, lease.transaction():
             if not await lease.fetchval(
                 "SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))", str(jid)
@@ -394,20 +419,25 @@ async def run_one(pool, storage, tenant, jid):
             )
             if not job or job["state"] not in {"uploaded", "confirmed", "deleting"}:
                 return
+            directory = staging_path(jid)
+            # The advisory lock is released on process death. Discard its private scratch data.
+            if directory.exists():
+                shutil.rmtree(directory)
             if job["state"] == "deleting":
                 return await remove(pool, storage, job)
-            path = Path(directory) / "archive.zip"
-            staged = Path(directory) / "preview.sqlite"
             try:
-                with path.open("w+b") as target:
-                    await Uploads(pool, storage, identity(job)).copy_archive(
-                        jid, target
-                    )
-                summary = await asyncio.to_thread(scan, path, staged, job["source"])
-                if job["state"] == "confirmed":
-                    await publish(pool, storage, job, staged, path)
-                else:
-                    await save_choices(pool, job, staged)
+                with stage_directory(directory):
+                    path = directory / "archive.zip"
+                    staged = directory / "preview.sqlite"
+                    with path.open("w+b") as target:
+                        await Uploads(pool, storage, identity(job)).copy_archive(
+                            jid, target
+                        )
+                    summary = await asyncio.to_thread(scan, path, staged, job["source"])
+                    if job["state"] == "confirmed":
+                        await publish(pool, storage, job, staged, path)
+                    else:
+                        await save_choices(pool, job, staged)
                 async with pool.acquire() as conn, conn.transaction():
                     if job["state"] == "confirmed":
                         await conn.execute(

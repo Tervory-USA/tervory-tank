@@ -4,10 +4,13 @@ import asyncio
 import base64
 import hashlib
 import importlib.util
+import multiprocessing
+import os
 import resource
+import signal
 import time
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from unittest.mock import AsyncMock
 from uuid import UUID
 
@@ -21,6 +24,7 @@ import personal_tokens
 import pgserver
 import pytest
 import pytest_asyncio
+import pytest_socket
 import trigger_signin_config
 from command_tools import workspace
 from fastapi import FastAPI, HTTPException
@@ -42,20 +46,59 @@ fixture_spec.loader.exec_module(fixture)
 
 
 class Objects:
-    def __init__(self):
-        self.data = {}
+    def __init__(self, root):
+        self.root = root
+        root.mkdir(exist_ok=True)
+
+    def key(self, tenant, category, name):
+        return (
+            self.root
+            / hashlib.sha256(repr((tenant, category, name)).encode()).hexdigest()
+        )
 
     async def put(self, tenant, category, name, data):
-        self.data[tenant, category, name] = data
+        with NamedTemporaryFile(dir=self.root, delete=False) as temporary:
+            temporary.write(data)
+        os.replace(temporary.name, self.key(tenant, category, name))
 
     async def get(self, tenant, category, name):
-        return self.data[tenant, category, name]
+        return self.key(tenant, category, name).read_bytes()
 
     async def delete(self, tenant, category, name):
-        self.data.pop((tenant, category, name), None)
+        self.key(tenant, category, name).unlink(missing_ok=True)
 
     async def close(self):
         pass
+
+
+def unexpected_provider(*args, **kwargs):
+    pytest.fail("Import attempted model inference")
+
+
+def worker_process(database, root, tenant, job):
+    import main
+    import semantic_encoder
+
+    pytest_socket.socket_allow_hosts(
+        ["127.0.0.1", "localhost", "::1"], allow_unix_socket=True
+    )
+    main.run_route = unexpected_provider
+    semantic_encoder.LocalEncoder._embed = unexpected_provider
+
+    async def run():
+        async with asyncpg.create_pool(
+            database, min_size=1, max_size=5, server_settings={"role": "import_client"}
+        ) as pool:
+            await import_jobs.run_one(TenantPool(pool), Objects(root), tenant, job)
+
+    asyncio.run(run())
+
+
+def rss_kib(pid):
+    for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+        if line.startswith("VmRSS:"):
+            return int(line.split()[1])
+    return 0
 
 
 @pytest.fixture
@@ -69,7 +112,7 @@ def database():
 
 
 @pytest_asyncio.fixture
-async def service(database, monkeypatch):
+async def service(database, monkeypatch, tmp_path):
     ddl = (ROOT / "tank/schema.sql").read_text()
     conn = await asyncpg.connect(database)
     await conn.execute("CREATE SCHEMA tank")
@@ -121,14 +164,11 @@ async def service(database, monkeypatch):
         database, min_size=1, max_size=5, server_settings={"role": "import_client"}
     )
     pool = TenantPool(raw)
-    objects = Objects()
+    objects = Objects(tmp_path / "objects")
     monkeypatch.setattr(command, "db", lambda: pool)
     monkeypatch.setattr(import_api.storage, "uploads", lambda: objects)
     import main
     import semantic_encoder
-
-    def unexpected_provider(*args, **kwargs):
-        pytest.fail("Import attempted model inference")
 
     monkeypatch.setattr(main, "run_route", unexpected_provider)
     monkeypatch.setattr(semantic_encoder.LocalEncoder, "_embed", unexpected_provider)
@@ -159,7 +199,7 @@ async def service(database, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_normal_routes_restart_search_delete_and_scope(
-    service, tmp_path, monkeypatch
+    service, tmp_path, monkeypatch, database
 ):
     client, tokens, pool, objects, tenant = service
     path = tmp_path / "export.zip"
@@ -227,27 +267,46 @@ async def test_normal_routes_restart_search_delete_and_scope(
     assert (await call("POST", target + "/confirm", select)).json()[
         "state"
     ] == "confirmed"
-    pending = asyncio.create_task(import_jobs.run_one(pool, objects, tenant, job))
-    with tenant_scope(tenant):
-        while not pending.done():
-            if (
-                await pool.fetchval(
-                    "SELECT processed FROM tank.assistant_imports WHERE id=$1", job
-                )
-                > 0
-            ):
-                pending.cancel()
-                break
-            await asyncio.sleep(0.01)
-    with pytest.raises(asyncio.CancelledError):
-        await pending
+    worker = multiprocessing.get_context("spawn").Process(
+        target=worker_process, args=(database, objects.root, tenant, job)
+    )
+    worker.start()
+    combined_peak = 0
+    directory = import_jobs.staging_path(job)
+    try:
+        with tenant_scope(tenant):
+            async with asyncio.timeout(120):
+                while worker.is_alive():
+                    combined_peak = max(
+                        combined_peak, rss_kib(os.getpid()) + rss_kib(worker.pid)
+                    )
+                    checkpoint = await pool.fetchval(
+                        "SELECT processed FROM tank.assistant_imports WHERE id=$1", job
+                    )
+                    if checkpoint >= 50000:
+                        break
+                    await asyncio.sleep(0.01)
+        assert worker.is_alive() and 50000 <= checkpoint < 100001
+        worker.kill()
+        await asyncio.to_thread(worker.join, 10)
+        assert worker.exitcode == -signal.SIGKILL
+    finally:
+        if worker.is_alive():
+            worker.kill()
+            worker.join()
+        worker.close()
+    assert (directory / "archive.zip").is_file() and (
+        directory / "preview.sqlite"
+    ).is_file()
     await import_jobs.run_one(pool, objects, tenant, job)
+    assert not directory.exists()
     finished = (await call("GET", target + "/status")).json()
     assert finished["state"] == "complete" and finished["processed"] == 100001
     elapsed = time.perf_counter() - tick
     print(
         f"100000 messages, upload to persisted completion including restart: {elapsed:.2f}s, {100000 / elapsed:.0f} messages/s, "
-        f"peak Python process RSS {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024:.1f} MiB"
+        f"SIGKILL after {checkpoint} committed records, peak observed combined Python RSS "
+        f"{max(combined_peak, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss) / 1024:.1f} MiB"
     )
     assert (await call("POST", "/upload", start)).json()["id"] == str(job)
     assert (await call("POST", target + "/confirm", select)).json() == finished
@@ -336,7 +395,7 @@ async def test_normal_routes_restart_search_delete_and_scope(
         )
     assert (await call("DELETE", target)).status_code == 200
     await import_jobs.run_one(pool, objects, tenant, job)
-    assert not objects.data
+    assert not any(objects.root.iterdir())
     assert (await call("GET", target + "/status")).status_code == 404
     with tenant_scope(tenant):
         assert not await pool.fetchval("SELECT count(*) FROM tank.command_threads")
@@ -382,7 +441,11 @@ async def test_delete_discards_archived_title_but_keeps_new_turn(service):
             title,
             "{}",
         )
+        directory = import_jobs.staging_path(row["id"])
+        directory.mkdir()
+        (directory / "archive.zip").touch()
         await import_jobs.run_one(pool, store, tenant, row["id"])
+        assert not directory.exists()
         kept = await pool.fetchrow(
             "SELECT title,state FROM tank.command_threads WHERE thread_id=$1", thread
         )
