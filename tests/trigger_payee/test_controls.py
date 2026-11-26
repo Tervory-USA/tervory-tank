@@ -101,6 +101,11 @@ async def test_sealed_change_reverification_cooling_and_audit(clients, caplog, m
     assert new["old_last_four"] == old["last_four"] == bank["account_number"][-4:]
     assert await f.raw.fetchval("""SELECT effective_at-confirmed_at FROM tank.trigger_payee_changes
         WHERE tenant_id=$1 AND id=$2""", f.actor.tenant_id, UUID(next_change)) == timedelta(hours=48)
+    # A regression that activated the latest revision before its store-specific interval must fail live proof.
+    await f.raw.execute("""UPDATE tank.trigger_payee_changes SET
+        verified_at=now()-interval '26 hours', confirmed_at=now()-interval '25 hours',
+        effective_at=now()-interval '1 hour' WHERE tenant_id=$1 AND id=$2""", f.actor.tenant_id, UUID(next_change))
+    assert (await f.client.get(ROOT + "/audit/proof", headers=proof_headers)).status_code == 409
 
 
 @pytest.mark.asyncio

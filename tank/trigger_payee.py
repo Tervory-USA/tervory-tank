@@ -182,12 +182,12 @@ async def proof(request: Request):
         raise HTTPException(503) from None
     with tenant_scope(tenant):
         async with command.db().acquire(readonly=True) as conn:
-            row = await conn.fetchrow("""SELECT id,details_sealed,last_four FROM tank.trigger_payee_changes
-                WHERE tenant_id=$1 AND effective_at <= statement_timestamp()
-                    AND verified_at <= confirmed_at AND card_id IS NOT NULL
-                    AND effective_at >= confirmed_at + cooling_hours * interval '1 hour'
+            row = await conn.fetchrow("""SELECT id,details_sealed,last_four,
+                    (verified_at <= confirmed_at AND card_id IS NOT NULL
+                     AND effective_at >= confirmed_at + cooling_hours * interval '1 hour') AS audit_valid
+                FROM tank.trigger_payee_changes WHERE tenant_id=$1 AND effective_at <= statement_timestamp()
                 ORDER BY confirmed_at DESC LIMIT 1""", tenant)
-    if not row:
+    if not row or not row["audit_valid"]:
         raise HTTPException(409)
     details = vault.open_seal(row["details_sealed"], scope(tenant, row["id"]))
     if not isinstance(details.get("account_number"), str) or details["account_number"][-4:] != row["last_four"]:
