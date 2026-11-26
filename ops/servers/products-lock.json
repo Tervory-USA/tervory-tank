@@ -1,24 +1,44 @@
 {
   "schema": 1,
   "products": {
-    "skala": {
-      "repo": "Tervory-AI/tervory-skala",
+    "autumbra": {
+      "repo": "Tervory-AI/tervory-autumbra",
       "commit": null,
-      "image": "ghcr.io/tervory-ai/skala",
+      "image": "ghcr.io/tervory-ai/autumbra",
       "digest": null,
       "mirror": {
+        "path": "agents/ghost",
+        "tree": "ecf0fc7f657cdb6b47dd090727626857aa52d83d"
+      }
+    },
+    "skala": {
+      "repo": "Tervory-AI/tervory-skala",
+      "commit": "e24d86f096f424f37db4afd00b93339477811287",
+      "image": "ghcr.io/tervory-ai/skala",
+      "digest": "sha256:be1e8b2124fac5de3035bd377ff78fe6676351d02d8d57131213c25df73fcab9",
+      "mirror": {
         "path": "tank/skills",
-        "tree": "1843095faa8d9ca3cbb0c2461be935af920f02d1"
+        "tree": "3ce8d85e5385d0ad0979ef5054b21c13575406db"
       }
     },
     "tervor": {
       "repo": "Tervory-AI/tervory-tervor",
-      "commit": null,
+      "commit": "adbed09d958d1fc7e49e71656440ab67aa3db16c",
       "image": "ghcr.io/tervory-ai/tervor",
-      "digest": null,
+      "digest": "sha256:293cede9a131030931261ae18a84af43b1bd402296f350ab200e6ccd2e8af24e",
       "mirror": {
         "path": "tank/training_jobs",
         "tree": "373c1129a88f46cad2da6b58bfbc629c05105813"
+      }
+    },
+    "tiger": {
+      "repo": "Tervory-AI/tervory-tiger",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/tiger",
+      "digest": null,
+      "mirror": {
+        "path": "agents/tiger",
+        "tree": "1030736a8549ddec77a00bc6b77dfd1ea6d349f9"
       }
     },
     "tisan": {
@@ -30,6 +50,12 @@
         "path": "agents/tisan",
         "tree": "54b599b6529f111302658305e1d5c6ddae27877d"
       }
+    },
+    "zenas": {
+      "repo": "Tervory-AI/tervory-zenas",
+      "commit": "5db156a13e8f701df4169357b4588cd9c666bfab",
+      "image": "ghcr.io/tervory-ai/zenas",
+      "digest": "sha256:19152a3ab789a12edf21e2374d42ea4eefb730d4542bf7829946dd864a59b401"
     }
   }
 }

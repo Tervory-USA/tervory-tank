@@ -56,6 +56,375 @@ tervor Tervory-AI/tervory-tervor .github/workflows/tervor-training.yml
 tervor Tervory-AI/tervory-tervor .github/requirements-tervor-training.txt
 tervor Tervory-AI/tervory-tervor .github/requirements-tervor-training.lock
 
+# Tiger (founder, 25 Nov 2026 18:22 PT, reconfirmed 26 Nov 00:08 PT). The room stays as a mirror
+# in agents/tiger: Tank's release builds the Tiger room images from agents/tiger/docker-compose.yml
+# (agent-tiger, tiger-browser, tiger-browser-gateway), agents/market_lab and agents/zenas bake and
+# import agents/tiger/alert_email.py, tank/training_jobs/round_one.py imports agents.tiger.batch,
+# and Tank's tenant RLS, bus and access tests load the room. Tiger's browser (tiger/) leaves Tank:
+# the servers run ghcr.io/tervory-ai/tiger at the commit and digest products-lock.json records.
+# Stays in Tank as engine or shared: tank/tiger_*.py and tank/command_tools/tiger.py (Tank's
+# routes), tank/skills/tiger.* (Skala's mirror), workspace/app/tiger (Workspace),
+# tests/acceptance/tiger-browser (pinned browser tools tests/record_pages also uses) and
+# tests/rig_tiger_prices/test_prices.py (Rig's side of the Tiger price feed). Tiger helpers other Tank tests use are copied to
+# tests/room_loader.py, tests/room_brain_fixtures.py, tests/smtp_catcher.py and
+# tests/skala_intake/fixtures/.
+tiger Tervory-AI/tervory-tiger agents/tiger/ mirror
+tiger Tervory-AI/tervory-tiger tiger/
+tiger Tervory-AI/tervory-tiger tests/test_tiger*
+tiger Tervory-AI/tervory-tiger tests/test_tg2_tiger_watchlist.py
+tiger Tervory-AI/tervory-tiger tests/build_tiger_gold_bundle.py
+tiger Tervory-AI/tervory-tiger tests/tiger_*
+tiger Tervory-AI/tervory-tiger tests/acceptance/test_tiger.py
+tiger Tervory-AI/tervory-tiger tests/rig_tiger_prices/test_cycle.py
+tiger Tervory-AI/tervory-tiger tests/tenant_bus/test_tiger_history.py
+tiger Tervory-AI/tervory-tiger tests/acceptance/tiger_ui.cjs
+tiger Tervory-AI/tervory-tiger tests/gates78/products/test_tiger.py
+tiger Tervory-AI/tervory-tiger tests/gates78/products/tiger.json
+tiger Tervory-AI/tervory-tiger tests/gates78/products/tiger_fixture.py
+tiger Tervory-AI/tervory-tiger docs/acceptance/tiger.md
+tiger Tervory-AI/tervory-tiger docs/figma/tiger/
+tiger Tervory-AI/tervory-tiger docs/figma/TIGER-POSITION-FRAMES.md
+tiger Tervory-AI/tervory-tiger docs/cursor/C8-tiger-box.md
+tiger Tervory-AI/tervory-tiger docs/cursor/TG2-tiger-watchlist-page.md
+
+# Zenas (founder, 25 Nov 2026 18:22 PT; reconfirmed 26 Nov 00:08 PT). The room, its law pool, Moot's
+# hearing code and Street Law, their tests, fixtures, acceptance sheets and Figma evidence live in
+# Tervory-AI/tervory-zenas; Tank's servers run its image from ops/servers/products-lock.json. No
+# mirror: the engine loads none of it (tank/main.py, tank/moot and tank/zenas_commands.py use the
+# zenas.* skill packages in Skala's tank/skills mirror). Stay in Tank because they are shared:
+# agents/zenas/core/scope_rules.py and areas.json (Trigger bakes and tests them); agents/zenas/schema.sql,
+# agents/zenas/pool/schema.sql and tests/test_zenas_schema_apply.py (the tables tank/main.py, moa.py,
+# skala.py, training.py and case_study_sources.py read, and the tenant RLS, billing, ledger and training
+# tests that build them); the Moot media engine (tank/moot*, tests/moot_media, test_moot_media_atomic.py,
+# test_moot_mux_door.py); the Workspace's Zenas and Moot pages and tests/test_moot_published_states.py,
+# which runs the Workspace's live_page_sources.test.cjs; the zenas.* skill packages;
+# db/migrations/tenant_rls/agent_zenas.sql; and coolify-ops.yml's tooling (.github/scripts/zenas_*.py,
+# their tests, docs/ops/ZENAS-*.md). agents/zenas/core and agents/zenas/pool are listed file by file
+# (each subfolder by the glob) so those shared files stay editable here.
+zenas Tervory-AI/tervory-zenas agents/zenas/Dockerfile
+zenas Tervory-AI/tervory-zenas agents/zenas/PUBLIC-RECORD.md
+zenas Tervory-AI/tervory-zenas agents/zenas/README.md
+zenas Tervory-AI/tervory-zenas agents/zenas/__init__.py
+zenas Tervory-AI/tervory-zenas agents/zenas/app.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/*/*
+zenas Tervory-AI/tervory-zenas agents/zenas/core/__init__.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/answer_failures.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/answer_quotes.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/answer_verification.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/assembly.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/boundary.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/brain_service.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/case_support.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/citation_sources.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/configuration.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/convert.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/converted_cards.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/deadlines.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/docx_redline.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/drafting.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/dry_run.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/engine.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/erasure.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/freshness.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/job_lock.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/judgment_split.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/judgment_training.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/ladder_store.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/law_pool.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/learning.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/legalbench.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/matters.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/memory_task.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/operations.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/outbound.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/pii_detect.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/pointers.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/precedent.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/precedent_rules.json
+zenas Tervory-AI/tervory-zenas agents/zenas/core/regulation_api.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/regulation_sources.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/regulation_store.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/regulations.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/release_mask.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/review.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/review_switch.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/savings.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/seal.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/selftest.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/service.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/store.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/street_law.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/street_law_api.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/street_law_store.py
+zenas Tervory-AI/tervory-zenas agents/zenas/docker-compose.yml
+zenas Tervory-AI/tervory-zenas agents/zenas/docker-compose.za.yml
+zenas Tervory-AI/tervory-zenas agents/zenas/gates_memory.py
+zenas Tervory-AI/tervory-zenas agents/zenas/gold_sources.py
+zenas Tervory-AI/tervory-zenas agents/zenas/memory_api.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/*/*
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/Dockerfile
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/__init__.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/__main__.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/api.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/blobs.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/builddoc.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/bulk.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/case_references.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/catalogue.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/checkout.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/chunk.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/citation_lookup.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/citations.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/config.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/deadline.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/embed.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/fixture_bytes.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/htmlparse.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/http.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/indexing.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/ingest.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/laws_africa.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/licence.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/model.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/nightly.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/pdf_spacing.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/region.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/renormalise.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/search.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/status.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/store.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/textutil.py
+zenas Tervory-AI/tervory-zenas agents/zenas/pool/uslm.py
+zenas Tervory-AI/tervory-zenas agents/zenas/request_signing.py
+zenas Tervory-AI/tervory-zenas agents/zenas/requirements.txt
+zenas Tervory-AI/tervory-zenas agents/zenas/zenas_brain.py
+zenas Tervory-AI/tervory-zenas docs/acceptance/moot.md
+zenas Tervory-AI/tervory-zenas docs/acceptance/street-law.md
+zenas Tervory-AI/tervory-zenas docs/acceptance/zenas-inventory.md
+zenas Tervory-AI/tervory-zenas docs/acceptance/zenas.md
+zenas Tervory-AI/tervory-zenas docs/figma/live-pages/evidence/moot-1440.json
+zenas Tervory-AI/tervory-zenas docs/figma/live-pages/evidence/moot-375.json
+zenas Tervory-AI/tervory-zenas docs/figma/live-pages/evidence/moot-browser-1440.png
+zenas Tervory-AI/tervory-zenas docs/figma/live-pages/evidence/moot-browser-375.png
+zenas Tervory-AI/tervory-zenas docs/figma/live-pages/evidence/moot-checks.json
+zenas Tervory-AI/tervory-zenas docs/figma/live-pages/evidence/moot-figma-1440.png
+zenas Tervory-AI/tervory-zenas docs/figma/live-pages/evidence/moot-figma-375.png
+zenas Tervory-AI/tervory-zenas docs/figma/live-pages/evidence/moot-nodes.json
+zenas Tervory-AI/tervory-zenas docs/figma/live-pages/evidence/moot-watch-1440.json
+zenas Tervory-AI/tervory-zenas docs/figma/live-pages/evidence/moot-watch-375.json
+zenas Tervory-AI/tervory-zenas docs/figma/live-pages/evidence/moot-watch-browser-1440.png
+zenas Tervory-AI/tervory-zenas docs/figma/live-pages/evidence/moot-watch-browser-375.png
+zenas Tervory-AI/tervory-zenas docs/figma/live-pages/evidence/moot-watch-checks.json
+zenas Tervory-AI/tervory-zenas docs/figma/live-pages/evidence/moot-watch-figma-1440.png
+zenas Tervory-AI/tervory-zenas docs/figma/live-pages/evidence/moot-watch-figma-375.png
+zenas Tervory-AI/tervory-zenas docs/figma/live-pages/evidence/moot-watch-nodes.json
+zenas Tervory-AI/tervory-zenas docs/figma/street-law/
+zenas Tervory-AI/tervory-zenas docs/figma/workspace/evidence/w5/feedback-zenas-note-1440.png
+zenas Tervory-AI/tervory-zenas docs/figma/workspace/evidence/w5/feedback-zenas-note-375.png
+zenas Tervory-AI/tervory-zenas docs/figma/workspace/evidence/w5/feedback-zenas-saved-1440.png
+zenas Tervory-AI/tervory-zenas docs/figma/workspace/evidence/w5/feedback-zenas-saved-375.png
+zenas Tervory-AI/tervory-zenas docs/figma/workspace/fixtures/zenas.md
+zenas Tervory-AI/tervory-zenas scripts/evaluate_zenas_citations.py
+zenas Tervory-AI/tervory-zenas scripts/record_courtlistener_fixtures.py
+zenas Tervory-AI/tervory-zenas scripts/zenas
+zenas Tervory-AI/tervory-zenas tank-patches/zenas/
+zenas Tervory-AI/tervory-zenas tests/acceptance/conftest.py
+zenas Tervory-AI/tervory-zenas tests/acceptance/moot.cjs
+zenas Tervory-AI/tervory-zenas tests/acceptance/test_moot.py
+zenas Tervory-AI/tervory-zenas tests/acceptance/test_zenas.py
+zenas Tervory-AI/tervory-zenas tests/acceptance/test_zenas_paid_sheet.py
+zenas Tervory-AI/tervory-zenas tests/acceptance/zenas_review.cjs
+zenas Tervory-AI/tervory-zenas tests/artifacts/zenas-z8d/
+zenas Tervory-AI/tervory-zenas tests/fixtures/courtlistener/
+zenas Tervory-AI/tervory-zenas tests/fixtures/ecfr/
+zenas Tervory-AI/tervory-zenas tests/fixtures/saflii/
+zenas Tervory-AI/tervory-zenas tests/fixtures/seal_check/zenas_us_sealed.json
+zenas Tervory-AI/tervory-zenas tests/fixtures/seal_check/zenas_za_sealed.json
+zenas Tervory-AI/tervory-zenas tests/fixtures/za/
+zenas Tervory-AI/tervory-zenas tests/fixtures/zenas-pointers/
+zenas Tervory-AI/tervory-zenas tests/fixtures/zenas-source-archives.json
+zenas Tervory-AI/tervory-zenas tests/fixtures/zenas_citation_verification/
+zenas Tervory-AI/tervory-zenas tests/fixtures/zenas_pool_schema_main.sql
+zenas Tervory-AI/tervory-zenas tests/gates78/products/test_zenas.py
+zenas Tervory-AI/tervory-zenas tests/gates78/products/test_zenas_legal_tools.py
+zenas Tervory-AI/tervory-zenas tests/gates78/products/zenas.json
+zenas Tervory-AI/tervory-zenas tests/gates78/products/zenas_harness.py
+zenas Tervory-AI/tervory-zenas tests/moot-watch-fixtures.ts
+zenas Tervory-AI/tervory-zenas tests/moot_hearing/
+zenas Tervory-AI/tervory-zenas tests/moot_published_states/
+zenas Tervory-AI/tervory-zenas tests/street_law/
+zenas Tervory-AI/tervory-zenas tests/tenant_bus/test_zenas_producer.py
+zenas Tervory-AI/tervory-zenas tests/test_cap_fetch_provenance.py
+zenas Tervory-AI/tervory-zenas tests/test_command_zenas_z3.py
+zenas Tervory-AI/tervory-zenas tests/test_command_zenas_z4.py
+zenas Tervory-AI/tervory-zenas tests/test_moot_1a.py
+zenas Tervory-AI/tervory-zenas tests/test_moot_1a_viewport.mjs
+zenas Tervory-AI/tervory-zenas tests/test_moot_hearing_workspace.py
+zenas Tervory-AI/tervory-zenas tests/test_moot_published_regions.py
+zenas Tervory-AI/tervory-zenas tests/test_tank_zenas_load_timeout.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_app_page.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_assembly.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_citation_source_links.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_citation_verification.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_cite_matters_list.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_convert_batch.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_converted_cards.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_court_training_handoff.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_deadlines.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_deadlines_11.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_deadlines_service.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_draft.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_eur_lex.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_fix7_answers.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_founder_signoff.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_gate2_event_scope.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_gates_7_8_hermes_contract.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_gates_7_8_memory.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_gold_intake.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_gold_sources.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_govza_nightly_resume.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_image.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_judgment_training.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_label_families.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_ladder.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_law_pool.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_laws_africa_kb.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_learning.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_legal_tools_runtime.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_load_checkout.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_moot_published_routes.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pages.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pdf_off_loop.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pdf_spacing.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_bulk.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_cases.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_corpus.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_fix3.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_licence.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_load_jobs.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_nightly_archive_streaming.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_region.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_renormalise.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_review.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_routes.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_schema.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_schema_postgres.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_schema_role.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_special_tribunal_fetch.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_special_tribunal_siu.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_split_sections.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_status_api.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_versions.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_za.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_za_archive.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_za_archive_streaming.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_za_comptrib_urls.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_za_official_cases.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_pool_za_statutes.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_proxy.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_release_mask.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_release_ui.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_review_console.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_room_region_required.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_room_schema_recovery.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_room_seal.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_rule_card_dated_quotes.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_saflii_patchright.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_selftest_miss_diagnostics.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_selftest_misses.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_selftest_quote.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_source_archives.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_training_gate3.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_unverified_refusal.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_us_nightly_budget.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_w3.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_w3_presentation.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_z1.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_z10_bulk.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_z10b.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_z12.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_z12_followup.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_z5_selftest.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_z7.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_z8.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_z8b.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_z8c.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_z8d.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_za_case_identity.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_za_nightly_budget.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_za_nightly_deadline.py
+zenas Tervory-AI/tervory-zenas tests/test_zenas_za_region.py
+zenas Tervory-AI/tervory-zenas tests/zenas_ask_rules.mjs
+zenas Tervory-AI/tervory-zenas tests/zenas_backend_live.py
+zenas Tervory-AI/tervory-zenas tests/zenas_brain/
+zenas Tervory-AI/tervory-zenas tests/zenas_feeds_public.mjs
+zenas Tervory-AI/tervory-zenas tests/zenas_finish/
+zenas Tervory-AI/tervory-zenas tests/zenas_gate2/
+zenas Tervory-AI/tervory-zenas tests/zenas_page_rules.mjs
+zenas Tervory-AI/tervory-zenas tests/zenas_regulation_alerts/
+zenas Tervory-AI/tervory-zenas tests/zenas_source_links/
+zenas Tervory-AI/tervory-zenas tests/zenas_w3_presentation.cjs
+zenas Tervory-AI/tervory-zenas tests/zenas_z5_fixtures.py
+zenas Tervory-AI/tervory-zenas tests/zenas_za_laws_africa/
+zenas Tervory-AI/tervory-zenas tests/zenas_za_meaning_search/
+zenas Tervory-AI/tervory-zenas tests/zenas_za_nightly/
+
+# Autumbra (founder, 25 Nov 2026 18:22 PT, reconfirmed 26 Nov 00:08 PT). The room stays as a mirror in
+# agents/ghost: Tank's release builds the Autumbra room images (agent-ghost, ghost-browser) from
+# agents/ghost/docker-compose.yml, agents/market_lab imports agents.ghost.versions, and Tank's rig rooms,
+# room seal, room brains, Hermes ingress, Market Lab intel and one-door tests load the room. Stays in Tank
+# as engine or shared: tank/ghost_routes.py (call_room, used by Market Lab, Radix and Rig too),
+# tank/ghost_evidence.py, tank/autumbra_*.py and tank/command_tools/autumbra.py (Tank's routes); the
+# Workspace's Autumbra pages (workspace/, one source in Tank); db/migrations/tenant_rls/agent_ghost.sql;
+# tests/test_ghost_schema.py (tank/schema.sql) and tests/test_ghost_isolation_profile.py
+# (agents/check_isolation.sh), which test only Tank files; and the shared evidence folders
+# (tests/room_brains, tests/live_check_1, tests/live_page_fixtures).
+autumbra Tervory-AI/tervory-autumbra agents/ghost/ mirror
+autumbra Tervory-AI/tervory-autumbra tests/test_autumbra*
+autumbra Tervory-AI/tervory-autumbra tests/autumbra_*
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_advisories.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_airgap_slo_wraith.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_enforce_connections.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_enforce_oss.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_gold.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_guardrails.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_incidents.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_inventory.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_patch_connect.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_patch_pr.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_redis.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_routes.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_shield_routes.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_shields.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_threat_payload.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_versions.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_watch_oss_intake.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_watch_oss_wire.py
+autumbra Tervory-AI/tervory-autumbra tests/acceptance/test_autumbra.py
+autumbra Tervory-AI/tervory-autumbra tests/gates78/products/test_autumbra.py
+autumbra Tervory-AI/tervory-autumbra tests/gates78/products/autumbra.json
+autumbra Tervory-AI/tervory-autumbra tests/gates78/products/autumbra_stack.py
+autumbra Tervory-AI/tervory-autumbra tests/fixtures/autumbra/
+autumbra Tervory-AI/tervory-autumbra tests/fixtures/autumbra_dogfood/
+autumbra Tervory-AI/tervory-autumbra tests/fixtures/ghost/
+autumbra Tervory-AI/tervory-autumbra tests/fixtures/ghost-1-*
+autumbra Tervory-AI/tervory-autumbra tests/fixtures/watch_oss/
+autumbra Tervory-AI/tervory-autumbra docs/acceptance/autumbra.md
+autumbra Tervory-AI/tervory-autumbra docs/figma/autumbra-connect/
+autumbra Tervory-AI/tervory-autumbra docs/figma/live-pages/evidence/autumbra-*
+autumbra Tervory-AI/tervory-autumbra docs/cursor/AUTUMBRA-*
+autumbra Tervory-AI/tervory-autumbra docs/cursor/GHOST-*
+autumbra Tervory-AI/tervory-autumbra docs/cursor/prompts/GHOST-1.md
+autumbra Tervory-AI/tervory-autumbra docs/ops/AUTUMBRA-*
+autumbra Tervory-AI/tervory-autumbra ops/autumbra-enforce-isolation-check.sh
+autumbra Tervory-AI/tervory-autumbra ops/autumbra-enforce-memory-measure.sh
+autumbra Tervory-AI/tervory-autumbra ops/BUILDER-BRIEFS-2026-10-26/04-GROK-AUTUMBRA.md
+autumbra Tervory-AI/tervory-autumbra scripts/autumbra-dry-run.sh
+autumbra Tervory-AI/tervory-autumbra scripts/autumbra_dry_run.py
+autumbra Tervory-AI/tervory-autumbra scripts/clone-autumbra-oss.sh
+autumbra Tervory-AI/tervory-autumbra tank-patches/autumbra/
+autumbra Tervory-AI/tervory-autumbra .github/workflows/autumbra-cloudflare-hand.yml
+
 # Tisan, the site and app builder (founder, 25 Nov 2026 18:22 PT; "yes do it" 26 Nov 00:08 PT).
 # agents/tisan stays as a mirror because the engine and other products load it by path:
 # tank/command.py, tank/tisan_requests.py and tank/tisan_pipeline.py import agents.tisan.savings;

@@ -17,11 +17,9 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 
 # Files the main suite never ran because they skip themselves outside their own job. Only
-# these may sit outside their side workflow's pull_request paths filter.
-SELF_SKIPPING = {
-    "tests/autumbra_a2/test_compose_probe.py":
-        "pytestmark = pytest.mark.skipif(os.environ.get('AUTUMBRA_A2_CI_PROBE') != '1'",
-}
+# these may sit outside their side workflow's pull_request paths filter. None today: the
+# autumbra_a2 probe moved to Tervory-AI/tervory-autumbra, whose check.yml runs it.
+SELF_SKIPPING: dict[str, str] = {}
 
 
 def _suite():

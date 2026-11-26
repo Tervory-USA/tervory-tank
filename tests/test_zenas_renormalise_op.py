@@ -387,23 +387,8 @@ def test_two_dispatches_share_one_fixed_concurrency_group():
     assert group_for(group, "deploy") == "coolify-deploy" and group_for(group, "status") == "coolify-ops-RUN"
 
 
-# Point 3: special-tribunal waits for #502.
-def test_default_sources_leave_out_special_tribunal_and_match_the_job():
-    import sys
-    if str(ROOT) not in sys.path:
-        sys.path.insert(0, str(ROOT))
-    from agents.zenas.pool import renormalise
-
-    assert "special-tribunal" not in op.DEFAULT_SOURCES
-    assert set(op.DEFAULT_SOURCES) == {s.source_id for s in renormalise.pdf_case_sources("za")}
-    assert op.WAIT_FOR_502 == renormalise.WAIT_FOR_502
-    fake = FakeCoolify()
-    run(fake, APPLY="true")
-    command = next(body for method, path, body in fake.calls if method == "PATCH")["command"]
-    assert "special-tribunal" not in command and "--source cac" in command and command.endswith("--apply")
-    with pytest.raises(op.OpError, match="wait for #502"):
-        op.inputs(env(APPLY="true", SOURCE="special-tribunal"))
-    assert op.inputs(env(SOURCE="special-tribunal"))["sources"] == ["special-tribunal"]  # dry run may name it
+# Point 3, special-tribunal waits for #502, holds against Zenas's renormalise job itself: that
+# check moved to Tervory-AI/tervory-zenas with agents/zenas/pool.
 
 
 # Point 4: after the command is stored, every exit leaves the same flags with --dry-run.

@@ -216,7 +216,7 @@ async def test_tiger_feed_client_normalized_watch_and_http_error(app, monkeypatc
 
 @pytest.fixture(params=["trigger-first", "tiger-first"])
 def tiger_feed_module(monkeypatch, request):
-    from test_tiger import _load
+    from room_loader import _load
     root = Path(__file__).resolve().parents[1]
     module = None
     if request.param == "tiger-first":
