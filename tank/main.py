@@ -3587,11 +3587,19 @@ async def skill_state(skill_id: str, version: str) -> str | None:
 
 
 async def approved_version(skill_id: str) -> str | None:
+    """The approved version a job pins. skala.promote keeps one per skill. The order is the
+    previous ORDER BY approved_at DESC (a missing approved_at first), and rows that tie on it
+    now go to the highest version instead of whichever row Postgres returns first."""
     async with pool().acquire() as conn:
-        return await conn.fetchval(
-            "SELECT version FROM tank.skills WHERE id=$1 AND state='approved' AND present ORDER BY approved_at DESC LIMIT 1",
+        rows = await conn.fetch(
+            "SELECT version, approved_at FROM tank.skills WHERE id=$1 AND state='approved' AND present",
             skill_id,
         )
+    if not rows:
+        return None
+    return max(rows, key=lambda r: (r["approved_at"] is None,
+                                    r["approved_at"].timestamp() if r["approved_at"] else 0.0,
+                                    _vkey(r["version"])))["version"]
 
 
 def _vkey(v: str) -> tuple[int, ...]:
