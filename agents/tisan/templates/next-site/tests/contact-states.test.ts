@@ -48,8 +48,8 @@ test("before sending, the page shows only the form and its existing words", () =
   expect(html).toContain('data-outcome="idle"');
   expect(html).toContain(">Send</button>");
   for (const { heading, body } of Object.values(OUTCOMES)) {
-    expect(html).not.toContain(heading);
-    expect(html).not.toContain(body.replace("'", "&#x27;"));
+    expect(html).not.toContain(heading.replaceAll("'", "&#x27;"));
+    expect(html).not.toContain(body.replaceAll("'", "&#x27;"));
   }
 });
 
