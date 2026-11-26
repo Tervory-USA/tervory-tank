@@ -8,7 +8,7 @@ from uuid import UUID
 import command
 import storage
 import trigger_signin_config
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from import_archive import BLOCK_BYTES, ImportFormatError
 from import_engine import encode
 from import_jobs import unpack
@@ -18,6 +18,7 @@ from tenant_db import tenant_scope
 
 ACTOR = Depends(command.identity)
 router = APIRouter(prefix="/v1/command/imports")
+Category = Literal["conversations", "files", "projects", "instructions", "memories"]
 Source = Literal["auto", "chatgpt", "claude", "gemini", "copilot", "grok"]
 
 
@@ -36,7 +37,7 @@ class Part(command.Body):
 class Selection(command.Body):
     # null selects all items in a category. An omitted category is excluded.
     selection: dict[
-        Literal["conversations", "files", "projects", "instructions", "memories"],
+        Category,
         list[str] | None,
     ]
 
@@ -120,9 +121,25 @@ async def get_status(job: UUID, actor: command.Actor = ACTOR):
 
 
 @router.get("/{job}/preview")
-async def get_preview(job: UUID, actor: command.Actor = ACTOR):
+async def get_preview(
+    job: UUID,
+    category: Category | None = None,
+    offset: int = Query(default=0, ge=0),
+    actor: command.Actor = ACTOR,
+):
     row = await owned(command.db(), actor, job)
-    return {**status(row), "preview": unpack(row["preview"])}
+    result = {**status(row), "preview": unpack(row["preview"])}
+    if category and row["state"] in {"preview", "confirmed"}:
+        rows = await command.db().fetch(
+            """SELECT source_id AS id,text_value AS label FROM tank.assistant_import_items
+            WHERE tenant_id=$1 AND import_id=$2 AND kind='choice' AND scope=$3 ORDER BY source_id OFFSET $4 LIMIT 100""",
+            actor.tenant_id,
+            job,
+            category,
+            offset,
+        )
+        result["choices"] = [dict(item) for item in rows]
+    return result
 
 
 @router.post("/{job}/confirm")
@@ -145,6 +162,18 @@ async def confirm(job: UUID, body: Selection, actor: command.Actor = ACTOR):
             for kind, items in body.selection.items()
         ):
             raise HTTPException(422, "No readable items in the selection")
+        for kind, ids in body.selection.items():
+            if ids:
+                known = await conn.fetchval(
+                    """SELECT count(*) FROM tank.assistant_import_items WHERE
+                    tenant_id=$1 AND import_id=$2 AND kind='choice' AND scope=$3 AND source_id=ANY($4::text[])""",
+                    actor.tenant_id,
+                    job,
+                    kind,
+                    ids,
+                )
+                if known != len(set(ids)):
+                    raise HTTPException(422, "Selection includes an unknown item")
         row = await conn.fetchrow(
             """UPDATE tank.assistant_imports SET selection=$3::jsonb,state='confirmed'
             WHERE tenant_id=$1 AND id=$2 RETURNING *""",

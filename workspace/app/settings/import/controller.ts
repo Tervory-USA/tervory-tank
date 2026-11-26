@@ -40,3 +40,6 @@ export const confirm = (id:string, selection:Record<string,string[]|null>, signa
   request(`/${id}/confirm`,"POST",{selection},signal);
 export const status = (id?:string, signal?:AbortSignal) => request(id?`/${id}/status`:"/status","GET",undefined,signal);
 export const remove = (id:string, signal?:AbortSignal) => request(`/${id}`,"DELETE",undefined,signal);
+
+export const choices = (id:string,category:string,offset=0,signal?:AbortSignal) =>
+  request(`/${id}/preview?${new URLSearchParams({category,offset:String(offset)})}`,"GET",undefined,signal);

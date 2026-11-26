@@ -17,7 +17,7 @@ ACTOR = Depends(command.identity)
 router = APIRouter(prefix="/v1/command/import-library")
 OWNED = """ FROM tank.assistant_import_items i JOIN tank.assistant_imports j
     ON j.id=i.import_id AND j.tenant_id=i.tenant_id
-    WHERE j.tenant_id=$1 AND j.user_id=$2 AND j.issuer=$3 AND j.state='complete' """
+    WHERE j.tenant_id=$1 AND j.user_id=$2 AND j.issuer=$3 AND j.state='complete' AND i.kind<>'choice' """
 
 
 def args(actor):

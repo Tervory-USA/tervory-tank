@@ -91,6 +91,25 @@ def build(path, source):
                     [{"conversations_memory": "Review me", "project_memories": {}}]
                 ),
             )
+        elif source == "gemini-prompted":
+            prefix = "Takeout/My Activity/Gemini Apps/"
+            archive.writestr(prefix + "photo.png", b"image")
+            archive.writestr(
+                prefix + "MyActivity.json",
+                json.dumps(
+                    [
+                        {
+                            "title": "Prompted a question",
+                            "time": "2026-02-17T14:36:11Z",
+                            "details": [{"url": "https://gemini.google.com/app/c/abc"}],
+                            "imageFile": "photo.png",
+                            "safeHtmlItem": [
+                                {"html": "<p>A reply &amp; a citation</p>"}
+                            ],
+                        }
+                    ]
+                ),
+            )
         else:
             archive.writestr(
                 "Takeout/My Activity/Gemini Apps/MyActivity.json",

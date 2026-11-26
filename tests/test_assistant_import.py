@@ -66,7 +66,7 @@ def test_damaged_and_wrong_archive(tmp_path):
         assert not import_chatgpt.detect(archive)
 
 
-@pytest.mark.parametrize('source', ['claude','gemini','copilot','grok'])
+@pytest.mark.parametrize('source', ['claude','gemini','copilot','grok','gemini-prompted'])
 def test_official_export_layouts_detect_and_preview(source,tmp_path):
     import import_jobs
     providers_spec = importlib.util.spec_from_file_location('provider_fixtures', Path(fixture.__file__).with_name('providers.py'))
@@ -75,8 +75,15 @@ def test_official_export_layouts_detect_and_preview(source,tmp_path):
     path = tmp_path / 'archive'
     providers.build(path,source)
     report = import_jobs.scan(path,tmp_path/'preview.sqlite','auto')
-    assert report['source']==source and report['counts']['conversations']==1 and report['counts']['messages']==2
+    assert report['source']==source.split('-')[0] and report['counts']['conversations']==1 and report['counts']['messages']==2
     if source == 'claude':
         assert report['counts']['memories']==1 and report['counts']['projects']==1 and report['counts']['instructions']==1
     else:
         assert report['absent']==['projects','instructions','memories']
+
+    if source == 'gemini-prompted':
+        assert report['counts']['files']==1
+        with sqlite3.connect(tmp_path/'preview.sqlite') as db:
+            messages=[json.loads(row[0]) for row in db.execute("SELECT message FROM node ORDER BY rowid")]
+        assert [m['text'] for m in messages]==['a question','A reply & a citation']
+        assert messages[0]['files']==['Takeout/My Activity/Gemini Apps/photo.png']

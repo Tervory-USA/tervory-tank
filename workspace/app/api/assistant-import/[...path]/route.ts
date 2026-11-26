@@ -18,7 +18,8 @@ async function handle(request:Request, context:Context) {
   if (!methods[request.method]?.test(path)) return new Response(null,{status:404});
   const url = new URL(request.url);
   for (const key of url.searchParams.keys()) {
-    if (path !== "import-library" || !["q","kind","offset"].includes(key)) return new Response(null,{status:400});
+    const allowed = path === "import-library" ? ["q","kind","offset"] : path.endsWith("/preview") ? ["category","offset"] : [];
+    if (!allowed.includes(key)) return new Response(null,{status:400});
   }
   let body: string | undefined;
   if (request.body) {

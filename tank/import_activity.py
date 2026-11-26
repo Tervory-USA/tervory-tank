@@ -6,6 +6,7 @@ import io
 import json
 import sqlite3
 from contextlib import closing
+from html.parser import HTMLParser
 from itertools import groupby
 from pathlib import PurePosixPath
 
@@ -14,17 +15,40 @@ from import_archive import ImportFormatError
 from import_time import timestamp
 
 
+class ActivityText(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+        self.hidden = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in {"style", "script"}:
+            self.hidden += 1
+        if tag in {"p", "div", "br", "pre", "li"} and not self.hidden:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in {"style", "script"} and self.hidden:
+            self.hidden -= 1
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.parts.append(data)
+
+
 def threads(rows):
     with closing(sqlite3.connect("")) as db:
-        db.execute("CREATE TABLE activity(scope,title,created,role,text,original)")
-        db.executemany("INSERT INTO activity VALUES(?,?,?,?,?,?)", rows)
+        db.execute(
+            "CREATE TABLE activity(scope,title,created,role,text,original,files)"
+        )
+        db.executemany("INSERT INTO activity VALUES(?,?,?,?,?,?,?)", rows)
         ordered = db.execute(
-            "SELECT scope,title,created,role,text,original,rowid FROM activity ORDER BY scope,created,rowid"
+            "SELECT scope,title,created,role,text,original,files,rowid FROM activity ORDER BY scope,created,rowid"
         )
         for scope, group in groupby(ordered, key=lambda row: row[0]):
             yield "begin", {}
             parent, first = None, None
-            for _, title, created, role, text, original, number in group:
+            for _, title, created, role, text, original, files, number in group:
                 if parent is None:
                     first = created
                 ident = str(number)
@@ -39,7 +63,7 @@ def threads(rows):
                             "text": text,
                             "created": created,
                             "model": None,
-                            "files": [],
+                            "files": json.loads(files),
                             "original": json.loads(original),
                         },
                     },
@@ -63,11 +87,14 @@ class Gemini:
 
     @staticmethod
     def member_kind(name):
-        return (
-            "conversations"
-            if name.endswith("My Activity/Gemini Apps/MyActivity.json")
-            else "unmapped"
-        )
+        if name.endswith("My Activity/Gemini Apps/MyActivity.json"):
+            return "conversations"
+        if "/Gemini Apps/" in name and PurePosixPath(name).name not in {
+            "MyActivity.html",
+            "MyActivity.json",
+        }:
+            return "file"
+        return "unmapped"
 
     @classmethod
     def detect(cls, archive):
@@ -79,7 +106,11 @@ class Gemini:
     def conversations(archive, name):
         def rows(stream):
             for index, entry in enumerate(ijson.items(stream, "item", use_float=True)):
-                group = entry.get("titleUrl") or f"activity/{index}"
+                details = entry.get("details") or []
+                group = entry.get("titleUrl") or next(
+                    (detail["url"] for detail in details if detail.get("url")),
+                    f"activity/{index}",
+                )
                 created = timestamp(entry.get("time"))
                 parts = [
                     (p.get("name"), p.get("value")) for p in entry.get("details", [])
@@ -98,15 +129,37 @@ class Gemini:
                     if kind in {"Request", "Response"} and isinstance(text, str)
                 ]
                 if not mapped:
-                    raise ImportFormatError("Unrecognized Gemini activity record")
+                    title = entry.get("title") or ""
+                    if title.startswith("Prompted "):
+                        mapped.append(("Request", title.removeprefix("Prompted ")))
+                    for item in entry.get("safeHtmlItem") or []:
+                        if isinstance(item.get("html"), str):
+                            parser = ActivityText()
+                            parser.feed(item["html"])
+                            parser.close()
+                            mapped.append(("Response", "".join(parser.parts).strip()))
+                    if not mapped:
+                        # Retain activity that contains no chat turn as source metadata.
+                        mapped.append(("Activity", title))
+                media = [entry.get("imageFile"), *(entry.get("attachedFiles") or [])]
+                files = [
+                    str(PurePosixPath(name).parent / item)
+                    for item in media
+                    if isinstance(item, str)
+                ]
                 for kind, text in mapped:
                     yield (
                         group,
                         entry.get("title"),
                         created,
-                        "user" if kind == "Request" else "assistant",
+                        {
+                            "Request": "user",
+                            "Response": "assistant",
+                            "Activity": "system",
+                        }[kind],
                         text,
                         json.dumps(entry),
+                        json.dumps(files if kind == "Request" else []),
                     )
 
         with archive.open(name) as stream:
@@ -175,6 +228,7 @@ class Copilot:
                     role,
                     row[message],
                     json.dumps(row),
+                    "[]",
                 )
 
         with (

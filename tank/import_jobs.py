@@ -162,6 +162,39 @@ def prepare_branches(dbpath):
         db.commit()
 
 
+async def save_choices(pool, job, dbpath):
+    """Persist selectable IDs for the preview without exposing staged messages."""
+    query = """
+        SELECT 'conversations',source_id,coalesce(title,source_id) FROM conversation
+        UNION ALL SELECT 'files',file.name,coalesce(filename.label,file.name) FROM file
+            LEFT JOIN filename ON filename.key=file.name
+        UNION ALL SELECT 'projects',id,coalesce(name,id) FROM project
+        UNION ALL SELECT CASE WHEN kind='instruction' THEN 'instructions' ELSE 'memories' END,id,
+            substr(text,1,240) FROM note
+    """
+    with closing(sqlite3.connect(dbpath)) as db:
+        choices = db.execute(query)
+        async with pool.acquire() as conn, conn.transaction():
+            while rows := choices.fetchmany(BATCH):
+                await conn.executemany(
+                    ITEM_SQL,
+                    [
+                        (
+                            job["tenant_id"],
+                            job["id"],
+                            "choice",
+                            kind,
+                            key,
+                            None,
+                            None,
+                            label,
+                            "{}",
+                        )
+                        for kind, key, label in rows
+                    ],
+                )
+
+
 def metadata_items(db):
     for row in db.execute("SELECT * FROM project"):
         yield "projects", row["id"], row["name"] or row["id"], dict(row)
@@ -364,15 +397,25 @@ async def run_one(pool, storage, tenant, jid):
                 summary = await asyncio.to_thread(scan, path, staged, job["source"])
                 if job["state"] == "confirmed":
                     await publish(pool, storage, job, staged, path)
-                await pool.execute(
-                    """UPDATE tank.assistant_imports SET state=$3,preview=$4::jsonb,reason=NULL
-                    WHERE tenant_id=$1 AND id=$2 AND state=$5""",
-                    tenant,
-                    jid,
-                    "preview" if job["state"] == "uploaded" else "complete",
-                    encode(summary),
-                    job["state"],
-                )
+                else:
+                    await save_choices(pool, job, staged)
+                async with pool.acquire() as conn, conn.transaction():
+                    if job["state"] == "confirmed":
+                        await conn.execute(
+                            """DELETE FROM tank.assistant_import_items WHERE tenant_id=$1 AND
+                            import_id=$2 AND kind='choice'""",
+                            tenant,
+                            jid,
+                        )
+                    await conn.execute(
+                        """UPDATE tank.assistant_imports SET state=$3,preview=$4::jsonb,reason=NULL
+                        WHERE tenant_id=$1 AND id=$2 AND state=$5""",
+                        tenant,
+                        jid,
+                        "preview" if job["state"] == "uploaded" else "complete",
+                        encode(summary),
+                        job["state"],
+                    )
             except ImportFormatError as error:
                 await pool.execute(
                     """UPDATE tank.assistant_imports SET state='failed',reason=$3

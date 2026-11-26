@@ -215,6 +215,15 @@ async def test_normal_routes_restart_search_delete_and_scope(
         preview["state"] == "preview"
         and preview["preview"]["counts"]["messages"] == 100000
     )
+    menu = (await call("GET", target + "/preview?category=files")).json()["choices"]
+    assert menu == [{"id": fixture.FILE_ID + ".dat", "label": "画像.png"}]
+    assert (await call("GET", target + "/preview?category=files&offset=1")).json()[
+        "choices"
+    ] == []
+    assert (
+        await call("POST", target + "/confirm", {"selection": {"files": ["unknown"]}})
+    ).status_code == 422
+    select["selection"]["files"] = [menu[0]["id"]]
     assert (await call("POST", target + "/confirm", select)).json()[
         "state"
     ] == "confirmed"
