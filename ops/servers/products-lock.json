@@ -3,9 +3,9 @@
   "products": {
     "autumbra": {
       "repo": "Tervory-AI/tervory-autumbra",
-      "commit": null,
+      "commit": "2e69d4e29fedffeec94cc90a93bb734204b76670",
       "image": "ghcr.io/tervory-ai/autumbra",
-      "digest": null,
+      "digest": "sha256:5a6c940784fd26e73f387fc4f434297e9492cccd6a57249c8356486e671edd73",
       "mirror": {
         "path": "agents/ghost",
         "tree": "ecf0fc7f657cdb6b47dd090727626857aa52d83d"
