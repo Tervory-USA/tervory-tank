@@ -124,7 +124,7 @@ def switches() -> dict:
     """Which engine switches this Tank runs with, and the rollout step reached (names only)."""
     import os
     on = [name for name in SWITCH_ORDER
-          if os.environ.get(name, '').strip() == ('1' if name in SWITCH_ONE else 'true')]
+          if os.environ.get(name) == ('1' if name in SWITCH_ONE else 'true')]
     steps = [name.removeprefix('ENGINE_').removesuffix('_ENABLED') for name in on]
     return {'on': steps, 'reached': steps[-1] if steps else None,
             'in_order': on == list(SWITCH_ORDER[:len(on)])}
