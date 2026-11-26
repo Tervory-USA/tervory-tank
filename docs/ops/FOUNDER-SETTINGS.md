@@ -1359,6 +1359,7 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `IMAGE_MAIN_WORKSPACE` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MARKET_LAB_AGENT_MARKET_LAB` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_TIGER` | No | Set by the release: Tiger's browser image (ghcr.io/tervory-ai/tiger, built in tervory-tiger) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_PRODUCT_TISAN` | No | Set by the release: Tisan's image from tervory-tisan, the commit and digest in ops/servers/products-lock.json; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_TRIGGER` | No | Set by the release: the Trigger (CRM) room image (ghcr.io/tervory-ai/trigger, built in tervory-trigger) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_ZENAS` | No | Set by the release (Zenas's image from Tervory-AI/tervory-zenas, by the commit and digest in ops/servers/products-lock.json); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_RADIX_AGENT_RADIX` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
@@ -1373,7 +1374,6 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `IMAGE_TIGER_AGENT_TIGER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_TIGER_TIGER_BROWSER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_TIGER_TIGER_BROWSER_GATEWAY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
-| `IMAGE_TISAN_AGENT_TISAN` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_TISAN_FIGMA_EGRESS_PROXY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `PG_RELAY_MAX_CLIENTS` | No | Uses the consumer’s built-in fallback (200). |
 | `PG_RELAY_TARGET` | No | Compose sets it from MANAGED_POSTGRES_HOSTPORT; the relay stops if it is missing. |

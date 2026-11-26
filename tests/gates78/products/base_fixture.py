@@ -69,7 +69,10 @@ async def base_entry(gate78_memory, monkeypatch, tmp_path, base_module_scope):
     monkeypatch.syspath_prepend(str(ROOT / 'agents/base'))
     brain_pkg = ModuleType('brain')
     brain_pkg.__path__ = [str(ROOT / 'agents/_brain')]
-    monkeypatch.setitem(sys.modules, 'brain', brain_pkg)
+    # base_module_scope owns 'brain': it removed the caller's package before this point and puts it
+    # back on teardown. monkeypatch.setitem would run its own undo after that restore and delete
+    # 'brain' again, leaving later tests in the worker without it (tests/test_access1.py).
+    sys.modules['brain'] = brain_pkg
     security = importlib.import_module('brain.security')
     monkeypatch.setitem(sys.modules, 'reference_security', security)
     spec = importlib.util.spec_from_file_location('gate78_base_room_app', ROOT / 'agents/base/app.py')

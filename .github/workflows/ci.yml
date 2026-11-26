@@ -244,50 +244,6 @@ jobs:
           curl --fail --silent --show-error --location --retry 3 https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip --output "$RUNNER_TEMP/radix-osv/npm.zip"
           python agents/radix/osv_bake.py "$RUNNER_TEMP/radix-osv/osv.sqlite" "PyPI=$RUNNER_TEMP/radix-osv/PyPI.zip" "npm=$RUNNER_TEMP/radix-osv/npm.zip"
           echo "RADIX_OSV_REAL=$RUNNER_TEMP/radix-osv/osv.sqlite" >> "$GITHUB_ENV"
-      - name: Prepare pinned k6 for offline Tisan smoke tests
-        run: |
-          python3 - <<'PYK6'
-          import hashlib, io, json, os, platform, re, tarfile, urllib.error, urllib.request
-          from pathlib import Path
-          source = Path("agents/tisan/Dockerfile").read_text()
-          def pin(name, pattern):
-              found = re.search(r"^ARG " + name + r"=(" + pattern + r")$", source, re.M)
-              if not found:
-                  raise SystemExit("missing Dockerfile k6 pin: " + name)
-              return found.group(1)
-          version = pin("K6_VERSION", r"[0-9]+\.[0-9]+\.[0-9]+")
-          architecture = {"x86_64": "amd64", "aarch64": "arm64"}[platform.machine()]
-          expected = pin("K6_SHA_" + architecture.upper(), r"[a-f0-9]{64}")
-          name = f"k6-v{version}-linux-{architecture}"
-          url = f"https://github.com/grafana/k6/releases/download/v{version}/{name}.tar.gz"
-          try:
-              with urllib.request.urlopen(url, timeout=60) as response:
-                  archive = response.read(100_000_001)
-          except (urllib.error.URLError, TimeoutError):
-              # Same official release asset through GitHub's API, never a mirror.
-              api = f"https://api.github.com/repos/grafana/k6/releases/tags/v{version}"
-              with urllib.request.urlopen(api, timeout=60) as response:
-                  release = json.load(response)
-              asset = next(item for item in release["assets"] if item["name"] == name + ".tar.gz")
-              asset_url = asset["url"]
-              if not re.fullmatch(r"https://api\.github\.com/repos/grafana/k6/releases/assets/[0-9]+", asset_url):
-                  raise SystemExit("unexpected k6 release asset URL")
-              request = urllib.request.Request(asset_url, headers={"Accept": "application/octet-stream"})
-              with urllib.request.urlopen(request, timeout=60) as response:
-                  archive = response.read(100_000_001)
-          if len(archive) > 100_000_000 or hashlib.sha256(archive).hexdigest() != expected:
-              raise SystemExit("k6 checksum mismatch")
-          folder = Path(os.environ["RUNNER_TEMP"]) / "tisan-k6"
-          folder.mkdir(exist_ok=True)
-          with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as packed:
-              binary = packed.extractfile(name + "/k6")
-              if binary is None:
-                  raise SystemExit("k6 executable missing")
-              (folder / "k6").write_bytes(binary.read())
-          (folder / "k6").chmod(0o755)
-          with open(os.environ["GITHUB_PATH"], "a") as output:
-              output.write(str(folder) + "\n")
-          PYK6
       - name: Prepare Chromium for required READ-1 browser tests
         run: |
           browser=$(command -v chromium || command -v chromium-browser || command -v google-chrome || command -v google-chrome-stable || true)
