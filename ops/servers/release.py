@@ -59,6 +59,11 @@ REGISTRY = deploy_images.REGISTRY
 RELEASE_REPO = f"{REGISTRY}/servers-release"
 EDGE_REPO = f"{REGISTRY}/servers-edge"
 CLOUDFLARED_REPO = "docker.io/cloudflare/cloudflared"
+# Grafana Alloy (monitoring, ships to Grafana Cloud). The version lives in the repository so a
+# change is reviewed; the release pins the digest that tag has at release time, and the server
+# refuses anything else (updater.IMAGE_RULES).
+ALLOY_REPO = "docker.io/grafana/alloy"
+ALLOY_VERSION = (ROOT / "ops/servers/monitoring/alloy-version").read_text().strip()
 ROLES = ("a", "b")
 SHA = deploy_images.SHA
 VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(:?[?-])?")
@@ -93,7 +98,7 @@ def load_yaml(text: str) -> dict:
 class Need:
     var: str          # IMAGE_* setting in the production file
     service: str      # production service name
-    kind: str         # app | edge | cloudflared
+    kind: str         # app | edge | cloudflared | alloy
     repo: str = ""
     compose: str = "" # source compose (repo path) for app images
     source: str = ""  # source service name
@@ -113,6 +118,8 @@ def needs(root: Path = ROOT) -> list[Need]:
             out.append(Need(var, name, "edge", EDGE_REPO))
         elif var == "IMAGE_CLOUDFLARED":
             out.append(Need(var, name, "cloudflared", CLOUDFLARED_REPO))
+        elif var == "IMAGE_ALLOY":
+            out.append(Need(var, name, "alloy", ALLOY_REPO))
         else:
             ext = service.get("extends") or service.get("x-image-from") or {}
             if not ext.get("file"):
@@ -133,6 +140,11 @@ def bundle_files(root: Path = ROOT) -> list[str]:
     base = PurePosixPath(PRODUCTION).parent
     files = {PRODUCTION}
     for service in data["services"].values():
+        # Config files the production file mounts itself (read-only, e.g. the Alloy config).
+        for volume in service.get("volumes") or []:
+            text = volume if isinstance(volume, str) else str(volume.get("source", ""))
+            if text.startswith("./"):
+                files.add(str(PurePosixPath(os.path.normpath(str(base / text.split(":", 1)[0])))))
         ext = service.get("extends")
         if not ext:
             continue
@@ -180,7 +192,7 @@ def ancestors(sha: str, root: Path = ROOT, limit: int = 300) -> list[str]:
 
 
 def resolve(sha: str, wanted: list[Need], digest: Callable[[str], str], history: list[str], *,
-            cloudflared_version: str) -> dict[str, str]:
+            cloudflared_version: str, alloy_version: str = ALLOY_VERSION) -> dict[str, str]:
     """IMAGE_* -> repo:tag@sha256:digest. All images of one app come from the same commit."""
     if not SHA.fullmatch(sha):
         raise ValueError("the release commit must be a full 40-character sha")
@@ -189,6 +201,13 @@ def resolve(sha: str, wanted: list[Need], digest: Callable[[str], str], history:
     for need in wanted:
         if need.kind == "app":
             apps.setdefault(need.compose, []).append(need)
+        elif need.kind == "alloy":
+            if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", alloy_version or ""):
+                raise ValueError("ops/servers/monitoring/alloy-version must name an Alloy release, like v1.22.0")
+            found = digest(f"{need.repo}:{alloy_version}")
+            if not found:
+                raise deploy_images.MissingImage(f"grafana/alloy {alloy_version} was not found")
+            refs[need.var] = f"{need.repo}:{alloy_version}@{found}"
         elif need.kind == "edge":
             found = digest(f"{need.repo}:{sha}")
             if not found:
