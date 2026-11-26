@@ -120,9 +120,11 @@ class Storage:
             raise StorageError('A valid tenant_id is required') from None
         if category not in CATEGORIES:
             raise StorageError('Unknown storage category')
-        # Public law/datasets may leave ZA, client data may not. No config bypass.
-        if self.region == 'za' and not (public and tenant == PLATFORM_TENANT):
-            raise StorageError('ZA client data must remain on the ZA box')
+        if self.region == 'za':
+            if public and tenant != PLATFORM_TENANT:
+                raise StorageError('Public ZA objects require the platform tenant')
+            if not public and tenant == PLATFORM_TENANT:
+                raise StorageError('Private ZA objects require a client tenant')
         return f'{self.region}/{tenant}/{category}/'
 
     def _sign(self, method: str, path: str, query: str, data: bytes) -> dict[str, str]:

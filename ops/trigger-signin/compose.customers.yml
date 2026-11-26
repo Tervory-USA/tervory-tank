@@ -1,0 +1,256 @@
+# Separate project. Its services run only under the customers profile.
+name: trigger-customer-signin
+services:
+  customer-postgres:
+    image: postgres:16.15@sha256:5db6dac2ef5dcff512f4f00a009c3c332b9f2f28f24277175bf3e4a3d02ef83a
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: ${TRIGGER_CUSTOMER_POSTGRES_ADMIN_PASSWORD:-}
+    volumes:
+    - identity_database:/var/lib/postgresql/data
+    networks:
+      database:
+        aliases: [identity-postgres]
+    healthcheck:
+      test:
+      - CMD
+      - pg_isready
+      - -U
+      - postgres
+      - -d
+      - postgres
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    profiles:
+    - customers
+  customer-init:
+    image: ghcr.io/zitadel/zitadel:v4.20.0@sha256:9ea0e9ecfdc43115da871242e40a0320f2ece864c7cd8b5d41a863a7f4902499
+    restart: 'no'
+    command:
+    - init
+    environment:
+      ZITADEL_DATABASE_POSTGRES_HOST: customer-postgres
+      ZITADEL_DATABASE_POSTGRES_PORT: '5432'
+      ZITADEL_DATABASE_POSTGRES_DATABASE: zitadel
+      ZITADEL_DATABASE_POSTGRES_USER_USERNAME: zitadel
+      ZITADEL_DATABASE_POSTGRES_USER_PASSWORD: ${TRIGGER_CUSTOMER_DB_PASSWORD:-}
+      ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE: disable
+      ZITADEL_DATABASE_POSTGRES_ADMIN_USERNAME: postgres
+      ZITADEL_DATABASE_POSTGRES_ADMIN_PASSWORD: ${TRIGGER_CUSTOMER_POSTGRES_ADMIN_PASSWORD:-}
+      ZITADEL_DATABASE_POSTGRES_ADMIN_SSL_MODE: disable
+    networks:
+    - database
+    depends_on:
+      customer-postgres:
+        condition: service_healthy
+    profiles:
+    - customers
+  customer-bootstrap:
+    image: ghcr.io/zitadel/zitadel:v4.20.0@sha256:9ea0e9ecfdc43115da871242e40a0320f2ece864c7cd8b5d41a863a7f4902499
+    restart: 'no'
+    user: '0'
+    command:
+    - setup
+    - --masterkeyFromEnv
+    environment:
+      ZITADEL_DATABASE_POSTGRES_HOST: customer-postgres
+      ZITADEL_DATABASE_POSTGRES_PORT: '5432'
+      ZITADEL_DATABASE_POSTGRES_DATABASE: zitadel
+      ZITADEL_DATABASE_POSTGRES_USER_USERNAME: zitadel
+      ZITADEL_DATABASE_POSTGRES_USER_PASSWORD: ${TRIGGER_CUSTOMER_DB_PASSWORD:-}
+      ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE: disable
+      ZITADEL_MASTERKEY: ${TRIGGER_CUSTOMER_MASTERKEY:-}
+      ZITADEL_EXTERNALDOMAIN: customer-auth.tervory.com
+      ZITADEL_EXTERNALPORT: '443'
+      ZITADEL_EXTERNALSECURE: 'true'
+      ZITADEL_TLS_ENABLED: 'false'
+      ZITADEL_LOGSTORE_ACCESS_STDOUT_ENABLED: 'false'
+      ZITADEL_LOG_LEVEL: warn
+      ZITADEL_DEFAULTINSTANCE_LOGINPOLICY_ALLOWREGISTER: 'true'
+      ZITADEL_DEFAULTINSTANCE_LOGINPOLICY_ALLOWEXTERNALIDP: 'false'
+      ZITADEL_DEFAULTINSTANCE_LOGINPOLICY_PASSWORDLESSTYPE: '1'
+      ZITADEL_DEFAULTINSTANCE_LOCKOUTPOLICY_MAXPASSWORDATTEMPTS: '5'
+      ZITADEL_DEFAULTINSTANCE_LOCKOUTPOLICY_MAXOTPATTEMPTS: '5'
+      ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED: 'true'
+      ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_BASEURI: https://customer-auth.tervory.com/ui/v2/login/
+      ZITADEL_OIDC_DEFAULTLOGINURLV2: https://customer-auth.tervory.com/ui/v2/login/login?authRequest=
+      ZITADEL_OIDC_DEFAULTLOGOUTURLV2: https://customer-auth.tervory.com/ui/v2/login/logout?post_logout_redirect=
+      ZITADEL_SAML_DEFAULTLOGINURLV2: https://customer-auth.tervory.com/ui/v2/login/login?samlRequest=
+      ZITADEL_FIRSTINSTANCE_ORG_NAME: Trigger sign-in
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_USERNAME: ${TRIGGER_CUSTOMER_ADMIN_EMAIL:-}
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_EMAIL_ADDRESS: ${TRIGGER_CUSTOMER_ADMIN_EMAIL:-}
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_EMAIL_VERIFIED: 'true'
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORD: ${TRIGGER_CUSTOMER_ADMIN_TEMP_PASSWORD:-}
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORDCHANGEREQUIRED: 'true'
+      ZITADEL_FIRSTINSTANCE_MACHINEKEYPATH: /bootstrap/machine-key.json
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_USERNAME: tervory-bootstrap
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_NAME: Tervory bootstrap
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINEKEY_TYPE: '1'
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINEKEY_EXPIRATIONDATE: ${TRIGGER_CUSTOMER_BOOTSTRAP_KEY_EXPIRATION:-}
+      ZITADEL_FIRSTINSTANCE_LOGINCLIENTPATPATH: /login/login-client.pat
+      ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_MACHINE_USERNAME: login-client
+      ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_MACHINE_NAME: Instance Login Client
+      ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_PAT_EXPIRATIONDATE: ${TRIGGER_CUSTOMER_LOGIN_CLIENT_PAT_EXPIRATION:-}
+    volumes:
+    - identity_bootstrap:/bootstrap
+    - identity_login_token:/login
+    networks:
+    - database
+    depends_on:
+      customer-init:
+        condition: service_completed_successfully
+    profiles:
+    - customers
+  customer-api:
+    image: ghcr.io/zitadel/zitadel:v4.20.0@sha256:9ea0e9ecfdc43115da871242e40a0320f2ece864c7cd8b5d41a863a7f4902499
+    command:
+    - start
+    - --masterkeyFromEnv
+    restart: unless-stopped
+    environment:
+      ZITADEL_DATABASE_POSTGRES_HOST: customer-postgres
+      ZITADEL_DATABASE_POSTGRES_PORT: '5432'
+      ZITADEL_DATABASE_POSTGRES_DATABASE: zitadel
+      ZITADEL_DATABASE_POSTGRES_USER_USERNAME: zitadel
+      ZITADEL_DATABASE_POSTGRES_USER_PASSWORD: ${TRIGGER_CUSTOMER_DB_PASSWORD:-}
+      ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE: disable
+      ZITADEL_MASTERKEY: ${TRIGGER_CUSTOMER_MASTERKEY:-}
+      ZITADEL_EXTERNALDOMAIN: customer-auth.tervory.com
+      ZITADEL_EXTERNALPORT: '443'
+      ZITADEL_EXTERNALSECURE: 'true'
+      ZITADEL_TLS_ENABLED: 'false'
+      ZITADEL_LOGSTORE_ACCESS_STDOUT_ENABLED: 'false'
+      ZITADEL_LOG_LEVEL: warn
+      ZITADEL_DEFAULTINSTANCE_LOGINPOLICY_ALLOWREGISTER: 'true'
+      ZITADEL_DEFAULTINSTANCE_LOGINPOLICY_ALLOWEXTERNALIDP: 'false'
+      ZITADEL_DEFAULTINSTANCE_LOGINPOLICY_PASSWORDLESSTYPE: '1'
+      ZITADEL_DEFAULTINSTANCE_LOCKOUTPOLICY_MAXPASSWORDATTEMPTS: '5'
+      ZITADEL_DEFAULTINSTANCE_LOCKOUTPOLICY_MAXOTPATTEMPTS: '5'
+      ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED: 'true'
+      ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_BASEURI: https://customer-auth.tervory.com/ui/v2/login/
+      ZITADEL_OIDC_DEFAULTLOGINURLV2: https://customer-auth.tervory.com/ui/v2/login/login?authRequest=
+      ZITADEL_OIDC_DEFAULTLOGOUTURLV2: https://customer-auth.tervory.com/ui/v2/login/logout?post_logout_redirect=
+      ZITADEL_SAML_DEFAULTLOGINURLV2: https://customer-auth.tervory.com/ui/v2/login/login?samlRequest=
+    expose:
+    - '8080'
+    networks:
+    - database
+    - edge
+    depends_on:
+      customer-bootstrap:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+      - CMD
+      - /app/zitadel
+      - ready
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    profiles:
+    - customers
+  customer-login:
+    image: ghcr.io/zitadel/zitadel-login:v4.20.0@sha256:f1abfdf3c5d16eda03cad3b584226207ecc640ca5c679d7c45abbbce7d1d63f0
+    restart: unless-stopped
+    user: '0'
+    environment:
+      ZITADEL_API_URL: http://customer-api:8080
+      NEXT_PUBLIC_BASE_PATH: /ui/v2/login
+      ZITADEL_SERVICE_USER_TOKEN_FILE: /login/login-client.pat
+      ZITADEL_SESSION_COOKIE_SECRET: ${TRIGGER_CUSTOMER_SESSION_COOKIE_SECRET:-}
+      CUSTOM_REQUEST_HEADERS: Host:customer-auth.tervory.com,X-Forwarded-Proto:https
+    volumes:
+    - identity_login_token:/login:ro
+    expose:
+    - '3000'
+    networks:
+    - database
+    - edge
+    depends_on:
+      customer-api:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - node
+      - /app/healthcheck.mjs
+      - http://localhost:3000/ui/v2/login/healthy
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    profiles:
+    - customers
+  customer-configure:
+    environment:
+      TRIGGER_SIGNIN_ISSUER: https://customer-auth.tervory.com
+      TRIGGER_SIGNIN_BOOTSTRAP_KEY_EXPIRATION: ${TRIGGER_CUSTOMER_BOOTSTRAP_KEY_EXPIRATION:-}
+      TRIGGER_SIGNIN_MACHINE_TOKEN: ${TRIGGER_CUSTOMER_MACHINE_TOKEN:-}
+      TRIGGER_SIGNIN_ADMIN_EMAIL: ${TRIGGER_CUSTOMER_ADMIN_EMAIL:-}
+      TRIGGER_SIGNIN_ADMIN_DISPLAY_NAME: ${TRIGGER_CUSTOMER_ADMIN_DISPLAY_NAME:-}
+      TRIGGER_SIGNIN_SMTP_HOST: ${TRIGGER_CUSTOMER_SMTP_HOST:-}
+      TRIGGER_SIGNIN_SMTP_PORT: ${TRIGGER_CUSTOMER_SMTP_PORT:-}
+      TRIGGER_SIGNIN_SMTP_USER: ${TRIGGER_CUSTOMER_SMTP_USER:-}
+      TRIGGER_SIGNIN_SMTP_FROM: ${TRIGGER_CUSTOMER_SMTP_FROM:-}
+      TRIGGER_SIGNIN_SMTP_FROM_NAME: ${TRIGGER_CUSTOMER_SMTP_FROM_NAME:-}
+      TRIGGER_SIGNIN_SMTP_PASSWORD: ${TRIGGER_CUSTOMER_SMTP_PASSWORD:-}
+      TRIGGER_CUSTOMER_LOKD_ORIGINS: ${TRIGGER_CUSTOMER_LOKD_ORIGINS:-}
+      TRIGGER_CUSTOMER_TNGO_TV_ORIGINS: ${TRIGGER_CUSTOMER_TNGO_TV_ORIGINS:-}
+      TRIGGER_CUSTOMER_CUSTOM_NATION_ORIGINS: ${TRIGGER_CUSTOMER_CUSTOM_NATION_ORIGINS:-}
+      TRIGGER_CUSTOMER_AMMOSYNC_ORIGINS: ${TRIGGER_CUSTOMER_AMMOSYNC_ORIGINS:-}
+      TRIGGER_CUSTOMER_ORGANISATIONS: ${TRIGGER_CUSTOMER_ORGANISATIONS:-}
+    restart: 'no'
+    volumes:
+    - identity_bootstrap:/bootstrap
+    - brand_assets:/brand:ro
+    networks:
+    - database
+    - outbound
+    depends_on:
+      customer-api:
+        condition: service_healthy
+    profiles:
+    - customers
+    image: ${TRIGGER_CUSTOMER_SETUP_IMAGE:-ghcr.io/tervory-ai/trigger-customer-setup:unconfigured}
+    command:
+    - python
+    - /app/customer_setup.py
+  customer-backup:
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        : "$${R2_BUCKET_ZENAS_ZA:?customer backup bucket required}"
+        exec python jobs/train/backup.py --owner zenas --target database --identity --nightly
+    restart: unless-stopped
+    environment:
+      TANK_REGION: us-east
+      TRIGGER_SIGNIN_DB_PASSWORD: ${TRIGGER_CUSTOMER_DB_PASSWORD:-}
+      R2_ACCOUNT_ID: ${TRIGGER_CUSTOMER_BACKUP_ACCOUNT:-}
+      R2_ACCESS_KEY_ID_ZENAS: ${TRIGGER_CUSTOMER_BACKUP_ACCESS_ID:-}
+      R2_SECRET_ACCESS_KEY_ZENAS: ${TRIGGER_CUSTOMER_BACKUP_ACCESS_SECRET:-}
+      R2_BUCKET_ZENAS_ZA: ${TRIGGER_CUSTOMER_BACKUP_BUCKET:-}
+      R2_BACKUP_RECIPIENT: ${TRIGGER_CUSTOMER_BACKUP_RECIPIENT:-}
+    networks:
+    - database
+    - outbound
+    depends_on:
+      customer-postgres:
+        condition: service_healthy
+    profiles:
+    - customers
+    image: ${TRIGGER_CUSTOMER_BACKUP_IMAGE:-ghcr.io/tervory-ai/trigger-customer-backup:unconfigured}
+volumes:
+  identity_database: {}
+  identity_bootstrap: {}
+  identity_login_token: {}
+  brand_assets: {}
+networks:
+  database:
+    internal: true
+  outbound: {}
+  edge:
+    external: true
+    name: ${TRIGGER_CUSTOMER_EDGE_NETWORK:-customer-edge}
