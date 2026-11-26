@@ -58,3 +58,63 @@ tervor Tervory-AI/tervory-tervor tests/test_tervor_round_one.py
 tervor Tervory-AI/tervory-tervor .github/workflows/tervor-training.yml
 tervor Tervory-AI/tervory-tervor .github/requirements-tervor-training.txt
 tervor Tervory-AI/tervory-tervor .github/requirements-tervor-training.lock
+
+# Tisan, the site and app builder (founder, 25 Nov 2026 18:22 PT; "yes do it" 26 Nov 00:08 PT).
+# agents/tisan stays as a mirror because the engine and other products load it by path:
+# tank/command.py, tank/tisan_requests.py and tank/tisan_pipeline.py import agents.tisan.savings;
+# the tisan.scaffold, tisan.figma and tisan.build skills (Skala's mirror) load agents/tisan/scaffold.py,
+# figma.py and builder.py; Ghost bakes agents/tisan/promotion.py (agents/ghost/Dockerfile) and imports it
+# (enforce_lifecycle.py); tests/acceptance/base_ui.cjs and test_trigger.py use the template's Playwright;
+# and production's agent-tisan service reads its settings from agents/tisan/docker-compose.yml.
+# Production takes agent-tisan's image from the lock (x-product: tisan), not from a Tank build.
+# Stays in Tank, shared or engine: tank/tisan_*.py and tank/command_tools/tisan.py (engine routes) with
+# their tests tests/test_tisan_requests.py and tests/test_tisan_gold_proxy.py; docs/acceptance/tisan.md
+# (Tank's paid-step acceptance, tests/acceptance/test_paid_steps.py, reads its PAID-TISAN row);
+# workspace/app/tisan (the Workspace page); db/migrations/tenant_rls/agent_tisan.sql; the shared
+# evidence and fixtures other rooms' tests read (tests/fixtures/seal_check/tisan.json,
+# tests/room_brains/, tests/live_check_1/); tank-patches/tisan (a patch to Tank's own tests).
+tisan Tervory-AI/tervory-tisan agents/tisan/ mirror
+tisan Tervory-AI/tervory-tisan tests/test_tisan_builder.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_builder_adapter.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_builder_interfaces.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_figma.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_figma_live.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_finish_builds.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_finish_sources.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_finish_storage.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_gate4_day_zero.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_gate4_runtime.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_gate5_browser.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_gate5_hardening.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_gate5_journeys.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_gate6_savings.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_gates_7_8_hermes_contract.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_gates_7_8_live.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_gates_7_8_memory.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_gold_actions.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_gold_sources.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_historical_fixtures.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_k6.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_page.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_publish.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_quality.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_quality_card.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_quotes.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_quotes_designed.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_quotes_postgres.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_scaffold.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_t51_central_user_memory.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_wave4_pipeline.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_wave4_promotion.py
+tisan Tervory-AI/tervory-tisan tests/test_tisan_wave4_repo.py
+tisan Tervory-AI/tervory-tisan tests/tisan_*
+tisan Tervory-AI/tervory-tisan tests/acceptance/test_tisan.py
+tisan Tervory-AI/tervory-tisan tests/acceptance/tisan_*
+tisan Tervory-AI/tervory-tisan tests/fixtures/tisan-multipage-canvas.json
+tisan Tervory-AI/tervory-tisan tests/fixtures/tisan_gate6_plans.json
+tisan Tervory-AI/tervory-tisan tests/fixtures/tisan_unintegrated_core/
+tisan Tervory-AI/tervory-tisan tests/gates78/products/test_tisan.py
+tisan Tervory-AI/tervory-tisan tests/gates78/products/tisan*
+tisan Tervory-AI/tervory-tisan docs/figma/tisan/
+tisan Tervory-AI/tervory-tisan docs/figma/tisan-quote/
+tisan Tervory-AI/tervory-tisan scripts/tisan-saturday.sh

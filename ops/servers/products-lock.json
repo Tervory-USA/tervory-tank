@@ -20,6 +20,16 @@
         "path": "tank/training_jobs",
         "tree": "373c1129a88f46cad2da6b58bfbc629c05105813"
       }
+    },
+    "tisan": {
+      "repo": "Tervory-AI/tervory-tisan",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/tisan",
+      "digest": null,
+      "mirror": {
+        "path": "agents/tisan",
+        "tree": "54b599b6529f111302658305e1d5c6ddae27877d"
+      }
     }
   }
 }

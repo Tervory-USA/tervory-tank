@@ -464,10 +464,14 @@ services:
     environment: *crawler-proxy
     networks: !override [tervory-gw-tiger, tiger-browser, crawl]
 
+  # Tisan moved to Tervory-AI/tervory-tisan (MOVED-PATHS.txt): its image is the one
+  # ops/servers/products-lock.json pins by commit and digest, built by that repo's image.yml.
+  # The settings still come from Tank's mirror of agents/tisan.
   agent-tisan:
     extends: {file: ../../agents/tisan/docker-compose.yml, service: agent-tisan}
     build: !reset null
-    image: ${IMAGE_TISAN_AGENT_TISAN:?release sets the image}
+    x-product: tisan
+    image: ${IMAGE_PRODUCT_TISAN:?release sets the image}
     environment:
       DATABASE_URL: postgresql://agent_tisan:${AGENT_DB_PASSWORD_TISAN}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
     networks: !override [tervory-gw-tisan, tisan-figma-internal]
