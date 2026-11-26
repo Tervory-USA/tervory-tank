@@ -3183,6 +3183,24 @@ CREATE TABLE IF NOT EXISTS tank.ffl_state_rules (
     PRIMARY KEY(state,item_class),
     CHECK((confirmed_by IS NULL) = (confirmed_on IS NULL))
 );
+-- Shared, counsel-confirmed catalogue rules. An empty city denotes the state row.
+CREATE TABLE IF NOT EXISTS tank.jurisdiction_rules (
+    state text NOT NULL CHECK(state ~ '^[A-Z]{2}$'),
+    city text NOT NULL DEFAULT '' CHECK(city = lower(btrim(city))),
+    regulated_class text NOT NULL CHECK(length(btrim(regulated_class)) > 0),
+    rule text NOT NULL CHECK(rule IN ('allowed','not_allowed','allowed_with_conditions')),
+    conditions text,
+    condition_id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+    condition_version bigint NOT NULL DEFAULT 1 CHECK(condition_version > 0),
+    citation_url text NOT NULL CHECK(citation_url ~ '^https://[^/[:space:]]+'),
+    as_of date NOT NULL,
+    confirmed_by text NOT NULL CHECK(length(btrim(confirmed_by)) > 0),
+    confirmed_on date NOT NULL,
+    saved_by text NOT NULL,
+    PRIMARY KEY(state,city,regulated_class),
+    CHECK ((rule = 'allowed_with_conditions') = (conditions IS NOT NULL)),
+    CHECK (conditions IS NULL OR length(btrim(conditions)) > 0)
+);
 CREATE INDEX IF NOT EXISTS ffl_results_licence ON tank.base_record_results(tenant_id,licence_key,checked_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS ffl_transfer_open_order ON tank.ffl_transfer_requests(tenant_id,order_reference)
     WHERE status IN ('requested','accepted');
@@ -3673,6 +3691,41 @@ CREATE TABLE IF NOT EXISTS tank.trigger_signin_founders (
     region text PRIMARY KEY REFERENCES tank.trigger_signin_config(region),
     subject text NOT NULL
 );
+CREATE TABLE IF NOT EXISTS tank.customer_signins (
+    tenant_id uuid NOT NULL REFERENCES tank.tenants(tenant_id), user_id text NOT NULL, region text NOT NULL,
+    first_seen timestamptz NOT NULL DEFAULT now(), contact_at timestamptz,
+    choice text CHECK (choice IN ('yes','no','withdrawn')), consent_version text,
+    PRIMARY KEY (tenant_id,user_id)
+);
+CREATE TABLE IF NOT EXISTS tank.customer_consent_events (
+    tenant_id uuid NOT NULL, user_id text NOT NULL, choice text NOT NULL CHECK (choice IN ('yes','no','withdrawn')),
+    consent_version text NOT NULL, marketing boolean NOT NULL, decided_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    ip_class text NOT NULL, user_agent text NOT NULL,
+    FOREIGN KEY (tenant_id,user_id) REFERENCES tank.customer_signins(tenant_id,user_id)
+);
+CREATE TABLE IF NOT EXISTS tank.customer_login_events (
+    tenant_id uuid NOT NULL, user_id text NOT NULL, session_hash bytea NOT NULL, region text NOT NULL,
+    signed_in_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (tenant_id,user_id,session_hash),
+    FOREIGN KEY (tenant_id,user_id) REFERENCES tank.customer_signins(tenant_id,user_id)
+);
+DO $$
+DECLARE relation text;
+BEGIN
+ -- Follow an existing RLS rollout; do not turn it on for a legacy installation.
+ IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+  RETURN;
+ END IF;
+ FOREACH relation IN ARRAY ARRAY['customer_signins','customer_consent_events','customer_login_events'] LOOP
+  EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY', relation);
+  EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY', relation);
+  IF NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid=to_regclass('tank.' || relation) AND polname='tenant_access') THEN
+   EXECUTE format('CREATE POLICY tenant_access ON tank.%I FOR ALL TO PUBLIC USING (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid) WITH CHECK (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)', relation);
+  END IF;
+  IF NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid=to_regclass('tank.' || relation) AND polname='tenant_boundary') THEN
+   EXECUTE format('CREATE POLICY tenant_boundary ON tank.%I AS RESTRICTIVE FOR ALL TO PUBLIC USING (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid) WITH CHECK (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)', relation);
+  END IF;
+ END LOOP;
+END $$;
 -- END trigger_signin
 
 -- BEGIN opli

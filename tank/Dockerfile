@@ -1,4 +1,9 @@
 # syntax=docker/dockerfile:1
+FROM node:22.23.4-bookworm-slim@sha256:ea11b74b986d520137cdef9a5346e447a00f275ecc4abc0055b7151226231e09 AS widget
+WORKDIR /widget
+COPY customer_widget/package*.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+
 FROM python:3.12-slim
 WORKDIR /app
 COPY requirements.txt constraints-langgraph.txt ./
@@ -26,6 +31,10 @@ RUN python -m venv /opt/deepeval && \
 ENV TANK_DEEPEVAL_PYTHON=/opt/deepeval/bin/python DEEPEVAL_TELEMETRY_OPT_OUT=YES
 # Every Tank module is copied by pattern, so a PR that adds a module never edits this line
 # (it used to be a hand-kept list that clashed on almost every Tank PR).
+COPY --from=widget /widget/node_modules/oidc-client-ts/dist/browser/oidc-client-ts.min.js ./customer_widget/oidc-client-ts.min.js
+COPY --from=widget /widget/node_modules/oidc-client-ts/LICENSE ./customer_widget/LICENSE
+COPY --from=widget /widget/node_modules/jwt-decode/LICENSE ./customer_widget/jwt-decode.LICENSE
+COPY customer_widget/widget.js ./customer_widget/
 COPY *.py schema.sql cl100k_base.tiktoken cl100k_base.LICENSE ./
 COPY model_candidates.csv ./
 COPY command_tools ./command_tools

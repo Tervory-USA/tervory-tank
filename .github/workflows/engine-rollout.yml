@@ -75,7 +75,7 @@ jobs:
       THROUGH: ${{ inputs.through }}
       STRIPE: ${{ inputs.stripe_metering }}
       SERVER_DOMAIN: ${{ vars.SERVER_DOMAIN || 'tervory.com' }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
       CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
     steps:
       - name: Check inputs

@@ -11,6 +11,12 @@
 #   op=rollback          each server back to its previous release (the same order)
 #   op=cloudflare-plan   what the Cloudflare step would change (no writes)
 #   op=cloudflare-apply  tunnels, routes, health DNS, monitor, pools and load balancers
+#   op=cloudflare-tunnels  tunnels, routes and health-a/-b DNS only: no public host moves (the
+#                        first release needs the tunnels; cloudflare-apply moves the hosts later)
+#   op=release-plan      no writes to any server, tag or Cloudflare: build the edge helpers image,
+#                        resolve every image and list, by name, what a deploy would stop on
+#                        (missing settings, age public keys, the signing key). Run it before
+#                        server day and again until it is green.
 # The GPU server (role gpu) is in the Cloudflare plan and in each release only while the
 # variable TERVOR_GPU_SERVER is true; it is deployed on its own (servers: gpu), never by the
 # automatic deploy after a merge, and it is in no load balancer.
@@ -24,9 +30,9 @@ on:
   workflow_dispatch:
     inputs:
       op:
-        description: "deploy, rollback, cloudflare-plan or cloudflare-apply"
+        description: "deploy, rollback, cloudflare-plan, cloudflare-tunnels, cloudflare-apply or release-plan"
         type: choice
-        options: [deploy, rollback, cloudflare-plan, cloudflare-apply]
+        options: [deploy, rollback, cloudflare-plan, cloudflare-tunnels, cloudflare-apply, release-plan]
         default: deploy
       sha:
         description: "Commit on main to deploy (empty: the tip of main)"
@@ -65,7 +71,7 @@ jobs:
       promoted: ${{ steps.promote.outputs.promoted }}
     env:
       SERVER_DOMAIN: ${{ vars.SERVER_DOMAIN || 'tervory.com' }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
       CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
       STEERING: ${{ vars.SERVER_STEERING || 'off' }}
       TERVOR_GPU_SERVER: ${{ vars.TERVOR_GPU_SERVER }}
@@ -77,7 +83,7 @@ jobs:
           SHA_IN: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || github.event.workflow_run.head_sha }}
           SERVERS: ${{ github.event_name == 'workflow_dispatch' && inputs.servers || 'a b' }}
         run: |
-          case "$OP" in deploy|rollback|cloudflare-plan|cloudflare-apply) ;; *) echo "::error::unknown op"; exit 1 ;; esac
+          case "$OP" in deploy|rollback|cloudflare-plan|cloudflare-tunnels|cloudflare-apply|release-plan) ;; *) echo "::error::unknown op"; exit 1 ;; esac
           case "$SERVERS" in "a b"|a|b|gpu) ;; *) echo "::error::servers must be 'a b', a, b or gpu"; exit 1 ;; esac
           echo "op=$OP" >> "$GITHUB_OUTPUT"
           { echo "OP=$OP"; echo "SHA_IN=$SHA_IN"; echo "SERVERS=$SERVERS"; } >> "$GITHUB_ENV"
@@ -105,9 +111,14 @@ jobs:
         if: ${{ startsWith(env.OP, 'cloudflare-') }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: python3 ops/servers/cloudflare_setup.py "${OP#cloudflare-}"
+        run: |
+          if [ "$OP" = cloudflare-tunnels ]; then
+            python3 ops/servers/cloudflare_setup.py apply --tunnels-only
+          else
+            python3 ops/servers/cloudflare_setup.py "${OP#cloudflare-}"
+          fi
       - name: Log in to GHCR
-        if: ${{ env.OP == 'deploy' || env.OP == 'rollback' }}
+        if: ${{ env.OP == 'deploy' || env.OP == 'rollback' || env.OP == 'release-plan' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ACTOR: ${{ github.actor }}
@@ -118,14 +129,21 @@ jobs:
         if: ${{ env.OP == 'deploy' }}
         run: sudo apt-get install -y -q age=1.1.1-1ubuntu0.24.04.3
       - name: Build the edge helpers image (CI only, never on a server)
-        if: ${{ env.OP == 'deploy' }}
+        if: ${{ env.OP == 'deploy' || env.OP == 'release-plan' }}
         run: python3 ops/servers/release.py build-edge --sha "$SHA"
       - name: Resolve every image to a commit tag and digest
-        if: ${{ env.OP == 'deploy' }}
+        if: ${{ env.OP == 'deploy' || env.OP == 'release-plan' }}
         env:
           CLOUDFLARED_VERSION: ${{ vars.CLOUDFLARED_VERSION }}
           VLLM_VERSION: ${{ vars.VLLM_VERSION }}
         run: python3 ops/servers/release.py plan --sha "$SHA" --out "$RUNNER_TEMP/release/plan.json"
+      - name: What a deploy would stop on (names only, no writes)
+        if: ${{ env.OP == 'release-plan' }}
+        env:
+          SERVER_SETTINGS: ${{ secrets.SERVER_SETTINGS }}
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          VARS_JSON: ${{ toJSON(vars) }}
+        run: python3 ops/servers/release.py check --plan "$RUNNER_TEMP/release/plan.json"
       - name: Bundle, encrypt each server's settings, sign
         id: bundle
         if: ${{ env.OP == 'deploy' }}
