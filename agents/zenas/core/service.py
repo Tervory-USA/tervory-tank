@@ -18,6 +18,7 @@ from agents.zenas.core.engine import (
     TOP_CALL_USD,
     card_from_proposal,
     cite_check,
+    citation_hits,
     cite_statement,
     compose_memo,
     decide_without_model,
@@ -47,7 +48,6 @@ from agents.zenas.core.review_switch import card_servable, review_required
 from agents.zenas.core.scope_rules import NOT_YET, REFUSED, classify, ruled
 from agents.zenas.core.precedent import (
     draft_label,
-    drop_unverified_cases,
     rules_are_draft,
     unverified_cases,
     unverified_note,
@@ -55,6 +55,8 @@ from agents.zenas.core.precedent import (
 from agents.zenas.core.selftest import is_holdout
 from agents.zenas.core.answer_failures import TaskBoundaryError, exception_failure, route_failure, safe_failure
 from agents.zenas.core.answer_quotes import named_quotation, neutral_citations
+from agents.zenas.core.answer_verification import AnswerVerification, refusal
+from agents.zenas.pool.case_references import references
 from agents.zenas.core.citation_sources import cited_sources, public_source_url
 
 # Whole passages, best first. A passage is never sliced to fit.
@@ -497,6 +499,7 @@ async def build_rule_card(
     client_facts: str = "",
     provider: str = "luna",
     scope_text: str = "",
+    verification: AnswerVerification | None = None,
 ) -> dict[str, Any]:
     _home, refused = await _use_home(ladder, tenant_id=tenant_id, home_region=home_region, box_region=box_region)
     if refused:
@@ -535,6 +538,8 @@ async def build_rule_card(
         proposal = parse_json_object(called["result"]["content"])
     except (ValueError, json.JSONDecodeError):
         return _refuse("the model did not return a rule card")
+    if verification is not None:
+        await verification.prepare_card(question, proposal.get("elements", []))
     built = card_from_proposal(
         proposal, passages, question=question, secrets=[client_facts] if client_facts else [], verify_unmasked=True
     )
@@ -1029,6 +1034,15 @@ async def apply_law(
     }
 
 
+def _entailment(model, home_region, provider, costs):
+    async def score(prompt):
+        result = await _masked_call(ModelAdapter(model) if model is not None else None, prompt,
+                                    home_region=home_region, provider=provider, task_type="zenas.apply")
+        costs.append(float(result.get("result", {}).get("cost_usd", 0)))
+        return result.get("result", {}).get("content")
+    return score
+
+
 async def write_memo(
     ladder: Any,
     model: Any,
@@ -1044,6 +1058,8 @@ async def write_memo(
     provider: str = "luna",
     tank: Any = None,
     smooth: bool = False,
+    pool: Any = None,
+    citator: Any = None,
 ) -> dict[str, Any]:
     applied = await apply_law(
         ladder,
@@ -1067,6 +1083,17 @@ async def write_memo(
     memo = compose_memo(card, applied["elements"])
     cost = float(applied["cost_usd"])
     model_calls = int(applied.get("model_calls") or 0)
+    verification = AnswerVerification(pool, [], card.get("jurisdiction", "us"))
+    await verification.prepare_card(card.get("question", ""), card.get("elements", []))
+    await verification.prepare(references(memo["text"]))
+    costs = []
+    evidence, missing = await verification.check(card, applied["elements"], memo,
+                                                 _entailment(model, home_region, provider, costs), citator)
+    if missing:
+        return refusal(missing, evidence)
+    memo["citation_verification"] = evidence
+    cost += sum(costs)
+    model_calls += len(costs)
     smoothed = False
     # Composition is a deterministic rendering of verified findings and citations.
     # Keep the legacy smooth argument compatible without paying to format prose.
@@ -1809,6 +1836,7 @@ async def answer_question(
     provider: str = "luna",
     tank: Any = None,
     pool: Any = None,
+    citator: Any = None,
 ) -> dict[str, Any]:
     """Full ladder for one question. A bad citation is never delivered.
 
@@ -1842,12 +1870,20 @@ async def answer_question(
             retrieval=retrieval,
         )
     retrieval_note = {"retrieval": retrieval} if retrieval else {}
+    verification = AnswerVerification(pool, passages, jurisdiction)
+    question_refs = references(question)
+    await verification.prepare(question_refs)
+    passages = verification.passages
+    if any(r.jurisdiction == jurisdiction == "us" and not citation_hits(r.citation, passages) for r in question_refs):
+        evidence, missing = await verification.existence(question_refs)
+        if missing:
+            return refusal(missing, {"existence": evidence, "support": []})
     if not passages:
         return _could_not_verify(question, passages, features, delivered=False,
                                  **retrieval_note)
     require_links = bool(getattr(pool, "requires_source_links", False))
     if require_links:
-        passages = [passage for passage in passages if public_source_url(passage.get("url"))]
+        passages[:] = [passage for passage in passages if public_source_url(passage.get("url"))]
         if not passages:
             return _could_not_verify(question, passages, features, delivered=False,
                                  **retrieval_note)
@@ -1862,10 +1898,16 @@ async def answer_question(
         question=question,
         passages=passages,
         provider=provider,
+        verification=verification,
     )
     if not built.get("ok"):
         return {**built, **retrieval_note, "delivered": False}
     if not built.get("reused") and not (built.get("cite") or {}).get("passed"):
+        failed_refs = references("\n".join(str(e.get("citation") or "") for e in built["rule_card"]["elements"]))
+        if any(r.jurisdiction == jurisdiction == "us" for r in [*question_refs, *failed_refs]):
+            existence, missing = await verification.existence([*question_refs, *failed_refs])
+            if missing:
+                return refusal(missing, {"existence": existence, "support": []})
         return _could_not_verify(question, passages, features, delivered=False, cite=built.get("cite"), **retrieval_note)
     card = built["rule_card"]
     review_on = await review_required(ladder, region=_box(box_region))
@@ -1901,7 +1943,16 @@ async def answer_question(
             title = " ".join(str(matter_row.get("title") or "").split())
             if title:
                 known_names.append(title)
-    memo["text"] = drop_unverified_cases(str(memo.get("text") or ""), known_names)
+    costs = []
+    evidence, missing = await verification.check(fresh, applied["elements"], memo,
+                                                 _entailment(model, home_region, provider, costs), citator)
+    if missing:
+        return refusal(missing, evidence)
+    memo["citation_verification"] = evidence
+    known_names.extend(r["name"] for r in evidence["existence"] if r["verified"] and r["name"])
+    unidentified = unverified_cases(str(memo.get("text") or ""), known_names)
+    if unidentified:
+        return refusal(unidentified, evidence)
     if str(jurisdiction or "") == "za" and rules_are_draft():
         memo["text"] = f"{memo['text']}\n{draft_label()}".strip()
     statements = [
@@ -1921,6 +1972,11 @@ async def answer_question(
     if quotation:
         reference = " ".join(piece for piece in (quotation["citation"], quotation["reference"]) if piece)
         memo["text"] = f'{memo["text"]}\n\n“{quotation["quote"]}” ({reference})'
+    for source in sources:
+        related = [r for r in evidence["existence"] if r["citation"] in source["citation"]]
+        if related:
+            source["existence"] = related
+            source["support"] = [r for r in evidence["support"] if r["citation"] in source["citation"]]
     memo["sources"] = sources
     memo["text"] = _with_legal_notice(memo["text"])
     state = "in_review" if review_on else "released"
@@ -1953,5 +2009,5 @@ async def answer_question(
         "delivered": document_id is not None and state == "released",
         "human_step": review_on,
         "document_id": document_id,
-        "cost_usd": float(built.get("cost_usd") or 0) + float(applied.get("cost_usd") or 0),
+        "cost_usd": float(built.get("cost_usd") or 0) + float(applied.get("cost_usd") or 0) + sum(costs),
     }

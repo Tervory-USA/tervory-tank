@@ -286,6 +286,8 @@ class LadderMemory:
         return [dict(row) for row in self.selftests if row.get("region") == box]
 
     async def add_pair(self, row: dict[str, Any]) -> dict[str, Any]:
+        if row.get("holdout"):
+            raise ValueError("Holdout examples cannot become training pairs")
         saved = dict(row)
         saved["id"] = str(saved.get("id") or _id())
         saved["region"] = _region(str(saved["region"]))
@@ -708,6 +710,8 @@ class PgLadder:
         return found
 
     async def add_pair(self, row: dict[str, Any]) -> dict[str, Any]:
+        if row.get("holdout"):
+            raise ValueError("Holdout examples cannot become training pairs")
         pair_id = str(row.get("id") or _id())
         owner = row.get("tenant_id")
         sql = """

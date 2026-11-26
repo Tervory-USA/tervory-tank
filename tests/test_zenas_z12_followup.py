@@ -48,6 +48,10 @@ _SHORT = (
 
 
 def _card_for(prompt: str) -> dict:
+    if prompt.startswith("Evaluate the proposition"):
+        evidence = json.loads(prompt.split("Evidence:\n")[1])
+        assert evidence["proposition"] in evidence["passages"][0]
+        return {"score": 1, "index": 0}
     citation = "[2024] ZASCA 10"
     quote = _QUOTE
     marker = "Passages:\n"
@@ -236,8 +240,11 @@ def test_the_us_box_asks_answer_question_about_its_own_library() -> None:
     class Model:
         async def complete(self, messages, *, task_type: str, provider: str) -> dict:
             assert provider == "luna"
-            assert task_type == "zenas.rule_card"
             content = messages[0]["content"]
+            if content.startswith("Evaluate the proposition"):
+                assert task_type == "zenas.apply"
+                return {"content": json.dumps(_card_for(content)), "cost_usd": 0}
+            assert task_type == "zenas.rule_card"
             assert "United States" in content
             return {"content": json.dumps(_card_for(content)), "cost_usd": 0, "model": "luna"}
 
