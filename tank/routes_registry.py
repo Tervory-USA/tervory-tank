@@ -54,6 +54,7 @@ ROUTES = (
     ('late', 'trigger_console', 'router', None, True),
     ('late', 'trigger_widget', 'router', None, True),
     ('late', 'access', 'router', None, True),
+    ('late', 'jurisdiction_rules', 'router', None, True),
     ('late', 'tax_routes', 'router', None, True),
     ('late', 'tax_returns', 'router', None, True),
     ('late', 'tax_provider', 'router', None, True),
