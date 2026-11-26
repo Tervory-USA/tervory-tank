@@ -4,7 +4,7 @@
  * at 1440 and 375. Asserts the visible words equal the frame word for word and compares pixels
  * with the frame screenshots in frames/. The Workspace comparison covers the "Tisan workspace"
  * frame only; the sidebar and mobile top bar are the existing shell.
- * TISAN_PAGE17_SHOTS=<dir> also writes each rendered screenshot there. */
+ * `node tests/tisan_page17/browser.cjs <dir>` also writes each rendered screenshot to <dir>. */
 const fs = require('node:fs');
 const os = require('node:os');
 const net = require('node:net');
@@ -18,7 +18,7 @@ const template = path.join(root, 'agents/tisan/templates/next-site');
 const req = createRequire(path.join(template, 'package.json'));
 const { chromium } = require(process.env.TISAN_TEST_PLAYWRIGHT || req.resolve('playwright'));
 const sharp = req('sharp');
-const shots = process.env.TISAN_PAGE17_SHOTS;
+const shots = process.argv[2];
 // Literata, Atkinson Hyperlegible and Jost are not installed in the test browser, so text
 // renders in a fallback face; layout, colour and spacing must still line up.
 const LIMIT = 0.08;

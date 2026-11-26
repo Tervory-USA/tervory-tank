@@ -6,7 +6,15 @@ export const metadata = { title: "Contact" };
 
 export default function ContactPage() {
   return (
-    <Delivery>
+    <Delivery
+      intro={
+        <>
+          <h1 className="font-heading text-[36px] leading-[1.14] tracking-[-0.025em] lg:text-[56px]">
+            Contact
+          </h1>
+        </>
+      }
+    >
       <form action="/api/contact" method="post" className="grid w-full max-w-md gap-3">
         <label htmlFor="contact-name">Name</label>
         <input

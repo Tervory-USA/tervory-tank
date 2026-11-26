@@ -41,7 +41,15 @@ export function Submission({ id }: { id: string }) {
   );
 }
 
-export function Delivery({ children }: { children: ReactNode }) {
+/** Heading type shared by the page's own heading and the state headings (Figma page 17). */
+const HEADING =
+  "font-heading text-[36px] leading-[1.14] tracking-[-0.025em] focus:outline-none lg:text-[56px]";
+
+/**
+ * `intro` is the page's own heading (and any scaffolded copy after it), shown until a
+ * reply arrives; each state then replaces it with the approved heading and sentence.
+ */
+export function Delivery({ intro, children }: { intro: ReactNode; children: ReactNode }) {
   const root = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [outcome, setOutcome] = useState<Outcome>("idle");
@@ -164,14 +172,16 @@ export function Delivery({ children }: { children: ReactNode }) {
       data-outcome={outcome}
       className="flex flex-col items-start gap-8 px-2 py-12 text-ink lg:gap-12 lg:px-24 lg:py-28"
     >
-      <h1
-        ref={heading}
-        tabIndex={-1}
-        className="font-heading text-[36px] leading-[1.14] tracking-[-0.025em] focus:outline-none lg:text-[56px]"
-      >
-        {shown ? shown.heading : "Contact"}
-      </h1>
-      {shown && <p className="text-lg leading-[1.55]">{shown.body}</p>}
+      {shown ? (
+        <>
+          <h1 ref={heading} tabIndex={-1} className={HEADING}>
+            {shown.heading}
+          </h1>
+          <p className="text-lg leading-[1.55]">{shown.body}</p>
+        </>
+      ) : (
+        intro
+      )}
       {/* The form unmounts only after the route confirmed the enquiry is saved. */}
       <Current.Provider value={outcome}>{outcome === "sent" ? null : children}</Current.Provider>
     </section>
