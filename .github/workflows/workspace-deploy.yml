@@ -52,7 +52,7 @@ jobs:
         with:
           node-version: "22"
       - name: Install the Workspace
-        run: npm ci --prefix workspace --no-audit --no-fund
+        run: npm ci --prefix workspace --ignore-scripts --no-audit --no-fund
       - name: Build with OpenNext
         working-directory: workspace
         run: npm run build:workers
@@ -115,7 +115,7 @@ jobs:
         with:
           node-version: "22"
       - name: Install the Workspace
-        run: npm ci --prefix workspace --no-audit --no-fund
+        run: npm ci --prefix workspace --ignore-scripts --no-audit --no-fund
       - name: Build with OpenNext
         working-directory: workspace
         run: npm run build:workers
