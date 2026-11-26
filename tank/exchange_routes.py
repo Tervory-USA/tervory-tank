@@ -7,23 +7,17 @@ import json
 import zipfile
 from tempfile import TemporaryFile
 from uuid import UUID, uuid4
-
-from vobject.base import VObjectError
-from defusedxml.common import DefusedXmlException
 from xml.etree.ElementTree import ParseError
 
-import ijson
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from command import Actor, db
+from exchange_jobs import confirm, exchange_actor, owned, part, preview, progress
+from exchange_registry import access, get_kind
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
-
-from command import Actor, db, identity
-from exchange_formats import encode_rows
-from exchange_jobs import confirm, owned, part, preview, progress
-from exchange_registry import access, get_kind
 from storage import MAX_OBJECT_BYTES
-from trigger_signin_config import issuer
 from tenant_db import tenant_transaction
+from trigger_signin_config import issuer
 
 router = APIRouter(prefix="/v1/command/exchange", tags=["data-exchange"])
 
@@ -49,7 +43,7 @@ class Confirm(Strict):
 
 
 @router.post("/imports", status_code=201)
-async def start(body: Upload, actor: Actor = Depends(identity)):
+async def start(body: Upload, actor: Actor = exchange_actor):
     kind = get_kind(body.kind)
     await access(actor, kind, "import")
     if body.format not in kind.formats:
@@ -73,7 +67,7 @@ async def append(
     job: UUID,
     request: Request,
     offset: int = Query(ge=0),
-    actor: Actor = Depends(identity),
+    actor: Actor = exchange_actor,
 ):
     meta = await owned(db(), actor, job)
     await access(actor, get_kind(meta["kind"]), "import")
@@ -86,7 +80,11 @@ async def append(
 
 
 @router.post("/imports/{job}/preview")
-async def mapping(job: UUID, body: Mapping, actor: Actor = Depends(identity)):
+async def mapping(job: UUID, body: Mapping, actor: Actor = exchange_actor):
+    import ijson
+    from defusedxml.common import DefusedXmlException
+    from vobject.base import VObjectError
+
     try:
         if body.encoding:
             codecs.lookup(body.encoding)
@@ -105,13 +103,15 @@ async def mapping(job: UUID, body: Mapping, actor: Actor = Depends(identity)):
 
 
 @router.get("/imports/{job}")
-async def status(job: UUID, actor: Actor = Depends(identity)):
+async def status(job: UUID, actor: Actor = exchange_actor):
     return await progress(actor, job)
 
 
 @router.get("/imports/{job}/rejected")
 async def rejected(
-    job: UUID, after: int = Query(default=0, ge=0), actor: Actor = Depends(identity)
+    job: UUID,
+    after: int = Query(default=0, ge=0),
+    actor: Actor = exchange_actor,
 ):
     async with tenant_transaction(db()) as conn:
         meta = await owned(conn, actor, job)
@@ -126,13 +126,13 @@ async def rejected(
 
 
 @router.post("/imports/{job}/confirm", status_code=202)
-async def approve(job: UUID, body: Confirm, actor: Actor = Depends(identity)):
+async def approve(job: UUID, body: Confirm, actor: Actor = exchange_actor):
     await confirm(actor, job, body.version, False)
     return {"id": job}
 
 
 @router.post("/imports/{job}/undo", status_code=202)
-async def undo(job: UUID, body: Confirm, actor: Actor = Depends(identity)):
+async def undo(job: UUID, body: Confirm, actor: Actor = exchange_actor):
     await confirm(actor, job, body.version, True)
     return {"id": job}
 
@@ -147,8 +147,13 @@ MIME = {
 
 @router.get("/exports/{name}")
 async def export(
-    name: str, format: str = "csv", filter: str = "{}", actor: Actor = Depends(identity)
+    name: str,
+    format: str = "csv",
+    filter: str = "{}",
+    actor: Actor = exchange_actor,
 ):
+    from exchange_formats import encode_rows
+
     kind = get_kind(name)
     actor = await access(actor, kind, "export")
     try:
@@ -236,7 +241,9 @@ class EncodedPart(Strict):
 
 
 @router.post("/imports/{job}/chunks")
-async def encoded_part(job: UUID, body: EncodedPart, actor: Actor = Depends(identity)):
+async def encoded_part(
+    job: UUID, body: EncodedPart, actor: Actor = exchange_actor
+):
     meta = await owned(db(), actor, job)
     await access(actor, get_kind(meta["kind"]), "import")
     try:
@@ -252,5 +259,7 @@ class Export(Strict):
 
 
 @router.post("/exports/{name}")
-async def export_file(name: str, body: Export, actor: Actor = Depends(identity)):
+async def export_file(
+    name: str, body: Export, actor: Actor = exchange_actor
+):
     return await export(name, body.format, json.dumps(body.filters), actor)

@@ -3,7 +3,6 @@ from pathlib import Path
 
 import httpx
 import pytest
-
 from exchange_connectors import contacts, origin, patch_contact
 
 ROOT = Path(__file__).parent / "fixtures" / "exchange"
@@ -44,3 +43,11 @@ async def test_recorded_contact_pull_and_patch(vendor):
 def test_connection_disallows_arbitrary_origins(host):
     with pytest.raises(ValueError):
         origin("salesforce", host)
+
+
+def test_official_salesforce_instance_domains():
+    for host in ("acme.my.salesforce.com", "acme--qa.sandbox.my.salesforce.com"):
+        assert origin("salesforce", host) == "https://" + host
+    for label in ("a" * 64, "-a", "a-", "a.b", "a:443", ""):
+        with pytest.raises(ValueError):
+            origin("salesforce", label + ".my.salesforce.com")

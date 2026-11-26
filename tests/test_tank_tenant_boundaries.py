@@ -34,8 +34,10 @@ async def boundary(monkeypatch, tmp_path):
         set_founders(monkeypatch, "founder-fixture")
         monkeypatch.setenv("TANK_REGION", "us-east")
         import main as tank
+        # Another test may already have imported Tank before this isolated database was configured.
+        for name in ("DATABASE_URL", "TANK_API_KEY", "LITELLM_MASTER_KEY"):
+            monkeypatch.setattr(tank, name, os.environ[name])
         import skala
-        monkeypatch.setattr(tank, "TANK_API_KEY", key)
         monkeypatch.setattr(tank, "_pool", pool)
         from paid_steps_fixtures import configure_paid_auto
         configure_paid_auto(monkeypatch,lambda:pool)

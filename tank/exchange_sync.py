@@ -7,16 +7,15 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
-
 import vault
-from command import Actor, db, identity, unpack
+from command import Actor, db, unpack
 from exchange_connectors import FIELDS, contacts, origin, patch_contact
-from exchange_jobs import owned, part
+from exchange_jobs import exchange_actor, owned, part
 from exchange_registry import access, get_kind
-from trigger_signin_config import issuer
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from tenant_db import tenant_transaction
+from trigger_signin_config import issuer
 
 router = APIRouter(prefix="/v1/command/exchange", tags=["data-exchange"])
 VAULT = "exchange.contacts"
@@ -37,7 +36,7 @@ async def admin(actor):
 
 
 @router.post("/connections", status_code=201)
-async def connect(body: Connection, actor: Actor = Depends(identity)):
+async def connect(body: Connection, actor: Actor = exchange_actor):
     await admin(actor)
     try:
         url = origin(body.vendor, body.host)
@@ -89,7 +88,7 @@ async def client(actor, connection):
 
 
 @router.post("/connections/{connection}/imports", status_code=201)
-async def read(connection: UUID, actor: Actor = Depends(identity)):
+async def read(connection: UUID, actor: Actor = exchange_actor):
     await admin(actor)
     job = uuid4()
     with TemporaryFile() as data, TemporaryFile() as links:
@@ -133,7 +132,7 @@ async def read(connection: UUID, actor: Actor = Depends(identity)):
 
 
 @router.post("/imports/{job}/writeback")
-async def propose(job: UUID, actor: Actor = Depends(identity)):
+async def propose(job: UUID, actor: Actor = exchange_actor):
     """Freeze changed fields of the linked local records for explicit approval."""
     await admin(actor)
     run = uuid4()
@@ -185,7 +184,7 @@ async def propose(job: UUID, actor: Actor = Depends(identity)):
 
 
 @router.post("/imports/{job}/writeback/{run}/confirm")
-async def writeback(job: UUID, run: UUID, actor: Actor = Depends(identity)):
+async def writeback(job: UUID, run: UUID, actor: Actor = exchange_actor):
     await admin(actor)
     while True:
         async with tenant_transaction(db()) as conn:

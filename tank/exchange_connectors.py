@@ -26,12 +26,22 @@ SF = "/services/data/v61.0"
 def origin(vendor, host):
     if vendor == "hubspot" and host in (None, "api.hubapi.com"):
         return "https://api.hubapi.com"
-    if (
-        vendor == "salesforce"
-        and host
-        and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*\.my\.salesforce\.com", host)
-    ):
-        return "https://" + host
+    if vendor == "salesforce" and host:
+        suffix = (
+            ".sandbox.my.salesforce.com"
+            if host.endswith(".sandbox.my.salesforce.com")
+            else ".my.salesforce.com"
+        )
+        if host.endswith(suffix):
+            label = host[: -len(suffix)]
+            if (
+                1 <= len(label) <= 63
+                and label[0] != "-"
+                and label[-1] != "-"
+                and label.isascii()
+                and all(c in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in label)
+            ):
+                return "https://" + host
     raise ValueError("Invalid connector host")
 
 

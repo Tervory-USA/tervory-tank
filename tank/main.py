@@ -105,6 +105,7 @@ app.add_middleware(TriggerSigninMiddleware)
 _pool: Any = None
 _admin_pool: asyncpg.Pool | None = None
 _background: set[asyncio.Task[None]] = set()
+_exchange_task: asyncio.Task | None = None
 _batch_task: asyncio.Task[None] | None = None
 _bot_task: asyncio.Task[None] | None = None
 _marketing_task: asyncio.Task[None] | None = None
@@ -859,7 +860,8 @@ async def _startup() -> None:
     _packages = skala.load_packages()
     await register_packages()
     await _warn_unapproved_policy_pins()
-    global _batch_task
+    global _batch_task, _exchange_task
+    _exchange_task = asyncio.create_task(__import__("exchange_jobs").loop(__import__("sys").modules[__name__]))
     _batch_task = asyncio.create_task(_batch_loop())
     await __import__("routes_registry").startup_products(__import__("sys").modules[__name__])
 
@@ -871,6 +873,9 @@ async def _shutdown() -> None:
     if intake_stop is not None:
         await intake_stop()
     await __import__("routes_registry").shutdown_products(__import__("sys").modules[__name__])
+    if _exchange_task:
+        _exchange_task.cancel()
+        await asyncio.gather(_exchange_task, return_exceptions=True)
     if _batch_task:
         _batch_task.cancel()
         await asyncio.gather(_batch_task, return_exceptions=True)

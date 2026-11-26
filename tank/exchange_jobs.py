@@ -7,18 +7,36 @@ import logging
 import sqlite3
 from itertools import chain, islice
 from tempfile import TemporaryFile
+from typing import Annotated
 from uuid import uuid4
 
-from fastapi import HTTPException
-
-from command import Actor, db, unpack
-from exchange_formats import read_rows, scalar
+from command import Actor, db, identity, unpack
 from exchange_registry import access, get_kind, suggest
+from fastapi import Depends, HTTPException
 from storage import MAX_OBJECT_BYTES, uploads
-from trigger_signin_config import issuer
 from tenant_db import tenant_scope, tenant_transaction
+from trigger_signin_config import issuer
 
 LOG = logging.getLogger(__name__)
+
+
+_SCHEMA_READY = """
+    SELECT count(*) = 8 AND bool_and(relrowsecurity AND relforcerowsecurity)
+      FROM pg_class
+     WHERE relnamespace = to_regnamespace('tank')
+       AND relname IN ('exchange_jobs', 'exchange_parts', 'exchange_rows', 'exchange_maps',
+                       'exchange_exports', 'exchange_sources', 'exchange_writebacks', 'exchange_patches')
+"""
+
+
+async def exchange_identity(actor: Annotated[Actor, Depends(identity)]):
+    with tenant_scope(actor.tenant_id):
+        if not await db().fetchval(_SCHEMA_READY):
+            raise HTTPException(503, "Data exchange requires tenant isolation")
+    return actor
+
+
+exchange_actor = Depends(exchange_identity)
 
 
 async def owned(conn, actor, job, lock=False):
@@ -99,6 +117,8 @@ async def _source(conn, job, file):
 
 
 def classify(kind, index, source, mapping, error):
+    from exchange_formats import scalar
+
     if error:
         return "rejected", None, None, error
     try:
@@ -127,6 +147,8 @@ def classify(kind, index, source, mapping, error):
 
 
 async def preview(actor, job_id, options):
+    from exchange_formats import read_rows, scalar
+
     async with tenant_transaction(db()) as conn:
         job = await owned(conn, actor, job_id, True)
         if (
@@ -384,6 +406,9 @@ async def loop(tank):
         jobs = []
         try:
             with tenant_scope(None, administrative=True):
+                if not await tank.pool().fetchval(_SCHEMA_READY):
+                    await asyncio.sleep(30)
+                    continue
                 jobs = await tank.pool().fetch(
                     "SELECT tenant_id,id FROM tank.exchange_jobs WHERE state IN ('running','undoing') ORDER BY created_at"
                 )

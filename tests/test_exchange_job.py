@@ -1,22 +1,21 @@
 import asyncio
 import json
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
 import asyncpg
-import httpx
-import pgserver
-import pytest
-from fastapi import FastAPI
-
 import command
 import exchange_crm
 import exchange_jobs as jobs
 import exchange_routes as routes
 import exchange_sync as sync
-from contextlib import asynccontextmanager
+import httpx
+import pgserver
+import pytest
 from exchange_registry import get_kind
+from fastapi import FastAPI
 from tenant_db import TenantPool, bind_tenant_endpoints, tenant_scope
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,13 +29,22 @@ async def test_upload_preview_confirm_restart_undo_and_rls(tmp_path, monkeypatch
     ddl = (
         (ROOT / "tank/schema.sql")
         .read_text()
-        .split("-- Tenant-scoped data exchange jobs", 1)[1]
+        .split(
+            "-- Tenant-scoped data exchange jobs, immutable preview rows and reusable column maps.",
+            1,
+        )[1]
+        .split("-- End of data exchange schema.", 1)[0]
     )
-    ddl = ddl[
-        ddl.index("CREATE TABLE") : ddl.index("END $exchange$;")
-        + len("END $exchange$;")
-    ]
-    await setup.execute("CREATE SCHEMA tank")
+    await setup.execute(
+        "CREATE SCHEMA tank; CREATE TABLE tank.command_threads (tenant_id uuid)"
+    )
+    await setup.execute(ddl)
+    assert not await setup.fetchval(jobs._SCHEMA_READY)
+    assert not await setup.fetchval(
+        "SELECT to_regclass('tank.exchange_jobs') IS NOT NULL"
+    )
+    await setup.execute((ROOT / "db/migrations/tenant_rls/tank.sql").read_text())
+    assert await setup.fetchval(jobs._SCHEMA_READY)
     await setup.execute(ddl)
     await setup.execute(
         "CREATE ROLE exchange_test LOGIN; GRANT USAGE ON SCHEMA tank TO exchange_test; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA tank TO exchange_test"

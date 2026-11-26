@@ -38,6 +38,9 @@ BEGIN
             END IF;
         END LOOP;
     END LOOP;
+    IF to_regprocedure('tank.install_exchange_tables()') IS NOT NULL THEN
+        PERFORM tank.install_exchange_tables();
+    END IF;
 END
 $rls$;
 COMMIT;
