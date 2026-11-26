@@ -3,7 +3,7 @@
 Proof boundary (honest):
 - Exercised production code: TriggerSigninMiddleware, product_identity.attach
   (via paid_http), chassis.user_assertion.signed_user, trigger.refuse_scope_widen,
-  agents.opli.gates_memory (_remember / view / edit / forget / require_owned_record),
+  command_tools._opli.gates_memory (_remember / view / edit / forget / require_owned_record),
   chassis.MemoryClient, hermes create_app + Records SQL ownership, Publisher.publish.
 - Local RSA OIDC issuer: tests/trigger_signin_fakes.Provider (not a cloud IdP).
 - Thin ASGI mount only wires those production calls; it does NOT invent ownership
@@ -75,7 +75,7 @@ def _assert_headers(token: str) -> dict:
 @pytest.mark.asyncio
 async def test_oidc_ingress_to_hermes_full_personal_crud_list_publish(memory, monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "agents"))
-    from agents.opli import gates_memory
+    from command_tools._opli import gates_memory
     from trigger.app import SignedInActor, refuse_scope_widen
 
     m = memory
@@ -420,7 +420,7 @@ async def test_oidc_ingress_to_hermes_full_personal_crud_list_publish(memory, mo
 @pytest.mark.asyncio
 async def test_verified_memory_actor_used_on_opli_scope(monkeypatch):
     import command
-    from integrations.tank import opli_memory
+    from command_tools import opli_memory
 
     actor = command.Actor(uuid.UUID("11111111-1111-1111-1111-111111111111"), USER_A, False)
     seen = {}

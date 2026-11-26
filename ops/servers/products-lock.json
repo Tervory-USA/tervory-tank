@@ -11,6 +11,16 @@
         "tree": "ecf0fc7f657cdb6b47dd090727626857aa52d83d"
       }
     },
+    "opli": {
+      "repo": "Tervory-AI/tervory-opli",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/opli",
+      "digest": null,
+      "mirror": {
+        "path": "cli",
+        "tree": "9cf0ea0a1bd4c87d3298ff5bffeea2ffdeade951"
+      }
+    },
     "skala": {
       "repo": "Tervory-AI/tervory-skala",
       "commit": "33fd7e92ce3640820cda403dfc3e6b5e6ac3c487",
@@ -53,9 +63,9 @@
     },
     "trigger": {
       "repo": "Tervory-AI/tervory-trigger",
-      "commit": "77bb65f78b6d1054547faa3703df0d14f2f14afe",
+      "commit": "23bd4a8f8946419fa8ce82e609ee44ca2d1e3d7a",
       "image": "ghcr.io/tervory-ai/trigger",
-      "digest": "sha256:90da2eff2ed4e9d190668c7a6d9ef95c9c3047348e76d2f39c9b4260a295f657",
+      "digest": "sha256:7ccc9b80c65a236d2886aa709cf472e8dec635e23e46ef27f5e3213731d23f63",
       "mirror": {
         "path": "agents/trigger",
         "tree": "eb3aaa878356dc2c80d0df3faf6b577b13632c94"
@@ -63,9 +73,9 @@
     },
     "zenas": {
       "repo": "Tervory-AI/tervory-zenas",
-      "commit": "5db156a13e8f701df4169357b4588cd9c666bfab",
+      "commit": "3cb4ce6ad3764deb3802b3ff7f2f68ba09482231",
       "image": "ghcr.io/tervory-ai/zenas",
-      "digest": "sha256:19152a3ab789a12edf21e2374d42ea4eefb730d4542bf7829946dd864a59b401"
+      "digest": "sha256:e07747aeb19707bec0c6b1e4c3ab10404e4ce85645d6eaee83f8dd46c28ab3f3"
     }
   }
 }
