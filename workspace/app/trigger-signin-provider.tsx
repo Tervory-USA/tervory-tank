@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 
 import { SessionProvider, signIn, signOut, useSession } from "next-auth/react";
-import { WaitingWork } from "@/edge/waiting";
+import { WaitingWork } from "../edge/waiting";
 
 export function TriggerSigninProvider({ children, edgeWaiting = false }: { children: React.ReactNode; edgeWaiting?: boolean }) {
   return <SessionProvider>{children}{edgeWaiting && <WaitingWork />}</SessionProvider>;

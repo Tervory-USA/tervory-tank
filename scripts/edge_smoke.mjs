@@ -25,9 +25,12 @@ const require = createRequire(path.join(workspace, "package.json"));
 // The approved unavailable wording, read from the source the Worker renders.
 const contracts = await readFile(path.join(workspace, "edge/contracts.ts"), "utf8");
 const wording = name => {
-  const found = new RegExp(`export const ${name} = "([^"]+)";`).exec(contracts);
-  if (!found) throw new Error(`edge/contracts.ts no longer exports ${name}`);
-  return found[1];
+  const prefix = `export const ${name} = "`;
+  const start = contracts.indexOf(prefix);
+  const end = start < 0 ? -1 : contracts.indexOf('";', start + prefix.length);
+  const found = end < 0 ? "" : contracts.slice(start + prefix.length, end);
+  if (!found || /["\n]/.test(found)) throw new Error(`edge/contracts.ts no longer exports ${name}`);
+  return found;
 };
 const coldStartMessage = wording("coldStartMessage");
 const unpricedColdStartMessage = wording("unpricedColdStartMessage");
