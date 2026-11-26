@@ -14,6 +14,10 @@ import {
   searchRecords,
   showsChat,
   showsResults,
+  BUILD_STATES,
+  OPEN_STAGING,
+  buildView,
+  stagingLink,
   type Citation,
   type Dialog,
   type Filter,
@@ -162,7 +166,7 @@ export function Tisan({ plugins, accountName, canApproveGold = false, initialBui
         </div>
       </aside>
 
-      <div className="body">
+      <div className={view === "builds" && selectedBuild ? "body build-detail" : "body"}>
         {view === "overview" && canApproveGold && <GoldReview />}
         {view === "overview" ? (
           <Overview
@@ -453,6 +457,25 @@ function Builds({ startPrimary, onStart, selected, founder, initial }: {
     catch { setError(true); }
     finally { setBusy(false); }
   }
+  if (selected) {
+    const row = data?.items.find(item => item.id === selected);
+    const shown = error || data?.available === false || (data && !row) ? "unavailable" : row ? buildView(row.stage) : null;
+    const link = row ? stagingLink(row.stage, row.url) : null;
+    return (
+      <section className="build-state" data-state={shown ?? "loading"}>
+        <h1>Tisan</h1>
+        <h2>Builds</h2>
+        {shown && BUILD_STATES[shown].title && <h3>{BUILD_STATES[shown].title}</h3>}
+        {shown && <p role="status">{BUILD_STATES[shown].body}</p>}
+        {link && <a className="primary open-staging" href={link} target="_blank" rel="noopener noreferrer">{OPEN_STAGING}</a>}
+        {founder && row?.canApprove && data && <form className="approve" onSubmit={e => approve(e, row.id)}>
+          <label>Saved Figma page<select name="page" required>{data.pages.map(id => <option key={id}>{id}</option>)}</select></label>
+          {!data.pages.length && <p>No saved page yet.</p>}
+          <button type="submit" className="line" disabled={busy || !data.pages.length}>Start build</button>
+        </form>}
+      </section>
+    );
+  }
   return (
     <>
       <PageHead title="Builds" lede="Every build Tisan has run, and how it did on the test gate." primary={startPrimary} onStart={onStart} />
@@ -463,7 +486,6 @@ function Builds({ startPrimary, onStart, selected, founder, initial }: {
         {data?.available !== false && data?.items.length === 0 && <p className="empty">No builds yet.</p>}
         {data?.items.map(row => <article key={row.id}>
           <h3><a href={"/tisan?build=" + row.id}>{row.name}</a></h3>
-          {selected && <p>{row.brief}</p>}
           <BuildState stage={row.stage} />
           {row.result && row.result !== row.stage && <output aria-label={row.result}>{row.result === "failed" || row.result === "blocked" ? "✕" : row.stage === "awaiting_promote" ? "✓" : "•"}</output>}
           {row.build != null && <span> #{row.build}</span>}
@@ -474,9 +496,8 @@ function Builds({ startPrimary, onStart, selected, founder, initial }: {
             <button type="submit" className="line" disabled={busy || !data.pages.length}>Start build</button>
           </form>}
         </article>)}
-        {selected && <a href="/tisan?view=builds">All builds</a>}
-        {!selected && offset > 0 && <button onClick={() => setOffset(offset - 50)} aria-label="Previous">←</button>}
-        {!selected && data?.more && <button onClick={() => setOffset(offset + 50)} aria-label="Next">→</button>}
+        {offset > 0 && <button onClick={() => setOffset(offset - 50)} aria-label="Previous">←</button>}
+        {data?.more && <button onClick={() => setOffset(offset + 50)} aria-label="Next">→</button>}
       </section>
       <Foot lines={["Tisan never merges a build. You review each draft pull request."]} />
     </>

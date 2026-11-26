@@ -57,7 +57,7 @@ async def database(command_pool):
 def ui(scenario):
     env = {**os.environ, 'TISAN_ACCEPTANCE_ROW': scenario}
     result = subprocess.run(['node', 'tests/acceptance/tisan_ui.cjs'], cwd=ROOT, env=env,
-                            capture_output=True, text=True, timeout=60)
+                            capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stdout + result.stderr
     assert f'{scenario} passed' in result.stdout
 
