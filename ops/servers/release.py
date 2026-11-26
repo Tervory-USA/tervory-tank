@@ -20,6 +20,13 @@ Each server's updater (updater.py) pulls the tag server-<role> and applies a sig
                                      goes back and the job fails, so the next server is never touched
   rollback --role R                  server-R <- server-R-previous (and the reverse), then wait
 
+Engine switches (ENGINE_*_ENABLED) come only from ops/servers/engine-switches.json, never from
+SERVER_SETTINGS or a variable: every change is a reviewed commit and reversible by a revert.
+A release records its switches in release.json; a normal release never switches one on (that is
+engine-rollout's job, one step at a time with the live proof) and never undoes a rollout that is
+not in the file yet. Each release also has its own id, which Tank's /health reports, so a deploy
+waits for this exact release and not just its commit.
+
 Reuses deploy_images.py (#822): image names, the registry wrapper and tag compensation.
 """
 from __future__ import annotations
@@ -30,6 +37,7 @@ import importlib.util
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -62,7 +70,8 @@ CLOUDFLARED_REPO = "docker.io/cloudflare/cloudflared"
 ROLES = ("a", "b")
 SHA = deploy_images.SHA
 VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(:?[?-])?")
-RELEASE_PROVIDED = {"RELEASE_SHA", "SERVER_ROLE", "COMPOSE_PROFILES", "CLOUDFLARE_TUNNEL_TOKEN"}
+RELEASE_PROVIDED = {"RELEASE_SHA", "RELEASE_ID", "SERVER_ROLE", "COMPOSE_PROFILES", "CLOUDFLARE_TUNNEL_TOKEN"}
+RELEASE_ID = re.compile(r"[0-9a-f]{16}")
 # A required setting of a service that does not run on the servers still has to be set,
 # because Compose reads every service of a file it extends. It gets this value instead.
 NOT_ON_SERVERS = "not-used-on-the-servers"
@@ -171,6 +180,128 @@ def setting_names(root: Path = ROOT) -> tuple[set[str], set[str], set[str]]:
     return every, required, used
 
 
+# ---------------------------------------------------------------- engine switches
+
+SWITCHES = "ops/servers/engine-switches.json"
+# The agreed switch-on order (tests/engine_all_on_world.py holds the same list).
+ENGINE_ORDER = tuple("ENGINE_" + name + "_ENABLED" for name in (
+    "LEDGER", "STATUS_NUMBERS", "C1", "C4", "C5_ALL_PROVIDERS", "SHARED_WORK", "IDEMPOTENCY",
+    "CODE_GATE", "CODE_PROGRESS", "CODE_TOOL_LIMITS", "CODE_PREFLIGHT", "CODE_SPIN",
+    "CODE_SLICING", "CODE_OUTPUT_CAPS", "CODE_TENANT_CAPS", "CODE_FIX_MEMORY",
+    "CODE_ROLLBACK", "CODE_DIFFS", "CODE_ADMISSION", "ROUTER_LATENCY", "ROUTER",
+    "SHADOW_COVERAGE", "LEARNING_REPLAY", "ROLLBACK", "I8", "STRIPE_METERING"))
+ENGINE_STRIPE = "ENGINE_STRIPE_METERING_ENABLED"
+# Tank reads these three as the older literal '1'; every other switch is the literal 'true'.
+ENGINE_ONE = frozenset({"ENGINE_C1_ENABLED", "ENGINE_C4_ENABLED", "ENGINE_I8_ENABLED"})
+SWITCH_VALUES = {"true": True, "1": True, "false": False}
+ENGINE_SWITCH = re.compile(r"ENGINE_[A-Z0-9_]+_ENABLED")
+
+
+class SwitchError(SystemExit):
+    """A refused switch file or switch change. Messages hold names only."""
+
+
+def short(name: str) -> str:
+    return name.removeprefix("ENGINE_").removesuffix("_ENABLED")
+
+
+def engine_on_value(name: str) -> str:
+    return "1" if name in ENGINE_ONE else "true"
+
+
+def order_error(state: dict[str, bool]) -> str:
+    """'' when the switches that are on are a prefix of ENGINE_ORDER, else what is wrong."""
+    first_off = next((i for i, name in enumerate(ENGINE_ORDER) if not state.get(name)), len(ENGINE_ORDER))
+    ahead = [name for name in ENGINE_ORDER[first_off + 1:] if state.get(name)]
+    if not ahead:
+        return ""
+    return (f"{short(ENGINE_ORDER[first_off])} is off but later steps are on: "
+            + ", ".join(short(n) for n in ahead))
+
+
+def reached(state: dict[str, bool]) -> str:
+    """The last step switched on ('' when none is)."""
+    on = [name for name in ENGINE_ORDER if state.get(name)]
+    return short(on[-1]) if on else ""
+
+
+def parse_switches(data: object, where: str = SWITCHES) -> dict[str, bool]:
+    """Every name of ENGINE_ORDER exactly once, each "true", "1" or "false", on ones in order."""
+    if not isinstance(data, dict):
+        raise SwitchError(f"{where} must be one JSON object of switch names")
+    unknown = sorted(str(k) for k in data if k not in ENGINE_ORDER)
+    if unknown:
+        raise SwitchError(f"{where} holds names that are not engine switches: " + ", ".join(unknown))
+    missing = [name for name in ENGINE_ORDER if name not in data]
+    if missing:
+        raise SwitchError(f"{where} is missing switches: " + ", ".join(missing))
+    bad = sorted(name for name, value in data.items() if not isinstance(value, str) or value not in SWITCH_VALUES)
+    if bad:
+        raise SwitchError(f"{where}: switches take only \"true\", \"1\" or \"false\": " + ", ".join(bad))
+    state = {name: SWITCH_VALUES[data[name]] for name in ENGINE_ORDER}
+    problem = order_error(state)
+    if problem:
+        raise SwitchError(f"{where}: {problem}")
+    return state
+
+
+def load_switches(path: Path) -> dict[str, bool]:
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        raise SwitchError(f"{path.name} is not readable JSON") from None
+    return parse_switches(data, path.name)
+
+
+def switch_file(state: dict[str, bool]) -> str:
+    """The switch file body for a state (one line per switch, in ENGINE_ORDER)."""
+    rows = [f'  "{name}": "{engine_on_value(name) if state.get(name) else "false"}"' for name in ENGINE_ORDER]
+    return "{\n" + ",\n".join(rows) + "\n}\n"
+
+
+def switch_settings(state: dict[str, bool]) -> dict[str, str]:
+    """Settings for a state: each switch's literal on value, or false."""
+    return {name: engine_on_value(name) if state.get(name) else "false" for name in ENGINE_ORDER}
+
+
+def refuse_duplicates(sources: dict[str, Iterable[str]]) -> None:
+    """A switch lives only in the switch file: refuse it in SERVER_SETTINGS or a variable."""
+    found = []
+    for source, names in sources.items():
+        dupes = sorted(n for n in names if ENGINE_SWITCH.fullmatch(n))
+        if dupes:
+            found.append(f"{source}: " + ", ".join(dupes))
+    if found:
+        raise SwitchError("Engine switches are set only in " + SWITCHES + ". Remove them from "
+                          + "; ".join(found))
+
+
+@dataclass(frozen=True)
+class Live:
+    role: str
+    switches: dict[str, bool] | None   # None: the live release predates recorded switches
+    source: str                        # "file" or "rollout"
+
+
+def check_change(live: list[Live], new: dict[str, bool], *, rollout: bool) -> None:
+    """A normal release may switch off (a reviewed revert of the file) but never on, and never
+    over a rollout the file does not hold yet. engine-rollout checks its own single step."""
+    if rollout:
+        return
+    turned_on, unmerged = set(), set()
+    for server in live:
+        current = server.switches if server.switches is not None else {}
+        turned_on |= {n for n in ENGINE_ORDER if new.get(n) and not current.get(n)}
+        if server.source == "rollout" and server.switches is not None and server.switches != new:
+            unmerged.add(server.role)
+    if turned_on:
+        raise SwitchError("This release would switch on " + ", ".join(short(n) for n in ENGINE_ORDER if n in turned_on)
+                          + ". Switch-ons go through engine-rollout (one step at a time, each proven live).")
+    if unmerged:
+        raise SwitchError("Server " + " and ".join(sorted(unmerged)) + " runs switches from an engine-rollout that "
+                          + SWITCHES + " does not hold yet. Merge that rollout's switch-file pull request first.")
+
+
 # ---------------------------------------------------------------- plan
 
 def ancestors(sha: str, root: Path = ROOT, limit: int = 300) -> list[str]:
@@ -217,7 +348,8 @@ def resolve(sha: str, wanted: list[Need], digest: Callable[[str], str], history:
 
 # ---------------------------------------------------------------- bundle
 
-def settings_text(role: str, values: dict[str, str], tunnel_token: str, root: Path = ROOT) -> str:
+def settings_text(role: str, values: dict[str, str], tunnel_token: str, root: Path = ROOT, *,
+                  release_id: str = "") -> str:
     """This server's settings file body (names from the compose files; values never printed)."""
     every, required, used = setting_names(root)
     lines, missing = [], []
@@ -240,6 +372,10 @@ def settings_text(role: str, values: dict[str, str], tunnel_token: str, root: Pa
     if not tunnel_token:
         raise SystemExit(f"no tunnel token for server {role}")
     lines.append(f"CLOUDFLARE_TUNNEL_TOKEN={tunnel_token}")
+    if release_id:
+        if not RELEASE_ID.fullmatch(release_id):
+            raise SystemExit("the release id must be 16 hex characters")
+        lines.append(f"RELEASE_ID={release_id}")
     return "\n".join(lines) + "\n"
 
 
@@ -249,7 +385,7 @@ def file_sha(path: Path) -> str:
 
 def write_bundle(out: Path, sha: str, images: dict[str, str], settings: dict[str, str], *,
                  recipients: dict[str, str], run: Callable = subprocess.run, root: Path = ROOT,
-                 profiles: dict[str, list[str]] | None = None) -> dict:
+                 profiles: dict[str, list[str]] | None = None, extra: dict | None = None) -> dict:
     """Copy the files, encrypt each server's settings to it, write release.json (unsigned)."""
     shutil.rmtree(out, ignore_errors=True)
     (out / "files").mkdir(parents=True)
@@ -271,7 +407,7 @@ def write_bundle(out: Path, sha: str, images: dict[str, str], settings: dict[str
         listed[target.name] = file_sha(target)
     manifest = {"schema": 1, "sha": sha, "images": dict(sorted(images.items())), "files": listed,
                 "profiles": profiles or {role: [] for role in ROLES},
-                "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+                "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **(extra or {})}
     (out / "release.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     return manifest
 
@@ -296,6 +432,7 @@ def sign(out: Path, key_text: str, *, run: Callable = subprocess.run) -> None:
 class Health:
     ok: bool
     sha: str
+    release: str = ""   # the release id Tank reports ('' from a Tank that predates it)
 
 
 def health_url(role: str, domain: str) -> str:
@@ -307,18 +444,20 @@ def fetch_health(url: str) -> Health:
         with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/json"}),
                                     timeout=10) as response:
             data = json.loads(response.read(4096))
-        return Health(bool(data.get("ok")), str(data.get("sha", "")))
+        return Health(bool(data.get("ok")), str(data.get("sha", "")), str(data.get("release") or ""))
     except (OSError, ValueError):
         return Health(False, "")
 
 
 def wait_for(role: str, sha: str, *, probe: Callable[[], Health], timeout_s: int, sleep: Callable = time.sleep,
-             clock: Callable[[], float] = time.monotonic, settle_checks: int = 3) -> bool:
-    """True once the server reports this commit healthy settle_checks times in a row."""
+             clock: Callable[[], float] = time.monotonic, settle_checks: int = 3, release: str = "") -> bool:
+    """True once the server reports this commit (and, when given, this exact release) healthy
+    settle_checks times in a row. Two releases of one commit differ only by their id."""
     deadline, streak = clock() + timeout_s, 0
     while clock() < deadline:
         health = probe()
-        streak = streak + 1 if health.ok and health.sha == sha else 0
+        same = health.ok and health.sha == sha and (not release or health.release == release)
+        streak = streak + 1 if same else 0
         if streak >= settle_checks:
             return True
         sleep(20)
@@ -327,7 +466,7 @@ def wait_for(role: str, sha: str, *, probe: Callable[[], Health], timeout_s: int
 
 def promote(role: str, digest: str, sha: str, registry, *, probe: Callable[[], Health], timeout_s: int,
             drain: Callable[[bool], None] = lambda enabled: None, sleep: Callable = time.sleep,
-            clock: Callable[[], float] = time.monotonic) -> bool:
+            clock: Callable[[], float] = time.monotonic, release: str = "") -> bool:
     """drain(False) takes this server out of the load balancers first (the other one serves
     everything while it restarts); drain(True) puts it back, whatever happened."""
     live, previous = f"{RELEASE_REPO}:server-{role}", f"{RELEASE_REPO}:server-{role}-previous"
@@ -339,7 +478,7 @@ def promote(role: str, digest: str, sha: str, registry, *, probe: Callable[[], H
     drain(False)
     try:
         deploy_images.retag(registry, moves)
-        if wait_for(role, sha, probe=probe, timeout_s=timeout_s, sleep=sleep, clock=clock):
+        if wait_for(role, sha, probe=probe, timeout_s=timeout_s, sleep=sleep, clock=clock, release=release):
             return True
         # The server rolled itself back (or never answered). Put the tag back so the server and
         # the registry agree; the failed release is recorded on the server and not retried.
@@ -350,27 +489,36 @@ def promote(role: str, digest: str, sha: str, registry, *, probe: Callable[[], H
         drain(True)
 
 
-def rollback(role: str, registry, *, sha_of: Callable[[str], str], probe: Callable[[], Health], timeout_s: int,
+def rollback(role: str, registry, *, sha_of: Callable[[str], str | dict], probe: Callable[[], Health], timeout_s: int,
              drain: Callable[[bool], None] = lambda enabled: None, sleep: Callable = time.sleep,
              clock: Callable[[], float] = time.monotonic) -> bool:
+    """sha_of returns the previous release's manifest (or just its commit)."""
     live, previous = f"{RELEASE_REPO}:server-{role}", f"{RELEASE_REPO}:server-{role}-previous"
     current, target = registry.digest(live), registry.digest(previous)
     if not target:
         raise deploy_images.MissingImage(f"server {role} has no previous release to go back to")
-    expected = sha_of(f"{RELEASE_REPO}@{target}")
+    found = sha_of(f"{RELEASE_REPO}@{target}")
+    manifest = found if isinstance(found, dict) else {"sha": found}
+    expected, release = str(manifest["sha"]), str(manifest.get("release_id") or "")
     moves = [(f"{RELEASE_REPO}@{target}", live)]
     if current and current != target:
         moves.insert(0, (f"{RELEASE_REPO}@{current}", previous))
     drain(False)
     try:
         deploy_images.retag(registry, moves)
-        return wait_for(role, expected, probe=probe, timeout_s=timeout_s, sleep=sleep, clock=clock)
+        return wait_for(role, expected, probe=probe, timeout_s=timeout_s, sleep=sleep, clock=clock, release=release)
     finally:
         drain(True)
 
 
 def release_sha_of(ref: str) -> str:
-    """The commit inside a release image (reads its release.json; the runner is logged in)."""
+    """The commit inside a release image."""
+    return release_manifest_of(ref)["sha"]
+
+
+def release_manifest_of(ref: str) -> dict:
+    """The release.json inside a release image (the runner is logged in). It holds no secret:
+    settings are encrypted in their own files."""
     subprocess.run(["docker", "pull", "--quiet", ref], check=True, capture_output=True)
     container = subprocess.run(["docker", "create", ref, "/none"], check=True, capture_output=True,
                                text=True).stdout.strip()
@@ -383,7 +531,22 @@ def release_sha_of(ref: str) -> str:
     import tarfile
     with tarfile.open(fileobj=io.BytesIO(out)) as tar:
         member = tar.extractfile("release.json")
-        return json.loads(member.read())["sha"]
+        return json.loads(member.read())
+
+
+def live_releases(registry, manifest_of: Callable[[str], dict] = release_manifest_of) -> list[Live]:
+    """The switches each server's live release carries (all off before the first release)."""
+    out = []
+    for role in ROLES:
+        digest = registry.digest(f"{RELEASE_REPO}:server-{role}")
+        if not digest:
+            out.append(Live(role, {n: False for n in ENGINE_ORDER}, "file"))
+            continue
+        manifest = manifest_of(f"{RELEASE_REPO}@{digest}")
+        recorded = manifest.get("engine_switches")
+        switches = {n: bool(recorded.get(n)) for n in ENGINE_ORDER} if isinstance(recorded, dict) else None
+        out.append(Live(role, switches, str(manifest.get("engine_switches_source") or "file")))
+    return out
 
 
 # ---------------------------------------------------------------- CLI
@@ -410,15 +573,24 @@ def parse_settings(text: str) -> dict[str, str]:
     return values
 
 
-def _environment_values() -> dict[str, str]:
-    """Variables (JSON), then the SERVER_SETTINGS secret, then the named secrets of the step."""
-    values = {k: str(v) for k, v in json.loads(os.environ.get("VARS_JSON") or "{}").items()
-              if isinstance(v, (str, int))}
-    values.update(parse_settings(os.environ.get("SERVER_SETTINGS", "")))
+def _environment_values(switches: dict[str, bool] | None = None) -> dict[str, str]:
+    """Variables (JSON), then the SERVER_SETTINGS secret, then the named secrets of the step,
+    then the engine switches (which may be in none of the others: refused by name)."""
+    variables = {k: str(v) for k, v in json.loads(os.environ.get("VARS_JSON") or "{}").items()
+                 if isinstance(v, (str, int))}
+    settings = parse_settings(os.environ.get("SERVER_SETTINGS", ""))
+    values = {**variables, **settings}
     for name in ("RELEASE_SIGNING_KEY", "CLOUDFLARE_API_TOKEN"):
         if os.environ.get(name):
             values[name] = os.environ[name]
+    if switches is not None:
+        refuse_duplicates({"the SERVER_SETTINGS secret": settings, "the repository variables": variables})
+        values.update(switch_settings(switches))
     return values
+
+
+def new_release_id() -> str:
+    return secrets.token_hex(8)
 
 
 def main(argv: Iterable[str] | None = None) -> int:
@@ -427,6 +599,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     p = sub.add_parser("plan")
     p.add_argument("--sha", required=True)
     p.add_argument("--out", required=True)
+    p.add_argument("--root", default=str(ROOT), help="a checkout of the release commit (default: this one)")
     p = sub.add_parser("names")
     p.add_argument("--out", required=True)
     p = sub.add_parser("build-edge")
@@ -434,6 +607,11 @@ def main(argv: Iterable[str] | None = None) -> int:
     p = sub.add_parser("bundle")
     p.add_argument("--plan", required=True)
     p.add_argument("--out", required=True)
+    p.add_argument("--switches", default=str(ROOT / SWITCHES), help="the engine switch file (default: the committed one)")
+    p.add_argument("--rollout", action="store_true", help="engine-rollout's release (its step is checked there)")
+    p.add_argument("--root", default=str(ROOT), help="a checkout of the release commit (default: this one)")
+    p = sub.add_parser("switches")
+    p.add_argument("--check", default=str(ROOT / SWITCHES))
     p = sub.add_parser("publish")
     p.add_argument("--dir", required=True)
     p.add_argument("--tag", required=True)
@@ -441,6 +619,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     p.add_argument("--role", choices=ROLES, required=True)
     p.add_argument("--digest", required=True)
     p.add_argument("--sha", required=True)
+    p.add_argument("--release-id", default="")
     p = sub.add_parser("rollback")
     p.add_argument("--role", choices=ROLES, required=True)
     args = parser.parse_args(list(argv) if argv is not None else None)
@@ -449,7 +628,8 @@ def main(argv: Iterable[str] | None = None) -> int:
     timeout_s = int(os.environ.get("SERVER_WAIT_S") or 1500)
 
     if args.command == "plan":
-        images = resolve(args.sha, needs(), registry.digest, ancestors(args.sha),
+        root = Path(args.root).resolve()
+        images = resolve(args.sha, needs(root), registry.digest, ancestors(args.sha, root),
                          cloudflared_version=os.environ.get("CLOUDFLARED_VERSION", ""))
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out).write_text(json.dumps({"sha": args.sha, "images": images}, indent=2))
@@ -470,9 +650,20 @@ def main(argv: Iterable[str] | None = None) -> int:
                         "--label", "org.opencontainers.image.source=https://github.com/Tervory-AI/tervory-tank",
                         str(ROOT / "ops/servers/edge")], check=True)
         return 0
+    if args.command == "switches":
+        state = load_switches(Path(args.check))
+        print(f"engine switches: {sum(state.values())} of {len(ENGINE_ORDER)} on, through {reached(state) or 'none'}")
+        return 0
     if args.command == "bundle":
         plan = json.loads(Path(args.plan).read_text())
-        values = _environment_values()
+        root = Path(args.root).resolve()
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True)
+        if head.returncode != 0 or head.stdout.strip() != plan["sha"]:
+            raise SystemExit("--root must be a checkout of the plan's commit")
+        switches = load_switches(Path(args.switches))
+        check_change(live_releases(registry), switches, rollout=args.rollout)
+        values = _environment_values(switches)
+        release_id = new_release_id()
         cloudflare_setup = _load("cloudflare_setup", Path(__file__).with_name("cloudflare_setup.py"))
         cf = cloudflare_setup.Cloudflare(os.environ.get("CLOUDFLARE_API_TOKEN") or values.get("CLOUDFLARE_API_TOKEN", ""))
         account = os.environ.get("CLOUDFLARE_ACCOUNT_ID") or values.get("CLOUDFLARE_ACCOUNT_ID", "")
@@ -480,11 +671,15 @@ def main(argv: Iterable[str] | None = None) -> int:
         for role in ROLES:
             token = cloudflare_setup.tunnel_token(cf, account, role)
             print(f"::add-mask::{token}")
-            settings[role] = settings_text(role, values, token)
+            settings[role] = settings_text(role, values, token, root, release_id=release_id)
         recipients = {role: values.get(f"SERVER_{role.upper()}_AGE_RECIPIENT", "") for role in ROLES}
-        write_bundle(Path(args.out), plan["sha"], plan["images"], settings, recipients=recipients)
+        write_bundle(Path(args.out), plan["sha"], plan["images"], settings, recipients=recipients, root=root,
+                     extra={"release_id": release_id, "engine_switches": switches,
+                            "engine_switches_source": "rollout" if args.rollout else "file"})
         sign(Path(args.out), values.get("RELEASE_SIGNING_KEY", ""))
-        print(f"release bundle for {plan['sha'][:12]}: {len(plan['images'])} images, signed")
+        _output("release_id", release_id)
+        print(f"release bundle for {plan['sha'][:12]}: {len(plan['images'])} images, signed, "
+              f"engine switches through {reached(switches) or 'none'}")
         return 0
     if args.command == "publish":
         source = Path(args.dir)
@@ -514,12 +709,14 @@ def main(argv: Iterable[str] | None = None) -> int:
             cloudflare_setup.set_pool_enabled(cf, account, args.role, enabled)
             print(f"server {args.role}: {'back in' if enabled else 'out of'} the load balancers")
     if args.command == "promote":
-        ok = promote(args.role, args.digest, args.sha, registry, drain=drain,
+        if args.release_id and not RELEASE_ID.fullmatch(args.release_id):
+            raise SystemExit("--release-id must be 16 hex characters")
+        ok = promote(args.role, args.digest, args.sha, registry, drain=drain, release=args.release_id,
                      probe=lambda: fetch_health(health_url(args.role, domain)), timeout_s=timeout_s)
         print(f"server {args.role}: {'healthy on ' + args.sha[:12] if ok else 'did not take the release; tag put back'}")
         return 0 if ok else 1
     if args.command == "rollback":
-        ok = rollback(args.role, registry, sha_of=release_sha_of, drain=drain,
+        ok = rollback(args.role, registry, sha_of=release_manifest_of, drain=drain,
                       probe=lambda: fetch_health(health_url(args.role, domain)), timeout_s=timeout_s)
         print(f"server {args.role}: {'back on the previous release' if ok else 'did not report the previous release'}")
         return 0 if ok else 1
