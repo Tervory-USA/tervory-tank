@@ -90,7 +90,7 @@
 .zz-heading h1.zz-title { white-space: nowrap; }
 .zz-sections-grid { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px; width: 100%; }
 .zz-box { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; box-sizing: border-box; width: 560px; padding: 24px; background: var(--zz-surface); border: 1px solid var(--zz-line); border-radius: 12px; font-size: 14px; }
-.zz .zz-box h2 { font-family: var(--font-inter), Inter, system-ui, sans-serif; font-size: 16px; font-weight: 600; line-height: normal; }
+.zz .zz-box h2 { font-family: var(--font-inter), Inter, system-ui, sans-serif; font-size: 16px; font-weight: 600; line-height: 19px; }
 .zz-box form { width: 100%; }
 .zz-box .zz-ez form { width: auto; }
 .zz-ez { display: flex; align-items: flex-start; gap: 12px; width: 100%; }
