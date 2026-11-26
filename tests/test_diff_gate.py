@@ -91,6 +91,41 @@ def test_protected_files_need_the_founder(repo, path):
     assert code == 0
 
 
+# Hash-locked pip requirement files and CI scripts (26 Nov 2026): one case per new pattern.
+LOCK = "pytest==9.0.1 \\\n    --hash=sha256:" + "a" * 64 + "\n"
+
+
+@pytest.mark.parametrize("path", [
+    "tank/requirements.lock",                     # requirements*.lock
+    "tank/requirements-dev.lock",                 # requirements*.lock
+    "agents/base/requirements.browser.lock",      # requirements*.lock, nested
+    "agents/rig/forge/gpu/meshroom-requirements.lock",  # *-requirements*.lock
+    ".github/requirements-tests.lock",            # .github/requirements-*.lock
+    "locks/engine.lock",                          # locks/*.lock
+    "scripts/locks/router.lock",                  # **/locks/*.lock
+    "tools/pins.lock",                            # any *.lock holding --hash= lines
+    ".github/scripts/security_scan.py",           # .github/scripts/*
+    ".github/scripts/install-security-tools.sh",  # .github/scripts/*
+])
+def test_hash_locks_and_ci_scripts_need_the_founder(repo, path):
+    rep, code = _run(repo, {path: LOCK}, {path: LOCK.replace("9.0.1", "9.0.2").replace("a" * 64, "b" * 64)})
+    assert code == 1 and any(f"{path}: protected file changed" in u for u in rep.unlockable)
+    _, code = gate.receipt(rep, True)
+    assert code == 0
+
+
+def test_deleting_or_renaming_a_hash_lock_needs_the_founder(repo):
+    rep, code = _run(repo, {"tools/pins.lock": LOCK}, {"tools/pins.lock": None, "tools/pins2.lock": "pytest\n"})
+    assert code == 1 and any("tools/pins.lock: protected file deleted" in u for u in rep.unlockable)
+
+
+@pytest.mark.parametrize("path", ["Cargo.lock", "web/Gemfile.lock", "flake.lock", "composer.lock",
+                                  "ops/run/deploy.lock", "scripts/lockstep.lock", ".github/actions.lock"])
+def test_unrelated_lock_files_pass(repo, path):
+    rep, code = _run(repo, {path: "a\n"}, {path: "b\n"})
+    assert code == 0 and not rep.unlockable
+
+
 def test_rls_lines_in_nested_schema_need_the_founder(repo):
     rep, code = _run(repo, {"agents/z/schema.sql": "CREATE TABLE t(a int);\n"},
                      {"agents/z/schema.sql": "CREATE TABLE t(a int);\nCREATE POLICY p ON t USING (true);\n"})
