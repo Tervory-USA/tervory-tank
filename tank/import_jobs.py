@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import csv
 import hashlib
 import json
 import logging
@@ -11,7 +10,6 @@ import os
 import shutil
 import sqlite3
 import stat
-import zipfile
 from contextlib import closing, contextmanager
 from pathlib import Path
 from tempfile import gettempdir
@@ -21,7 +19,7 @@ import asyncpg
 import embedding_cache
 from import_archive import BLOCK_BYTES, ImportFormatError, open_archive
 from import_engine import encode, stage
-from import_sources import adapter_for
+from import_sources import adapter_for, archive_for
 from import_upload import Owner, Uploads
 from semantic_encoder import DIMENSIONS, EMBED_MODEL_ID
 from storage import StorageError
@@ -49,44 +47,14 @@ def selected(selection, kind, item):
 
 
 def scan(path, dbpath, source):
-    if source in {"auto", "copilot"} and not zipfile.is_zipfile(path):
-        # The Microsoft privacy dashboard also delivers the CSV directly.
-        with path.open("rb") as raw:
-            header = raw.readline(4096)
-        try:
-            columns = set(next(csv.reader([header.decode("utf-8-sig").rstrip()])))
-        except (UnicodeError, csv.Error, StopIteration):
-            columns = set()
-        layouts = [
-            (
-                {"Conversation", "Time", "Author", "Message"},
-                "copilot-activity-history.csv",
-            ),
-            (
-                {"CreatedAt", "MessageContent", "Author", "ChatName"},
-                "copilot-chat-activity.csv",
-            ),
-            (
-                {"Timestamp", "ClientApp", "Prompt"},
-                "windows-apps-copilot-activity-history.csv",
-            ),
-        ]
-        member = next((name for fields, name in layouts if fields <= columns), None)
-        if member is None:
-            raise ImportFormatError("Unrecognized export file")
-        wrapped = dbpath.with_suffix(".zip")
-        with zipfile.ZipFile(
-            wrapped, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True
-        ) as archive:
-            archive.write(path, member)
-        path = wrapped
+    path = archive_for(path, source, dbpath.with_suffix(".zip"))
     with path.open("rb") as stream:
         with open_archive(stream) as archive:
             adapter = adapter_for(archive, source)
         summary = stage(stream, dbpath, adapter)
     prepare_branches(dbpath)
     summary["source"] = adapter.SOURCE
-    return summary
+    return summary, path
 
 
 def active_positions(db):
@@ -124,12 +92,7 @@ async def publish(pool, storage, job, dbpath, archive_path):
     with closing(sqlite3.connect(dbpath)) as db:
         db.row_factory = sqlite3.Row
         # Reuse one ZIP directory for all member reads, including ZIP64 exports.
-        path = (
-            dbpath.with_suffix(".zip")
-            if dbpath.with_suffix(".zip").exists()
-            else archive_path
-        )
-        with path.open("rb") as source, open_archive(source) as archive:
+        with archive_path.open("rb") as source, open_archive(source) as archive:
             for entry in db.execute(
                 "SELECT file.*,filename.label FROM file LEFT JOIN filename ON file.name=filename.key"
             ):
@@ -433,7 +396,9 @@ async def run_one(pool, storage, tenant, jid):
                         await Uploads(pool, storage, identity(job)).copy_archive(
                             jid, target
                         )
-                    summary = await asyncio.to_thread(scan, path, staged, job["source"])
+                    summary, path = await asyncio.to_thread(
+                        scan, path, staged, job["source"]
+                    )
                     if job["state"] == "confirmed":
                         await publish(pool, storage, job, staged, path)
                     else:

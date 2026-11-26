@@ -175,6 +175,45 @@ class Copilot:
         "windows-apps-copilot-activity-history.csv",
     )
 
+    # The privacy dashboard also supplies these activity files as standalone CSV.
+    LAYOUTS = (
+        ("copilot-activity-history.csv", "Conversation", "Time", "Author", "Message"),
+        (
+            "copilot-chat-activity.csv",
+            "ChatName",
+            "CreatedAt",
+            "Author",
+            "MessageContent",
+        ),
+        (
+            "windows-apps-copilot-activity-history.csv",
+            "ClientApp",
+            "Timestamp",
+            None,
+            "Prompt",
+        ),
+    )
+
+    @classmethod
+    def layout(cls, headers):
+        return next(
+            (
+                layout
+                for layout in cls.LAYOUTS
+                if all(field in headers for field in layout[1:] if field)
+            ),
+            None,
+        )
+
+    @classmethod
+    def standalone_member(cls, header):
+        try:
+            fields = next(csv.reader([header.decode("utf-8-sig").rstrip()]))
+        except (UnicodeError, csv.Error, StopIteration):
+            return None
+        layout = cls.layout(set(fields))
+        return layout[0] if layout else None
+
     @classmethod
     def member_kind(cls, name):
         return (
@@ -189,29 +228,14 @@ class Copilot:
             cls.member_kind(name) == "conversations" for name in archive.namelist()
         )
 
-    @staticmethod
-    def conversations(archive, name):
+    @classmethod
+    def conversations(cls, archive, name):
         def rows(stream):
             reader = csv.DictReader(stream)
-            headers = set(reader.fieldnames or [])
-            if {"Conversation", "Time", "Author", "Message"} <= headers:
-                title, date, author, message = (
-                    "Conversation",
-                    "Time",
-                    "Author",
-                    "Message",
-                )
-            elif {"ChatName", "CreatedAt", "Author", "MessageContent"} <= headers:
-                title, date, author, message = (
-                    "ChatName",
-                    "CreatedAt",
-                    "Author",
-                    "MessageContent",
-                )
-            elif {"Timestamp", "ClientApp", "Prompt"} <= headers:
-                title, date, author, message = "ClientApp", "Timestamp", None, "Prompt"
-            else:
+            layout = cls.layout(set(reader.fieldnames or ()))
+            if layout is None:
                 raise ImportFormatError("Unrecognized Copilot CSV columns")
+            _, title, date, author, message = layout
             for index, row in enumerate(reader):
                 group = (
                     name + "/" + (row[title] if author and row[title] else str(index))

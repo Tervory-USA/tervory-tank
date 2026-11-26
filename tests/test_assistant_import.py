@@ -74,7 +74,9 @@ def test_official_export_layouts_detect_and_preview(source,tmp_path):
     providers_spec.loader.exec_module(providers)
     path = tmp_path / 'archive'
     providers.build(path,source)
-    report = import_jobs.scan(path,tmp_path/'preview.sqlite','auto')
+    report, archive_path = import_jobs.scan(path,tmp_path/'preview.sqlite','auto')
+    with archive_path.open('rb') as archived, open_archive(archived) as source_zip:
+        assert source_zip.namelist()
     assert report['source']==source.split('-')[0] and report['counts']['conversations']==1 and report['counts']['messages']==2
     if source == 'claude':
         assert report['counts']['memories']==1 and report['counts']['projects']==1 and report['counts']['instructions']==1
