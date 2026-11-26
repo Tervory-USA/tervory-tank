@@ -369,6 +369,62 @@ zenas Tervory-AI/tervory-zenas tests/zenas_za_laws_africa/
 zenas Tervory-AI/tervory-zenas tests/zenas_za_meaning_search/
 zenas Tervory-AI/tervory-zenas tests/zenas_za_nightly/
 
+# Autumbra (founder, 25 Nov 2026 18:22 PT, reconfirmed 26 Nov 00:08 PT). The room stays as a mirror in
+# agents/ghost: Tank's release builds the Autumbra room images (agent-ghost, ghost-browser) from
+# agents/ghost/docker-compose.yml, agents/market_lab imports agents.ghost.versions, and Tank's rig rooms,
+# room seal, room brains, Hermes ingress, Market Lab intel and one-door tests load the room. Stays in Tank
+# as engine or shared: tank/ghost_routes.py (call_room, used by Market Lab, Radix and Rig too),
+# tank/ghost_evidence.py, tank/autumbra_*.py and tank/command_tools/autumbra.py (Tank's routes); the
+# Workspace's Autumbra pages (workspace/, one source in Tank); db/migrations/tenant_rls/agent_ghost.sql;
+# tests/test_ghost_schema.py (tank/schema.sql) and tests/test_ghost_isolation_profile.py
+# (agents/check_isolation.sh), which test only Tank files; and the shared evidence folders
+# (tests/room_brains, tests/live_check_1, tests/live_page_fixtures).
+autumbra Tervory-AI/tervory-autumbra agents/ghost/ mirror
+autumbra Tervory-AI/tervory-autumbra tests/test_autumbra*
+autumbra Tervory-AI/tervory-autumbra tests/autumbra_*
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_advisories.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_airgap_slo_wraith.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_enforce_connections.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_enforce_oss.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_gold.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_guardrails.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_incidents.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_inventory.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_patch_connect.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_patch_pr.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_redis.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_routes.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_shield_routes.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_shields.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_threat_payload.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_versions.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_watch_oss_intake.py
+autumbra Tervory-AI/tervory-autumbra tests/test_ghost_watch_oss_wire.py
+autumbra Tervory-AI/tervory-autumbra tests/acceptance/test_autumbra.py
+autumbra Tervory-AI/tervory-autumbra tests/gates78/products/test_autumbra.py
+autumbra Tervory-AI/tervory-autumbra tests/gates78/products/autumbra.json
+autumbra Tervory-AI/tervory-autumbra tests/gates78/products/autumbra_stack.py
+autumbra Tervory-AI/tervory-autumbra tests/fixtures/autumbra/
+autumbra Tervory-AI/tervory-autumbra tests/fixtures/autumbra_dogfood/
+autumbra Tervory-AI/tervory-autumbra tests/fixtures/ghost/
+autumbra Tervory-AI/tervory-autumbra tests/fixtures/ghost-1-*
+autumbra Tervory-AI/tervory-autumbra tests/fixtures/watch_oss/
+autumbra Tervory-AI/tervory-autumbra docs/acceptance/autumbra.md
+autumbra Tervory-AI/tervory-autumbra docs/figma/autumbra-connect/
+autumbra Tervory-AI/tervory-autumbra docs/figma/live-pages/evidence/autumbra-*
+autumbra Tervory-AI/tervory-autumbra docs/cursor/AUTUMBRA-*
+autumbra Tervory-AI/tervory-autumbra docs/cursor/GHOST-*
+autumbra Tervory-AI/tervory-autumbra docs/cursor/prompts/GHOST-1.md
+autumbra Tervory-AI/tervory-autumbra docs/ops/AUTUMBRA-*
+autumbra Tervory-AI/tervory-autumbra ops/autumbra-enforce-isolation-check.sh
+autumbra Tervory-AI/tervory-autumbra ops/autumbra-enforce-memory-measure.sh
+autumbra Tervory-AI/tervory-autumbra ops/BUILDER-BRIEFS-2026-10-26/04-GROK-AUTUMBRA.md
+autumbra Tervory-AI/tervory-autumbra scripts/autumbra-dry-run.sh
+autumbra Tervory-AI/tervory-autumbra scripts/autumbra_dry_run.py
+autumbra Tervory-AI/tervory-autumbra scripts/clone-autumbra-oss.sh
+autumbra Tervory-AI/tervory-autumbra tank-patches/autumbra/
+autumbra Tervory-AI/tervory-autumbra .github/workflows/autumbra-cloudflare-hand.yml
+
 # Trigger (CRM) (founder, 25 Nov 2026 18:22 PT, reconfirmed 26 Nov 00:08 PT). Its tests, fixtures,
 # acceptance sheet, CRM Figma folder, proposed Tank patches and dry run live in
 # Tervory-AI/tervory-trigger; the servers run the room (agent-trigger) from the image that repo
