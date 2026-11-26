@@ -231,4 +231,5 @@ def test_customer_provision_keeps_organisation_assets_and_callback_origins_scope
     assert app["authMethodType"] == "OIDC_AUTH_METHOD_TYPE_NONE"
     assert app["grantTypes"] == ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE"]
     assert app["redirectUris"] == [origin + "/" for origin in CLIENTS[FIRST]["origins"]]
+    assert len(uploads) == 5
     assert all(data == (font if path.endswith("/font") else logo) for path, data in uploads)

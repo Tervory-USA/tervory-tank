@@ -1,5 +1,6 @@
 """Configure the separate customer instance through the supported admin APIs."""
 import fcntl
+import hashlib
 import json
 import os
 import secrets
@@ -43,16 +44,29 @@ def configure_client(api, bootstrap, tenant, spec, *, brand_root=Path("/brand"))
     label = {**LABEL, **{k: colours[k] for k in ("primaryColor", "backgroundColor", "fontColor")}}
     for field in ("primaryColor", "backgroundColor", "fontColor"):
         label[field + "Dark"] = label[field]
-    call("POST" if current.get("isDefault", False) else "PUT", policy, json=label)
+    inherited = current.get("isDefault", False)
+    changed = inherited or any(current.get(k) != v for k, v in label.items())
+    if changed:
+        call("POST" if inherited else "PUT", policy, json=label)
+    marker = bootstrap / ("customer-brand-" + org + ".json")
+    previous = json.loads(marker.read_text()) if marker.exists() else {}
+    hashes = {}
     assets = brand_root / tenant
     for field, targets in [("logo", ("logo", "logo/dark", "icon", "icon/dark")), ("font", ("font",))]:
         filename, mime = spec[field]["file"], spec[field]["mime"]
         if Path(filename).name != filename:
             raise SetupError("Customer brand asset refused")
         original = (assets / filename).read_bytes()
-        for target in targets:
-            call("POST", "/assets/v1/org/policy/label/" + target, files={"file": (filename, original, mime)})
-    call("POST", policy + "/_activate", json={})
+        hashes[field] = [mime, hashlib.sha256(original).hexdigest()]
+        if inherited or previous.get(field) != hashes[field]:
+            for target in targets:
+                call("POST", "/assets/v1/org/policy/label/" + target, files={"file": (filename, original, mime)})
+            changed = True
+    if changed:
+        call("POST", policy + "/_activate", json={})
+        pending = marker.with_suffix(".pending")
+        pending.write_text(json.dumps(hashes))
+        pending.replace(marker)
     # Each org owns a separate project and public client. Its audience cannot
     # be reused with a second widget key, even on an allowed origin.
     root = "/management/v1/projects"

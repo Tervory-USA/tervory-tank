@@ -218,6 +218,12 @@ services:
     - python
     - /app/customer_setup.py
   customer-backup:
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        : "$${R2_BUCKET_ZENAS_ZA:?customer backup bucket required}"
+        exec python jobs/train/backup.py --owner zenas --target database --identity --nightly
     restart: unless-stopped
     environment:
       TANK_REGION: us-east
