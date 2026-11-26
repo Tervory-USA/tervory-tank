@@ -294,3 +294,24 @@ def test_dependency_order_is_stable_and_detects_loops():
     assert updater.Updater.order(BASE_SERVICES).index("postgres") < updater.Updater.order(BASE_SERVICES).index("tank")
     with pytest.raises(updater.ReleaseError):
         updater.Updater.order({"x": {"depends_on": {"y": {}}}, "y": {"depends_on": {"x": {}}}})
+
+
+def test_rollbacks_are_recorded_for_monitoring(tmp_path, signer, host):
+    key, _ = signer
+    fake, up, paths = host
+    fake.publish(make_release(tmp_path, key, 1, BASE_SERVICES), "1")
+    up.check()
+    assert state(paths)["rollbacks"] == 0 and state(paths)["rolled_back_at"] == 0
+    broken = json.loads(json.dumps(BASE_SERVICES))
+    broken["tank"]["image"] = image("main-tank", 3)
+    fake.publish(make_release(tmp_path, key, 3, broken), "3")
+    fake.unhealthy.add(("3" * 64, "tank"))
+    up.check()
+    first = state(paths)
+    assert first["rollbacks"] == 1 and first["rolled_back_at"] > 0, "an automatic rollback is recorded"
+    changed = json.loads(json.dumps(BASE_SERVICES))
+    changed["tank"]["image"] = image("main-tank", 2)
+    fake.publish(make_release(tmp_path, key, 2, changed), "2")
+    up.check()
+    assert up.rollback() == 0
+    assert state(paths)["rollbacks"] == 2, "a rollback by hand is recorded too"

@@ -49,6 +49,7 @@ IMAGE_RULES = (
     re.compile(r"ghcr\.io/tervory-ai/tervory-tank/[a-z0-9][a-z0-9-]*:[0-9a-f]{40}@sha256:[0-9a-f]{64}"),
     re.compile(r"docker\.io/cloudflare/cloudflared:[0-9][0-9.]*@sha256:[0-9a-f]{64}"),
     re.compile(r"docker\.io/vllm/vllm-openai:v[0-9][0-9.]*@sha256:[0-9a-f]{64}"),
+    re.compile(r"docker\.io/grafana/alloy:v[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}"),
 )
 SHA = re.compile(r"[0-9a-f]{40}")
 ROLE = re.compile(r"[ab]|gpu")
@@ -116,6 +117,8 @@ class State:
     status: str = "new"
     detail: str = ""
     at: float = 0.0
+    rollbacks: int = 0         # read by tervory-metrics (monitoring): a rollback alerts the founder
+    rolled_back_at: float = 0.0
 
     @classmethod
     def load(cls, path: Path) -> "State":
@@ -272,6 +275,7 @@ class Updater:
             except ReleaseError as error:
                 log(f"release {manifest['sha'][:12]}: {name} did not become healthy ({error}); rolling back")
                 self.restore(moved, old_release, old_env, old)
+                state.rollbacks, state.rolled_back_at = state.rollbacks + 1, time.time()
                 state.failed = (state.failed + [digest])[-20:]
                 state.status, state.detail = "failed", f"{name}: {error}"
                 return False
@@ -346,6 +350,8 @@ class Updater:
         except ReleaseError as error:
             log(f"rollback refused: {error}")
             ok = False
+        if ok:
+            state.rollbacks, state.rolled_back_at = state.rollbacks + 1, time.time()
         state.save(self.paths.state)
         return 0 if ok else 1
 
