@@ -33,9 +33,9 @@
     },
     "zenas": {
       "repo": "Tervory-AI/tervory-zenas",
-      "commit": null,
+      "commit": "5db156a13e8f701df4169357b4588cd9c666bfab",
       "image": "ghcr.io/tervory-ai/zenas",
-      "digest": null
+      "digest": "sha256:19152a3ab789a12edf21e2374d42ea4eefb730d4542bf7829946dd864a59b401"
     }
   }
 }
