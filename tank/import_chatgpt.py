@@ -85,23 +85,25 @@ def conversations(archive: ZipFile, filename: str) -> Iterator[tuple[str, dict]]
                         node = _node(node_id, one(events, token))
                         yield "node", node
                         if node["message"]:
-                            content = node["message"]["original"].get("content") or {}
-                            for source_key, kind in [
-                                ("user_profile", "instruction"),
-                                ("user_instructions", "instruction"),
-                                ("model_set_context", "memory"),
-                            ]:
-                                if (
-                                    isinstance(content.get(source_key), str)
-                                    and content[source_key]
-                                ):
-                                    yield (
-                                        kind,
-                                        {
-                                            "text": content[source_key],
-                                            "field": source_key,
-                                        },
-                                    )
+                            original = node["message"]["original"]
+                            content = original.get("content") or {}
+                            context = (original.get("metadata") or {}).get(
+                                "user_context_message_data"
+                            ) or {}
+                            for fields_with_notes, source_key, kind in (
+                                (content, "user_profile", "instruction"),
+                                (content, "user_instructions", "instruction"),
+                                (content, "model_set_context", "memory"),
+                                (context, "about_user_message", "instruction"),
+                                (context, "about_model_message", "instruction"),
+                            ):
+                                text = (
+                                    fields_with_notes.get(source_key)
+                                    if isinstance(fields_with_notes, dict)
+                                    else None
+                                )
+                                if isinstance(text, str) and text:
+                                    yield kind, {"text": text, "field": source_key}
                 elif key in {
                     "id",
                     "conversation_id",

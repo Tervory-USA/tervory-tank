@@ -7,7 +7,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 FILE_ID = 'file-00000000000000000000000000000001'
 
 
-def build(path, total=7):
+def build(path, total=7, *, profile_metadata=False):
     if total < 7:
         raise ValueError('The branch fixture needs seven messages')
     with ZipFile(path, 'w', ZIP_DEFLATED, allowZip64=True) as archive:
@@ -38,6 +38,9 @@ def build(path, total=7):
                 data = {'id': str(i), 'parent': parent, 'children': children, 'message': {
                     'id': str(i), 'author': {'role': 'user' if i % 2 == 0 else 'assistant'}, 'content': content,
                     'create_time': 1700000000 + i, 'metadata': {'model_slug': 'archived-model-name'}}}
+                if i == 0 and profile_metadata:
+                    data['message']['metadata']['user_context_message_data'] = {
+                        'about_user_message':'Review the saved profile', 'about_model_message':'Write succinctly'}
                 member.write((',' + json.dumps(str(i)) + ':' + json.dumps(data, ensure_ascii=False)).encode())
             member.write(('},"title":"History","id":"conversation-one","current_node":"' + str(total - 1)
                           + '","gizmo_id":"g-p-project-one","create_time":1700000000}]').encode())

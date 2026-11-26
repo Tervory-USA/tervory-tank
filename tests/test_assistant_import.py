@@ -87,3 +87,14 @@ def test_official_export_layouts_detect_and_preview(source,tmp_path):
             messages=[json.loads(row[0]) for row in db.execute("SELECT message FROM node ORDER BY rowid")]
         assert [m['text'] for m in messages]==['a question','A reply & a citation']
         assert messages[0]['files']==['Takeout/My Activity/Gemini Apps/photo.png']
+
+
+def test_chatgpt_archived_profile_metadata_is_reviewable_and_deduplicated(tmp_path):
+    path = tmp_path/'profile.zip'
+    fixture.build(path,profile_metadata=True)
+    with path.open('rb') as member:
+        summary = stage(member,tmp_path/'staged',import_chatgpt)
+    assert summary['counts']['instructions']==2
+    with sqlite3.connect(tmp_path/'staged') as db:
+        texts={row[0] for row in db.execute("SELECT text FROM note WHERE kind='instruction'")}
+    assert texts=={'Review the saved profile','Write succinctly'}

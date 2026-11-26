@@ -343,3 +343,51 @@ async def test_normal_routes_restart_search_delete_and_scope(
         assert not await pool.fetchval(
             "SELECT count(*) FROM tank.assistant_import_items"
         )
+
+
+@pytest.mark.asyncio
+async def test_delete_discards_archived_title_but_keeps_new_turn(service):
+    _, _, pool, store, tenant = service
+    with tenant_scope(tenant):
+        row = await pool.fetchrow(
+            """INSERT INTO tank.assistant_imports
+            (tenant_id,user_id,issuer,source,bytes,sha256,state)
+            VALUES($1,'reader','https://auth.tervory.com','auto',1,$2,'deleting') RETURNING *""",
+            tenant,
+            "0" * 64,
+        )
+        thread = UUID(int=456)
+        title = "Imported title"
+        state = {
+            "import_id": str(row["id"]),
+            "messages": [{"role": "user", "content": "New turn"}],
+        }
+        await pool.execute(
+            """INSERT INTO tank.command_threads(thread_id,tenant_id,user_id,title,state,seq)
+            VALUES($1,$2,'reader',$3,$4::jsonb,1)""",
+            thread,
+            tenant,
+            title,
+            import_jobs.encode(state),
+        )
+        await pool.execute(
+            import_jobs.ITEM_SQL,
+            tenant,
+            row["id"],
+            "conversations",
+            "",
+            "c",
+            thread,
+            None,
+            title,
+            "{}",
+        )
+        await import_jobs.run_one(pool, store, tenant, row["id"])
+        kept = await pool.fetchrow(
+            "SELECT title,state FROM tank.command_threads WHERE thread_id=$1", thread
+        )
+        assert kept["title"] == "New turn"
+        assert import_jobs.unpack(kept["state"]) == {"messages": state["messages"]}
+        assert not await pool.fetchval(
+            "SELECT count(*) FROM tank.assistant_import_items"
+        )

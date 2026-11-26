@@ -364,9 +364,18 @@ async def remove(pool, storage, job):
             str(jid),
         )
         await conn.execute(
-            """UPDATE tank.command_threads SET state=state-'import_id' WHERE tenant_id=$1 AND state->>'import_id'=$2""",
+            """UPDATE tank.command_threads t
+               SET state=t.state-'import_id',
+                   title=CASE WHEN t.title=i.text_value THEN
+                       coalesce(nullif(left(t.state->'messages'->0->>'content',80),''),'New chat')
+                       ELSE t.title END,
+                   created_at=t.updated_at
+               FROM tank.assistant_import_items i
+               WHERE t.tenant_id=$1 AND t.state->>'import_id'=$2 AND i.tenant_id=t.tenant_id
+                   AND i.import_id=$3 AND i.thread_id=t.thread_id AND i.kind='conversations'""",
             tenant,
             str(jid),
+            jid,
         )
     await Uploads(pool, storage, identity(job)).delete_archive(jid)
 
