@@ -71,8 +71,12 @@ def test_ingress_routes_only_what_the_servers_serve():
     hosts = [r.get("hostname") for r in rules]
     assert f"health-a.{DOMAIN}" in hosts and f"health-b.{DOMAIN}" not in hosts
     for rule in rules:
-        if rule.get("service") == "http://tank:8000":
-            assert rule["path"] == "^/health$", "only Tank's health is reachable from outside"
+        if rule.get("service") in ("http://tank:8000", "http://server-health:8081"):
+            assert rule["path"] == "^/health$", "only health is reachable from outside"
+    by_host = {r.get("hostname"): r["service"] for r in rules if r.get("path") == "^/health$"}
+    assert by_host[f"health-a.{DOMAIN}"] == "http://tank:8000", "the release watches Tank's own release id"
+    assert by_host[f"health.{DOMAIN}"] == "http://server-health:8081", \
+        "the load balancers fail over when the Workspace, MCP or Rig is down, not only Tank"
     for host in cf_setup.public_hosts(DOMAIN):
         first = next(i for i, r in enumerate(rules) if r.get("hostname") == host and r["service"] != "http://agent-rig:8000")
         assert rules[first]["service"] == "http_status:404" and rules[first]["path"] == cf_setup.BLOCKED_PATHS, host
@@ -133,3 +137,23 @@ def test_tunnel_token_and_pool_drain():
     assert pool_b["enabled"] is False
     with pytest.raises(SystemExit):
         cf_setup.tunnel_token(FakeCloudflare(), "acc", "a")
+
+
+def test_tunnels_only_moves_no_public_host_and_a_later_apply_adds_the_balancers():
+    fake = FakeCloudflare()
+    changes = cf_setup.Plan(fake, "acc", "zone", DOMAIN, apply=True, balancers=False).run()
+    assert sorted(t["name"] for t in fake.items["/accounts/acc/cfd_tunnel"]) == ["tervory-server-a", "tervory-server-b"]
+    assert sorted(d["name"] for d in fake.items["/zones/zone/dns_records"]) == [f"health-a.{DOMAIN}", f"health-b.{DOMAIN}"]
+    for collection in ("/zones/zone/load_balancers", "/accounts/acc/load_balancers/pools",
+                       "/accounts/acc/load_balancers/monitors"):
+        assert collection not in fake.items, collection
+    assert not any("load balancer" in c or "pool" in c or "monitor" in c for c in changes)
+    assert cf_setup.tunnel_token(fake, "acc", "a").startswith("token-"), "the first release can read its token"
+    # A release before the hosts move has nothing to drain, and says so instead of failing.
+    assert cf_setup.set_pool_enabled(fake, "acc", "a", False, missing_ok=True) is False
+    with pytest.raises(SystemExit):
+        cf_setup.set_pool_enabled(fake, "acc", "a", False)
+    later = run(fake)
+    assert sorted(b["name"] for b in fake.items["/zones/zone/load_balancers"]) == sorted(cf_setup.public_hosts(DOMAIN))
+    assert not any("create tunnel" in c for c in later), "the tunnels are reused"
+    assert cf_setup.set_pool_enabled(fake, "acc", "a", True, missing_ok=True) is True
