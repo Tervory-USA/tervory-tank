@@ -3809,14 +3809,16 @@ CREATE TABLE IF NOT EXISTS tank.squad_products (
 INSERT INTO tank.squad_products(agent) VALUES
     ('base'),('tiger'),('market_lab'),('rig'),('tisan'),('radix'),('zenas'),('zinzan')
     ON CONFLICT DO NOTHING;
-DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='tank.tenant_squad'::regclass
-                   AND conname='tenant_squad_product_fkey') THEN
-        ALTER TABLE tank.tenant_squad ADD CONSTRAINT tenant_squad_product_fkey
-            FOREIGN KEY (agent) REFERENCES tank.squad_products(agent);
-        ALTER TABLE tank.tenant_squad DROP CONSTRAINT IF EXISTS tenant_squad_agent_check;
-    END IF;
-END $$;
+-- Existing installations constrain tenant_squad to its original seven products.
+-- Keep existing rows and constraints in place. The extended catalogue owns new grants.
+CREATE TABLE IF NOT EXISTS tank.squad_product_grants (
+    tenant_id uuid NOT NULL,
+    agent text NOT NULL REFERENCES tank.squad_products(agent)
+        CHECK (agent NOT IN ('base','tiger','market_lab','rig','tisan','radix','zenas')),
+    enabled_by text NOT NULL,
+    enabled_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id,agent)
+);
 CREATE TABLE IF NOT EXISTS tank.signon_organisations (
     tenant_id uuid PRIMARY KEY,
     suspended boolean NOT NULL DEFAULT false
@@ -3837,10 +3839,35 @@ CREATE TABLE IF NOT EXISTS tank.signon_events (
     happened_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS signon_events_org ON tank.signon_events(tenant_id,id DESC);
+-- Registration happens before a tenant exists. Only keyed digests and opaque reservations are retained.
+CREATE TABLE IF NOT EXISTS tank.signon_attempts (
+    bucket bytea NOT NULL,
+    attempted_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS signon_attempts_bucket ON tank.signon_attempts(bucket,attempted_at);
+CREATE INDEX IF NOT EXISTS signon_attempts_expiration ON tank.signon_attempts(attempted_at);
+CREATE TABLE IF NOT EXISTS tank.signon_registrations (
+    email_hash bytea PRIMARY KEY,
+    workspace_id uuid UNIQUE NOT NULL,
+    org_id text UNIQUE NOT NULL,
+    subject text UNIQUE NOT NULL,
+    sent boolean NOT NULL DEFAULT false
+);
+CREATE TABLE IF NOT EXISTS tank.signon_team (
+    tenant_id uuid NOT NULL,
+    address_hash bytea NOT NULL,
+    subject text UNIQUE NOT NULL,
+    role text NOT NULL CHECK (role IN ('org_admin','member')),
+    sent boolean NOT NULL DEFAULT false,
+    PRIMARY KEY(tenant_id,address_hash)
+);
 DO $$
 DECLARE tab text;
 BEGIN
-    FOREACH tab IN ARRAY ARRAY['signon_organisations','signon_revocations','signon_events'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+        RETURN;
+    END IF;
+    FOREACH tab IN ARRAY ARRAY['squad_product_grants','signon_organisations','signon_revocations','signon_events','signon_team'] LOOP
         EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY',tab);
         EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY',tab);
         IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid=format('tank.%I',tab)::regclass AND polname='tenant_access') THEN

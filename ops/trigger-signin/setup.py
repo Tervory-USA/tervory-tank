@@ -142,7 +142,8 @@ class Configure:
                 clients[name] = config['clientId']
             else:
                 clients[name] = self.request('POST', root + '/apps/oidc', json=desired)['clientId']
-        for name, desired in [('login', LOGIN), ('lockout', LOCKOUT)]:
+        login = {**LOGIN, 'allowRegister': os.getenv('CLIENT_SIGNON_REGISTRATION_ENABLED') != 'true'}
+        for name, desired in [('login', login), ('lockout', LOCKOUT)]:
             path = '/admin/v1/policies/' + name
             current = self.request('GET', path).get('policy', {})
             # Protobuf JSON may omit false/default values. Preserve every

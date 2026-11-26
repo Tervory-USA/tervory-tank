@@ -346,7 +346,8 @@ def require_founder(actor: Actor) -> None:
 async def list_squads(actor: Actor = Depends(identity)) -> list[dict]:
     require_founder(actor)
     async with db().acquire() as conn:
-        rows = await conn.fetch("SELECT agent,enabled_by,enabled_at FROM tank.tenant_squad WHERE tenant_id=$1", actor.tenant_id)
+        rows = await conn.fetch("SELECT agent,enabled_by,enabled_at FROM tank.tenant_squad WHERE tenant_id=$1 "
+                                "UNION ALL SELECT agent,enabled_by,enabled_at FROM tank.squad_product_grants WHERE tenant_id=$1", actor.tenant_id)
     enabled = {row["agent"]: dict(row) for row in rows}
     return [{"agent": agent, "enabled": agent in enabled, "enabled_by": enabled.get(agent, {}).get("enabled_by"),
              "enabled_at": enabled.get(agent, {}).get("enabled_at")} for agent in sorted(LEGACY_SQUADS | enabled.keys())]
@@ -368,12 +369,13 @@ async def set_squad(agent: str, body: SquadAccess, actor: Actor = Depends(identi
 
 async def change_squad(conn, actor: Actor, agent: str, enabled: bool) -> bool:
     """Caller holds the organisation lock and has authorised this change."""
+    table = "tank.tenant_squad" if agent in LEGACY_SQUADS else "tank.squad_product_grants"
     if enabled:
         changed = await conn.fetchval(
-            "INSERT INTO tank.tenant_squad(tenant_id,agent,enabled_by) VALUES($1,$2,$3) "
+            f"INSERT INTO {table}(tenant_id,agent,enabled_by) VALUES($1,$2,$3) "
             "ON CONFLICT (tenant_id,agent) DO NOTHING RETURNING agent", actor.tenant_id, agent, actor.user_id)
     else:
-        changed = await conn.fetchval("DELETE FROM tank.tenant_squad WHERE tenant_id=$1 AND agent=$2 RETURNING agent",
+        changed = await conn.fetchval(f"DELETE FROM {table} WHERE tenant_id=$1 AND agent=$2 RETURNING agent",
                                       actor.tenant_id, agent)
     if changed:
         await conn.execute("INSERT INTO tank.tenant_squad_log(tenant_id,agent,enabled,changed_by) VALUES($1,$2,$3,$4)",
@@ -1743,7 +1745,8 @@ async def authorized_actor(actor: Actor, conn: Any = None, *, include_mcp: bool 
     if home is not None and home != box_region():
         raise HTTPException(403, "This conversation must stay on its home box")
     if not actor.founder:
-        rows = await conn.fetch("SELECT agent FROM tank.tenant_squad WHERE tenant_id=$1", actor.tenant_id)
+        rows = await conn.fetch("SELECT agent FROM tank.tenant_squad WHERE tenant_id=$1 "
+                                "UNION ALL SELECT agent FROM tank.squad_product_grants WHERE tenant_id=$1", actor.tenant_id)
         actor = replace(actor, squads=frozenset(row["agent"] for row in rows) & SQUADS)
     if include_mcp:
         from mcp_connections import catalogue

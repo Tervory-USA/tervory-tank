@@ -46,7 +46,10 @@ async def catalogue(response: Response, actor: Actor = Depends(identity)):
     response.headers["Cache-Control"] = "private, no-store"
     async with db().acquire() as conn:
         rows = await conn.fetch("""SELECT p.agent,p.self_serve,s.agent IS NOT NULL AS active
-            FROM tank.squad_products p LEFT JOIN tank.tenant_squad s ON s.agent=p.agent AND s.tenant_id=$1
+            FROM tank.squad_products p LEFT JOIN (
+                SELECT agent FROM tank.tenant_squad WHERE tenant_id=$1
+                UNION ALL SELECT agent FROM tank.squad_product_grants WHERE tenant_id=$1
+            ) s ON s.agent=p.agent
             ORDER BY p.agent <> 'zinzan',p.agent""", actor.tenant_id)
     return {"products": [dict(row) for row in rows], "terms_version": os.getenv("CLIENT_SIGNON_TERMS_VERSION") or None}
 

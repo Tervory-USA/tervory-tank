@@ -124,6 +124,14 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `TRIGGER_SIGNIN_BOOTSTRAP_KEY_EXPIRATION` | No | The sign-in deployment fails Compose validation. |
 | `TRIGGER_SIGNIN_CONFIG_TOKEN` | Yes | Tank and Workspace cannot retrieve the sign-in configuration. |
 | `TRIGGER_SIGNIN_DB_PASSWORD` | Yes | The sign-in deployment fails Compose validation. |
+| `CLIENT_SIGNON_REGISTRATION_ENABLED` | No | Private registration is disabled. Enable only after native invite and URL privacy checks pass. |
+| `CLIENT_SIGNON_PROVISION_TOKEN` | Yes | Private registration and team invitations cannot send native invitations. |
+| `CLIENT_SIGNON_RATE_KEY` | Yes | Registration refuses requests without the keyed rate-limit digest. Keep stable for registration retries. |
+| `CLIENT_SIGNON_ADDRESS_LIMIT` | No | Registration requires a positive attempt limit for each email and each client address. |
+| `CLIENT_SIGNON_NETWORK_LIMIT` | No | Registration requires a positive attempt limit per IPv4 /24 or IPv6 /64. |
+| `CLIENT_SIGNON_WINDOW_SECONDS` | No | Registration requires a positive rolling window in seconds. |
+| `CLIENT_SIGNON_INGRESS_KEY` | Yes | Private Workspace registration requires the trusted ingress to overwrite X-Signon-Ingress and CF-Connecting-IP before forwarding. |
+| `CLIENT_SIGNON_APPROVED_WORDING` | No | New sign-on screens stay hidden until an approved wording map is supplied. |
 | `CLIENT_SIGNON_TERMS_VERSION` | No | Self-serve grants remain unavailable until the published terms version is configured. |
 | `TRIGGER_SIGNIN_DIRECTORY_TOKEN` | Yes | Workspace cannot authenticate directory lookups. |
 | `TRIGGER_SIGNIN_LOGIN_CLIENT_PAT_EXPIRATION` | No | The sign-in deployment fails Compose validation. |
