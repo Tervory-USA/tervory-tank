@@ -29,6 +29,10 @@ import personal_tokens as pat
 TENANT = uuid.UUID("00000000-0000-0000-0000-000000000011")
 SAMPLE = {"uuid.UUID": str(uuid.UUID(int=7))}
 CORRIDOR = {
+    ("GET", "/v1/command/imports/status"), ("GET", "/v1/command/imports/{job}/status"),
+    ("GET", "/v1/command/imports/{job}/preview"), ("POST", "/v1/command/imports/upload"),
+    ("POST", "/v1/command/imports/{job}/upload"), ("POST", "/v1/command/imports/{job}/confirm"),
+    ("DELETE", "/v1/command/imports/{job}"),
     ("GET", "/v1/command/code-models"), ("GET", "/v1/command/code-sessions"),
     ("GET", "/v1/command/code-sessions/{thread_id}"), ("GET", "/v1/command/code-mcp-policy"),
     ("PUT", "/v1/command/code-mcp-policy"), ("POST", "/v1/command/code-attachments"),

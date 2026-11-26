@@ -1,0 +1,305 @@
+"""Offline normal-route import using a disposable Postgres instance and private fake R2."""
+
+import asyncio
+import base64
+import hashlib
+import importlib.util
+import resource
+import time
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from uuid import UUID
+
+import asyncpg
+import command
+import httpx
+import import_api
+import import_history
+import import_jobs
+import personal_tokens
+import pgserver
+import pytest
+import pytest_asyncio
+import trigger_signin_config
+from fastapi import FastAPI
+from import_archive import BLOCK_BYTES
+from tenant_db import (
+    TenantContextMiddleware,
+    TenantPool,
+    bind_tenant_endpoints,
+    tenant_scope,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+fixture_spec = importlib.util.spec_from_file_location(
+    "assistant_fixture",
+    ROOT / "tests/fixtures/assistant_import/assistant_export_fixture.py",
+)
+fixture = importlib.util.module_from_spec(fixture_spec)
+fixture_spec.loader.exec_module(fixture)
+
+
+class Objects:
+    def __init__(self):
+        self.data = {}
+
+    async def put(self, tenant, category, name, data):
+        self.data[tenant, category, name] = data
+
+    async def get(self, tenant, category, name):
+        return self.data[tenant, category, name]
+
+    async def delete(self, tenant, category, name):
+        self.data.pop((tenant, category, name), None)
+
+    async def close(self):
+        pass
+
+
+@pytest.fixture
+def database():
+    with TemporaryDirectory(prefix="import-db-", dir="/tmp") as directory:
+        server = pgserver.get_server(Path(directory) / "pg", cleanup_mode="delete")
+        try:
+            yield server.get_uri()
+        finally:
+            server.cleanup()
+
+
+@pytest_asyncio.fixture
+async def service(database, monkeypatch):
+    ddl = (ROOT / "tank/schema.sql").read_text()
+    conn = await asyncpg.connect(database)
+    await conn.execute("CREATE SCHEMA tank")
+    await conn.execute(
+        "CREATE TABLE "
+        + "tank.command_threads ("
+        + ddl.split("CREATE TABLE IF NOT EXISTS tank.command_threads (", 1)[1].split(
+            ");", 1
+        )[0]
+        + ")"
+    )
+    await conn.execute(
+        "ALTER TABLE tank.command_threads ADD COLUMN trigger_signin_issuer text NOT NULL DEFAULT ''"
+    )
+    await conn.execute("ALTER TABLE tank.command_threads ENABLE ROW LEVEL SECURITY")
+    await conn.execute("""CREATE POLICY tenant_access ON tank.command_threads USING
+        (tenant_id=nullif(current_setting('app.tenant_id',true),'')::uuid)""")
+    await conn.execute(
+        ddl.split("-- BEGIN assistant_import\n", 1)[1].split(
+            "-- END assistant_import", 1
+        )[0]
+    )
+    await conn.execute("""CREATE TABLE tank.personal_tokens(token_id uuid DEFAULT gen_random_uuid(),tenant_id uuid,region text,
+        token_hash text,revoked_at timestamptz,audience text,trigger_signin bool,expires_at timestamptz,user_id text,client_id text,
+        name text,identity_tenant_admin bool,trigger_signin_issuer text,last_used_at timestamptz DEFAULT now())""")
+    await conn.execute("CREATE ROLE import_client")
+    await conn.execute("GRANT USAGE ON SCHEMA tank TO import_client")
+    await conn.execute(
+        "GRANT SELECT,INSERT,DELETE,UPDATE ON ALL TABLES IN SCHEMA tank TO import_client"
+    )
+    tokens = []
+    tenant = UUID(int=203)
+    for who, audience, fill in [
+        (tenant, "cli", "a"),
+        (tenant, "mcp", "b"),
+        (UUID(int=204), "cli", "c"),
+    ]:
+        token = f"tv1.za.{who.hex}." + fill * 43
+        await conn.execute(
+            """INSERT INTO tank.personal_tokens(tenant_id,region,token_hash,audience,trigger_signin,
+            user_id,identity_tenant_admin,trigger_signin_issuer) VALUES($1,'za',$2,$3,true,'reader',false,'https://auth.tervory.com')""",
+            who,
+            personal_tokens.digest(token),
+            audience,
+        )
+        tokens.append({"Authorization": "Bearer " + token})
+    await conn.close()
+    raw = await asyncpg.create_pool(
+        database, min_size=1, max_size=5, server_settings={"role": "import_client"}
+    )
+    pool = TenantPool(raw)
+    objects = Objects()
+    monkeypatch.setattr(command, "db", lambda: pool)
+    monkeypatch.setattr(import_api.storage, "uploads", lambda: objects)
+    import main
+    import semantic_encoder
+
+    def unexpected_provider(*args, **kwargs):
+        pytest.fail("Import attempted model inference")
+
+    monkeypatch.setattr(main, "run_route", unexpected_provider)
+    monkeypatch.setattr(semantic_encoder.LocalEncoder, "_embed", unexpected_provider)
+    monkeypatch.setattr(main, "box_region", lambda: "za")
+
+    async def actor(verified):
+        return verified
+
+    async def fresh():
+        pass
+
+    monkeypatch.setattr(command, "authorized_actor", actor)
+    monkeypatch.setattr(trigger_signin_config, "refresh", fresh)
+    app = FastAPI()
+    app.add_middleware(TenantContextMiddleware)
+    app.include_router(import_api.router)
+    app.include_router(import_history.router)
+    app.dependency_overrides[command.identity] = personal_tokens.identity
+    bind_tenant_endpoints(app)
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+        ) as client:
+            yield client, tokens, pool, objects, tenant
+    finally:
+        await raw.close()
+
+
+@pytest.mark.asyncio
+async def test_normal_routes_restart_search_delete_and_scope(
+    service, tmp_path, monkeypatch
+):
+    client, tokens, pool, objects, tenant = service
+    path = tmp_path / "export.zip"
+    fixture.build(path, 100000)
+    base = "/v1/command/imports"
+    stats = path.stat()
+    with path.open("rb") as f:
+        start = {
+            "bytes": stats.st_size,
+            "source": "auto",
+            "sha256": hashlib.file_digest(f, "sha256").hexdigest(),
+        }
+
+    async def call(method, route, body=None, which=0):
+        return await client.request(
+            method, base + route, json=body, headers=tokens[which]
+        )
+
+    tick = time.perf_counter()
+    response = await call("POST", "/upload", start)
+    assert response.status_code == 200, response.text
+    job = UUID(response.json()["id"])
+    target = f"/{job}"
+    select = {"selection": dict.fromkeys(import_jobs.KINDS)}
+    with path.open("rb") as f:
+        offset = 0
+        while data := f.read(BLOCK_BYTES):
+            part = {
+                "position": offset,
+                "data": base64.b64encode(data).decode(),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            }
+            res = await call("POST", target + "/upload", part)
+            assert res.status_code == 200, res.text
+            offset += len(data)
+    for method, route, body in [
+        ("POST", "/upload", start),
+        ("POST", target + "/upload", part),
+        ("GET", "/status", None),
+        ("GET", target + "/preview", None),
+        ("GET", target + "/status", None),
+        ("POST", target + "/confirm", select),
+        ("DELETE", target, None),
+    ]:
+        assert (await call(method, route, body, 1)).status_code == 401
+        if route.startswith(target):
+            assert (await call(method, route, body, 2)).status_code == 404
+    assert (await call("GET", "/status", which=2)).json() == []
+    assert (await call("POST", target + "/confirm", select)).status_code == 409
+    await import_jobs.run_one(pool, objects, tenant, job)
+    preview = (await call("GET", target + "/preview")).json()
+    assert (
+        preview["state"] == "preview"
+        and preview["preview"]["counts"]["messages"] == 100000
+    )
+    assert (await call("POST", target + "/confirm", select)).json()[
+        "state"
+    ] == "confirmed"
+    pending = asyncio.create_task(import_jobs.run_one(pool, objects, tenant, job))
+    with tenant_scope(tenant):
+        while not pending.done():
+            if (
+                await pool.fetchval(
+                    "SELECT processed FROM tank.assistant_imports WHERE id=$1", job
+                )
+                > 0
+            ):
+                pending.cancel()
+                break
+            await asyncio.sleep(0.01)
+    with pytest.raises(asyncio.CancelledError):
+        await pending
+    await import_jobs.run_one(pool, objects, tenant, job)
+    finished = (await call("GET", target + "/status")).json()
+    assert finished["state"] == "complete" and finished["processed"] == 100001
+    elapsed = time.perf_counter() - tick
+    print(
+        f"100000 messages, upload to persisted completion including restart: {elapsed:.2f}s, {100000 / elapsed:.0f} messages/s, "
+        f"peak Python process RSS {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024:.1f} MiB"
+    )
+    assert (await call("POST", "/upload", start)).json()["id"] == str(job)
+    assert (await call("POST", target + "/confirm", select)).json() == finished
+    await import_jobs.run_one(pool, objects, tenant, job)
+    assert len((await call("GET", "/status")).json()) == 1
+    with tenant_scope(tenant):
+        assert (
+            await pool.fetchval(
+                "SELECT count(*) FROM tank.assistant_import_items WHERE kind='node'"
+            )
+            == 100001
+        )
+        assert (
+            await pool.fetchval(
+                "SELECT count(*) FROM tank.assistant_import_items WHERE search @@ plainto_tsquery('simple','café')"
+            )
+            == 1
+        )
+        actor = command.Actor(tenant, "reader", False)
+        found_threads = await command.list_threads("café", actor)
+        assert [row["title"] for row in found_threads] == ["History"]
+        found_items = await import_history.library(
+            q="café", kind="node", offset=0, actor=actor
+        )
+        assert (
+            len(found_items) == 1
+            and found_items[0]["data"]["message"]["model"] == "archived-model-name"
+        )
+        notes = await import_history.reviewed_notes(actor)
+        assert len(notes) == 2 and all(note["review"] == "pending" for note in notes)
+        await import_history.change_review_note(
+            actor, notes[0]["id"], notes[0]["text"] + "!"
+        )
+        assert (await import_history.reviewed_notes(actor, notes[0]["id"]))[0][
+            "text"
+        ] == notes[0]["text"] + "!"
+        assert not await import_history.reviewed_notes(
+            command.Actor(tenant, "another-user", False)
+        )
+        assert (
+            await pool.fetchval(
+                "SELECT count(*) FROM tank.command_threads WHERE title='History'"
+            )
+            == 1
+        )
+        assert (
+            await pool.fetchval(
+                "SELECT count(*) FROM tank.assistant_import_items WHERE kind IN ('memories','instructions') AND data->>'review'='pending'"
+            )
+            == 2
+        )
+        assert (
+            await pool.fetchval(
+                "SELECT count(*) FROM tank.assistant_import_items WHERE kind='node' AND position IS NULL"
+            )
+            == 1
+        )
+    assert (await call("DELETE", target)).status_code == 200
+    await import_jobs.run_one(pool, objects, tenant, job)
+    assert not objects.data
+    assert (await call("GET", target + "/status")).status_code == 404
+    with tenant_scope(tenant):
+        assert not await pool.fetchval("SELECT count(*) FROM tank.command_threads")
+        assert not await pool.fetchval(
+            "SELECT count(*) FROM tank.assistant_import_items"
+        )

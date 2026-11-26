@@ -49,6 +49,8 @@ async def test_r2_write_restart_and_removal_with_real_rls(database_uri):
     admin = await asyncpg.connect(uri)
     try:
         await admin.execute('CREATE SCHEMA tank')
+        await admin.execute('CREATE TABLE tank.command_threads(thread_id uuid PRIMARY KEY)')
+        await admin.execute('ALTER TABLE tank.command_threads ENABLE ROW LEVEL SECURITY')
         await admin.execute(schema)
         await admin.execute(schema)
         await admin.execute('CREATE ROLE import_reader')

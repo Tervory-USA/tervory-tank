@@ -1,3 +1,4 @@
+import { assistantImport } from './import.mjs';
 import { basename } from 'node:path';
 import { codeSession, dollars } from './code-mode.mjs';
 import { redactSecrets, LIMITS } from './code-tools.mjs';
@@ -486,6 +487,10 @@ export function options(argv) {
 }
 
 export async function run(argv, { store, transport, io, env = process.env }) {
+  if (argv[0] === 'import') {
+    const token = await session(store, transport);
+    return assistantImport(argv.slice(1), new Tank(token, transport, io.signal), io, safe);
+  }
   if (argv[0] === 'mcp' && argv[1] === 'secret') {
     if (argv.length !== 4 || io.interactive !== true || !io.secret || !/^[A-Za-z0-9_.-]+$/.test(argv[2]) || !/^[A-Za-z0-9_.-]+$/.test(argv[3])) throw new Error('Code MCP refused.');
     const entry = await mcpKeyring(argv[2], argv[3]);
@@ -523,6 +528,7 @@ export async function run(argv, { store, transport, io, env = process.env }) {
   }
   if (flags.output !== undefined || ((flags.resume !== undefined || flags.plain !== undefined) && name !== 'code')) throw new Error('Invalid command option.');
   if (!name || name === 'help') {
+    io.write('opli import <export> [--source <assistant>] [--only <categories>] [--yes] | import status | import delete <id>\n');
     io.write('tervory login [--region us-east|za] | logout | chat [thread] | code [folder] [--resume] [--plain] | -p "<task>" [--output json|text] | ask "question" | threads | run <agent> <task> [--file path] [--args JSON] [--dry-run --output json|text] | build "change" | receipts <thread|task> | memory view|edit|forget|off|control <args> | mcp secret <server> <name> | mcp block|unblock <server> | update [--version X.Y.Z] | version\n');
     return;
   }

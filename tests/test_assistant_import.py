@@ -29,6 +29,7 @@ def test_preview_preserves_both_branches_and_review_items(tmp_path):
     assert result['largest'][0]['name'] == 'conversations-000.json'
     assert result['unread'] == [{'name': 'user.json', 'reason': 'No import mapping for this member'}]
     with sqlite3.connect(staged) as db:
+        assert db.execute('SELECT key,label FROM filename').fetchone() == (fixture.FILE_ID+'.dat','画像.png')
         assert db.execute('SELECT current_node FROM conversation').fetchone() == ('6',)
         assert db.execute('SELECT id FROM node WHERE parent=? ORDER BY id', ('1',)).fetchall() == [('2',), ('3',)]
         assert db.execute("SELECT message FROM node WHERE id='root'").fetchone() == (None,)
@@ -63,3 +64,19 @@ def test_damaged_and_wrong_archive(tmp_path):
         zipped.writestr('ordinary.txt', '')
     with open_archive(stream) as archive:
         assert not import_chatgpt.detect(archive)
+
+
+@pytest.mark.parametrize('source', ['claude','gemini','copilot','grok'])
+def test_official_export_layouts_detect_and_preview(source,tmp_path):
+    import import_jobs
+    providers_spec = importlib.util.spec_from_file_location('provider_fixtures', Path(fixture.__file__).with_name('providers.py'))
+    providers = importlib.util.module_from_spec(providers_spec)
+    providers_spec.loader.exec_module(providers)
+    path = tmp_path / 'archive'
+    providers.build(path,source)
+    report = import_jobs.scan(path,tmp_path/'preview.sqlite','auto')
+    assert report['source']==source and report['counts']['conversations']==1 and report['counts']['messages']==2
+    if source == 'claude':
+        assert report['counts']['memories']==1 and report['counts']['projects']==1 and report['counts']['instructions']==1
+    else:
+        assert report['absent']==['projects','instructions','memories']

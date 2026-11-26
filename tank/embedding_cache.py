@@ -12,6 +12,7 @@ import time
 import uuid
 
 from qdrant_client import QdrantClient, models
+from qdrant_client.http.exceptions import ApiException
 
 TTL = 7 * 86400
 _measure = ContextVar('embedding_cache_measurement', default=None)
@@ -141,14 +142,47 @@ class VectorCache:
             return list(entry['vector'])
 
 
-def embed(model, text, dimensions, compute):
-    if not enabled():
-        return compute()
+def shared_cache():
     global _cache
     with _init_lock:
         if _cache is None:
             _cache = VectorCache()
-    return _cache.embed(model, text, dimensions, compute)
+    return _cache
+
+
+def embed(model, text, dimensions, compute):
+    if not enabled():
+        return compute()
+    return shared_cache().embed(model, text, dimensions, compute)
+
+
+def lookup(model, texts, dimensions):
+    """Read existing regional vectors by digest. A miss never starts inference."""
+    if not enabled():
+        return {}
+    cache = shared_cache()
+    keys = {hashlib.sha256((model + '\0' + text).encode()).hexdigest(): text for text in texts}
+    found = {}
+    missing = []
+    with cache.lock:
+        for key, text in keys.items():
+            entry = cache.local.get(key)
+            if cache.valid(entry, key, dimensions):
+                found[text] = list(entry['vector'])
+            else:
+                missing.append(str(uuid.UUID(key[:32])))
+    if missing:
+        name = 'tank_c4_' + hashlib.sha256(f'{model}:{dimensions}'.encode()).hexdigest()
+        try:
+            records = cache.store().retrieve(name, missing, with_vectors=True)
+        except (ApiException, OSError, ValueError, RuntimeError):
+            return found
+        for record in records:
+            entry = {**(record.payload or {}), 'vector': record.vector}
+            key = entry.get('key')
+            if key in keys and cache.valid(entry, key, dimensions):
+                found[keys[key]] = entry['vector']
+    return found
 
 
 def measured_route(function):

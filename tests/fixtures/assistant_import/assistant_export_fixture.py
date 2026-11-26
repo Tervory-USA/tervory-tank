@@ -42,4 +42,5 @@ def build(path, total=7):
             member.write(('},"title":"History","id":"conversation-one","current_node":"' + str(total - 1)
                           + '","gizmo_id":"g-p-project-one","create_time":1700000000}]').encode())
         archive.writestr(FILE_ID + '.dat', bytes.fromhex('89504e470d0a1a0a'))
+        archive.writestr('conversation_asset_file_names.json',json.dumps({FILE_ID+'.dat':'画像.png'}))
         archive.writestr('user.json', '{}')
