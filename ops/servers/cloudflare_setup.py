@@ -24,6 +24,13 @@ The plan:
   balancers   one per public host, both pools; steering "off" = server a while it is healthy,
               server b the moment it is not (failover). Session affinity is off.
               STEERING=random spreads traffic over both once the rooms keep no files locally.
+  gpu         only when TERVOR_GPU_SERVER is true: tunnel tervory-server-gpu (health-gpu.<domain>
+              /health to the GPU health service; tervor-gpu.<domain> to vLLM's chat, completion
+              and model-list paths only, never its adapter admin paths), their DNS, and a
+              Cloudflare Access application on tervor-gpu.<domain> that admits service tokens
+              only (servers a and b relay LiteLLM's calls with one). No load balancer: the GPU
+              is a rung behind LiteLLM, not a public host. This needs the token permission
+              Account > Access: Apps and Policies: Edit as well.
 
   cloudflare_setup.py plan     print what would change (no writes)
   cloudflare_setup.py apply    make the changes
@@ -47,11 +54,39 @@ RIG_PATHS = r"^/(v1/rig|widget|3d|page|product|v5|storage)(/.*)?$|^/(cn-classic|
 BLOCKED_PATHS = r"^/(admin|internal)(/.*)?$"
 
 
+GPU_PATHS = r"^/v1/(chat/completions|completions|models)$"
+ACCESS_APP = "tervory-gpu"
+
+
 def tunnel_name(role: str) -> str:
     return f"tervory-server-{role}"
 
 
+def gpu_host(domain: str) -> str:
+    return f"tervor-gpu.{domain}"
+
+
+def gpu_ingress(domain: str) -> list[dict]:
+    """The GPU server routes its health and vLLM's serving paths; vLLM's admin paths are 404."""
+    return [
+        {"hostname": f"health-gpu.{domain}", "path": "^/health$", "service": "http://gpu-health:8081"},
+        {"hostname": gpu_host(domain), "path": GPU_PATHS, "service": "http://tervor-vllm:8000"},
+        {"service": "http_status:404"},
+    ]
+
+
+def access_app(domain: str) -> dict:
+    return {"name": ACCESS_APP, "domain": gpu_host(domain), "type": "self_hosted", "session_duration": "24h",
+            "app_launcher_visible": False}
+
+
+ACCESS_POLICY = {"name": "service tokens only", "decision": "non_identity",
+                 "include": [{"any_valid_service_token": {}}], "precedence": 1}
+
+
 def ingress(role: str, domain: str) -> list[dict]:
+    if role == "gpu":
+        return gpu_ingress(domain)
     rules: list[dict] = [
         {"hostname": f"health-{role}.{domain}", "path": "^/health$", "service": "http://tank:8000"},
         {"hostname": f"health.{domain}", "path": "^/health$", "service": "http://tank:8000"},
@@ -103,11 +138,11 @@ class Plan:
     """Collects the writes; apply=False only records them."""
 
     def __init__(self, cf: Cloudflare, account: str, zone: str, domain: str, *, apply: bool,
-                 steering: str = "off") -> None:
+                 steering: str = "off", gpu: bool = False) -> None:
         if steering not in {"off", "random"}:
             raise SystemExit("STEERING must be off (failover) or random")
         self.cf, self.account, self.zone, self.domain, self.apply = cf, account, zone, domain, apply
-        self.steering = steering
+        self.steering, self.gpu = steering, gpu
         self.changes: list[str] = []
 
     def write(self, label: str, method: str, path: str, body: dict) -> object:
@@ -133,8 +168,8 @@ class Plan:
         self.write(f"set routes of {name}", "PUT", f"/accounts/{self.account}/cfd_tunnel/{tunnel_id}/configurations", want)
         return tunnel_id
 
-    def health_dns(self, role: str, tunnel_id: str) -> None:
-        name = f"health-{role}.{self.domain}"
+    def health_dns(self, role: str, tunnel_id: str, name: str = "") -> None:
+        name = name or f"health-{role}.{self.domain}"
         want = {"type": "CNAME", "name": name, "content": f"{tunnel_id}.cfargotunnel.com", "proxied": True, "ttl": 1}
         found = self.cf.call("GET", f"/zones/{self.zone}/dns_records?" + urllib.parse.urlencode({"name": name})) or []
         if found and all(found[0].get(k) == v for k, v in want.items() if k != "ttl"):
@@ -174,7 +209,22 @@ class Plan:
                           {"name": host, "default_pools": [pools["a"], pools["b"]], "fallback_pool": pools["b"],
                            "proxied": True, "steering_policy": self.steering, "session_affinity": "none",
                            "enabled": True})
+        if self.gpu:
+            self.gpu_server()
         return self.changes
+
+    def gpu_server(self) -> None:
+        tunnel_id = self.tunnel("gpu")
+        self.health_dns("gpu", tunnel_id)
+        self.health_dns("gpu", tunnel_id, name=gpu_host(self.domain))
+        apps = f"/accounts/{self.account}/access/apps"
+        app = self.converge(f"Access application {gpu_host(self.domain)}", apps, "name", ACCESS_APP,
+                            access_app(self.domain))
+        if str(app).startswith("planned-"):
+            self.changes.append(f"set Access policy of {ACCESS_APP}: service tokens only")
+            return
+        self.converge(f"Access policy of {ACCESS_APP}", f"{apps}/{app}/policies", "name", ACCESS_POLICY["name"],
+                      ACCESS_POLICY)
 
 
 def set_pool_enabled(cf: Cloudflare, account: str, role: str, enabled: bool) -> None:
@@ -207,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_ZONE_ID must be set")
     plan = Plan(Cloudflare(os.environ.get("CLOUDFLARE_API_TOKEN", "")), account, zone,
                 os.environ.get("SERVER_DOMAIN") or "tervory.com", apply=args.command == "apply",
-                steering=os.environ.get("STEERING") or "off")
+                steering=os.environ.get("STEERING") or "off", gpu=os.environ.get("TERVOR_GPU_SERVER") == "true")
     changes = plan.run()
     print("\n".join(changes) if changes else "Cloudflare already matches the plan.")
     return 0

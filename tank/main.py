@@ -1981,6 +1981,8 @@ def _roster_row(item: Any) -> dict[str, Any] | None:
             **{key: value for key in ("cache_read_input_token_cost", "cache_creation_input_token_cost")
                if (value := price(key)) is not None},
             **({"offpeak": info["offpeak"]} if isinstance(info.get("offpeak"), dict) else {}),
+            # A Tervor row's pinned serving spec (no key), so registration can compare it.
+            **({"tervor_serving": info["tervor_serving"]} if isinstance(info.get("tervor_serving"), dict) else {}),
         },
     }
 
