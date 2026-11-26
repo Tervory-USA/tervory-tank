@@ -93,6 +93,10 @@ def test_vllm_lora_spec_must_name_its_revision_and_base():
                 {**spec, 'kind': 'gguf'}):
         with pytest.raises(ValidationError):
             tervor_serving.Serving(**{k: v for k, v in bad.items() if v is not None})
+    for name in ('org/name', 'Org-1/name_2.v3'):
+        assert tervor_gpu.artifact_name(name), name
+    for name in ('org', 'org/name/extra', '../name', 'org/..', '.org/name', 'org/', 'org/na me', '0' * 5000, None):
+        assert not tervor_gpu.artifact_name(name), name
     gguf = tervor_serving.Serving(kind='gguf', artifact='private/a.gguf', sha256='d' * 64)
     assert gguf.declared() == {'kind': 'gguf', 'artifact': 'private/a.gguf', 'sha256': 'd' * 64, 'min_replicas': 0}
 
@@ -141,7 +145,7 @@ async def test_pinned_adapter_hot_loads_evaluates_and_registers_only_when_everyt
         assert json.loads((await tervor_gpu.settings(conn, [b.tenants[1]]))['TERVOR_GPU_ADAPTERS']) == []
 
     # The GPU server: its adapter manager checks the sha256 and hot-loads into vLLM (the fake).
-    vllm = FakeVllm(key='fixture-key')
+    vllm = FakeVllm(tmp_path / 'artifacts', key='fixture-key')
     try:
         root = tmp_path / 'artifacts'
         def fetched(artifact, revision, target, token):

@@ -283,7 +283,7 @@ def test_fetch_keeps_only_a_download_whose_digest_is_the_pin(tmp_path):
 
 
 def test_adapters_hot_load_and_unload_with_the_digest_checked_before_each_load(tmp_path):
-    vllm = FakeVllm()
+    vllm = FakeVllm(tmp_path / "artifacts")
     try:
         markers = {"fixture-org/zenas": "zenas", "fixture-org/base": "base", "fixture-org/tiger": "tiger"}
         base = {**BASE, "sha256": digest_of("base", tmp_path, adapter=False)}
@@ -298,6 +298,8 @@ def test_adapters_hot_load_and_unload_with_the_digest_checked_before_each_load(t
         status = manager.reconcile()
         assert status["ready"] and status["loaded"] == sorted([MODEL, tiger["model"]])
         assert vllm.adapters[MODEL] == str(root / zenas["sha256"])
+        with pytest.raises(OSError):
+            client.load("outside", tmp_path / "digest-zenas")  # the fake, like vLLM here, loads only from /artifacts
         # A new release drops one pin: it is unloaded, the other stays loaded and is not reloaded.
         loads = [c for c in vllm.calls if c[1] == "/v1/load_lora_adapter"]
         manager.adapters = node.adapters_of(env_for(base, [zenas]))

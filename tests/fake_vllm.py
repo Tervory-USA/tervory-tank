@@ -8,13 +8,16 @@ only for the base or a loaded adapter and returns 404 for anything else, as vLLM
 from __future__ import annotations
 
 import json
+import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 
 class FakeVllm:
-    def __init__(self, key: str = "fixture-key", base: str = "tervor-base", answer: str = "billing") -> None:
+    def __init__(self, root: Path, key: str = "fixture-key", base: str = "tervor-base", answer: str = "billing") -> None:
+        # Like vLLM on the GPU server, adapters load only from the artifacts folder.
+        self.root = os.path.realpath(root)
         self.key, self.base, self.answer = key, base, answer
         self.adapters: dict[str, str] = {}
         self.calls: list[tuple[str, str, dict]] = []
@@ -58,10 +61,12 @@ class FakeVllm:
                 if not self._authorised():
                     return
                 if self.path == "/v1/load_lora_adapter":
-                    name, path = body.get("lora_name"), body.get("lora_path", "")
+                    name, path = body.get("lora_name"), os.path.realpath(str(body.get("lora_path", "")))
                     if name in fake.adapters:
                         return self._send(400, {"error": f"The lora adapter '{name}' has already been loaded."})
-                    if not (Path(path) / "adapter_config.json").is_file():
+                    if not path.startswith(fake.root + os.sep):
+                        return self._send(400, {"error": "Adapters load only from the artifacts folder"})
+                    if not os.path.isfile(os.path.join(path, "adapter_config.json")):
                         return self._send(400, {"error": "No adapter found"})
                     fake.adapters[name] = path
                     return self._send(200, {"message": f"Success: LoRA adapter '{name}' added successfully."})

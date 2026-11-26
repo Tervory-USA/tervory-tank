@@ -64,7 +64,7 @@ async def register(rt, body, *, by_user: str = 'founder'):
     if spec.kind == 'vllm-lora':
         if not tervor_gpu.enabled():
             raise HTTPException(409, 'GPU serving is disabled; TERVOR_GPU_SERVING_ENABLED is unset')
-        if not tervor_gpu.ARTIFACT.fullmatch(spec.artifact):
+        if not tervor_gpu.artifact_name(spec.artifact):
             raise HTTPException(422, 'GPU adapters are pinned ORG/NAME artifacts')
     if rt.is_build_only_model(body.model):
         raise HTTPException(422, 'Candidate must be on the serving roster')

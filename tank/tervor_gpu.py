@@ -34,7 +34,7 @@ import tervor_registry
 
 PLATFORM = UUID('00000000-0000-0000-0000-000000000001')
 TASK = 'tervor.gpu'
-ARTIFACT = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*\Z')
+_NAME = frozenset('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-')
 REVISION = re.compile(r'[a-f0-9]{40}\Z')
 SHA256 = re.compile(r'[a-f0-9]{64}\Z')
 
@@ -43,9 +43,19 @@ def enabled() -> bool:
     return os.environ.get('TERVOR_GPU_SERVING_ENABLED') == 'true'
 
 
+def artifact_name(value) -> bool:
+    """ORG/NAME: two parts of letters, digits, '.', '_' or '-', each starting with a letter or
+    digit, at most 200 characters. Checked without a regular expression (linear, no backtracking)."""
+    if not isinstance(value, str) or len(value) > 200:
+        return False
+    parts = value.split('/')
+    return len(parts) == 2 and all(part and part[0] not in '._-' and set(part) <= _NAME and part != '..'
+                                   for part in parts)
+
+
 def checked(artifact: str, revision: str, sha256: str) -> dict:
     """An artifact is a Hugging Face repository at an exact commit, with the digest of its files."""
-    if not ARTIFACT.fullmatch(artifact or '') or '..' in artifact.split('/'):
+    if not artifact_name(artifact):
         raise ValueError('Artifact must be ORG/NAME')
     if not REVISION.fullmatch(revision or ''):
         raise ValueError('Revision must be a full 40-character commit')
