@@ -58,3 +58,34 @@ tervor Tervory-AI/tervory-tervor tests/test_tervor_round_one.py
 tervor Tervory-AI/tervory-tervor .github/workflows/tervor-training.yml
 tervor Tervory-AI/tervory-tervor .github/requirements-tervor-training.txt
 tervor Tervory-AI/tervory-tervor .github/requirements-tervor-training.lock
+
+# Tiger (founder, 25 Nov 2026 18:22 PT, reconfirmed 26 Nov 00:08 PT). The room stays as a mirror
+# in agents/tiger: Tank's release builds the Tiger room images from agents/tiger/docker-compose.yml
+# (agent-tiger, tiger-browser, tiger-browser-gateway), agents/market_lab and agents/zenas bake and
+# import agents/tiger/alert_email.py, tank/training_jobs/round_one.py imports agents.tiger.batch,
+# and Tank's tenant RLS, bus and access tests load the room. Tiger's browser (tiger/) leaves Tank:
+# the servers run ghcr.io/tervory-ai/tiger at the commit and digest products-lock.json records.
+# Stays in Tank as engine or shared: tank/tiger_*.py and tank/command_tools/tiger.py (Tank's
+# routes), tank/skills/tiger.* (Skala's mirror), workspace/app/tiger (Workspace),
+# tests/acceptance/tiger-browser (pinned browser tools tests/record_pages also uses) and
+# tests/rig_tiger_prices/test_prices.py (Rig's side of the Tiger price feed). Tiger helpers other Tank tests use are copied to
+# tests/room_loader.py, tests/room_brain_fixtures.py, tests/smtp_catcher.py and
+# tests/skala_intake/fixtures/.
+tiger Tervory-AI/tervory-tiger agents/tiger/ mirror
+tiger Tervory-AI/tervory-tiger tiger/
+tiger Tervory-AI/tervory-tiger tests/test_tiger*
+tiger Tervory-AI/tervory-tiger tests/test_tg2_tiger_watchlist.py
+tiger Tervory-AI/tervory-tiger tests/build_tiger_gold_bundle.py
+tiger Tervory-AI/tervory-tiger tests/tiger_*
+tiger Tervory-AI/tervory-tiger tests/acceptance/test_tiger.py
+tiger Tervory-AI/tervory-tiger tests/rig_tiger_prices/test_cycle.py
+tiger Tervory-AI/tervory-tiger tests/tenant_bus/test_tiger_history.py
+tiger Tervory-AI/tervory-tiger tests/acceptance/tiger_ui.cjs
+tiger Tervory-AI/tervory-tiger tests/gates78/products/test_tiger.py
+tiger Tervory-AI/tervory-tiger tests/gates78/products/tiger.json
+tiger Tervory-AI/tervory-tiger tests/gates78/products/tiger_fixture.py
+tiger Tervory-AI/tervory-tiger docs/acceptance/tiger.md
+tiger Tervory-AI/tervory-tiger docs/figma/tiger/
+tiger Tervory-AI/tervory-tiger docs/figma/TIGER-POSITION-FRAMES.md
+tiger Tervory-AI/tervory-tiger docs/cursor/C8-tiger-box.md
+tiger Tervory-AI/tervory-tiger docs/cursor/TG2-tiger-watchlist-page.md

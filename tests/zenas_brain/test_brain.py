@@ -1,4 +1,5 @@
 """Zenas standby provisioning, civil gate and regional boundaries, entirely offline."""
+import importlib
 import json
 import os
 from pathlib import Path
@@ -18,10 +19,14 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(ROOT))
 
-from tiger_brain.test_tg3 import corridor as corridor, load, topology  # noqa: E402
 from test_room_seal import FIXTURES, leaks, run_seal_check  # noqa: E402
 from agents.zenas.core.matters import consider  # noqa: E402
 from agents.zenas.core.scope_rules import REFUSED  # noqa: E402
+
+# The brain-room corridor and topology fixtures Tiger's tests/tiger_brain/test_tg3.py held
+# (moved to tervory-tiger); tests/ is only importable after the path insert above.
+_fixtures = importlib.import_module("room_brain_fixtures")
+corridor, load, topology = _fixtures.corridor, _fixtures.load, _fixtures.topology
 
 TENANT = UUID("11111111-1111-4111-8111-111111111111")
 FILES = {"us-east": "docker-compose.yml", "za": "docker-compose.za.yml"}

@@ -12,7 +12,7 @@ import httpx
 import pytest
 import yaml
 
-from tiger_brain.test_tg3 import TENANT, corridor as corridor, load, topology
+from room_brain_fixtures import TENANT, corridor as corridor, load, topology
 from test_room_seal import FIXTURES, add_autumbra_placements, leaks, network_flags, run_seal_check
 
 ROOT = Path(__file__).resolve().parents[2]

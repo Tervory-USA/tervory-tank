@@ -30,7 +30,7 @@ import test_market_quarantine_proxy as quarantine
 from test_market_lab_ml3 import database as database
 from test_market_lab_ml5 import room_app as room_app
 from test_market_lab_ml6 import ledger as ledger, receiver as receiver
-from test_tiger_alert_email import catcher as catcher
+from smtp_catcher import catcher as catcher
 
 
 @pytest.fixture(autouse=True)

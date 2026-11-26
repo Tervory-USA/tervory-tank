@@ -1,3 +1,0 @@
-Command: cd workspace && npx tsc --noEmit
-Exit code: 0
-No TypeScript diagnostics.

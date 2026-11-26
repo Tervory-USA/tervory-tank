@@ -13,7 +13,6 @@ on:
       - tests/test_servers_*.py
       - tests/fake_vllm.py
       - tank/tervor_gpu.py
-      - tiger/pool.py
       - docker-compose.yml
       - agents/*/docker-compose*.yml
       - .github/scripts/deploy_images.py

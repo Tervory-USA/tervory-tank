@@ -36,6 +36,14 @@ def fake_digest(present: set[str]):
     return lambda ref: DIGEST if ref in present else ""
 
 
+def with_locked_products(digest):
+    """The registry also holds every moved product's image at the commit and digest the repository
+    lock records (that image comes from the lock, not this repository's history; an unbuilt product
+    stops the release)."""
+    locked = {f"{e['image']}:{e['commit']}": e["digest"] for e in release.load_lock().values() if e.get("commit")}
+    return lambda ref: locked.get(ref) or digest(ref)
+
+
 def test_each_app_takes_the_newest_commit_that_has_all_its_images():
     wanted = release.needs()
     main = [n for n in wanted if n.compose == "docker-compose.yml"]
@@ -44,7 +52,11 @@ def test_each_app_takes_the_newest_commit_that_has_all_its_images():
     present |= {f"{n.repo}:{C[4]}" for n in rooms}
     present |= {f"{release.EDGE_REPO}:{C[0]}", f"{release.CLOUDFLARED_REPO}:2026.11.0",
                 f"{release.ALLOY_REPO}:{release.ALLOY_VERSION}"}
-    refs = release.resolve(C[0], wanted, fake_digest(present), C, cloudflared_version="2026.11.0")
+    refs = release.resolve(C[0], wanted, with_locked_products(fake_digest(present)), C, cloudflared_version="2026.11.0")
+    for n in wanted:
+        if n.kind == "product":
+            entry = release.load_lock()[n.source]
+            assert refs[n.var] == f"{n.repo}:{entry['commit']}@{entry['digest']}"
     for n in main:
         assert refs[n.var] == f"{n.repo}:{C[2]}@{DIGEST}", "a half-built commit is skipped for the whole app"
     for n in rooms:
@@ -58,9 +70,9 @@ def test_each_app_takes_the_newest_commit_that_has_all_its_images():
 
 def test_missing_images_stop_the_release_with_the_app_named():
     with pytest.raises(deploy_images.MissingImage, match="no commit at or before ffffffff has images for"):
-        release.resolve(C[0], release.needs(), fake_digest({f"{release.EDGE_REPO}:{C[0]}",
+        release.resolve(C[0], release.needs(), with_locked_products(fake_digest({f"{release.EDGE_REPO}:{C[0]}",
                                                             f"{release.CLOUDFLARED_REPO}:2026.11.0",
-                                                            f"{release.ALLOY_REPO}:{release.ALLOY_VERSION}"}),
+                                                            f"{release.ALLOY_REPO}:{release.ALLOY_VERSION}"})),
                         C, cloudflared_version="2026.11.0")
 
 
@@ -505,5 +517,6 @@ def test_the_repository_lock_is_valid_and_its_mirrors_match_this_tree():
     assert "skala" in lock
     head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     release.check_mirrors(head, {k: v for k, v in lock.items() if not v.get("commit")}, lambda ref: "")
-    # No production service takes a product image yet; unmoved products keep today's path.
-    assert not [n for n in release.needs() if n.kind == "product"]
+    # Tiger's browser is the one production service that takes a moved product's image; every other
+    # service keeps today's path (built from this repository).
+    assert [(n.service, n.source) for n in release.needs() if n.kind == "product"] == [("tiger", "tiger")]

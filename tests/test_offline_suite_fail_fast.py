@@ -210,4 +210,4 @@ def test_each_alone_group_runs_on_exactly_one_shard(count):
     if count >= len(suite.ALONE):
         assert len({shards[0] for shards in owners.values()}) == len(suite.ALONE)
     if count in (6, 10):
-        assert owners == {"tests/tiger_g5": [1], "tests/zenas_regulation_alerts": [2]}
+        assert owners == {"tests/zenas_regulation_alerts": [1]}

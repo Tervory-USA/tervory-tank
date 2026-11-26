@@ -304,9 +304,10 @@ services:
     networks: !override [default, edge]
 
   tiger:
+    # Moved to Tervory-AI/tervory-tiger: the image is the one its lock line names (release.py).
     extends: {file: ../../docker-compose.yml, service: tiger}
-    build: !reset null
-    image: ${IMAGE_MAIN_TIGER:?release sets the image}
+    x-product: tiger
+    image: ${IMAGE_PRODUCT_TIGER:?release sets the image}
     mem_limit: 4g
     cpus: 2
     environment:

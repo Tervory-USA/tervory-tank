@@ -1,1 +1,0 @@
-device-login under Next dedupe fetch: lookup/decide/adapter error paths answer promptly; stalls + gc end at their bounds
