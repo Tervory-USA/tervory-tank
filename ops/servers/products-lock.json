@@ -43,9 +43,9 @@
     },
     "tiger": {
       "repo": "Tervory-AI/tervory-tiger",
-      "commit": null,
+      "commit": "60432cfd8bdb395faf086a9ea627236192b999d5",
       "image": "ghcr.io/tervory-ai/tiger",
-      "digest": null,
+      "digest": "sha256:57b49031e2802dc4e52824658f9e3dbba3a90b02b46b1936dd56b65eecc1e401",
       "mirror": {
         "path": "agents/tiger",
         "tree": "1030736a8549ddec77a00bc6b77dfd1ea6d349f9"
