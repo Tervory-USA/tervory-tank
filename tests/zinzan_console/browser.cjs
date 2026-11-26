@@ -186,9 +186,10 @@ async function axe(page, label) {
   const server = await serve(await bundle());
   const origin = `http://127.0.0.1:${server.address().port}`;
   const executablePath = [process.env.READ1_CHROMIUM_EXECUTABLE, '/usr/bin/chromium'].find(p => p && fs.existsSync(p));
-  const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'], ...(executablePath ? { executablePath } : {}) });
   const report = {};
+  let browser;
   try {
+    browser = await chromium.launch({ headless: true, args: ['--no-sandbox'], ...(executablePath ? { executablePath } : {}) });
     for (const [view, data, wide, narrow, words1440, words375] of FRAMES) {
       for (const [frame, width, words] of [[wide, 1440, words1440], [narrow, 375, words375]]) {
         const { page, errors } = await open(browser, origin, width, view, data);
@@ -273,7 +274,7 @@ async function axe(page, label) {
       }
     }
   } finally {
-    await browser.close();
+    await browser?.close();
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
   }

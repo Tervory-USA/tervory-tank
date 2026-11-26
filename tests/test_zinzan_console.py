@@ -19,7 +19,7 @@ from fastapi import FastAPI
 import command
 import zinzan_console
 from tenant_db import TenantPool, bind_tenant_endpoints, tenant_scope
-from test_idempotency_replay import _dsn, server_url  # noqa: F401  (module-scoped Postgres fixture)
+import test_idempotency_replay as disposable_postgres
 
 A = uuid.UUID("00000000-0000-0000-0000-0000000000a1")
 B = uuid.UUID("00000000-0000-0000-0000-0000000000b2")
@@ -32,12 +32,15 @@ ALTER TABLE agent_rig.video_shop_events ENABLE ROW LEVEL SECURITY;
 CREATE POLICY video_shop_events_tenant ON agent_rig.video_shop_events
     USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
     WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);"""
+# The module-scoped throwaway Postgres server and DSN helper from the idempotency proof.
+server_url = disposable_postgres.server_url
+_dsn = disposable_postgres._dsn
 ZERO = {"views": 0, "dots_shown": 0, "taps": 0, "adds_to_cart": 0, "checkouts": 0, "orders": 0,
         "first_tap_to_order_ms": None}
 
 
 @pytest_asyncio.fixture
-async def room(server_url):  # noqa: F811
+async def room(server_url):
     admin = await asyncpg.connect(server_url)
     name, role = "zinzan_" + uuid.uuid4().hex, "zinzan_tenant_" + uuid.uuid4().hex[:12]
     await admin.execute(f'CREATE DATABASE "{name}"')
