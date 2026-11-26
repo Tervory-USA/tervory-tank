@@ -228,7 +228,8 @@ def resolve(sha: str, wanted: list[Need], digest: Callable[[str], str], history:
             refs[need.var] = f"{need.repo}:{vllm_version}@{found}"
         else:
             if not re.fullmatch(r"[0-9]{4}\.[0-9]{1,2}\.[0-9]+", cloudflared_version or ""):
-                raise ValueError("set the repository variable CLOUDFLARED_VERSION to a cloudflared release, like 2026.11.0")
+                raise ValueError("ops/servers/cloudflared-version (or the CLOUDFLARED_VERSION override) must be a "
+                                 "cloudflared release, like 2026.10.7")
             found = digest(f"{need.repo}:{cloudflared_version}")
             if not found:
                 raise deploy_images.MissingImage(f"cloudflared {cloudflared_version} was not found")
@@ -245,6 +246,16 @@ def resolve(sha: str, wanted: list[Need], digest: Callable[[str], str], history:
             raise deploy_images.MissingImage(
                 f"{deploy_images.compose_key(compose)}: no commit at or before {sha[:8]} has images for {names}")
     return refs
+
+
+def cloudflared_version(root: Path = ROOT) -> str:
+    """The cloudflared release: pinned in git (ops/servers/cloudflared-version); the
+    CLOUDFLARED_VERSION repository variable, when set, overrides it for one release."""
+    override = os.environ.get("CLOUDFLARED_VERSION", "").strip()
+    if override:
+        return override
+    pinned = root / "ops" / "servers" / "cloudflared-version"
+    return pinned.read_text().strip() if pinned.exists() else ""
 
 
 # ---------------------------------------------------------------- bundle
@@ -492,7 +503,7 @@ def main(argv: Iterable[str] | None = None) -> int:
             have = {n.var for n in wanted}
             wanted += [n for n in needs(compose=GPU) if n.var not in have]
         images = resolve(args.sha, wanted, registry.digest, ancestors(args.sha),
-                         cloudflared_version=os.environ.get("CLOUDFLARED_VERSION", ""),
+                         cloudflared_version=cloudflared_version(),
                          vllm_version=os.environ.get("VLLM_VERSION", ""))
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out).write_text(json.dumps({"sha": args.sha, "images": images}, indent=2))
