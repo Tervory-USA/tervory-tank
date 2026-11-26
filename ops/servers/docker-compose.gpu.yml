@@ -1,0 +1,187 @@
+# The GPU server (role gpu, one Hetzner GEX box): Tervor serving with vLLM, nothing else.
+# Applied by the same updater, from the same signed release, as servers a and b; no Coolify,
+# no published port. The Cloudflare Tunnel (cloudflared) is the only way in, and it routes
+# just two things here: health-gpu.<domain>/health and, behind Cloudflare Access (service
+# token only), vLLM's chat and completion paths on tervor-gpu.<domain>. Tank reaches it only
+# through LiteLLM and the relay on servers a and b (tervor-gpu in docker-compose.production.yml).
+#
+# Off by default: the Tervor services carry the profile tervor-gpu, which the release turns on
+# only when TERVOR_GPU_SERVING_ENABLED is true; their script refuses to serve otherwise, too.
+# Every model artifact is a registry pin (tank/tervor_gpu.py) and is checked against its
+# sha256 before vLLM loads it (gpu/tervor_vllm.py). tests/test_servers_gpu.py checks this file.
+name: tervory
+
+x-tervory-volumes:
+  # Losing either loses nothing: artifacts are downloaded again at their pinned revisions.
+  cache: [tervor_artifacts, tervor_vllm_cache]
+
+x-tervor-script: &tervor-script
+  type: bind
+  source: ./gpu/tervor_vllm.py
+  target: /opt/tervor/tervor_vllm.py
+  read_only: true
+
+services:
+  cloudflared:
+    image: ${IMAGE_CLOUDFLARED:?release sets the image}
+    command: [tunnel, --no-autoupdate, --metrics, "0.0.0.0:2000", run]
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 1
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?the release sets this server's tunnel token}
+    healthcheck:
+      test: [CMD, cloudflared, tunnel, --metrics, "127.0.0.1:2000", ready]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks: [default, gpu-edge]
+
+  gpu-health:
+    image: ${IMAGE_SERVERS_EDGE:?release sets the image}
+    command: [python, gpu_health.py]
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.5
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      RELEASE_SHA: ${RELEASE_SHA:?release sets the commit}
+      TERVOR_GPU_SERVING_ENABLED: ${TERVOR_GPU_SERVING_ENABLED:-false}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/live', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks: [gpu-edge, gpu-internal]
+
+  # One shot: the base (and the draft) at their pinned revisions, kept only if the sha256 matches.
+  tervor-fetch:
+    profiles: [tervor-gpu]
+    image: ${IMAGE_VLLM:?release sets the image}
+    entrypoint: [python3, /opt/tervor/tervor_vllm.py, fetch]
+    restart: "no"
+    mem_limit: 4g
+    cpus: 2
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    labels:
+      tervory.oneshot: "true"
+    environment:
+      TERVOR_GPU_SERVING_ENABLED: ${TERVOR_GPU_SERVING_ENABLED:-false}
+      TERVOR_GPU_BASE: ${TERVOR_GPU_BASE:-}
+      TERVOR_GPU_DRAFT: ${TERVOR_GPU_DRAFT:-}
+      TERVOR_GPU_HF_TOKEN: ${TERVOR_GPU_HF_TOKEN:-}
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      HOME: /tmp
+    tmpfs: ["/tmp:size=256m"]
+    volumes:
+      - tervor_artifacts:/artifacts
+      - *tervor-script
+    networks: [default]
+
+  # vLLM: one base, LoRA adapters hot-loaded, prefix caching, continuous batching. No route out.
+  tervor-vllm:
+    profiles: [tervor-gpu]
+    image: ${IMAGE_VLLM:?release sets the image}
+    entrypoint: [python3, /opt/tervor/tervor_vllm.py, serve]
+    restart: unless-stopped
+    # CPU and memory caps fit the smallest GEX (20 threads, 64 GB); the GPU cap is
+    # TERVOR_GPU_MEMORY_UTILIZATION (vLLM's --gpu-memory-utilization).
+    mem_limit: 48g
+    cpus: 12
+    shm_size: 8g
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    environment:
+      TERVOR_GPU_SERVING_ENABLED: ${TERVOR_GPU_SERVING_ENABLED:-false}
+      TERVOR_GPU_BASE: ${TERVOR_GPU_BASE:-}
+      TERVOR_GPU_DRAFT: ${TERVOR_GPU_DRAFT:-}
+      TERVOR_GPU_MEMORY_UTILIZATION: ${TERVOR_GPU_MEMORY_UTILIZATION:-0.90}
+      TERVOR_GPU_MAX_MODEL_LEN: ${TERVOR_GPU_MAX_MODEL_LEN:-32768}
+      TERVOR_GPU_MAX_NUM_SEQS: ${TERVOR_GPU_MAX_NUM_SEQS:-64}
+      TERVOR_GPU_MAX_LORAS: ${TERVOR_GPU_MAX_LORAS:-8}
+      TERVOR_GPU_MAX_LORA_RANK: ${TERVOR_GPU_MAX_LORA_RANK:-64}
+      TERVOR_GPU_QUANTIZATION: ${TERVOR_GPU_QUANTIZATION:-}
+      TERVOR_GPU_SPECULATIVE: ${TERVOR_GPU_SPECULATIVE:-off}
+      TERVOR_GPU_SPECULATIVE_TOKENS: ${TERVOR_GPU_SPECULATIVE_TOKENS:-4}
+      VLLM_API_KEY: ${TERVOR_GPU_API_KEY:-}
+      HOME: /root
+    tmpfs: ["/tmp:size=2g"]
+    volumes:
+      - type: volume
+        source: tervor_artifacts
+        target: /artifacts
+        read_only: true
+      - tervor_vllm_cache:/root/.cache
+      - *tervor-script
+    healthcheck:
+      test: [CMD, python3, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      # Checking a large base's sha256 and loading it onto the GPU takes minutes.
+      start_period: 1800s
+    depends_on:
+      tervor-fetch: {condition: service_completed_successfully}
+    networks: [gpu-internal, gpu-edge]
+
+  # Keeps vLLM's adapters equal to the registry pins: sha256 checked before every load.
+  tervor-adapters:
+    profiles: [tervor-gpu]
+    image: ${IMAGE_VLLM:?release sets the image}
+    entrypoint: [python3, /opt/tervor/tervor_vllm.py, adapters]
+    restart: unless-stopped
+    mem_limit: 4g
+    cpus: 2
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      TERVOR_GPU_SERVING_ENABLED: ${TERVOR_GPU_SERVING_ENABLED:-false}
+      TERVOR_GPU_BASE: ${TERVOR_GPU_BASE:-}
+      TERVOR_GPU_ADAPTERS: ${TERVOR_GPU_ADAPTERS:-}
+      TERVOR_GPU_HF_TOKEN: ${TERVOR_GPU_HF_TOKEN:-}
+      TERVOR_VLLM_URL: http://tervor-vllm:8000
+      VLLM_API_KEY: ${TERVOR_GPU_API_KEY:-}
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      HOME: /tmp
+    tmpfs: ["/tmp:size=256m"]
+    volumes:
+      - tervor_artifacts:/artifacts
+      - *tervor-script
+    healthcheck:
+      test: [CMD, python3, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/live', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      tervor-vllm: {condition: service_healthy}
+    networks: [default, gpu-internal]
+
+volumes:
+  tervor_artifacts:
+  tervor_vllm_cache:
+
+networks:
+  # The only network with a route out: the tunnel, the base download and the adapter downloads.
+  default:
+    name: tervory-gpu-default
+  gpu-edge:
+    internal: true
+  gpu-internal:
+    internal: true

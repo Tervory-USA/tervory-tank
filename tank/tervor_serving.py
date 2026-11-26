@@ -2,20 +2,36 @@
 import os
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing import Literal
 
 import engine_quality
 import tervor_eval
+import tervor_gpu
 import tervor_registry
 
 
 class Serving(BaseModel):
+    """'vllm-lora': one adapter on the GPU server's approved base (tervor_gpu pins both)."""
     model_config = ConfigDict(extra='forbid')
-    kind: Literal['hf-scale-zero', 'gguf']
+    kind: Literal['hf-scale-zero', 'gguf', 'vllm-lora']
     artifact: str = Field(min_length=1, max_length=300, pattern=r'^[A-Za-z0-9][A-Za-z0-9._/-]*$')
     sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
+    revision: str | None = Field(default=None, pattern=r'^[a-f0-9]{40}$')
+    base_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
     min_replicas: Literal[0] = 0
+
+    @model_validator(mode='after')
+    def pinned_base(self):
+        gpu = self.kind == 'vllm-lora'
+        if gpu != (self.revision is not None) or gpu != (self.base_sha256 is not None):
+            raise ValueError('Only a vllm-lora adapter names a revision and its base digest, and it must')
+        if gpu and self.base_sha256 == self.sha256:
+            raise ValueError('An adapter cannot have the base checkpoint digest')
+        return self
+
+    def declared(self) -> dict:
+        return self.model_dump(exclude_none=True)
 
 
 def enabled():
@@ -30,8 +46,11 @@ async def pinned_candidates(rt, rows):
     if not enabled():
         return ordinary
     roster = {row['model_name']: row for row in await rt._roster_models()}
-    return [*ordinary, *(row for row in trained if
-        roster.get(row['model'], {}).get('model_info', {}).get('tervor_serving', {}).get('sha256') == row['checkpoint'])]
+    def served(row):
+        spec = roster.get(row['model'], {}).get('model_info', {}).get('tervor_serving', {})
+        # A GPU adapter serves only while its own switch is on as well.
+        return spec.get('sha256') == row['checkpoint'] and (spec.get('kind') != 'vllm-lora' or tervor_gpu.enabled())
+    return [*ordinary, *(row for row in trained if served(row))]
 
 
 async def register(rt, body, *, by_user: str = 'founder'):
@@ -42,11 +61,16 @@ async def register(rt, body, *, by_user: str = 'founder'):
         raise HTTPException(422, 'A pinned scale-to-zero or GGUF serving artifact is required')
     if spec.kind == 'gguf' and not spec.artifact.endswith('.gguf'):
         raise HTTPException(422, 'Local artifacts must be GGUF')
+    if spec.kind == 'vllm-lora':
+        if not tervor_gpu.enabled():
+            raise HTTPException(409, 'GPU serving is disabled; TERVOR_GPU_SERVING_ENABLED is unset')
+        if not tervor_gpu.ARTIFACT.fullmatch(spec.artifact):
+            raise HTTPException(422, 'GPU adapters are pinned ORG/NAME artifacts')
     if rt.is_build_only_model(body.model):
         raise HTTPException(422, 'Candidate must be on the serving roster')
     roster = {r['model_name']: r for r in await rt._roster_models()}
     declared = roster.get(body.model, {}).get('model_info', {}).get('tervor_serving')
-    if declared != spec.model_dump():
+    if declared != spec.declared():
         raise HTTPException(422, 'Serving artifact must match the existing LiteLLM roster')
     async with rt.pool().acquire() as conn:
         model = await tervor_registry.get(conn, body.tenant_id, body.model)
@@ -54,6 +78,14 @@ async def register(rt, body, *, by_user: str = 'founder'):
             raise HTTPException(422, 'Model must belong to this tenant and product')
         if model['rung'] != ('local' if spec.kind == 'gguf' else 'own-trained'):
             raise HTTPException(422, 'Serving kind must match the registered rung')
+        if spec.kind == 'vllm-lora':
+            # The registry hands out the artifact: the roster spec must be this tenant's pin, on
+            # the base the founder approved, or nothing is registered.
+            pin = await tervor_gpu.pinned(conn, body.tenant_id, body.model)
+            base = await tervor_gpu.base(conn)
+            if (pin is None or base is None or pin['base_sha256'] != base['sha256']
+                    or tervor_gpu.serving_spec(pin, base) != spec.declared()):
+                raise HTTPException(422, 'GPU adapter must match its registry pin on the approved base')
         reports = await tervor_eval.reports(conn, body.tenant_id, body.model, region=rt.box_region())
         report = reports[0] if reports else {}
         current = await conn.fetchval('''SELECT model FROM tank.engine_state
@@ -68,7 +100,7 @@ async def register(rt, body, *, by_user: str = 'founder'):
                 or report.get('baselines', {}).get(body.task_type) != current):
             raise HTTPException(422, 'Current pinned gold evaluation is required before shadowing')
         detail = dict(tenant_id=str(body.tenant_id), region=rt.box_region(), model_id=body.model,
-            task_type=body.task_type, serving=spec.model_dump(), report_id=report['id'], rollback=current)
+            task_type=body.task_type, serving=spec.declared(), report_id=report['id'], rollback=current)
         async with conn.transaction():
             await conn.execute('''INSERT INTO tank.engine_candidates(tenant_id,region,task_type,model,checkpoint)
                 VALUES($1,$2,$3,$4,$5) ON CONFLICT(tenant_id,region,task_type,model)

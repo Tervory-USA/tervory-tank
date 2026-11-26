@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write the server user-data: bootstrap.sh with the updater embedded.
 
-  render_user_data.py --out user-data-a.sh [--role a] [--admin-ips "1.2.3.4/32"]
+  render_user_data.py --out user-data-a.sh [--role a|b|gpu] [--admin-ips "1.2.3.4/32"]
       [--admin-ssh-keys "ssh-ed25519 ..."] [--release-public-key "ssh-ed25519 ..."] [--ghcr-user NAME]
 
 Every value is a public setting (no secret goes into user-data). Values left out stay empty in

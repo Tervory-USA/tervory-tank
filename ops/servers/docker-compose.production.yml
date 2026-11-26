@@ -1,7 +1,8 @@
 # Production stack for the two dedicated servers (founder, 25 Nov 2026: "the server move is a
 # move and done"). Both servers run this same file; SERVER_ROLE (a or b) only picks the tunnel
 # and the rollout order. No Coolify, no Traefik, no published port: the Cloudflare Tunnel
-# (cloudflared, below) is the only way in, and it dials out.
+# (cloudflared, below) is the only way in, and it dials out. The GPU server (role gpu) runs
+# docker-compose.gpu.yml instead; nothing GPU runs here.
 #
 # Rules this file keeps (tests/test_servers_compose.py checks the rendered file):
 #   - every image comes from the signed release (IMAGE_* settings, exact commit tag plus
@@ -100,6 +101,29 @@ services:
                tervory-gw-radix, tervory-gw-tisan, tervory-gw-zenas, tervory-gw-base, tervory-gw-rig,
                tervory-gw-ghost]
 
+  # The private path to the GPU server (docker-compose.gpu.yml), for LiteLLM only. Off unless
+  # TERVOR_GPU_SERVING_ENABLED is true (the release then turns on the profile tervor-gpu).
+  tervor-gpu:
+    profiles: [tervor-gpu]
+    image: ${IMAGE_SERVERS_EDGE:?release sets the image}
+    command: [python, gpu_relay.py]
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 1
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      GPU_RELAY_HOST: ${TERVOR_GPU_HOST:-tervor-gpu.tervory.com}
+      GPU_RELAY_ACCESS_ID: ${TERVOR_GPU_ACCESS_CLIENT_ID:-}
+      GPU_RELAY_ACCESS_SECRET: ${TERVOR_GPU_ACCESS_CLIENT_SECRET:-}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks: [default]
+
   # ------------------------------------------------------------------ main stack (docker-compose.yml)
   # One shot: creates the agent_<name> roles in the managed database, then exits 0. Written out
   # here (not extended): its Coolify definition carries a Coolify-only key Compose rejects.
@@ -153,6 +177,11 @@ services:
       # The build-only ChatGPT sign-in refreshes a single-use token; two servers cannot share
       # it, so it stays off here (CHATGPT_TOKEN_DIR points at a throwaway tmpfs).
       CHATGPT_TOKEN_DIR: /tmp/litellm-chatgpt
+      # Tervor adapters on the GPU server: rows generated from the registry pins (engine_config.py).
+      TERVOR_GPU_SERVING_ENABLED: ${TERVOR_GPU_SERVING_ENABLED:-false}
+      TERVOR_GPU_BASE: ${TERVOR_GPU_BASE:-}
+      TERVOR_GPU_ADAPTERS: ${TERVOR_GPU_ADAPTERS:-}
+      TERVOR_GPU_API_KEY: ${TERVOR_GPU_API_KEY:-}
     tmpfs: ["/tmp:size=64m,mode=1777"]
     volumes: !override [litellm_trace_outbox:/var/lib/litellm-traces]
     networks: !override [default]
@@ -171,6 +200,8 @@ services:
       LANGFUSE_ENABLED: ${LANGFUSE_ENABLED:-false}
       # /health reports the release this server runs; the deploy waits for it per server.
       SOURCE_COMMIT: ${RELEASE_SHA:?release sets the commit}
+      TERVOR_SERVING_ENABLED: ${TERVOR_SERVING_ENABLED:-false}
+      TERVOR_GPU_SERVING_ENABLED: ${TERVOR_GPU_SERVING_ENABLED:-false}
     depends_on: !override
       postgres: {condition: service_healthy}
       litellm: {condition: service_started}
