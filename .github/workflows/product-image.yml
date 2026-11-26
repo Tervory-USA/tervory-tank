@@ -61,8 +61,12 @@ jobs:
     permissions:
       contents: read
     steps:
+      # Full history, as the products' own check.yml (Tiger's) checks out: scripts/check.sh
+      # verifies reviewed gitleaks fingerprints are ancestors of HEAD and scans the whole
+      # history, which a depth-1 checkout cannot answer (git merge-base exit 128).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
