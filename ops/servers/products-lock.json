@@ -61,6 +61,16 @@
         "tree": "eb3aaa878356dc2c80d0df3faf6b577b13632c94"
       }
     },
+    "workspace": {
+      "repo": "Tervory-AI/tervory-workspace",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/workspace",
+      "digest": null,
+      "mirror": {
+        "path": "workspace",
+        "tree": "e8128b71aa59db1573f98c6698181c20f7ef9d9c"
+      }
+    },
     "zenas": {
       "repo": "Tervory-AI/tervory-zenas",
       "commit": "5db156a13e8f701df4169357b4588cd9c666bfab",
