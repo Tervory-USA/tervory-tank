@@ -47,10 +47,10 @@ ELSEWHERE = ["tests/ci_security", "tests/test_live_check.py", "tests/test_signed
 # Test files a side workflow already runs, by name, mapped to "workflow file: job". The main
 # suite leaves them out so they no longer run twice (3 Nov, founder). A file is listed only
 # when the side workflow runs on every pull request that could change it: the file and every
-# repository module it imports fall inside that workflow's pull_request paths filter. The one
-# exception, the autumbra_a2 probe, skips itself everywhere except its own job
-# (AUTUMBRA_A2_CI_PROBE), so the main suite never ran it. tests/test_ci_side_workflow_skips.py
-# checks that the named job really runs each file. Neither side workflow runs in the merge
+# repository module it imports fall inside that workflow's pull_request paths filter. (The one
+# exception, the autumbra_a2 probe, moved to Tervory-AI/tervory-autumbra, whose check.yml runs it
+# with AUTUMBRA_A2_CI_PROBE.) tests/test_ci_side_workflow_skips.py checks that the named job
+# really runs each file. Neither side workflow runs in the merge
 # queue and neither is a required check (see the PR that added this list).
 # rig-forge.yml: forge-image runs the first seven inside the forge image, then the containers
 # file against that image. test_rig_forge_pipeline.py and test_rig_forge_containers.py skip
@@ -68,7 +68,6 @@ SIDE_WORKFLOW = {
     "tests/test_rig_forge_relay.py": "rig-forge.yml: forge-image",
     "tests/test_rig_forge_job_state.py": "rig-forge.yml: forge-image",
     "tests/test_rig_forge_containers.py": "rig-forge.yml: forge-image",
-    "tests/autumbra_a2/test_compose_probe.py": "tenant-rls.yml: autumbra-isolation",
     # monitoring.yml: checks installs the PromQL parser this file needs (requirements-monitoring.lock).
     "tests/test_servers_monitoring.py": "monitoring.yml: checks",
 }
