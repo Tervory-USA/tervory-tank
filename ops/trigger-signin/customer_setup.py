@@ -7,11 +7,10 @@ import sys
 from pathlib import Path
 from uuid import UUID
 
-import httpx
 from branding import LABEL, configure_branding
 from email_setup import configure_smtp
 from provision import reserved_organisation
-from setup import APP, OIDC_JSON_DEFAULTS, Configure, SetupError, configure_admin_name, machine_credential
+from setup import APP, OIDC_JSON_DEFAULTS, Configure, SetupError, configure_admin_name, setup_client
 from trigger_customer_config import ISSUER, exact_origin, key_digest
 
 
@@ -90,12 +89,10 @@ def main(bootstrap=Path("/bootstrap")):
     organisations = json.loads(os.environ["TRIGGER_CUSTOMER_ORGANISATIONS"])
     if not organisations:
         raise SetupError("Customer organisations missing")
-    with (bootstrap / "customer.lock").open("a") as lock, httpx.Client(
-        base_url="http://customer-api:8080", headers={"Host": ISSUER.split("//")[1]},
-        timeout=30, follow_redirects=False, trust_env=False
+    with (bootstrap / "customer.lock").open("a") as lock, setup_client(
+        "http://customer-api:8080", ISSUER, bootstrap
     ) as client:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        client.headers["Authorization"] = "Bearer " + machine_credential(client, ISSUER, bootstrap)
         api = Configure(client)
         api.configure_login()
         named = configure_admin_name(api, os.environ["TRIGGER_SIGNIN_ADMIN_EMAIL"],

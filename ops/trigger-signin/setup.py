@@ -1,6 +1,7 @@
 """Configure Trigger sign-in through upstream public APIs without logging credentials."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 import os
@@ -187,7 +188,8 @@ def completed_setup(bootstrap: Path) -> dict | None:
     return result
 
 
-def machine_credential(client, issuer, bootstrap):
+@contextmanager
+def setup_client(base_url, issuer, bootstrap):
     credential = os.environ.get('TRIGGER_SIGNIN_MACHINE_TOKEN', '')
     if not credential:
         if completed_setup(bootstrap) is not None:
@@ -199,25 +201,25 @@ def machine_credential(client, issuer, bootstrap):
         assertion = jwt.encode({'iss': key['userId'], 'sub': key['userId'], 'aud': issuer,
                                 'iat': now, 'exp': now + 60}, key['key'], algorithm='RS256',
                                headers={'kid': key['keyId']})
-    if not credential:
-        response = client.post('/oauth/v2/token', data={
-            'grant_type': 'urn:ietf:params:oauth:grant-type:jwt-bearer', 'assertion': assertion,
-            'scope': 'openid urn:zitadel:iam:org:project:id:zitadel:aud',
-        })
-        if not response.is_success:
-            raise SetupError('Bootstrap authentication refused')
-        credential = response.json()['access_token']
-    return credential
+    with httpx.Client(base_url=base_url, headers={'Host': issuer.removeprefix('https://')},
+                      timeout=30, trust_env=False, follow_redirects=False) as client:
+        if not credential:
+            response = client.post('/oauth/v2/token', data={
+                'grant_type': 'urn:ietf:params:oauth:grant-type:jwt-bearer', 'assertion': assertion,
+                'scope': 'openid urn:zitadel:iam:org:project:id:zitadel:aud',
+            })
+            if not response.is_success:
+                raise SetupError('Bootstrap authentication refused')
+            credential = response.json()['access_token']
+        client.headers['Authorization'] = 'Bearer ' + credential
+        yield client
 
 
 def main(bootstrap: Path = Path('/bootstrap')):
     os.umask(0o077)
-    issuer, host = issuer_settings()
+    issuer, _ = issuer_settings()
     region = 'us-east'
-    with httpx.Client(base_url='http://trigger-signin-api:8080', headers={'Host': host},
-                      timeout=30, trust_env=False, follow_redirects=False) as client:
-        credential = machine_credential(client, issuer, bootstrap)
-        client.headers['Authorization'] = 'Bearer ' + credential
+    with setup_client('http://trigger-signin-api:8080', issuer, bootstrap) as client:
         api = Configure(client)
         result = api.run()
         print('Trigger sign-in applications configured', flush=True)
