@@ -455,5 +455,444 @@
     "requires_more_specific_class": [
       "firearm"
     ]
+  },
+  "CO-DENVER-SALES": {
+    "source": "https://www.denvergov.org/files/assets/public/v/1/finance/documents/treasury/tax-guides/tax-update-2025/denversalestaxreturnmonthly2025v.pdf",
+    "frequency": "monthly",
+    "whole_dollars": true,
+    "constants": {
+      "fuel_per_gallon": "0.04",
+      "rental_rate": "0.0725",
+      "retail_special_rate": "0.1065",
+      "food_rate": "0.04"
+    },
+    "lines": [
+      [
+        "A1",
+        "gross_sales_services",
+        "add",
+        [
+          "sales",
+          "other_gross_receipts"
+        ]
+      ],
+      [
+        "A2a",
+        "recovered_bad_debts",
+        "input",
+        []
+      ],
+      [
+        "A2b",
+        "gross_adjusted",
+        "add",
+        [
+          "gross_sales_services",
+          "recovered_bad_debts"
+        ]
+      ],
+      [
+        "A3a",
+        "nontaxable_services",
+        "input",
+        []
+      ],
+      [
+        "A3b",
+        "licensed_resale",
+        "input",
+        []
+      ],
+      [
+        "A3c",
+        "outside_city_deliveries",
+        "input",
+        []
+      ],
+      [
+        "A3d",
+        "bad_debts",
+        "input",
+        []
+      ],
+      [
+        "A3e",
+        "trade_ins",
+        "input",
+        []
+      ],
+      [
+        "A3f",
+        "gasoline_cigarettes",
+        "input",
+        []
+      ],
+      [
+        "A3g",
+        "government_charity",
+        "input",
+        []
+      ],
+      [
+        "A3h",
+        "returns_previously_taxed",
+        "input",
+        []
+      ],
+      [
+        "A3i",
+        "exempt_prescriptions",
+        "input",
+        []
+      ],
+      [
+        "A3j",
+        "exempt_groceries",
+        "input",
+        []
+      ],
+      [
+        "A3k",
+        "fuel_sales",
+        "input",
+        []
+      ],
+      [
+        "A3l",
+        "other_deductions",
+        "input",
+        []
+      ],
+      [
+        "A3m",
+        "deductions",
+        "add",
+        [
+          "nontaxable_services",
+          "licensed_resale",
+          "outside_city_deliveries",
+          "bad_debts",
+          "trade_ins",
+          "gasoline_cigarettes",
+          "government_charity",
+          "returns_previously_taxed",
+          "exempt_prescriptions",
+          "exempt_groceries",
+          "fuel_sales",
+          "other_deductions"
+        ]
+      ],
+      [
+        "A4",
+        "taxable",
+        "subtract",
+        [
+          "gross_adjusted",
+          "deductions"
+        ]
+      ],
+      [
+        "A5a base",
+        "fuel_gallons",
+        "input",
+        []
+      ],
+      [
+        "A5a tax",
+        "fuel_gallons_tax",
+        "multiply",
+        [
+          "fuel_gallons",
+          "fuel_per_gallon"
+        ]
+      ],
+      [
+        "A5b base",
+        "short_term_rentals",
+        "input",
+        []
+      ],
+      [
+        "A5b tax",
+        "short_term_rentals_tax",
+        "multiply",
+        [
+          "short_term_rentals",
+          "rental_rate"
+        ]
+      ],
+      [
+        "A5c base",
+        "retail_marijuana",
+        "input",
+        []
+      ],
+      [
+        "A5c tax",
+        "retail_marijuana_tax",
+        "multiply",
+        [
+          "retail_marijuana",
+          "retail_special_rate"
+        ]
+      ],
+      [
+        "A5d base",
+        "taxable_food_drink",
+        "input",
+        []
+      ],
+      [
+        "A5d tax",
+        "taxable_food_drink_tax",
+        "multiply",
+        [
+          "taxable_food_drink",
+          "food_rate"
+        ]
+      ],
+      [
+        "A5e base",
+        "other_taxable_sales",
+        "subtract",
+        [
+          "taxable",
+          "short_term_rentals",
+          "retail_marijuana",
+          "taxable_food_drink"
+        ]
+      ],
+      [
+        "A5e tax",
+        "regular_tax",
+        "multiply",
+        [
+          "other_taxable_sales",
+          "rate"
+        ]
+      ],
+      [
+        "A5f",
+        "sales_tax",
+        "add",
+        [
+          "fuel_gallons_tax",
+          "short_term_rentals_tax",
+          "retail_marijuana_tax",
+          "taxable_food_drink_tax",
+          "regular_tax"
+        ]
+      ],
+      [
+        "A6",
+        "excess_collections",
+        "input",
+        []
+      ],
+      [
+        "A7",
+        "subtotal",
+        "add",
+        [
+          "sales_tax",
+          "excess_collections"
+        ]
+      ],
+      [
+        "B1 base",
+        "fuel_gallons_used",
+        "input",
+        []
+      ],
+      [
+        "B1 tax",
+        "fuel_gallons_used_tax",
+        "multiply",
+        [
+          "fuel_gallons_used",
+          "fuel_per_gallon"
+        ]
+      ],
+      [
+        "B2 base",
+        "rental_purchases",
+        "input",
+        []
+      ],
+      [
+        "B2 tax",
+        "rental_purchases_tax",
+        "multiply",
+        [
+          "rental_purchases",
+          "rental_rate"
+        ]
+      ],
+      [
+        "B3 base",
+        "food_purchases",
+        "input",
+        []
+      ],
+      [
+        "B3 tax",
+        "food_purchases_tax",
+        "multiply",
+        [
+          "food_purchases",
+          "food_rate"
+        ]
+      ],
+      [
+        "B4 base",
+        "other_taxable_purchases",
+        "input",
+        []
+      ],
+      [
+        "B4 tax",
+        "other_taxable_purchases_tax",
+        "multiply",
+        [
+          "other_taxable_purchases",
+          "rate"
+        ]
+      ],
+      [
+        "B5",
+        "incremental_use_tax",
+        "input",
+        []
+      ],
+      [
+        "B6",
+        "use_tax",
+        "add",
+        [
+          "fuel_gallons_used_tax",
+          "rental_purchases_tax",
+          "food_purchases_tax",
+          "other_taxable_purchases_tax",
+          "incremental_use_tax"
+        ]
+      ],
+      [
+        "A8",
+        "consumer_use_tax",
+        "add",
+        [
+          "use_tax"
+        ]
+      ],
+      [
+        "A9",
+        "tax_due",
+        "add",
+        [
+          "subtotal",
+          "consumer_use_tax"
+        ]
+      ],
+      [
+        "A10a",
+        "late_penalty",
+        "input",
+        []
+      ],
+      [
+        "A10b",
+        "late_interest",
+        "input",
+        []
+      ],
+      [
+        "A11",
+        "total_due",
+        "add",
+        [
+          "tax_due",
+          "late_penalty",
+          "late_interest"
+        ]
+      ]
+    ],
+    "inputs": [
+      "other_gross_receipts",
+      "recovered_bad_debts",
+      "nontaxable_services",
+      "licensed_resale",
+      "outside_city_deliveries",
+      "bad_debts",
+      "trade_ins",
+      "gasoline_cigarettes",
+      "government_charity",
+      "returns_previously_taxed",
+      "exempt_prescriptions",
+      "exempt_groceries",
+      "fuel_sales",
+      "other_deductions",
+      "fuel_gallons",
+      "short_term_rentals",
+      "retail_marijuana",
+      "taxable_food_drink",
+      "excess_collections",
+      "fuel_gallons_used",
+      "rental_purchases",
+      "food_purchases",
+      "other_taxable_purchases",
+      "incremental_use_tax",
+      "late_penalty",
+      "late_interest"
+    ],
+    "balance": [
+      "total_due"
+    ],
+    "presentation": [
+      "A1",
+      "A2a",
+      "A2b",
+      "A3a",
+      "A3b",
+      "A3c",
+      "A3d",
+      "A3e",
+      "A3f",
+      "A3g",
+      "A3h",
+      "A3i",
+      "A3j",
+      "A3k",
+      "A3l",
+      "A3m",
+      "A4",
+      "A5a base",
+      "A5a tax",
+      "A5b base",
+      "A5b tax",
+      "A5c base",
+      "A5c tax",
+      "A5d base",
+      "A5d tax",
+      "A5e base",
+      "A5e tax",
+      "A5f",
+      "A6",
+      "A7",
+      "A8",
+      "A9",
+      "A10a",
+      "A10b",
+      "A11",
+      "B1 base",
+      "B1 tax",
+      "B2 base",
+      "B2 tax",
+      "B3 base",
+      "B3 tax",
+      "B4 base",
+      "B4 tax",
+      "B5",
+      "B6"
+    ]
   }
 }

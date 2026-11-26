@@ -4157,6 +4157,18 @@ FROM (VALUES
 ) r(state,rate,start_date,form_code,frequency,due_day,portal,form_line,source_url)
 CROSS JOIN (VALUES ('firearm'),('firearm_precursor_part'),('ammunition')) c(code)
 ON CONFLICT(id) DO NOTHING;
+-- Denver's consolidated city/county. These regular retail components have separate payees and form columns.
+INSERT INTO tank.tax_rules(id,country,state,county,city,target,tax_type,basis,rate,payer,start_date,
+ form_code,frequency,due_day,portal,form_line,source_url,source_date)
+SELECT id,'US','CO','Denver','Denver','product','sales','net',rate,'buyer',DATE '2025-01-01',
+ form,'assigned',20,portal,line,
+ 'https://www.denvergov.org/files/assets/public/v/1/finance/documents/treasury/tax-guides/tax-update-2025/tax-rates-effective-1-1-2025.pdf',DATE '2026-11-26'
+FROM (VALUES
+ ('denver-regular-2025',0.0515,'CO-DENVER-SALES','https://www.denvergov.org/eBizTax','5E'),
+ ('denver-rtd-2025',0.01,'CO-DR0100','https://www.colorado.gov/revenueonline','RTD/CD:7'),
+ ('denver-cultural-2025',0.001,'CO-DR0100','https://www.colorado.gov/revenueonline','RTD/CD:7')
+) r(id,rate,form,portal,line)
+ON CONFLICT(id) DO NOTHING;
 INSERT INTO tank.tax_rules(id,country,class_code,target,tax_type,basis,rate,payer,start_date,
  form_code,frequency,portal,form_line,source_url,source_date)
 -- Start of supported form revision (TTB F 5300.26, 09/2025); earlier periods require their historical rules and form.

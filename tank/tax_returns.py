@@ -6,7 +6,7 @@ import json
 from calendar import monthrange
 from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Literal
 
@@ -170,6 +170,7 @@ async def calendar_file(actor: WorkspaceActor):
 
 
 def layout_values(layout, values):
+    values.update({k: Decimal(v) for k, v in layout.get("constants", {}).items()})
     lines = []
     for location, name, operation, args in layout["lines"]:
         if operation == "add":
@@ -177,7 +178,9 @@ def layout_values(layout, values):
         elif operation == "subtract":
             values[name] = values[args[0]] - sum(values[k] for k in args[1:])
         elif operation == "multiply":
-            values[name] = rounded(values[args[0]] * values[args[1]])
+            values[name] = values[args[0]] * values[args[1]]
+            if not layout.get("whole_dollars"):
+                values[name] = rounded(values[name])
         elif operation == "below":
             base, threshold, deduction = args
             values[name] = (
@@ -191,13 +194,18 @@ def layout_values(layout, values):
             raise ValueError("unknown form operation")
         if values[name] < 0:
             raise HTTPException(422, "form amounts require reconciliation")
+        if layout.get("whole_dollars"):
+            values[name] = values[name].quantize(Decimal(1), rounding=ROUND_HALF_UP)
         lines.append({"line": location, "field": name, "value": str(values[name])})
+    if "presentation" in layout:
+        positions = {label: idx for idx, label in enumerate(layout["presentation"])}
+        lines.sort(key=lambda item: positions[item["line"]])
     return lines, str(sum(values[k] for k in layout["balance"]))
 
 
 async def figures(conn, tenant, form, period, supplements):
     rules = await conn.fetch(
-        """SELECT rate,portal,country,state,form_line FROM tank.tax_rules WHERE form_code=$1 AND start_date<=$2
+        """SELECT rate,portal,country,state,county,city,form_line FROM tank.tax_rules WHERE form_code=$1 AND start_date<=$2
         AND (end_date IS NULL OR end_date>=$3) ORDER BY id""",
         form,
         period["period_end"],
@@ -228,15 +236,21 @@ async def figures(conn, tenant, form, period, supplements):
             for line in assessment["lines"].values()
         ):
             issues.add("more_specific_catalogue_class_required")
-        if any(
-            r["country"] == destination["country"]
-            and (
-                not r["state"]
-                or not destination["state"]
-                or r["state"].casefold() == destination["state"].casefold()
+        jurisdiction_fields = ("country", "state", "county", "city")
+        candidates = [
+            rule
+            for rule in rules
+            if all(
+                not rule[field]
+                or not destination[field]
+                or rule[field].casefold() == destination[field].casefold()
+                for field in jurisdiction_fields
             )
-            for r in rules
-        ):
+        ]
+        if candidates:
+            for field in jurisdiction_fields:
+                if not destination[field] and any(rule[field] for rule in candidates):
+                    issues.add(f"destination_{field}_required")
             issues.update(
                 i
                 for i in assessment["issues"]
@@ -244,8 +258,6 @@ async def figures(conn, tenant, form, period, supplements):
             )
             if row["currency"] != "USD":
                 issues.add("currency_basis_unverified")
-            if not destination["state"] and any(r["state"] for r in rules):
-                issues.add("destination_state_required")
         for line in assessment["lines"].values():
             entries = [item for item in line["taxes"] if item["form"] == form]
             if not entries:
@@ -265,6 +277,16 @@ async def figures(conn, tenant, form, period, supplements):
         issues.add("adjustment_schedule_required")
     if layout and layout.get("prior_period_adjustments") and returns:
         issues.add("adjustment_schedule_required")
+    if (
+        layout
+        and layout.get("frequency") == "monthly"
+        and (
+            period["period_start"] != period["period_end"].replace(day=1)
+            or period["period_end"].day
+            != monthrange(period["period_end"].year, period["period_end"].month)[1]
+        )
+    ):
+        issues.add("official_form_layout_required")
     if not layout:
         issues.add("official_form_layout_required")
     missing = sorted(set(layout["inputs"]) - supplements.keys()) if layout else []

@@ -174,23 +174,29 @@ async def test_ledger_and_reversals(rig):
     results = await asyncio.gather(send(SALE), send(SALE))
     assert all(r.status_code == 200 for r in results)
     items = results[0].json()["lines"]
-    assert items["product:a"]["owed"] == "9.40" and items["product:a"]["mismatch"]
+    assert items["product:a"]["owed"] == "15.65" and items["product:a"]["mismatch"]
     assert sum(
         Decimal(t["amount"])
         for l in items.values()
         for t in l["taxes"]
         if t["type"] == "excise"
     ) == Decimal("11.05")
-    assert [t["type"] for t in items["product:d"]["taxes"]] == ["sales"]
+    assert {t["rule_id"] for t in items["product:d"]["taxes"]} == {
+        "co-base-2001",
+        "denver-regular-2025",
+        "denver-rtd-2025",
+        "denver-cultural-2025",
+    }
+    assert all(t["type"] == "sales" for t in items["product:d"]["taxes"])
     assert (await send(SALE + b" ")).status_code == 200
     assert (await send(SALE.replace(b'"180.00"', b'"181.00"'))).status_code == 409
     refund = (HERE / "refund.json").read_bytes()
     refunded = await send(refund)
-    assert refunded.json()["lines"]["product:a"]["owed"] == "-9.40"
+    assert refunded.json()["lines"]["product:a"]["owed"] == "-15.65"
     assert (await send(refund.replace(b"event-2", b"another"))).status_code == 409
     cancelled = await send((HERE / "cancel.json").read_bytes())
     assert Decimal(cancelled.json()["lines"]["product:a"]["owed"]) == 0
-    assert Decimal(cancelled.json()["lines"]["product:b"]["owed"]) == Decimal("-4.70")
+    assert Decimal(cancelled.json()["lines"]["product:b"]["owed"]) == Decimal("-7.83")
     async with rig.pool.acquire() as conn:
         assert (
             await conn.fetchval(
@@ -277,7 +283,7 @@ async def test_generic_rules_and_manufacturer_scope(rig):
     from tax_ledger import sale
     from tax_order_report import parse_report
 
-    report = parse_report(SALE)
+    report = parse_report((HERE / "other_city.json").read_bytes())
     line = report.lines[0]
     async with rig.pool.acquire() as conn:
         await conn.execute((HERE / "experimental_rules.sql").read_text())
@@ -517,3 +523,32 @@ async def test_form_exemptions_and_federal_columns(rig):
                 )["value"]
                 == "170.00"
             )
+
+
+@pytest.mark.asyncio
+async def test_denver_monthly_pack_includes_city_use_tax(rig):
+    await change(rig, "enable")
+    assert (
+        await rig.client.post(PATH, content=SALE, headers=sign(rig.keys[-1], SALE))
+    ).status_code == 200
+    form = "CO-DENVER-SALES"
+    setup = json.loads((HERE / "period.json").read_bytes())
+    assert (
+        await rig.client.put("/v1/access/tax/periods/" + form, json=setup)
+    ).status_code == 200
+    data = json.loads((HERE / "denver_inputs.json").read_bytes())
+    route = "/v1/access/tax/returns/" + form + "/" + setup["start"]
+    draft = (await rig.client.post(route, json={"supplements": data})).json()
+    lines = {row["line"]: Decimal(row["value"]) for row in draft["lines"]}
+    assert draft["lines"][0]["line"] == "A1" and draft["lines"][-1]["line"] == "B6"
+    assert lines["A1"] == 180 and lines["A5e tax"] == 9
+    assert lines["A8"] == lines["B6"] == 5 and draft["amount"] == "14"
+    confirmation = {
+        "version": draft["version"],
+        "confirm": True,
+        "due": setup["due"],
+        "amount": "14",
+    }
+    assert (await rig.client.post(route + "/confirm", json=confirmation)).json()[
+        "status"
+    ] == "ready_to_file"
