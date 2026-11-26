@@ -1,0 +1,27 @@
+id: base.tag_lens
+version: 1.0.0
+agent: base
+rung: 3
+description: Tag Lens reads public homepage and Google Tag Manager files into dated company tracking fingerprints. Pure code; no model calls.
+input:
+  type: object
+  additionalProperties: false
+  properties:
+    operation: {type: string, enum: [scan, enqueue, resume, latest, parse], default: scan}
+    domain: {type: string}
+    domains: {type: array, items: {type: string}}
+    csv: {type: string}
+    run_id: {type: string, format: uuid}
+    html: {type: string}
+    containers: {type: array, items: {type: string}}
+    checked_at: {type: string}
+output:
+  type: object
+  properties:
+    run_id: {type: string}
+    status: {type: string}
+    pending: {type: integer}
+    records: {type: array, items: {type: object}}
+    record: {type: [object, 'null']}
+    changes: {type: [object, 'null']}
+eval_threshold: 1.0

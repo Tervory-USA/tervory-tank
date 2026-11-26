@@ -20,8 +20,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 if str(ROOT.parent) not in sys.path:
     sys.path.insert(0, str(ROOT.parent))
-import tervor_dataset
-import tervor_gold
+from training_jobs import tervor_dataset
+from training_jobs import tervor_gold
 import tervor_registry
 
 PRODUCTS = ('zenas', 'base', 'tiger')

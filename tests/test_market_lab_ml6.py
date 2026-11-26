@@ -22,7 +22,7 @@ from core.ledger import MemoryLedger, PostgresLedger
 from core.ml3 import build_router
 from test_market_lab_ml3 import database as database, OWNER, OTHER, PLACEHOLDER
 from test_market_lab_ml5 import NOW, original
-from test_tiger_alert_email import catcher as catcher
+from smtp_catcher import catcher as catcher
 
 
 def report(tenant=OWNER, citations=None):

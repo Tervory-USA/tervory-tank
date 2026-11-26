@@ -1,0 +1,18 @@
+{
+  "result": {
+    "input": {
+      "address": {"address": "4900 PLACEHOLDER ST, WESTWOOD, KS 66205"},
+      "benchmark": {"benchmarkName": "Public_AR_Current", "isDefault": true}
+    },
+    "addressMatches": [
+      {
+        "matchedAddress": "4900 PLACEHOLDER ST, WESTWOOD, KS, 66205",
+        "coordinates": {"x": -94.6150, "y": 39.0600},
+        "tigerLine": {"tigerLineId": "0", "side": "L"},
+        "addressComponents": {"zip": "66205", "streetName": "PLACEHOLDER", "preType": "", "city": "WESTWOOD",
+                              "preDirection": "", "suffixDirection": "", "fromAddress": "4900", "state": "KS",
+                              "suffixType": "ST", "toAddress": "4998", "suffixQualifier": "", "preQualifier": ""}
+      }
+    ]
+  }
+}

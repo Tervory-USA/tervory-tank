@@ -398,7 +398,8 @@ def test_deploy_job_has_room_for_every_wait(monkeypatch: pytest.MonkeyPatch) -> 
     mod = _script(monkeypatch)
     job = yaml.safe_load((ROOT / ".github/workflows/deploy-on-merge.yml").read_text(encoding="utf-8"))["jobs"]["deploy"]
     boston, za = _repo_rooms()
-    assert "agent-zenas" in boston and za == ["agent-zenas-za"]
+    # Zenas (and with it the only regional room, agent-zenas-za) moved to Tervory-AI/tervory-zenas.
+    assert "agent-zenas" not in boston and za == []
     # Worst case: a shared-room change deploys main, ZA, then every room one at a time.
     waits = mod.MAIN_TIMEOUT_S + mod.ZA_TIMEOUT_S + sum(mod.room_timeout(n) for n in boston + za)
     assert waits == 1800 + 2700 + len(boston) * 900 + len(za) * 1800 + 1800

@@ -36,6 +36,27 @@ def fake_digest(present: set[str]):
     return lambda ref: DIGEST if ref in present else ""
 
 
+# Production runs Tiger's browser and Zenas from their product repositories' images, pinned in
+# ops/servers/products-lock.json; a line with no commit and digest yet stops the release (see
+# test_a_product_with_no_built_line_stops_the_release_with_the_product_named). The app tests below
+# are about images built from this repository's commits, so they run against a lock whose
+# production product lines are built (an already built line is kept as it is).
+PRODUCTS = sorted({n.source for n in release.needs() if n.kind == "product"})
+
+
+def _built(entry: dict) -> dict:
+    return entry if entry.get("commit") and entry.get("digest") else {**entry, "commit": "1" * 40, "digest": DIGEST}
+
+
+BUILT_LOCK = {**release.load_lock(), **{p: _built(release.load_lock()[p]) for p in PRODUCTS}}
+
+
+def with_built_products(digest):
+    """The registry also holds each production product's image at the commit and digest BUILT_LOCK records."""
+    locked = {f"{BUILT_LOCK[p]['image']}:{BUILT_LOCK[p]['commit']}": BUILT_LOCK[p]["digest"] for p in PRODUCTS}
+    return lambda ref: locked.get(ref) or digest(ref)
+
+
 def test_each_app_takes_the_newest_commit_that_has_all_its_images():
     wanted = release.needs()
     main = [n for n in wanted if n.compose == "docker-compose.yml"]
@@ -44,7 +65,12 @@ def test_each_app_takes_the_newest_commit_that_has_all_its_images():
     present |= {f"{n.repo}:{C[4]}" for n in rooms}
     present |= {f"{release.EDGE_REPO}:{C[0]}", f"{release.CLOUDFLARED_REPO}:2026.11.0",
                 f"{release.ALLOY_REPO}:{release.ALLOY_VERSION}"}
-    refs = release.resolve(C[0], wanted, fake_digest(present), C, cloudflared_version="2026.11.0")
+    refs = release.resolve(C[0], wanted, with_built_products(fake_digest(present)), C,
+                           cloudflared_version="2026.11.0", lock=BUILT_LOCK)
+    for n in wanted:
+        if n.kind == "product":
+            entry = BUILT_LOCK[n.source]
+            assert refs[n.var] == f"{n.repo}:{entry['commit']}@{entry['digest']}"
     for n in main:
         assert refs[n.var] == f"{n.repo}:{C[2]}@{DIGEST}", "a half-built commit is skipped for the whole app"
     for n in rooms:
@@ -58,10 +84,23 @@ def test_each_app_takes_the_newest_commit_that_has_all_its_images():
 
 def test_missing_images_stop_the_release_with_the_app_named():
     with pytest.raises(deploy_images.MissingImage, match="no commit at or before ffffffff has images for"):
-        release.resolve(C[0], release.needs(), fake_digest({f"{release.EDGE_REPO}:{C[0]}",
+        release.resolve(C[0], release.needs(), with_built_products(fake_digest({f"{release.EDGE_REPO}:{C[0]}",
                                                             f"{release.CLOUDFLARED_REPO}:2026.11.0",
-                                                            f"{release.ALLOY_REPO}:{release.ALLOY_VERSION}"}),
-                        C, cloudflared_version="2026.11.0")
+                                                            f"{release.ALLOY_REPO}:{release.ALLOY_VERSION}"})),
+                        C, cloudflared_version="2026.11.0", lock=BUILT_LOCK)
+
+
+@pytest.mark.parametrize("product", PRODUCTS)
+def test_a_product_with_no_built_line_stops_the_release_with_the_product_named(product):
+    # Every app image and every other product is in the registry: only this product's lock line is missing.
+    present = {f"{n.repo}:{C[0]}" for n in release.needs() if n.kind == "app"}
+    present |= {f"{release.EDGE_REPO}:{C[0]}", f"{release.CLOUDFLARED_REPO}:2026.11.0",
+                f"{release.ALLOY_REPO}:{release.ALLOY_VERSION}"}
+    lock = {**BUILT_LOCK, product: {**BUILT_LOCK[product], "commit": None, "digest": None}}
+    with pytest.raises(deploy_images.MissingImage,
+                       match=f"^{product}: ops/servers/products-lock.json has no built commit and digest yet$"):
+        release.resolve(C[0], release.needs(), with_built_products(fake_digest(present)), C,
+                        cloudflared_version="2026.11.0", lock=lock)
 
 
 def test_cloudflared_version_must_be_set_and_exact():
@@ -505,5 +544,13 @@ def test_the_repository_lock_is_valid_and_its_mirrors_match_this_tree():
     assert "skala" in lock
     head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     release.check_mirrors(head, {k: v for k, v in lock.items() if not v.get("commit")}, lambda ref: "")
-    # No production service takes a product image yet; unmoved products keep today's path.
-    assert not [n for n in release.needs() if n.kind == "product"]
+    # Tiger's browser, the Trigger (CRM) room and Zenas are the production services that take a moved
+    # product's image; every other service keeps today's path (built from this repository). Until a
+    # product's line has a built commit and digest, the release refuses to plan and names it.
+    assert sorted((n.service, n.source) for n in release.needs() if n.kind == "product") == [
+        ("agent-trigger", "trigger"), ("agent-zenas", "zenas"), ("tiger", "tiger")]
+    unbuilt = [p for p in PRODUCTS if not (lock[p].get("commit") and lock[p].get("digest"))]
+    if unbuilt:
+        with pytest.raises(deploy_images.MissingImage,
+                           match=f"^({'|'.join(unbuilt)}): ops/servers/products-lock.json has no built commit"):
+            release.resolve(C[0], release.needs(), lambda ref: DIGEST, C, cloudflared_version="2026.11.0")

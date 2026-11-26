@@ -123,8 +123,8 @@ def test_m7_m14_adapter_contract_with_unmerged_interfaces(monkeypatch):
         assert gold['count'] == 5 and gold['sha256'] == code.digest(gold['cases'])
         assert all(c['holdout'] and c['task_type'].startswith('opli.') for c in gold['cases'])
         calls.append('verify')
-    monkeypatch.setitem(sys.modules, 'tervor_dataset', types.SimpleNamespace(build=build))
-    monkeypatch.setitem(sys.modules, 'tervor_gold', types.SimpleNamespace(verify=verify))
+    monkeypatch.setitem(sys.modules, 'training_jobs.tervor_dataset', types.SimpleNamespace(build=build))
+    monkeypatch.setitem(sys.modules, 'training_jobs.tervor_gold', types.SimpleNamespace(verify=verify))
     result = code.shared_bundle(code.load())
     assert calls == ['build', 'verify']
     assert result['sha256'] == code.digest([result['training'], result['gold']])

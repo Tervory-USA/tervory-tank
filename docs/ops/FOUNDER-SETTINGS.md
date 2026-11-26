@@ -249,6 +249,10 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `ACCESS_BROWSER_KEY_BASE` | Yes | Authenticated access to the matching source or room browser is unavailable. |
 | `BRAVE_API_KEY` | Yes | Base falls back to domain guesses for website discovery. |
 | `CONTEXT_DEV_API_KEY` | Yes | Operations that require this credential cannot authenticate. |
+| `FFL_TRANSFER_DECISION_URL` | No | Dealer transfer emails are not sent; the send returns mail_not_configured. HTTPS page that receives the dealer's Accept or Decline link. |
+| `FFL_TRANSFER_LINK_KEY` | Yes | Dealer transfer emails are not sent; Accept and Decline links cannot be signed or checked. At least 32 characters. |
+| `FFL_TRANSFER_REPLY_TO` | No | Transfer emails carry no Reply-To. JSON mapping of tenant UUID to that client's reply-to address. |
+| `FFL_TRANSFER_SENDERS` | No | Dealer transfer emails are not sent for that client. JSON mapping of tenant UUID to that client's sender address; no default sender. |
 
 ### CLI releases
 
@@ -1198,7 +1202,6 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `TRIGGER_REPORT_EVIDENCE` | No | The test runner receives no override for this check. |
 | `TRIGGER_SECOND_EVIDENCE` | No | The test runner receives no override for this check. |
 | `TYPESCRIPT_PATH` | No | The check uses its built-in test configuration. |
-| `VIDEO_SHOP_TEST_MODELS` | No | The test harness must supply this before the affected check can run. |
 | `W4_BASELINE` | No | The test runner receives no override for this check. |
 | `W4_FIXTURES` | No | The check uses its built-in test configuration. |
 | `W4_OUTPUT` | No | The check uses its built-in test configuration. |
@@ -1353,9 +1356,11 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `IMAGE_MAIN_MCP` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MAIN_SEARXNG` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MAIN_TANK` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
-| `IMAGE_MAIN_TIGER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MAIN_WORKSPACE` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MARKET_LAB_AGENT_MARKET_LAB` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_PRODUCT_TIGER` | No | Set by the release: Tiger's browser image (ghcr.io/tervory-ai/tiger, built in tervory-tiger) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_PRODUCT_TRIGGER` | No | Set by the release: the Trigger (CRM) room image (ghcr.io/tervory-ai/trigger, built in tervory-trigger) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_PRODUCT_ZENAS` | No | Set by the release (Zenas's image from Tervory-AI/tervory-zenas, by the commit and digest in ops/servers/products-lock.json); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_RADIX_AGENT_RADIX` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_RADIX_EGRESS_PROXY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_RADIX_PASSIVE_EGRESS` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
@@ -1370,8 +1375,6 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `IMAGE_TIGER_TIGER_BROWSER_GATEWAY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_TISAN_AGENT_TISAN` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_TISAN_FIGMA_EGRESS_PROXY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
-| `IMAGE_TRIGGER_AGENT_TRIGGER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
-| `IMAGE_ZENAS_AGENT_ZENAS` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `PG_RELAY_MAX_CLIENTS` | No | Uses the consumer’s built-in fallback (200). |
 | `PG_RELAY_TARGET` | No | Compose sets it from MANAGED_POSTGRES_HOSTPORT; the relay stops if it is missing. |
 | `RELEASE_ID` | No | Set by the release; never set by hand. Tank's /health reports it, so a deploy waits for that exact release (two releases of one commit differ only by their engine switches). |

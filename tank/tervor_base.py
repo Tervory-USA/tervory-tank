@@ -89,7 +89,7 @@ def code_base(environ=None, *, bakeoff: dict | None = None) -> Base:
     """The Tervor Code base: the pin, or the fallback only after a sealed bake-off win."""
     environ = os.environ if environ is None else environ
     model, revision = environ.get(MODEL, '').strip(), environ.get(REVISION, '').strip()
-    import tervor_bakeoff
+    from training_jobs import tervor_bakeoff
     winner = tervor_bakeoff.winner(bakeoff if bakeoff is not None else tervor_bakeoff.latest())
     default = by_model(winner) or QWEN38_27B
     if not model and not revision:

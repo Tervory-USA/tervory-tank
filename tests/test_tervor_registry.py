@@ -77,7 +77,7 @@ async def test_private_immutable_registry_and_day_zero(database):
 
 @pytest.mark.asyncio
 async def test_registration_needs_a_neutral_base_or_remediation_of_its_failures(database):
-    import tervor_neutrality
+    from training_jobs import tervor_neutrality
     pool, _ = database
     tenant = uuid.uuid4()
     item = sample(data_hashes=['b' * 64, 'c' * 64])

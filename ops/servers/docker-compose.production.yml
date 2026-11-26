@@ -304,9 +304,10 @@ services:
     networks: !override [default, edge]
 
   tiger:
+    # Moved to Tervory-AI/tervory-tiger: the image is the one its lock line names (release.py).
     extends: {file: ../../docker-compose.yml, service: tiger}
-    build: !reset null
-    image: ${IMAGE_MAIN_TIGER:?release sets the image}
+    x-product: tiger
+    image: ${IMAGE_PRODUCT_TIGER:?release sets the image}
     mem_limit: 4g
     cpus: 2
     environment:
@@ -477,10 +478,14 @@ services:
     image: ${IMAGE_TISAN_FIGMA_EGRESS_PROXY:?release sets the image}
     networks: !override [tisan-figma-internal, tisan-egress]
 
+  # Trigger (CRM) moved to Tervory-AI/tervory-trigger: the room runs the image that repo builds, at
+  # the commit and digest ops/servers/products-lock.json records (release.py); the service is the
+  # one agents/trigger/docker-compose.yml declares, with this file's database URL and networks.
   agent-trigger:
     extends: {file: ../../agents/trigger/docker-compose.yml, service: agent-trigger}
+    x-product: trigger
     build: !reset null
-    image: ${IMAGE_TRIGGER_AGENT_TRIGGER:?release sets the image}
+    image: ${IMAGE_PRODUCT_TRIGGER:?release sets the image}
     environment:
       DATABASE_URL: postgresql://agent_trigger:${AGENT_DB_PASSWORD_TRIGGER}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
     networks: !override [tervory-gw-trigger, trigger-checkers]
@@ -488,13 +493,53 @@ services:
     extends: {file: ../../agents/trigger/docker-compose.yml, service: trigger-languagetool}
     networks: !override [trigger-checkers]
 
+  # Zenas moved to Tervory-AI/tervory-zenas (founder, 25 Nov 2026): the room runs the image that
+  # repo builds, at the commit and digest reviewed in ops/servers/products-lock.json. The service
+  # is the one agents/zenas/docker-compose.yml declared, with this file's database URL and network.
   agent-zenas:
-    extends: {file: ../../agents/zenas/docker-compose.yml, service: agent-zenas}
-    build: !reset null
-    image: ${IMAGE_ZENAS_AGENT_ZENAS:?release sets the image}
+    image: ${IMAGE_PRODUCT_ZENAS:?release sets the image}
+    x-product: zenas
+    restart: unless-stopped
+    mem_limit: 2g
+    cpus: 0.5
     environment:
+      AGENT_NAME: zenas
+      COURTLISTENER_API_TOKEN: ${COURTLISTENER_API_TOKEN:-}
+      ZENAS_EXTERNAL_CITATOR_ENABLED: ${ZENAS_EXTERNAL_CITATOR_ENABLED:-}
+      ZENAS_BRAIN_ENABLED: ${ZENAS_BRAIN_ENABLED:-false}
+      ZENAS_MEMORY_ENABLED: ${ZENAS_MEMORY_ENABLED:-false}
+      R2_BUCKET: tervory-zenas
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ACCESS_KEY_ID_ZENAS: ${R2_ACCESS_KEY_ID_ZENAS:-}
+      R2_SECRET_ACCESS_KEY_ZENAS: ${R2_SECRET_ACCESS_KEY_ZENAS:-}
       DATABASE_URL: postgresql://agent_zenas:${AGENT_DB_PASSWORD_ZENAS}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
-    networks: !override [tervory-gw-zenas]
+      CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL:-}
+      CHASSIS_RLS_ADMIN_ROLE: ${CHASSIS_RLS_ADMIN_ROLE:-}
+      TANK_URL: http://tank:8000
+      ZENAS_SMTP_HOST: ${ZENAS_SMTP_HOST:-}
+      ZENAS_SMTP_PORT: ${ZENAS_SMTP_PORT:-}
+      ZENAS_SMTP_USER: ${ZENAS_SMTP_USER:-}
+      ZENAS_SMTP_PASSWORD: ${ZENAS_SMTP_PASSWORD:-}
+      ZENAS_SMTP_FROM: ${ZENAS_SMTP_FROM:-}
+      ZENAS_SMTP_ALERT_ADDRESSES: ${ZENAS_SMTP_ALERT_ADDRESSES:-}
+      CONGRESS_GOV_API_KEY: ${CONGRESS_GOV_API_KEY:-}
+      LEGISCAN_API_KEY: ${LEGISCAN_API_KEY:-}
+      TANK_KEY: ${TANK_KEY_ZENAS:-}
+      HERMES_URL: http://hermes:8000
+      # Fail closed: no default region. Compose refuses to start without it.
+      TANK_REGION: ${TANK_REGION:?TANK_REGION is required (us-east or za)}
+      ZENAS_PII_KEY: ${ZENAS_PII_KEY:-}
+      DATA_DIR: /data
+    volumes:
+      - agent_zenas_data:/data
+    networks: [tervory-gw-zenas]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    expose:
+      - "8000"
 
 volumes:
   tank_trace_outbox:

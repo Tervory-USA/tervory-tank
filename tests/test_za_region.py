@@ -10,7 +10,6 @@ import asyncio
 import logging
 import os
 import re
-import sys
 import uuid
 from pathlib import Path
 
@@ -39,7 +38,6 @@ def _parsed() -> dict:
     return yaml.safe_load(COMPOSE)
 
 
-ROOM_COMPOSE = (ROOT / "agents" / "zenas" / "docker-compose.za.yml").read_text(encoding="utf-8")
 MODEL_KEY = re.compile(r"(ANTHROPIC|OPENAI|GEMINI|XAI|DEEPSEEK|MISTRAL|MOONSHOT|OPENROUTER|PERPLEXITY)_API_KEY")
 
 
@@ -80,43 +78,6 @@ def test_model_keys_reach_only_litellm_in_za() -> None:
     for name, service in _parsed()["services"].items():
         keys = [k for k in service["environment"] if MODEL_KEY.search(k)]
         assert not keys or name == "litellm", (name, keys)
-    assert not MODEL_KEY.search(ROOM_COMPOSE)
-
-
-def test_za_zenas_room_is_its_own_resource_on_the_corridor() -> None:
-    room = yaml.safe_load(ROOM_COMPOSE)
-    assert set(room["services"]) == {"agent-zenas", "pool-loader", "zenas-own-model", "zenas-brain", "zenas-sandbox"}
-    assert room["networks"]["gw"] == {"external": True, "name": "tervory-gw-zenas"}
-    # Contracts are assembled inside agent-zenas; no Docassemble network or resource.
-    # The optional brain (profile "brain", off by default) adds only its internal sandbox network;
-    # the owned model (profile "own-model") is reached only on its own external network.
-    assert set(room["networks"]) == {"gw", "sandbox", "own_model"}
-    assert room["networks"]["sandbox"] == {"internal": True}
-    assert room["networks"]["own_model"] == {"external": True, "name": "tervory-own-zenas-za"}
-    brain, sandbox = room["services"]["zenas-brain"], room["services"]["zenas-sandbox"]
-    assert brain["profiles"] == ["brain"] and sandbox["profiles"] == ["brain"]
-    assert brain["networks"] == ["gw", "sandbox"] and sandbox["networks"] == ["sandbox"]
-    assert brain["environment"]["TANK_REGION"] == "za"
-    for name, service in (("zenas-brain", brain), ("zenas-sandbox", sandbox)):
-        assert "ports" not in service and "env_file" not in service, name
-        for banned in ("POSTGRES_PASSWORD", "POSTGRES_USER", "LITELLM_MASTER_KEY", "TANK_API_KEY", "QDRANT_API_KEY"):
-            assert banned not in (service.get("environment") or {}), (name, banned)
-    for name in ("agent-zenas", "pool-loader"):
-        service = room["services"][name]
-        assert service["environment"]["TANK_REGION"] == "za", name
-        assert service["networks"] == ["gw"], name
-        assert "ports" not in service, name
-        assert "env_file" not in service, name
-        for banned in ("POSTGRES_PASSWORD", "POSTGRES_USER", "LITELLM_MASTER_KEY", "TANK_API_KEY", "QDRANT_API_KEY"):
-            assert banned not in service["environment"], (name, banned)
-    agent = room["services"]["agent-zenas"]["environment"]
-    assert agent["TANK_KEY"] == "${TANK_KEY:-}"
-    assert agent["DATABASE_URL"].startswith("postgresql://agent_zenas:")
-    loader = room["services"]["pool-loader"]
-    assert loader["volumes"] == ["za_agent_data:/data"]
-    assert "load" in loader["profiles"]
-    lowered = ROOM_COMPOSE.lower()
-    assert "us-east" not in lowered and "boston" not in lowered
 
 
 def test_za_compose_names_no_us_host_and_does_not_replicate() -> None:
@@ -703,18 +664,6 @@ def _key_request(path: str) -> object:
     })
 
 
-def test_tank_wrappers_match_the_zenas_pool_read() -> None:
-    if str(ROOT) not in sys.path:
-        sys.path.insert(0, str(ROOT))
-    from agents.zenas.core.convert import _PROMPT_HEAD
-    from agents.zenas.core.release_mask import COURT_SOURCES
-    from agents.zenas.core.service import FACTS_PROMPT_PREFIX
-
-    assert main._COURT_SOURCES == COURT_SOURCES
-    assert main._CONVERT_HEAD == _PROMPT_HEAD
-    assert main._FACTS_PREFIX == FACTS_PROMPT_PREFIX
-
-
 @pytest.mark.asyncio
 async def test_only_the_zenas_key_and_a_real_pool_row_skip_the_identifier_rule(
     monkeypatch: pytest.MonkeyPatch,
@@ -912,76 +861,4 @@ async def test_skala_run_never_skips_the_identifier_rule(
         assert SA_ID not in str(caught.value.detail)
     assert gate.sent == []
 
-
-@pytest.mark.asyncio
-async def test_cases_facts_refuses_judgment_text_from_the_body(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TANK_REGION", "za")
-    if str(ROOT) not in sys.path:
-        sys.path.insert(0, str(ROOT))
-    from agents.zenas import app as zapp
-
-    client = f"Our client, identity number {SA_ID}, wants this contract reviewed."
-    court_text = "The court dismissed the appeal on a sale of goods between two companies."
-    used: list[dict[str, str]] = []
-
-    async def extract(*_args: object, **kwargs: object) -> dict[str, bool]:
-        used.append({
-            "judgment": str(kwargs.get("judgment") or ""),
-            "source_id": str(kwargs.get("source_id") or ""),
-        })
-        return {"ok": True}
-
-    async def refuse_body(source_id: str, text: str) -> None:
-        async def row(_pool_doc_id: str) -> dict[str, str]:
-            return {"source_id": source_id, "text": text, "citation": "2020 ZACC 1"}
-
-        monkeypatch.setattr(zapp, "_pool_case_row", row)
-        body = zapp.CaseFactsIn(
-            tenant_id=uuid.UUID(TENANT),
-            home_region="za",
-            jurisdiction="za",
-            pool_doc_id="doc-1",
-            source_id="concourt",
-            judgment=client,
-        )
-        with pytest.raises(HTTPException) as caught:
-            await zapp.post_case_facts(body)
-        assert caught.value.status_code == 403
-        assert caught.value.detail == main.IDENTIFIER_REFUSAL
-        assert SA_ID not in str(caught.value.detail)
-
-    async def ready() -> object:
-        return object()
-
-    zapp.app.state.tank = object()
-    monkeypatch.setattr(zapp, "extract_case_facts", extract)
-    monkeypatch.setattr(zapp, "_ready", ready)
-    monkeypatch.setattr(zapp, "_model", lambda _tenant: object())
-    await refuse_body("concourt", court_text)
-
-    async def missing(_pool_doc_id: str) -> None:
-        return None
-
-    monkeypatch.setattr(zapp, "_pool_case_row", missing)
-    gone = zapp.CaseFactsIn(
-        tenant_id=uuid.UUID(TENANT),
-        home_region="za",
-        jurisdiction="za",
-        pool_doc_id="doc-1",
-        source_id="concourt",
-        judgment=client,
-    )
-    with pytest.raises(HTTPException) as caught:
-        await zapp.post_case_facts(gone)
-    assert caught.value.detail == main.IDENTIFIER_REFUSAL
-    await refuse_body("client-upload", court_text + " " + client)
-    assert used == []
-
-    async def court(_pool_doc_id: str) -> dict[str, str]:
-        return {"source_id": "sca", "text": court_text, "citation": "2020 ZASCA 1"}
-
-    monkeypatch.setattr(zapp, "_pool_case_row", court)
-    loaded = await zapp.post_case_facts(gone.model_copy(update={"judgment": "", "source_id": "concourt"}))
-    assert loaded["ok"] is True
-    assert used == [{"judgment": court_text, "source_id": "sca"}]
 

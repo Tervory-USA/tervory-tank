@@ -32,7 +32,8 @@ def test_mutable_install_is_rejected(command):
 
 
 @pytest.mark.parametrize("command", [
-    "python -m pip install --require-hashes -r tank/requirements.lock -r tank/requirements-dev.lock",
+    "python -m pip install --disable-pip-version-check --require-hashes -r tank/requirements.lock",
+    "python -m pip install --disable-pip-version-check --require-hashes -r tank/requirements-dev.lock",
     "pip install --require-hashes --requirement=requirements.lock",
     "pip install --require-hashes -rrequirements.lock",
     "RUN pip install \\\n        --require-hashes -r requirements.lock",
@@ -88,6 +89,43 @@ def test_source_archive_locks_require_hashes_and_reject_editable_directories():
         assert not pins.lock_errors(requirement + " --hash=sha256:" + "a" * 64)
     for location in ("file:///opt/cumesh", "git+https://example.org/source.git", "https://example.org/source.tar.gz?download=1"):
         assert pins.lock_errors("cumesh @ " + location + " --hash=sha256:" + "a" * 64)
+
+
+def test_product_image_installs_each_tank_lock_in_its_own_hashed_call():
+    # Tank's two locks are separate closures that can pin a shared package differently
+    # (regex 2026.9.29 vs 2026.11.9 at 9bf88fdc), so one combined call is ResolutionImpossible.
+    import yaml
+
+    workflow = yaml.safe_load((SCRIPT.parents[2] / ".github/workflows/product-image.yml").read_text())
+    steps = {step.get("name"): step for step in workflow["jobs"]["check"]["steps"]}
+    install = steps["Install Tank's hash-locked dependencies at that commit"]
+    assert install["working-directory"] == "${{ runner.temp }}/tank-src"
+    assert install["run"] == (
+        "python -m pip install --disable-pip-version-check --require-hashes -r tank/requirements.lock\n"
+        "python -m pip install --disable-pip-version-check --require-hashes -r tank/requirements-dev.lock\n"
+        "python -m pip check\n"
+        'echo "TANK_PYTHON=$(command -v python)" >> "$GITHUB_ENV"\n'
+        'echo "TIGER_PYTHON=$(command -v python)" >> "$GITHUB_ENV"\n'
+    )
+    assert not pins.install_errors(install["run"])
+
+
+def test_product_image_check_checks_out_the_full_history_without_credentials():
+    # Tiger's scripts/check.sh runs `git merge-base --is-ancestor <reviewed commit> HEAD` and a
+    # gitleaks scan of the whole history; a depth-1 checkout made the image run exit 128.
+    import yaml
+
+    workflow = yaml.safe_load((SCRIPT.parents[2] / ".github/workflows/product-image.yml").read_text())
+    checkout = workflow["jobs"]["check"]["steps"][0]
+    assert checkout == {
+        "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+        "with": {"fetch-depth": 0, "persist-credentials": False},
+    }
+    image_checkout = workflow["jobs"]["image"]["steps"][0]
+    assert image_checkout == {
+        "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+        "with": {"persist-credentials": False},
+    }
 
 
 def test_install_gate_covers_prs_and_merge_queue_without_secret_baseline():

@@ -13,7 +13,7 @@
   "files": {
     "agents/base/engines/ffl/atf_gold.py": "fbcbc7ffd2f490f55c388e54809ff6f8de52236143bf7bb033aebd595813b6fd",
     "agents/base/engines/ffl/gold_lists.json": "adc2b65b142fee328b0054d4bf05e86d41f5fb130cb6550f809310a46191e0ac",
-    "agents/base/engines/ffl/reference.py": "6b05067f554f69affa49330570c3cf8be8a5ec05290675e1755812c906b823be",
+    "agents/base/engines/ffl/reference.py": "77996e50802330c8ad03ef4b5e5d2b823774bc8404dcc0bc544bfc0e503ffa7a",
     "agents/base/engines/ffl/reference_source.py": "ec78fb72ba3fd99bf6ed58871bbfa72f9708c43631fec29f6ad4abeb0aa1bac6",
     "tank/skills/ffl.ingest/1.0.0/CHANGELOG.md": "c36ea67a717c4bde850af6f59295183cf9762b5c634e1d23ef92a8e8c4b3f625",
     "tank/skills/ffl.ingest/1.0.0/evals/cases.jsonl": "0818978d974a237f510556481be32ba52afd73e7aabca6a4b51dc7e135ef13de",
@@ -43,7 +43,8 @@
     "tank/skills/ffl.profile/1.1.1/evals/cases.jsonl": "c49e9838a3b54dc80811563b3b9b316f94ec6635c419e0d71441d28d786c79a6",
     "tank/skills/ffl.profile/1.1.1/run.py": "75c11fe59a6767f7cd31be48f476940467c43e9ab70f1d90861ed3ef587989a0",
     "tank/skills/ffl.profile/1.1.1/skill.yaml": "861c44ad875a0f9199245bc75a4460144ed82877a84655cb8a379040cec8e1ba",
-    "agents/base/engines/ffl/__init__.py": "cadd0a15669ca21dd2cafad58faa13e82b7cbbc7cec67acec281c12320876cac"
+    "agents/base/engines/ffl/__init__.py": "cadd0a15669ca21dd2cafad58faa13e82b7cbbc7cec67acec281c12320876cac",
+    "agents/base/engines/ffl/transfer.py": "2fa0f8b75c5ebe6d4f9221e7a960f334bee7168c9b91d5cb8b3facad0d132f6d"
   },
   "sot": [],
   "compliance_flags": []

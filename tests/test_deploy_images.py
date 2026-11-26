@@ -278,7 +278,7 @@ def test_rollback_without_a_record_refuses_and_moves_nothing() -> None:
 
 def test_every_built_service_pulls_its_ghcr_live_image() -> None:
     composes = di.deployable_composes()
-    assert "docker-compose.yml" in composes and "agents/zenas/docker-compose.za.yml" in composes
+    assert "docker-compose.yml" in composes and "docker-compose.za.yml" in composes
     for compose in composes:
         assert di.missing_image_lines(compose) == [], f"run deploy_images.py sync-compose ({compose})"
         assert di.add_image_lines(compose) == (ROOT / compose).read_text(encoding="utf-8")
@@ -326,8 +326,8 @@ def test_build_command_matches_the_compose_build() -> None:
     assert f"org.opencontainers.image.revision={B}" in command
     workspace = next(s for s in di.built_services("docker-compose.yml", sha=B) if s.service == "workspace")
     assert "cli=cli" in di.build_command(workspace, B)
-    zenas = next(s for s in di.built_services("agents/zenas/docker-compose.yml") if s.service == "agent-zenas")
-    assert (zenas.context, zenas.dockerfile) == ("agents", "agents/zenas/Dockerfile")
+    tiger = next(s for s in di.built_services("agents/tiger/docker-compose.yml") if s.service == "agent-tiger")
+    assert (tiger.context, tiger.dockerfile) == ("agents", "agents/tiger/Dockerfile")
     forge = next(s for s in di.built_services("agents/rig/docker-compose.yml") if s.service == "rig-forge")
     assert di.build_command(forge, B)[-3:-1] == ["--target", "runtime"]
 

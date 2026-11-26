@@ -11,7 +11,7 @@ import pytest
 from chassis import events
 from event_bus import EVENTS, FACTS, Scope
 from test_bus import A
-from test_tiger import _load
+from room_loader import _load
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -76,20 +76,6 @@ async def test_marketlab_emits_once_per_saved_scored_signal(bus, monkeypatch):
                                 signals={'thin': {'no_website': True, 'size': 100}}, now=NOW)
     assert len(seen) == len(ledger.opportunities) == 1
     assert seen[0][1] == 'marketlab.signal.scored'
-
-
-@pytest.mark.asyncio
-async def test_zenas_nightly_new_version_only_platform_scope(bus, monkeypatch):
-    from test_zenas_pool_corpus import MemoryStore, ON, _snaps, run_nightly
-    from agents.zenas.pool.ingest import version_saved
-    store = MemoryStore()
-    seen, _ = recorder(bus, monkeypatch)
-    for _ in range(2):
-        await run_nightly(store, region='us-east', snapshots=_snaps(), on=ON, only=['govinfo-uscode'])
-        assert version_saved.get() is None
-    assert len(seen) == 1
-    assert seen[0][0:2] == ('00000000-0000-0000-0000-000000000001', 'zenas.regulation.changed')
-    assert len(seen[0][3]['document_id']) == 64
 
 
 @pytest.mark.asyncio

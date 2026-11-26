@@ -3,7 +3,7 @@
 # (port 8000). Every other service stays internal.
 # Own Postgres, Redis, Qdrant, Hermes, Tank, LiteLLM, files and backups.
 # r2-backup-za archives encrypted Postgres dumps and Qdrant snapshots nightly to R2_BUCKET_ZENAS_ZA.
-# The Zenas room deploys separately: agents/zenas/docker-compose.za.yml.
+# The Zenas room deploys separately: agents/zenas/docker-compose.za.yml in Tervory-AI/tervory-zenas.
 # No replication. No shared network with the other region. Do not add a US hostname here.
 
 services:

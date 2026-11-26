@@ -474,8 +474,9 @@ services:
       start_period: 60s
 
   tiger:
-    image: ghcr.io/tervory-ai/tervory-tank/main-tiger:live
-    build: ./tiger
+    # Tiger's browser is built in Tervory-AI/tervory-tiger (ghcr.io/tervory-ai/tiger); the servers
+    # run the commit and digest ops/servers/products-lock.json records (x-product in production).
+    image: ghcr.io/tervory-ai/tiger
     restart: unless-stopped
     shm_size: "1gb"            # Chromium needs shared memory
     environment:

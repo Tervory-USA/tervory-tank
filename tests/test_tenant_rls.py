@@ -43,7 +43,7 @@ async def tiger_tables(conn):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("room", ["rig", "zenas"])
+@pytest.mark.parametrize("room", ["rig"])
 async def test_room_schema_recovery_with_restricted_scoped_pool(room):
     """Real room DDL survives expected permission errors, including on reapply."""
     import importlib
@@ -71,16 +71,13 @@ async def test_room_schema_recovery_with_restricted_scoped_pool(room):
             # This exact denied statement aborts an enclosing checkout transaction.
             with pytest.raises(asyncpg.InsufficientPrivilegeError):
                 await raw.execute(f'CREATE SCHEMA IF NOT EXISTS "agent_{room}"')
-            if room == "rig":
-                sys.path.insert(0, str(ROOT / "agents/rig"))
-                module = importlib.import_module("rigbox.store")
-            else:
-                module = importlib.import_module("agents.zenas.core.store")
+            sys.path.insert(0, str(ROOT / "agents/rig"))
+            module = importlib.import_module("rigbox.store")
             store = module.PgStore(RoomPool(raw))
             with room_scope(None, administrative=True):
                 await store.apply_schema()
                 await store.apply_schema()
-            table = "products" if room == "rig" else "matters"
+            table = "products"
             assert await raw.fetchval(f'SELECT count(*) FROM "agent_{room}"."{table}"') == 0
             assert await raw.fetchval("SELECT current_setting('app.tenant_id', true)") in (None, "")
         finally:
