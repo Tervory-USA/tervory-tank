@@ -482,7 +482,6 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `ENGINE_LEDGER_FEE_SHARE` | No | Uses the built-in engine limit or policy. |
 | `ENGINE_LOCAL_URL` | No | Both local model rungs stay unavailable. |
 | `ENGINE_ROLLBACK_ENABLED` | No | The feature stays off until explicitly enabled. |
-| `ENGINE_ROLLOUT_APPS` | No | The guided switch-on changes and redeploys the Boston main app only. |
 | `ENGINE_ROUTER_ENABLED` | No | The feature stays off until explicitly enabled. |
 | `ENGINE_ROUTER_LATENCY_ENABLED` | No | The feature stays off until explicitly enabled. |
 | `ENGINE_ROUTER_SERVE_TASK_TYPES` | No | The router stays in shadow mode for all task types. |
@@ -989,6 +988,33 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `TERVOR_TRAIN_BUNDLE_PATH` | No | The consumer receives no configured setting. |
 | `USE_DDTRACE` | No | Uses the consumer’s built-in fallback. |
 
+### Tervor GPU server (Hetzner GEX, ops/servers role gpu)
+
+Off by default. Order the GEX box, paste its user-data (render_user_data.py --role gpu), set `TERVOR_GPU_SERVER`, `VLLM_VERSION` and `SERVER_GPU_AGE_RECIPIENT`, run server-release with op=cloudflare-apply and then op=deploy with servers=gpu. Serving starts only when `TERVOR_GPU_SERVING_ENABLED` is true and the base and adapters are pinned (`python tervor_gpu.py settings` in Tank prints `TERVOR_GPU_BASE`, `TERVOR_GPU_DRAFT` and `TERVOR_GPU_ADAPTERS`).
+
+| Name | Secret | When unset |
+| --- | --- | --- |
+| `IMAGE_VLLM` | No | Set by the release (the official vLLM image at VLLM_VERSION, by digest); never set by hand. Compose refuses to start the GPU services without it. |
+| `TERVOR_GPU_ACCESS_CLIENT_ID` | Yes | In SERVER_SETTINGS (a Cloudflare Access service token made in the dashboard). The GPU relay on servers a and b stops and names it; LiteLLM's GPU rows fail over to the next rung. |
+| `TERVOR_GPU_ACCESS_CLIENT_SECRET` | Yes | In SERVER_SETTINGS, with the client id. The GPU relay stops and names it. |
+| `TERVOR_GPU_ADAPTERS` | No | In SERVER_SETTINGS, printed from the registry pins. No adapter is loaded or put on the LiteLLM roster. |
+| `TERVOR_GPU_API_KEY` | Yes | In SERVER_SETTINGS (vLLM's own bearer key, shared by LiteLLM). vLLM refuses to start without it. |
+| `TERVOR_GPU_BASE` | No | In SERVER_SETTINGS, printed from the founder's base pin. The GPU services refuse to start and name it. |
+| `TERVOR_GPU_DRAFT` | No | In SERVER_SETTINGS, printed from the draft pin ({} when none). Speculative decoding with a draft model refuses to start. |
+| `TERVOR_GPU_HF_TOKEN` | Yes | In SERVER_SETTINGS (Hugging Face, read-only). Only public artifacts can be downloaded. |
+| `TERVOR_GPU_HOST` | No | Compose uses tervor-gpu.tervory.com (the GPU tunnel host behind Access). |
+| `TERVOR_GPU_MAX_LORAS` | No | Compose uses 8 adapters on the GPU at once (more stay ready on disk). |
+| `TERVOR_GPU_MAX_LORA_RANK` | No | Compose uses 64 (8, 16, 32, 64, 128 or 256). |
+| `TERVOR_GPU_MAX_MODEL_LEN` | No | Compose uses 32768 tokens per request. |
+| `TERVOR_GPU_MAX_NUM_SEQS` | No | Compose uses 64 requests batched together. |
+| `TERVOR_GPU_MEMORY_UTILIZATION` | No | Compose uses 0.90 of the GPU memory (0.5 to 0.95). |
+| `TERVOR_GPU_QUANTIZATION` | No | Weights load as the base was published (fp8, awq, awq_marlin, gptq, gptq_marlin, compressed-tensors or bitsandbytes when set). |
+| `TERVOR_GPU_SERVER` | No | server-release variable, true once the GEX box is ordered. The GPU server is left out of the Cloudflare plan and the release. |
+| `TERVOR_GPU_SERVING_ENABLED` | No | Tank, LiteLLM and the GPU server serve no Tervor adapter; the GPU services and the relay do not start. |
+| `TERVOR_GPU_SPECULATIVE` | No | Compose uses off (ngram needs no second model; draft needs TERVOR_GPU_DRAFT). |
+| `TERVOR_GPU_SPECULATIVE_TOKENS` | No | Compose uses 4 speculative tokens per step (1 to 10). |
+| `VLLM_VERSION` | No | server-release variable (a vLLM release tag, like v0.11.0). With TERVOR_GPU_SERVER true, the release stops and names it. |
+
 ### Tests and acceptance
 
 | Name | Secret | When unset |
@@ -1340,12 +1366,19 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `IMAGE_ZENAS_AGENT_ZENAS` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `PG_RELAY_MAX_CLIENTS` | No | Uses the consumer’s built-in fallback (200). |
 | `PG_RELAY_TARGET` | No | Compose sets it from MANAGED_POSTGRES_HOSTPORT; the relay stops if it is missing. |
+| `RELEASE_ID` | No | Set by the release; never set by hand. Tank's /health reports it, so a deploy waits for that exact release (two releases of one commit differ only by their engine switches). |
 | `RELEASE_SHA` | No | Set by the release; never set by hand. Compose refuses to start Tank without it. |
 | `SERVER_ROLE` | No | Set by the updater on each server (a or b, from bootstrap); never set by hand. Compose refuses to start Alloy without it. |
 | `SERVER_DOMAIN` | No | server-release variable. Uses tervory.com. |
 | `SERVER_WAIT_S` | No | Uses the consumer’s built-in fallback (1500 s per server). |
 | `STEERING` | No | Set from the server-release variable SERVER_STEERING. Uses off (failover). |
 | `TIGER_EGRESS_PROXY` | No | Tiger's browser loads pages directly (Boston); on the new servers Compose sets it. |
+| `GPU_ADAPTERS_STATUS_URL` | No | The GPU health service asks http://tervor-adapters:8081/status. |
+| `GPU_RELAY_ACCESS_ID` | Yes | Compose sets it from TERVOR_GPU_ACCESS_CLIENT_ID; the relay stops if it is missing. |
+| `GPU_RELAY_ACCESS_SECRET` | Yes | Compose sets it from TERVOR_GPU_ACCESS_CLIENT_SECRET; the relay stops if it is missing. |
+| `GPU_RELAY_HOST` | No | Compose sets it from TERVOR_GPU_HOST; the relay stops if it is missing. |
+| `TERVOR_VLLM_URL` | No | Compose sets it to the vLLM service on the GPU server. |
+| `VLLM_API_KEY` | Yes | Compose sets it from TERVOR_GPU_API_KEY; vLLM refuses to start without it. |
 | `VARS_JSON` | No | Set by server-release from its variables; never set by hand. |
 
 ### Workers

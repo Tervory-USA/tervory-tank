@@ -14,7 +14,7 @@ const logicFile = join(tmpdir(), "shell-1-logic.mjs");
 writeFileSync(logicFile, stripTypeScriptTypes(logicSource, { mode: "strip" }));
 const logic = await import(pathToFileURL(logicFile).href);
 
-const names = ["Base", "Tiger", "Market Lab", "Rig", "Tisan", "Radix", "Zenas", "Zin.Zan", "Skala", "Tank"];
+const names = ["Base", "Tiger", "Market Lab", "Rig", "Tisan", "Radix", "Zenas", "Autumbra", "Trigger CRM", "Zin.Zan", "Skala", "Tank"];
 
 function panel(founder, pathname) {
   return {
@@ -91,8 +91,12 @@ test("Escape closes and arrow keys move between members", () => {
   assert.equal(state.open, false);
   assert.equal(state.focus, "squad");
   assert.equal(state.sidebarHeight, 320);
-  const customer = panel(false, "/zenas");
+  const customer = panel(false, "/trigger");
   let last = { open: true, focus: "/zenas", sidebarHeight: 320 };
+  last = customer.act(last, { type: "arrow", key: "ArrowDown" });
+  assert.equal(last.focus, "/autumbra");
+  last = customer.act(last, { type: "arrow", key: "ArrowDown" });
+  assert.equal(last.focus, "/trigger");
   last = customer.act(last, { type: "arrow", key: "ArrowDown" });
   assert.equal(last.focus, "/zinzan");
   last = customer.act(last, { type: "arrow", key: "ArrowDown" });

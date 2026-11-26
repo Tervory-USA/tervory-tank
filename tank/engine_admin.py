@@ -109,6 +109,27 @@ async def replay(rt, body):
     return {**result, 'serving_model': after['model'], 'serving_rung': engine_ladder.rung(after['model'])}
 
 
+# The agreed switch-on order (the same list as ops/servers/release.py; tests keep them equal).
+SWITCH_ORDER = tuple('ENGINE_' + name + '_ENABLED' for name in (
+    'LEDGER', 'STATUS_NUMBERS', 'C1', 'C4', 'C5_ALL_PROVIDERS', 'SHARED_WORK', 'IDEMPOTENCY',
+    'CODE_GATE', 'CODE_PROGRESS', 'CODE_TOOL_LIMITS', 'CODE_PREFLIGHT', 'CODE_SPIN',
+    'CODE_SLICING', 'CODE_OUTPUT_CAPS', 'CODE_TENANT_CAPS', 'CODE_FIX_MEMORY',
+    'CODE_ROLLBACK', 'CODE_DIFFS', 'CODE_ADMISSION', 'ROUTER_LATENCY', 'ROUTER',
+    'SHADOW_COVERAGE', 'LEARNING_REPLAY', 'ROLLBACK', 'I8', 'STRIPE_METERING'))
+# Read as the older literal '1'; every other switch is the literal 'true'.
+SWITCH_ONE = frozenset({'ENGINE_C1_ENABLED', 'ENGINE_C4_ENABLED', 'ENGINE_I8_ENABLED'})
+
+
+def switches() -> dict:
+    """Which engine switches this Tank runs with, and the rollout step reached (names only)."""
+    import os
+    on = [name for name in SWITCH_ORDER
+          if os.environ.get(name) == ('1' if name in SWITCH_ONE else 'true')]
+    steps = [name.removeprefix('ENGINE_').removesuffix('_ENABLED') for name in on]
+    return {'on': steps, 'reached': steps[-1] if steps else None,
+            'in_order': on == list(SWITCH_ORDER[:len(on)])}
+
+
 async def engine_status(rt, tenant_id):
     import engine_ladder
     import engine_tracing
@@ -164,4 +185,4 @@ async def engine_status(rt, tenant_id):
     # The newest live proof and side-by-side run for this tenant (both None for every client tenant).
     live = await __import__('engine_live').latest(rt, tenant_id)
     return {'tenant_id': str(tenant_id), 'region': rt.box_region(), 'local_status': engine_runtime.local_status(),
-            'tasks': result, **live}
+            'tasks': result, 'engine_switches': switches(), **live}

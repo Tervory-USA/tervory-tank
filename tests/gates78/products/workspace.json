@@ -190,7 +190,7 @@
     "workspace/app/chats/window.tsx": "983af72009f7c90e882c941df5c88c1505f8c773",
     "workspace/app/feedback-buttons.tsx": "028722c4759f0ea93659ee805248b552b8494098",
     "workspace/app/globals.css": "5a85761e55412c10476a5fa81eb569a8e1b75760",
-    "workspace/app/squad-links.tsx": "683817d2899e93c7f3aea9e3f2cf292b183c6d71",
+    "workspace/app/squad-links.tsx": "fa0df9382a69ad862e3a26feb2c29ecd49be69e4",
     "workspace/app/tasks/page.tsx": "75bc4b2d98fe5c62004ac695d9dc0e168493801e",
     "workspace/app/tasks/receipt.tsx": "28f3c6f5e500e0c5e613f1c27125dc35f947b64e",
     "workspace/app/tasks/tasks.css": "4d9febed1e22b92a77ba1fbd45ec4d61ec87d354",
@@ -200,6 +200,11 @@
     "workspace/app/tasks/board.ts": "741b49fcc456ceafc2f311169ea8916f7bffc7da"
   },
   "browser_source_reviews": {
+    "workspace/app/squad-links.tsx": {
+      "tank_commit": "6706760e3407463acf1088ee49f0413fe9661fa5",
+      "reason": "Add the Autumbra (/autumbra) and Trigger CRM (/trigger) Squad rows approved on Figma page 18 (88f0f479, #881), then the Zin.Zan (/zinzan) row after Trigger CRM (page 18 frames 761:78, 761:149, 761:223, 761:309), visible to clients and founders, with the existing on-dark logo files on the navy tile. Only SQUAD_MEMBERS data changes; the panel, keyboard, focus and screen-reader code is unchanged.",
+      "proof": "tests/test_shell_1.py; tests/test_shell_nav.py; tests/shell_navigation_browser.mjs; tests/gates78/products/test_workspace.py::test_legacy_requirements_and_product_browser_entrypoints_are_retained"
+    },
     "workspace/lib/request.ts": {
       "tank_commit": "ae18ce56f37138233a627b27b3c34354064be886",
       "reason": "Preserve upstream 401 by cancelling the reader before aborting; genuine cancellation errors still propagate.",
