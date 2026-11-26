@@ -308,9 +308,11 @@ services:
                          tervory-gw-base, tervory-gw-rig, tervory-gw-ghost]
 
   workspace:
+    # Moved to Tervory-AI/tervory-workspace (MOVED-PATHS.txt): the image is the one
+    # ops/servers/products-lock.json pins by commit and digest, built by that repo's image.yml.
     extends: {file: ../../docker-compose.yml, service: workspace}
-    build: !reset null
-    image: ${IMAGE_MAIN_WORKSPACE:?release sets the image}
+    x-product: workspace
+    image: ${IMAGE_PRODUCT_WORKSPACE:?release sets the image}
     mem_limit: 2g
     cpus: 2
     labels: !reset {}

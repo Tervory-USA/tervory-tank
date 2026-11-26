@@ -324,8 +324,9 @@ def test_build_command_matches_the_compose_build() -> None:
     assert command[-1] == "tank" and f"GIT_SHA={B}" in command
     assert f"{tank.repo}:{B}" in command and "--push" in command and "--provenance=false" in command
     assert f"org.opencontainers.image.revision={B}" in command
-    workspace = next(s for s in di.built_services("docker-compose.yml", sha=B) if s.service == "workspace")
-    assert "cli=cli" in di.build_command(workspace, B)
+    # The Workspace (with its cli/ release stage) is built in Tervory-AI/tervory-workspace; production
+    # runs the locked ghcr.io/tervory-ai/workspace image, so Tank's deploy builds no Workspace image.
+    assert "workspace" not in {s.service for s in di.built_services("docker-compose.yml", sha=B)}
     tiger = next(s for s in di.built_services("agents/tiger/docker-compose.yml") if s.service == "agent-tiger")
     assert (tiger.context, tiger.dockerfile) == ("agents", "agents/tiger/Dockerfile")
     forge = next(s for s in di.built_services("agents/rig/docker-compose.yml") if s.service == "rig-forge")
