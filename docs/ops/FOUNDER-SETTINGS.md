@@ -482,7 +482,6 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `ENGINE_LEDGER_FEE_SHARE` | No | Uses the built-in engine limit or policy. |
 | `ENGINE_LOCAL_URL` | No | Both local model rungs stay unavailable. |
 | `ENGINE_ROLLBACK_ENABLED` | No | The feature stays off until explicitly enabled. |
-| `ENGINE_ROLLOUT_APPS` | No | The guided switch-on changes and redeploys the Boston main app only. |
 | `ENGINE_ROUTER_ENABLED` | No | The feature stays off until explicitly enabled. |
 | `ENGINE_ROUTER_LATENCY_ENABLED` | No | The feature stays off until explicitly enabled. |
 | `ENGINE_ROUTER_SERVE_TASK_TYPES` | No | The router stays in shadow mode for all task types. |
@@ -1367,6 +1366,7 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `IMAGE_ZENAS_AGENT_ZENAS` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `PG_RELAY_MAX_CLIENTS` | No | Uses the consumer’s built-in fallback (200). |
 | `PG_RELAY_TARGET` | No | Compose sets it from MANAGED_POSTGRES_HOSTPORT; the relay stops if it is missing. |
+| `RELEASE_ID` | No | Set by the release; never set by hand. Tank's /health reports it, so a deploy waits for that exact release (two releases of one commit differ only by their engine switches). |
 | `RELEASE_SHA` | No | Set by the release; never set by hand. Compose refuses to start Tank without it. |
 | `SERVER_ROLE` | No | Set by the updater on each server (a or b, from bootstrap); never set by hand. Compose refuses to start Alloy without it. |
 | `SERVER_DOMAIN` | No | server-release variable. Uses tervory.com. |

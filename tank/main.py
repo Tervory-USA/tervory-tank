@@ -900,11 +900,21 @@ def tank_sha() -> str:
     return "unknown"
 
 
+def release_id() -> str:
+    """The server release this container runs (RELEASE_ID, set by the release, never by hand).
+
+    Two releases of one commit (an engine switch changed) differ only by this id, so the
+    deploy waits for the exact release. Anything that is not 16 hex characters reads as ''.
+    """
+    value = os.environ.get("RELEASE_ID", "").strip().lower()
+    return value if re.fullmatch(r"[0-9a-f]{16}", value) else ""
+
+
 @app.get("/health")
 async def health() -> dict[str, Any]:
     async with pool().acquire() as conn:
         await conn.fetchval("SELECT 1")
-    return {"ok": True, "region": DEFAULT_REGION, "sha": tank_sha()}
+    return {"ok": True, "region": DEFAULT_REGION, "sha": tank_sha(), "release": release_id()}
 
 
 # ---------- policy ----------

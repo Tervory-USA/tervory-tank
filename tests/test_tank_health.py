@@ -273,3 +273,14 @@ def test_za_offline_never_treats_missing_za_apps_as_deleted(monkeypatch) -> None
     clean = [watchdog.Result("Coolify", "ok", "HTTP 200")]
     titles = ["Down: Coolify tervory-tank-za", "Down: Coolify agent-zenas-za", "Down: Coolify tervory-workers"]
     assert [item.thing for item in watchdog.gone_apps(clean, titles)] == ["Coolify tervory-workers"]
+
+
+def test_health_reports_the_server_release_id(monkeypatch) -> None:
+    monkeypatch.setattr(main, "pool", lambda: _Pool())
+    monkeypatch.setenv("RELEASE_ID", "0123456789ABCDEF")
+    assert asyncio.run(main.health())["release"] == "0123456789abcdef"
+    for value in ("", "not-a-release", "0123"):
+        monkeypatch.setenv("RELEASE_ID", value)
+        assert asyncio.run(main.health())["release"] == ""
+    monkeypatch.delenv("RELEASE_ID")
+    assert asyncio.run(main.health())["release"] == ""
