@@ -99,3 +99,32 @@ def test_discovers_reads_and_reports_either_missing_entry(tmp_path):
         + "".join(f"| `{n}` | No | Uses the fixture default. |\n" for n in sorted(expected - {"PY_REQUIRED"}))
     )
     assert set(omissions(tmp_path, reads)) == {"PY_REQUIRED", "JS_OBJECT"}
+
+
+SERVER_DAY_WORKFLOWS = ("server-release", "engine-rollout", "monitoring", "restore-to-managed",
+                        "restore-drill", "product-image", "servers")
+
+
+def test_every_secret_and_variable_server_day_workflows_read_has_a_founder_entry():
+    """Server day is the founder filling names: a workflow must not read one the checklist lacks."""
+    import re
+
+    registered = settings.checklist(settings.ROOT)
+    names: dict[str, str] = {}
+    for workflow in SERVER_DAY_WORKFLOWS:
+        text = (settings.ROOT / ".github/workflows" / f"{workflow}.yml").read_text()
+        for name in re.findall(r"\b(?:secrets|vars)\.([A-Z][A-Z0-9_]*)", text):
+            names.setdefault(name, workflow)
+    # release.py reads every server's age public key from the variables by role (VARS_JSON).
+    for role in ("a", "b", "gpu"):
+        names.setdefault(f"SERVER_{role.upper()}_AGE_RECIPIENT", "server-release")
+    missing = sorted(f"{name} ({workflow})" for name, workflow in names.items() if name not in registered)
+    assert not missing, "no docs/ops/FOUNDER-SETTINGS.md entry: " + ", ".join(missing)
+
+
+def test_cloudflare_account_id_is_one_value_for_every_workflow():
+    """The Workspace deploy and the restore read the secret; the server workflows accept it too."""
+    for workflow in ("server-release", "engine-rollout", "monitoring"):
+        text = (settings.ROOT / ".github/workflows" / f"{workflow}.yml").read_text()
+        assert "${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}" in text, workflow
+        assert "${{ vars.CLOUDFLARE_ACCOUNT_ID }}" not in text, workflow
