@@ -113,17 +113,23 @@ def test_object_cannot_escape_prefix(name):
     asyncio.run(scenario())
 
 
-def test_za_refuses_client_data_before_network():
+def test_za_private_client_objects_use_regional_tenant_prefix():
     async def scenario():
         bucket = Bucket('tervory-zenas-za')
         env = environment('zenas', TANK_REGION='za', R2_BUCKET_ZENAS_ZA='tervory-zenas-za',
                           R2_BUCKET='tervory-zenas-za')
         store = Storage('zenas', environ=env, transport=httpx.MockTransport(bucket.handle))
-        with pytest.raises(StorageError, match='ZA client data'):
+        with pytest.raises(StorageError, match='require a client tenant'):
             await store.put(PLATFORM_TENANT, 'backups', 'dump.age', b'encrypted')
-        with pytest.raises(StorageError, match='ZA client data'):
+        with pytest.raises(StorageError, match='require the platform tenant'):
             await store.put(str(uuid.uuid4()), 'datasets', 'judgment.pdf', b'client', public=True)
         assert not bucket.calls
+        tenant = str(uuid.uuid4())
+        key = await store.put(tenant, 'uploads', 'report.pdf', b'private')
+        assert key == f'za/{tenant}/uploads/report.pdf'
+        assert await store.get(tenant, 'uploads', 'report.pdf') == b'private'
+        assert await store.objects(tenant, 'uploads') == [{'key': key, 'size_bytes': 7}]
+        assert await store.objects(str(uuid.uuid4()), 'uploads') == []
         await store.put(PLATFORM_TENANT, 'datasets', 'judgment.pdf', b'public judgment', public=True)
         await store.close()
     asyncio.run(scenario())

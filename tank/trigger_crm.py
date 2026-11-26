@@ -301,3 +301,27 @@ async def confirmed_bot_lead(actor: Actor, draft_id: UUID, data: dict, arguments
     validate_data("leads", data)
     # binding() and authenticated organization preflight happen before any POST.
     return await upstream(actor, "leads", method="POST", data=data, _authorize=authorize)
+
+
+def customer_binding(tenant: UUID, user_id: str) -> tuple[str, str, str]:
+    if os.environ.get("TRIGGER_CUSTOMER_CRM_ENABLED") != "1":
+        raise HTTPException(503, "Customer CRM not configured")
+    return binding(Actor(tenant, user_id, False))
+
+
+async def sync_customer_contact(tenant: UUID, user_id: str, claims: dict):
+    """Only the consent handler calls this tenant-bound, fixed-field upsert."""
+    url, token, org = customer_binding(tenant, user_id)
+    profile = {key: claims.get(source, "") for key, source in
+               (("first_name", "given_name"), ("last_name", "family_name"))}
+    if claims.get("email_verified") is True and claims.get("email"):
+        profile["email"] = claims["email"]
+    try:
+        async with httpx.AsyncClient(timeout=20, follow_redirects=False, trust_env=False) as client:
+            response = await client.put(url + "/api/contacts/customer-signin/", json={
+                "user_id": user_id, **profile}, headers={
+                    "Authorization": "Bearer " + token, "X-Tervory-CRM-Organization": org})
+        if response.status_code != 200 or response.headers.get("X-Tervory-CRM-Organization") != org:
+            raise HTTPException(502, "Customer contact unavailable")
+    except httpx.HTTPError:
+        raise HTTPException(503, "CRM is unavailable") from None

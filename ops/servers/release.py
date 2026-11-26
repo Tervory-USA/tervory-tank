@@ -16,6 +16,8 @@ Each server's updater (updater.py) pulls the tag server-<role> and applies a sig
   build-edge --sha S                 build and push servers-edge:S in CI if it is not there yet
   bundle   --plan P --out DIR        files, settings (names from the compose files, values from
                                      the environment's secrets and variables), encryption, signature
+  check    --plan P                  what a deploy would stop on (missing settings by name, age
+                                     public keys, the signing key), with no writes (op=release-plan)
   publish  --dir DIR --tag T         push the release image, print its digest
   The GPU server (role gpu, docker-compose.gpu.yml) is in a release only when the variable
   TERVOR_GPU_SERVER is true; its vLLM image is the official one at VLLM_VERSION, by digest.
@@ -505,6 +507,29 @@ def cloudflared_version(root: Path = ROOT) -> str:
 
 # ---------------------------------------------------------------- bundle
 
+def missing_settings(role: str, values: dict[str, str], root: Path = ROOT) -> list[str]:
+    """The required settings a service on this server uses that have no value (names only)."""
+    _, required, used = setting_names(root, compose_of(role))
+    return sorted(name for name in (required & used) - RELEASE_PROVIDED
+                  if not name.startswith("IMAGE_") and not values.get(name, ""))
+
+
+def readiness(values: dict[str, str], roles: Iterable[str], root: Path = ROOT) -> list[str]:
+    """Everything a release would stop on before Cloudflare is asked for a tunnel token, by
+    name only: missing settings per server, a server without an age public key, no signing key.
+    Never prints or returns a value."""
+    problems = []
+    for role in roles:
+        missing = missing_settings(role, values, root)
+        if missing:
+            problems.append(f"server {role}: required settings not set: " + ", ".join(missing))
+        if not re.fullmatch(r"age1[0-9a-z]{58}", values.get(f"SERVER_{role.upper()}_AGE_RECIPIENT", "")):
+            problems.append(f"server {role}: SERVER_{role.upper()}_AGE_RECIPIENT is not an age public key")
+    if "PRIVATE KEY" not in values.get("RELEASE_SIGNING_KEY", ""):
+        problems.append("RELEASE_SIGNING_KEY is not an ssh private key")
+    return problems
+
+
 def settings_text(role: str, values: dict[str, str], tunnel_token: str, root: Path = ROOT, *,
                   release_id: str = "") -> str:
     """This server's settings file body (names from the compose files; values never printed)."""
@@ -773,6 +798,9 @@ def main(argv: Iterable[str] | None = None) -> int:
     p.add_argument("--switches", default=str(ROOT / SWITCHES), help="the engine switch file (default: the committed one)")
     p.add_argument("--rollout", action="store_true", help="engine-rollout's release (its step is checked there)")
     p.add_argument("--root", default=str(ROOT), help="a checkout of the release commit (default: this one)")
+    p = sub.add_parser("check")
+    p.add_argument("--plan", required=True)
+    p.add_argument("--switches", default=str(ROOT / SWITCHES), help="the engine switch file (default: the committed one)")
     p = sub.add_parser("switches")
     p.add_argument("--check", default=str(ROOT / SWITCHES))
     p = sub.add_parser("publish")
@@ -824,6 +852,17 @@ def main(argv: Iterable[str] | None = None) -> int:
         state = load_switches(Path(args.check))
         print(f"engine switches: {sum(state.values())} of {len(ENGINE_ORDER)} on, through {reached(state) or 'none'}")
         return 0
+    if args.command == "check":
+        # Server day, before the logins: what a deploy would stop on, by name, with no writes.
+        plan = json.loads(Path(args.plan).read_text())
+        values = _environment_values(load_switches(Path(args.switches)))
+        roles = ALL_ROLES if "IMAGE_VLLM" in plan["images"] else ROLES
+        problems = readiness(values, roles)
+        for problem in problems:
+            print(f"::error::{problem}")
+        print(f"{len(plan['images'])} images resolved for {plan['sha'][:12]}; "
+              + (f"{len(problems)} problem(s) above" if problems else f"servers {' '.join(roles)} are ready to deploy"))
+        return 1 if problems else 0
     if args.command == "bundle":
         plan = json.loads(Path(args.plan).read_text())
         root = Path(args.root).resolve()
@@ -881,7 +920,9 @@ def main(argv: Iterable[str] | None = None) -> int:
             if not enabled and not fetch_health(health_url(other, domain)).ok:
                 print(f"server {other} is not healthy: server {args.role} stays in the load balancers while it updates")
                 return
-            cloudflare_setup.set_pool_enabled(cf, account, args.role, enabled)
+            if not cloudflare_setup.set_pool_enabled(cf, account, args.role, enabled, missing_ok=True):
+                print(f"server {args.role}: in no load balancer yet (tunnels only), nothing to drain")
+                return
             print(f"server {args.role}: {'back in' if enabled else 'out of'} the load balancers")
     if args.command == "promote":
         if args.release_id and not RELEASE_ID.fullmatch(args.release_id):

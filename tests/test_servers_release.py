@@ -554,3 +554,59 @@ def test_the_repository_lock_is_valid_and_its_mirrors_match_this_tree():
         with pytest.raises(deploy_images.MissingImage,
                            match=f"^({'|'.join(unbuilt)}): ops/servers/products-lock.json has no built commit"):
             release.resolve(C[0], release.needs(), lambda ref: DIGEST, C, cloudflared_version="2026.11.0")
+
+
+AGE = "age1" + "q" * 58
+
+
+def test_readiness_names_what_a_deploy_would_stop_on_and_never_a_value():
+    ready = all_values() | {"SERVER_A_AGE_RECIPIENT": AGE, "SERVER_B_AGE_RECIPIENT": AGE,
+                            "RELEASE_SIGNING_KEY": "value-of-key (an ssh PRIVATE KEY in production)"}
+    assert release.readiness(ready, release.ROLES) == []
+    # The same required names settings_text would stop on, and no more.
+    values = dict(ready)
+    values.pop("MANAGED_POSTGRES_HOSTPORT")
+    values.pop("SANDBOX_KEY_RIG")   # required only by a Rig service that does not run on the servers
+    values["SERVER_B_AGE_RECIPIENT"] = "value-of-not-a-key"
+    values.pop("RELEASE_SIGNING_KEY")
+    problems = release.readiness(values, release.ROLES)
+    assert problems == ["server a: required settings not set: MANAGED_POSTGRES_HOSTPORT",
+                        "server b: required settings not set: MANAGED_POSTGRES_HOSTPORT",
+                        "server b: SERVER_B_AGE_RECIPIENT is not an age public key",
+                        "RELEASE_SIGNING_KEY is not an ssh private key"]
+    assert "value-of-" not in " ".join(problems)
+    assert release.missing_settings("a", values) == ["MANAGED_POSTGRES_HOSTPORT"]
+    with pytest.raises(SystemExit, match="MANAGED_POSTGRES_HOSTPORT"):
+        release.settings_text("a", values, "t" * 60)
+
+
+def test_check_command_reads_the_environment_and_fails_on_any_problem(tmp_path, monkeypatch, capsys):
+    import json
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"sha": C[0], "images": {"IMAGE_MAIN_TANK": "x"}}))
+    settings = "\n".join(f"{k}={v}" for k, v in all_values().items() if not release.ENGINE_SWITCH.fullmatch(k))
+    monkeypatch.setenv("SERVER_SETTINGS", settings)
+    monkeypatch.setenv("VARS_JSON", json.dumps({"SERVER_A_AGE_RECIPIENT": AGE, "SERVER_B_AGE_RECIPIENT": AGE}))
+    monkeypatch.setenv("RELEASE_SIGNING_KEY", "value-of-key (an ssh PRIVATE KEY in production)")
+    assert release.main(["check", "--plan", str(plan)]) == 0
+    assert "servers a b are ready to deploy" in capsys.readouterr().out
+    monkeypatch.delenv("RELEASE_SIGNING_KEY")
+    assert release.main(["check", "--plan", str(plan)]) == 1
+    out = capsys.readouterr().out
+    assert "::error::RELEASE_SIGNING_KEY is not an ssh private key" in out and "value-of-" not in out
+
+
+def test_release_plan_op_resolves_and_checks_but_never_publishes_or_promotes():
+    import yaml
+    workflow = yaml.safe_load((ROOT / ".github/workflows/server-release.yml").read_text())
+    steps = workflow["jobs"]["release"]["steps"]
+    by_name = {s.get("name", ""): s for s in steps}
+    runs_in_plan = {name for name, s in by_name.items() if "release-plan" in str(s.get("if", ""))}
+    assert runs_in_plan == {"Log in to GHCR", "Build the edge helpers image (CI only, never on a server)",
+                            "Resolve every image to a commit tag and digest",
+                            "What a deploy would stop on (names only, no writes)"}
+    check = by_name["What a deploy would stop on (names only, no writes)"]
+    assert "CLOUDFLARE_API_TOKEN" not in check["env"], "the check asks Cloudflare for nothing"
+    for name, step in by_name.items():
+        if any(word in name for word in ("Bundle", "Publish", "Roll out", "Roll back", "Cloudflare")):
+            assert "release-plan" not in str(step.get("if", "")), name

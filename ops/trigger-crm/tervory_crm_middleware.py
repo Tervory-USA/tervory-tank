@@ -3,6 +3,7 @@
 No token parsing, extra scopes, membership lookup or organization override.
 An expected organization is a restriction, never authentication or authority.
 """
+import os
 from uuid import UUID
 
 HEADER = 'X-Tervory-CRM-Organization'
@@ -13,6 +14,10 @@ class OrganizationBinding:
         self.get_response = get_response
 
     def __call__(self, request):
+        if (getattr(request, "path", None) == "/api/contacts/customer-signin/"
+                and os.environ.get("TRIGGER_CUSTOMER_CRM_ENABLED") != "1"):
+            from django.http import JsonResponse
+            return JsonResponse({"detail": "Customer CRM not configured"}, status=503)
         expected = request.headers.get(HEADER)
         org = getattr(request, 'org', None)
         pat = getattr(request, '_pat', None)

@@ -42,6 +42,7 @@ services:
     mem_limit: 1g
     cpus: 1
     environment:
+      TRIGGER_CUSTOMER_CRM_ENABLED: ${TRIGGER_CUSTOMER_CRM_ENABLED:-}
       DEBUG: ${DEBUG:-False}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-crm.tervory.com,backend,trigger-crm-backend,localhost,127.0.0.1}
       DOMAIN_NAME: ${DOMAIN_NAME:-https://crm.tervory.com}

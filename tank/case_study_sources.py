@@ -176,6 +176,25 @@ async def zenas(conn, tenant, region, start, end, figures):
 
 
 async def trigger(conn, tenant, region, start, end, figures):
+    from trigger_customer_config import clients
+    from fastapi import HTTPException
+    try:
+        configured = any(client.tenant == tenant for client in clients().values())
+    except HTTPException:
+        configured = False
+    if configured:
+        totals = await conn.fetchrow("""SELECT count(*) FILTER (WHERE first_seen >= $3 AND first_seen < $4) AS signups,
+            count(*) FILTER (WHERE contact_at >= $3 AND contact_at < $4) AS contacts
+            FROM tank.customer_signins WHERE tenant_id=$1 AND region=$2""", tenant, region, start, end)
+        sessions = await conn.fetchval("""SELECT count(*) FROM tank.customer_login_events
+            WHERE tenant_id=$1 AND region=$2 AND signed_in_at >= $3 AND signed_in_at < $4""", tenant, region, start, end)
+        for name, value, unit, source in [
+            ("trigger.customer_signups", totals["signups"], "customers", "tank.customer_signins.first_seen"),
+            ("trigger.customer_signins", sessions, "sign-ins", "tank.customer_login_events.signed_in_at"),
+            ("trigger.customer_contacts_created", totals["contacts"], "contacts", "tank.customer_signins.contact_at"),
+        ]:
+            figures[name] = {"id": name, "unit": unit, "type": "number"}
+            put(figures, name, value, source)
     marketing = {}
     if await exists(conn, "tank.trigger_posts"):
         published = await conn.fetchval("""SELECT count(*) FROM tank.trigger_posts p
