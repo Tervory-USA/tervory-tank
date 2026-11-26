@@ -35,7 +35,8 @@ async def _read_fred(payload: dict[str, Any], ctx: Any) -> dict[str, Any]:
             "https://api.stlouisfed.org/fred/series/observations",
             params={"series_id": series_id, "api_key": key, "file_type": "json"},
         )
-    except Exception:  # noqa: BLE001 — the key must not appear in the error
+    except Exception:
+        # Any failure becomes one fixed message: the key must not appear in the error.
         raise RuntimeError("fred read failed") from None
     status = getattr(response, "status_code", 500)
     if status >= 400:
