@@ -2,9 +2,12 @@ import { createHash } from "node:crypto";
 import { mkdir, open, readFile, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { InputError } from "./route-input";
+import { edgeContext } from "../edge/runtime";
+import { edgeSubmission } from "../edge/submission";
 
 /** Exclusive durable claim: a crash or uncertain upstream write never permits a replay. */
 export async function submitOnce<T>(tenant: string, user: string, key: string | null, body: unknown, run: () => Promise<T>): Promise<T> {
+  if (edgeContext()) return edgeSubmission(tenant, user, key, body, run);
   const directory = process.env.WORKSPACE_SUBMISSIONS_DIR;
   if (!directory || !isAbsolute(directory)) throw new InputError("Tasks need the WORKSPACE_SUBMISSIONS_DIR setting on persistent shared storage. No work was started.", 503);
   if (!key || !/^[a-f0-9-]{36}$/i.test(key)) throw new InputError("Reload the workspace before submitting this task.");

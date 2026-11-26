@@ -1,8 +1,12 @@
+import { edgeContext } from "../edge/runtime";
+import { edgeSigninSettings } from "../edge/settings";
+
 /** Configuration names only: never send setting values to a page or log. */
 export const workspaceSettings = ["TANK_URL", "TANK_API_KEY", "TRIGGER_SIGNIN_WORKSPACE_SECRET"] as const;
 
 export function missingWorkspaceSettings(env: NodeJS.ProcessEnv = process.env): string[] {
-  return workspaceSettings.filter(name => !env[name]?.trim());
+  const names = edgeContext() ? [...workspaceSettings, ...edgeSigninSettings] : workspaceSettings;
+  return names.filter(name => !env[name]?.trim());
 }
 
 export function workspaceSetupMessage(env: NodeJS.ProcessEnv = process.env, session = true): string | null {

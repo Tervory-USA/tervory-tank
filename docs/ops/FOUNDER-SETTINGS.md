@@ -176,6 +176,12 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | Name | Secret | When unset |
 | --- | --- | --- |
 | `TANK_KEY_WORKSPACE` | Yes | Configure for this product when launched. Tank cannot authenticate the room with this key. |
+| `ASSETS` | No | Workers binding in workspace/wrangler.jsonc (the OpenNext static files); wrangler sets it on deploy. Without it the Worker cannot serve pages or files. |
+| `WORKSPACE_STATE` | No | Workers Durable Object binding in workspace/wrangler.jsonc; wrangler creates it on deploy. Without it each user's last view and waiting work are not kept. |
+| `WORKSPACE_TENANTS` | No | Workers Durable Object binding in workspace/wrangler.jsonc; wrangler creates it on deploy. Without it waiting work is not paced or replayed per tenant. |
+| `WORKSPACE_UPLOADS` | No | Workers R2 binding in workspace/wrangler.jsonc; workspace-deploy.yml creates the bucket with scripts/edge_provision.mjs. Without it waiting uploads are not kept. |
+| `WORKSPACE_WORK` | No | Workers Queue binding in workspace/wrangler.jsonc; workspace-deploy.yml creates the queues with scripts/edge_provision.mjs. Without it waiting work is not queued. |
+| `XDG_CONFIG_HOME` | No | scripts/edge_smoke.mjs passes it to wrangler dev; workspace-deploy.yml sets it to the runner's temp folder. Unset, it uses .tmp/config in the checkout. |
 
 ### Workspace and regional routing
 

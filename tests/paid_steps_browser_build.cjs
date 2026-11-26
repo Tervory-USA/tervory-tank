@@ -2,8 +2,9 @@
 const fs=require('node:fs'),path=require('node:path');
 const root=path.resolve(__dirname,'..'),base=path.join(root,'workspace'),out=path.resolve(process.argv[2]);
 fs.mkdirSync(out,{recursive:true});
-const compiled=require(path.join(base,'node_modules/next/dist/compiled/webpack/webpack'));compiled.init();
-const w=compiled.webpack;
+const compiled=require(path.join(base,'node_modules/next/dist/compiled/webpack/webpack'));
+if (typeof compiled.init === 'function') compiled.init();
+const w=compiled.webpack ?? compiled;
 const write=(name,source)=>{const p=path.join(out,name);fs.writeFileSync(p,source);return p;};
 const nav=write('navigation.cjs','exports.usePathname=()=>location.pathname;');
 const link=write('link.cjs',`const React=require('react');module.exports=function Link({children,...props}){return React.createElement('a',props,children)};`);
