@@ -46,6 +46,12 @@
       "commit": "5db156a13e8f701df4169357b4588cd9c666bfab",
       "image": "ghcr.io/tervory-ai/zenas",
       "digest": "sha256:19152a3ab789a12edf21e2374d42ea4eefb730d4542bf7829946dd864a59b401"
+    },
+    "trigger": {
+      "repo": "Tervory-AI/tervory-trigger",
+      "commit": "77bb65f78b6d1054547faa3703df0d14f2f14afe",
+      "image": "ghcr.io/tervory-ai/trigger",
+      "digest": "sha256:90da2eff2ed4e9d190668c7a6d9ef95c9c3047348e76d2f39c9b4260a295f657"
     }
   }
 }
