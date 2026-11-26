@@ -11261,6 +11261,13 @@
         "name": "learn"
       },
       {
+        "path": "/v1/access/zinzan/analytics",
+        "methods": [
+          "GET"
+        ],
+        "name": "dot_analytics"
+      },
+      {
         "path": "/v1/training/graduation",
         "methods": [
           "GET"
