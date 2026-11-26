@@ -270,6 +270,12 @@ class _SkillRows:
         raise AssertionError(sql)
 
     async def fetch(self, sql: str, *args: object):
+        if "state='approved'" in sql:
+            return [
+                {"version": row["version"], "approved_at": row["approved_at"]}
+                for row in self.rows
+                if row["id"] == args[0] and row["state"] == "approved" and row["present"]
+            ]
         if "state='staging'" in sql:
             return [
                 {"version": row["version"]}

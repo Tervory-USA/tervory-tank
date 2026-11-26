@@ -3597,9 +3597,8 @@ async def approved_version(skill_id: str) -> str | None:
         )
     if not rows:
         return None
-    return max(rows, key=lambda r: (r["approved_at"] is None,
-                                    r["approved_at"].timestamp() if r["approved_at"] else 0.0,
-                                    _vkey(r["version"])))["version"]
+    # A missing approved_at decides at the first element, so None is never compared with a time.
+    return max(rows, key=lambda r: (r["approved_at"] is None, r["approved_at"], _vkey(r["version"])))["version"]
 
 
 def _vkey(v: str) -> tuple[int, ...]:
