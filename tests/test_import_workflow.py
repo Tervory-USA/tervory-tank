@@ -8,6 +8,7 @@ import resource
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import AsyncMock
 from uuid import UUID
 
 import asyncpg
@@ -21,7 +22,8 @@ import pgserver
 import pytest
 import pytest_asyncio
 import trigger_signin_config
-from fastapi import FastAPI
+from command_tools import workspace
+from fastapi import FastAPI, HTTPException
 from import_archive import BLOCK_BYTES
 from tenant_db import (
     TenantContextMiddleware,
@@ -265,14 +267,43 @@ async def test_normal_routes_restart_search_delete_and_scope(
             len(found_items) == 1
             and found_items[0]["data"]["message"]["model"] == "archived-model-name"
         )
-        notes = await import_history.reviewed_notes(actor)
+        memory = AsyncMock()
+        memory.records.return_value = []
+        monkeypatch.setattr(workspace, "_require_memory", lambda _main: memory)
+        view = workspace.MemoryView(task_key="import_review")
+        monkeypatch.setenv("WORKSPACE_MEMORY_ENABLED", "false")
+        assert (await workspace._run_memory_view(actor, view, None))["memories"] == []
+        monkeypatch.setenv("WORKSPACE_MEMORY_ENABLED", "true")
+        notes = (await workspace._run_memory_view(actor, view, None))["memories"]
         assert len(notes) == 2 and all(note["review"] == "pending" for note in notes)
-        await import_history.change_review_note(
-            actor, notes[0]["id"], notes[0]["text"] + "!"
+        edit = workspace.MemoryEdit(
+            memory_id=notes[0]["id"], text=notes[0]["text"] + "!"
         )
+        result = await workspace._run_memory_edit(actor, edit, None)
+        assert result["updated"] and result["review"] == "pending"
         assert (await import_history.reviewed_notes(actor, notes[0]["id"]))[0][
             "text"
-        ] == notes[0]["text"] + "!"
+        ] == edit.text
+        memory.remember.assert_not_awaited()
+        archive_files = await import_history.library(
+            q="", kind="files", offset=0, actor=actor
+        )
+        assert (
+            len(archive_files) == 1 and archive_files[0]["data"]["name"] == "画像.png"
+        )
+        fid = UUID(archive_files[0]["data"]["id"])
+        download = await import_history.download(job, fid, actor)
+        assert (
+            hashlib.sha256(
+                b"".join([part async for part in download.body_iterator])
+            ).hexdigest()
+            == archive_files[0]["data"]["sha256"]
+        )
+        with pytest.raises(HTTPException) as denied:
+            await import_history.download(
+                job, fid, command.Actor(tenant, "another-user", False)
+            )
+        assert denied.value.status_code == 404
         assert not await import_history.reviewed_notes(
             command.Actor(tenant, "another-user", False)
         )

@@ -1,15 +1,14 @@
 {
   "name": "@tervory/cli",
   "private": true,
-  "version": "0.13.0",
+  "version": "0.12.0",
   "description": "The Tervory conversation window in a terminal",
   "type": "module",
   "engines": {
     "node": ">=22 <23"
   },
   "bin": {
-    "tervory": "bin/tervory.mjs",
-    "opli": "bin/tervory.mjs"
+    "tervory": "bin/tervory.mjs"
   },
   "files": [
     "bin/",

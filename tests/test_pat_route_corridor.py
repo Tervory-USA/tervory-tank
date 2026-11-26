@@ -169,3 +169,8 @@ async def test_each_explicit_window_user_route_authenticates_cli_audience(lookup
             before = len(lookups)
             await client.request(method, concrete(path), json={}, headers={"Authorization": f"Bearer {token}"})
             assert len(lookups) == before + 1, (method, path)
+
+
+def test_workspace_import_route_methods_and_region():
+    import subprocess
+    subprocess.run(['node','--test','tests/import_proxy.test.mjs'],check=True)

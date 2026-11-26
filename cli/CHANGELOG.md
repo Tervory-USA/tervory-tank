@@ -1,7 +1,3 @@
-## 0.13.0 — 2026-11-26
-
-- Add `opli import` with resumable uploads, a preview and confirmation, status tracking and deletion.
-
 ## 0.12.0 — 2026-11-08
 
 - Expose the existing tenant- and user-scoped Tank memory view, edit, forget, off and control commands in standalone OPLI.

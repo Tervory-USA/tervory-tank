@@ -107,10 +107,10 @@ class ProductHook:
 
 
 PRODUCT_HOOKS = (
-    ProductHook("_import_task", "import_jobs", "loop"),
     ProductHook("_bot_task", "trigger_bot", "refresh_loop"),
     ProductHook("_marketing_task", "trigger_publisher", "publish_loop"),
     ProductHook("_morning_report_task", "morning_report", "loop"),
+    ProductHook("_import_task", "import_jobs", "loop"),
 )
 
 

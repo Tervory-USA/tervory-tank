@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-process.env.COMMAND_TEST_TOOLS = fileURLToPath(new URL('../cli/node_modules', import.meta.url));
+process.env.COMMAND_TEST_TOOLS ??= fileURLToPath(new URL('../workspace/node_modules', import.meta.url));
 const { workspace } = await import('./command_acceptance_20261031/workspace_loader.cjs');
 const id='00000000-0000-4000-8000-000000000001';
 const cases=[['GET','imports/status'],['GET',`imports/${id}/status`],['GET',`imports/${id}/preview`],
