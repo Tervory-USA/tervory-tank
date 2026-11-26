@@ -1,0 +1,20 @@
+{
+  "origin": "Coordinator verification using CourtListener lookup, 2026-11-25. Fields and offsets reconstructed from the verified identities.",
+  "documentation": "https://wiki.free.law/c/courtlistener/help/api/rest/v4/citation-lookup",
+  "citations": [
+    "347 U.S. 483",
+    "384 U.S. 436",
+    "5 U.S. 137",
+    "477 U.S. 317",
+    "516 U.S. 217",
+    "925 F.3d 1339",
+    "2013 IL App (1st) 111279-U",
+    "2019 WL 4639462",
+    "2017 WL 2418825",
+    "349 U.S. 999",
+    "905 F. Supp. 2d 121",
+    "174 F.3d 366"
+  ],
+  "import_opinion_source": "https://cases.justia.com/federal/appellate-courts/ca2/19-87/19-87-2022-12-29.pdf",
+  "import_opinion_excerpt": "Slip opinion page 22; search and opinion identifiers from the recorded search-v4-page.json."
+}

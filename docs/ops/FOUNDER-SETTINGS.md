@@ -609,6 +609,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 | --- | --- | --- |
 | `CONGRESS_GOV_API_KEY` | Yes | Live requests that require this source credential are unavailable. |
 | `COURTLISTENER_API_TOKEN` | Yes | Live requests that require this source credential are unavailable. |
+| `ZENAS_EXTERNAL_CITATOR_ENABLED` | No | External citator off. Set to true to include treatment from the installed provider. |
 | `GOVINFO_API_KEY` | Yes | Live requests that require this source credential are unavailable. |
 | `LAWS_AFRICA_API_TOKEN` | Yes | Live requests that require this source credential are unavailable. |
 | `NY_OPENLEG_API_KEY` | Yes | Live requests that require this source credential are unavailable. |
