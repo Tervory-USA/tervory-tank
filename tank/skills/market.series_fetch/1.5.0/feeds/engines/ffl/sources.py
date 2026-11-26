@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any
 
 from feeds import licences
 from feeds.engines.ffl import lists
@@ -10,8 +11,8 @@ from feeds.keys import FRED_KEY
 from feeds.models import SourceSpec
 
 
-def _copy(**kwargs: object) -> SourceSpec:
-    return SourceSpec(allow_bulk=True, enabled=True, **kwargs)  # type: ignore[arg-type]
+def _copy(**kwargs: Any) -> SourceSpec:
+    return SourceSpec(allow_bulk=True, enabled=True, **kwargs)
 
 
 def _link(
