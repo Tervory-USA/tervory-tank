@@ -343,14 +343,14 @@ def require_founder(actor: Actor) -> None:
 
 
 @router.get("/squads")
-async def list_squads(actor: Actor = Depends(identity)) -> list[dict]:
+async def list_squads(actor: Actor = Depends(identity), catalogue: bool = False) -> list[dict]:
     require_founder(actor)
     async with db().acquire() as conn:
         rows = await conn.fetch("SELECT agent,enabled_by,enabled_at FROM tank.tenant_squad WHERE tenant_id=$1 "
                                 "UNION ALL SELECT agent,enabled_by,enabled_at FROM tank.squad_product_grants WHERE tenant_id=$1", actor.tenant_id)
     enabled = {row["agent"]: dict(row) for row in rows}
     return [{"agent": agent, "enabled": agent in enabled, "enabled_by": enabled.get(agent, {}).get("enabled_by"),
-             "enabled_at": enabled.get(agent, {}).get("enabled_at")} for agent in sorted(LEGACY_SQUADS | enabled.keys())]
+             "enabled_at": enabled.get(agent, {}).get("enabled_at")} for agent in sorted(SQUADS if catalogue else LEGACY_SQUADS | enabled.keys())]
 
 
 @router.put("/squads/{agent}")

@@ -55,6 +55,8 @@ async def test_activation_and_founder_controls(signon):
     both = {**choice, "products": ["zinzan", "rig"]}
     assert (await client.post(path, headers=customer, json=both)).json() == {"active": ["rig", "zinzan"]}
     assert not any(p["active"] for p in (await client.get(path, headers=other)).json()["products"])
+    roster = (await client.get("/v1/command/squads?catalogue=true", headers=founder)).json()
+    assert {entry["agent"] for entry in roster} == command.SQUADS
     grant = "/v1/command/squads/zinzan"
     assert (await client.put(grant, headers=customer, json={"enabled": False})).status_code == 403
     assert (await client.put(grant, headers=founder, json={"enabled": False})).json()["changed"]
@@ -70,3 +72,30 @@ async def test_activation_and_founder_controls(signon):
     assert any(e["event"] == "product_choice" and e["products"] == ["rig", "zinzan"] and
                e["terms_version"] == version and e["actor"] == "client" and e["decision"] == "active"
                and e["happened_at"] for e in events)
+
+
+@pytest.mark.asyncio
+async def test_store_status_requires_grant_and_reads_own_receipt(signon, command_pool, monkeypatch):
+    import access
+    import uuid
+    client, native, version = signon
+    fixture = json.loads((Path(__file__).parent / "fixtures/client_signon/store.json").read_text())
+    store = fixture["site"]
+
+    async def saved(actor, operation, data):
+        assert operation == "commerce-connect" and data == {}
+        return {"platform": fixture["platform"], "site": store}
+
+    monkeypatch.setattr(access, "rig_request", saved)
+    path = "/v1/workspace/signon/store-status"
+    assert (await client.get(path, headers=native())).status_code == 403
+    choice = {"products": ["zinzan"], "accepted": True, "terms_version": version}
+    for tenant, receipt in [(TENANT, fixture["accepted"]), (OTHER, fixture["rejected"])]:
+        assert (await client.post("/v1/workspace/signon/products", headers=native(tenant=tenant), json=choice)).is_success
+        await command_pool.execute("""INSERT INTO tank.access_feed_batches(tenant_id,id,distributor,site,source,row_count,rig_summary)
+            VALUES($1,$2,$3,$4,$3,$5,$6::jsonb)""", tenant, uuid.uuid4(), fixture["source"], store,
+            receipt["added"] + receipt["updated"], json.dumps(receipt))
+    for tenant, receipt, status in [(TENANT, fixture["accepted"], "done"), (OTHER, fixture["rejected"], "needs_attention")]:
+        reply = await client.get(path, headers=native(tenant=tenant))
+        assert reply.json() == {"store": store, "catalogue": status, "connection": "connected", "counts": receipt}
+    assert (await client.get(path, headers=native(role="member"))).status_code == 403

@@ -1,5 +1,3 @@
-import { workspaceRequest } from "@/lib/tank";
-import type { Catalogue } from "./onboarding/client/model";
 import { currentUser } from "@/lib/trigger-signin";
 import { redirect } from "next/navigation";
 import { activeTenant } from "@/lib/tenant";
@@ -29,12 +27,9 @@ const team = [
 ];
 const statuses: Record<string, string> = { queued: "Queued", running: "In progress", done: "Ready", failed: "Failed" };
 async function DashboardContents() {
-  const tenant = await activeTenant();
+  const tenant = await activeTenant({ checkClientSignon: true });
   if (!tenant) redirect("/onboarding");
-  if (process.env.CLIENT_SIGNON_REGISTRATION_ENABLED === "true" && process.env.CLIENT_SIGNON_APPROVED_WORDING && process.env.CLIENT_SIGNON_TERMS_URL) {
-    const setup = await workspaceRequest<Catalogue>(tenant, "/signon/products");
-    if (setup.managed && setup.current !== "store") redirect("/onboarding/client");
-  }
+  if (tenant.resumeClientSignon) redirect("/onboarding/client");
   const [user, data, savings] = await Promise.all([currentUser(), readClientDashboard(tenant.tenantId), readClientSavings()]);
   const values = clientMeasurements(data, savings);
   const firstName = user?.firstName?.trim() || null;

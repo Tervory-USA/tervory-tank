@@ -50,11 +50,11 @@ async def test_private_signup_to_active_and_team_invitations(command_pool, runti
         tenant = await command_pool.fetchval("SELECT tenant_id FROM tank.trigger_signin_organisations WHERE org_id=$1", org)
         assert (await register(fixture["member"], second)).status_code == 202
         assert (await register(fixture["member"], third)).status_code == 429
+        assert await command_pool.fetchval("SELECT count(*) FROM tank.signon_events WHERE tenant_id=$1 AND decision='rate_limited'", registration.PLATFORM) == 2
         assert len(directory.sent) == 2
         assert (await command_pool.fetchval("SELECT count(*) FROM tank.tenant_squad")) == 0
 
-        import trigger_signin_config as registry
-        registry._records["us-east"]["organisations"][org] = str(tenant)
+        assert registration.config("us-east")["organisations"][org] == str(tenant)
         provider.claims["email_verified"] = True
         headers = provider.workspace_headers(subject, tenant)
         products = await client.post("/v1/workspace/signon/products", json={

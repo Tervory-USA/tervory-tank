@@ -1,5 +1,6 @@
 "use client";
 import { useState, type FormEvent, type ReactNode } from "react";
+import { StoreProgress } from "./store";
 import type { Catalogue } from "./model";
 
 type Props = { catalogue: Catalogue; words: Record<string, string>; termsUrl: string; organisation: ReactNode };
@@ -49,8 +50,8 @@ export function Selection({ catalogue, words, termsUrl, organisation }: Props) {
       </>}
       <button disabled={busy || (state.current === "products" && !state.terms_version)}>{words.continue}</button>
     </form>}
-    {state.current === "store" && state.products.some(p => p.agent === "rig" && p.active) &&
-      <a href="/rig/admin?cart=connection">{words.store}</a>}
+    {state.current === "store" && state.products.some(p => p.active && (p.agent === "zinzan" || p.agent === "rig")) &&
+      <StoreProgress words={words} />}
     {problem && <p role="alert">{words.products_unavailable}</p>}
     <details><summary>{words.team}</summary><form method="post" action="/api/workspace/signon/team" onSubmit={invite}>
       <label>{words.first_name}<input name="first_name" autoComplete="given-name" required /></label>

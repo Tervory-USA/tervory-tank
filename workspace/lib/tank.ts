@@ -1383,7 +1383,7 @@ function commandSquadHeaders(userId: string, tenantId: string) {
 export async function readCommandSquads(userId: string, tenantId: string) {
   const headers = commandSquadHeaders(userId, tenantId);
   const [grants, log] = await Promise.all([
-    tank<CommandSquadGrant[]>("/v1/command/squads", { method: "GET", headers }),
+    tank<CommandSquadGrant[]>(process.env.CLIENT_SIGNON_REGISTRATION_ENABLED === "true" ? "/v1/command/squads?catalogue=true" : "/v1/command/squads", { method: "GET", headers }),
     tank<CommandSquadChange[]>("/v1/command/squads/log", { method: "GET", headers }),
   ]);
   return { grants, log };

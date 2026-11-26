@@ -1,6 +1,5 @@
 """Run shipped sign-up and selection components against the live ASGI handlers and disposable DB."""
 import json
-import os
 import shutil
 import subprocess
 import time
@@ -24,6 +23,12 @@ async def journey(pool, runtime, monkeypatch, width, tmp):
     root = fixture_dir.parents[2]
     browser_tools = root / "tests/browser/node_modules"
     fixture = json.loads((fixture_dir / "registration.json").read_text())
+    store = json.loads((fixture_dir / "store.json").read_text())
+    import access
+    async def retailer(actor, operation, data):
+        assert operation == "commerce-connect" and data == {}
+        return {"platform": store["platform"], "site": store["site"]}
+    monkeypatch.setattr(access, "rig_request", retailer)
     words = json.loads((fixture_dir / "browser.json").read_text())
     terms = json.loads((fixture_dir / "terms.json").read_text())["version"]
     for name, value in fixture["policy"].items():
@@ -56,7 +61,7 @@ async def journey(pool, runtime, monkeypatch, width, tmp):
 
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver",
                                  headers={"x-tank-key": runtime.TANK_API_KEY}) as service, async_playwright() as pw:
-        browser = await pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH") or shutil.which("chromium"))
+        browser = await pw.chromium.launch(executable_path=shutil.which("chromium"))
         try:
             page = await browser.new_page(viewport={"width": width, "height": 900})
             page.on("pageerror", lambda exc: errors.append(str(exc)))
@@ -79,6 +84,8 @@ async def journey(pool, runtime, monkeypatch, width, tmp):
                     headers = {"x-signon-address": fixture["addresses"][0]}
                 elif path.startswith("/api/workspace/signon/"):
                     target = path.replace("/api/workspace/", "/v1/workspace/", 1)
+                    if path == "/api/workspace/signon/store":
+                        target = "/v1/workspace/signon/store-status"
                     headers = authenticated
                 else:
                     raise AssertionError(path)
@@ -90,6 +97,7 @@ async def journey(pool, runtime, monkeypatch, width, tmp):
             async def measure(name):
                 nonlocal last
                 await page.add_script_tag(path=str(browser_tools / "axe-core/axe.min.js"))
+                await page.screenshot(path=str(tmp / f"{name}-{width}.png"))
                 findings = await page.evaluate("async () => (await axe.run(document)).violations.map(v => v.id)")
                 assert not findings, (name, findings)
                 now = time.monotonic()
@@ -106,8 +114,7 @@ async def journey(pool, runtime, monkeypatch, width, tmp):
             await measure("invitation_sent")
             org, subject = directory.sent[0]
             tenant = await pool.fetchval("SELECT tenant_id FROM tank.trigger_signin_organisations WHERE org_id=$1", org)
-            import trigger_signin_config as registry
-            registry._records["us-east"]["organisations"][org] = str(tenant)
+            assert registration.config("us-east")["organisations"][org] == str(tenant)
             provider.claims["email_verified"] = True
             authenticated.update(provider.workspace_headers(subject, tenant))
             await page.goto("http://localhost/onboarding/client")
@@ -127,6 +134,8 @@ async def journey(pool, runtime, monkeypatch, width, tmp):
             await page.get_by_role("heading", name=words["store"]).wait_for(timeout=7000)
             await page.reload()
             await page.get_by_role("heading", name=words["store"]).wait_for(timeout=7000)
+            await page.get_by_text(store["site"], exact=False).wait_for()
+            await page.get_by_role("heading", name=words["catalogue"]).wait_for()
             await measure("grants_saved")
             assert not errors
             assert all(value not in url for value in person.values() if len(value) > 1 for url in urls)

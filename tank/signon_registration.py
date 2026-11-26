@@ -12,7 +12,7 @@ from typing import Literal
 
 from command import Actor, Body, db, identity
 from tenant_db import tenant_scope
-from trigger_signin_config import ISSUER, config, refresh
+from trigger_signin_config import ISSUER, PLATFORM, config, refresh
 
 router = APIRouter(tags=["workspace"])
 EMAIL = re.compile(r"[^@\s\x00-\x1f]+@[^@\s\x00-\x1f]+\.[^@\s\x00-\x1f]+")
@@ -168,9 +168,12 @@ async def register(request: Request, response: Response):
     await refresh()
     project = config("us-east")["project_id"]
     pool = db()
-    row = await reserve(pool, key, person, address, (address_cap, network_cap, window))
-    if row is None:
-        raise HTTPException(429, "signon.registration_limited")
+    with tenant_scope(PLATFORM):
+        row = await reserve(pool, key, person, address, (address_cap, network_cap, window))
+        if row is None:
+            await pool.execute("""INSERT INTO tank.signon_events(tenant_id,actor,event,products,decision)
+                VALUES($1,'system','registration','{}','rate_limited')""", PLATFORM)
+            raise HTTPException(429, "signon.registration_limited")
     tenant, org, subject = row["workspace_id"], row["org_id"], row["subject"]
     # Reservation commits first. A retry reuses all three identifiers after native or local failure.
     with tenant_scope(tenant):
@@ -186,6 +189,8 @@ async def register(request: Request, response: Response):
                 await conn.execute("UPDATE tank.signon_registrations SET sent=true WHERE workspace_id=$1", tenant)
                 await conn.execute("""INSERT INTO tank.signon_events(tenant_id,actor,event,products,decision)
                     VALUES($1,$2,'registration','{}','invited')""", tenant, subject)
+    if not sent:
+        await refresh(force=True)
     return {"key": "signon.check_email"}
 
 
