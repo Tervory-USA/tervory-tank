@@ -71,6 +71,19 @@ def test_cloudflared_version_must_be_set_and_exact():
         release.resolve("not-a-sha", release.needs(), fake_digest(set()), C, cloudflared_version="2026.11.0")
 
 
+def test_cloudflared_version_is_pinned_in_git_and_the_variable_overrides_it(tmp_path, monkeypatch):
+    pinned = (release.ROOT / "ops" / "servers" / "cloudflared-version").read_text().strip()
+    assert re.fullmatch(r"[0-9]{4}\.[0-9]{1,2}\.[0-9]+", pinned)
+    monkeypatch.delenv("CLOUDFLARED_VERSION", raising=False)
+    assert release.cloudflared_version() == pinned
+    monkeypatch.setenv("CLOUDFLARED_VERSION", "2026.11.1")
+    assert release.cloudflared_version() == "2026.11.1"
+    monkeypatch.setenv("CLOUDFLARED_VERSION", "")
+    assert release.cloudflared_version(tmp_path) == ""
+    with pytest.raises(ValueError, match="cloudflared-version"):
+        release.resolve(C[0], release.needs(), fake_digest(set()), C, cloudflared_version=release.cloudflared_version(tmp_path))
+
+
 def all_values() -> dict[str, str]:
     every, _, _ = release.setting_names()
     return {name: f"value-of-{name.lower()}" for name in every}

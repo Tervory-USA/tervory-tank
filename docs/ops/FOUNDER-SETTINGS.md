@@ -140,7 +140,7 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 
 | Name | Secret | When unset |
 | --- | --- | --- |
-| `CLOUDFLARED_VERSION` | No | server-release variable (a cloudflared release tag). The release stops and names it. |
+| `CLOUDFLARED_VERSION` | No | Optional server-release variable that overrides the cloudflared release pinned in `ops/servers/cloudflared-version` for one release. |
 | `CLOUDFLARE_ACCOUNT_ID` | No | server-release, restore and monitoring variable (one value). The Cloudflare step and the release stop and name it; the restore workflow's Hyperdrive job stops before calling Cloudflare. |
 | `CLOUDFLARE_API_TOKEN` | Yes | server-release and restore secret (one token: Tunnel, Load Balancing, DNS and Notifications edit, plus what the restore workflow's Hyperdrive job needs). The Cloudflare step and the release stop and name it; the Hyperdrive job stops before calling Cloudflare. |
 | `CLOUDFLARE_ZONE_ID` | No | server-release variable. The Cloudflare step stops and names it. |
