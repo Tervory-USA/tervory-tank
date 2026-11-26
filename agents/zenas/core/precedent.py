@@ -424,3 +424,11 @@ def drop_unverified_cases(answer: str, known: list[str]) -> str:
     cleaned = " ".join(cleaned.split())
     notes = [unverified_note(name) for name in missing]
     return " ".join([cleaned, *notes]).strip()
+
+
+async def external_treatment(citations, citator):
+    """Optional provider returns its own cited treatment evidence, alongside the library gate."""
+    import os
+    if not citations or citator is None or os.getenv("ZENAS_EXTERNAL_CITATOR_ENABLED", "").lower() not in {"1", "true"}:
+        return []
+    return await citator(citations)

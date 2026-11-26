@@ -797,6 +797,8 @@ async def post_compose(body: ApplyIn) -> dict[str, Any]:
         provider=body.provider,
         tank=app.state.tank,
         smooth=body.smooth,
+        pool=getattr(app.state, "law_pool", None),
+        citator=getattr(app.state, "citator", None),
     )
     _fail(result)
     return result
@@ -1051,6 +1053,7 @@ async def post_answer(body: AnswerIn, request: Request) -> dict[str, Any]:
         matter_id=str(body.matter_id) if body.matter_id else None,
         provider=body.provider,
         tank=app.state.tank,
+        citator=getattr(app.state, "citator", None),
         pool=getattr(app.state, "law_pool", None),
     )
     if str(result.get("reason") or "").startswith("could not verify"):

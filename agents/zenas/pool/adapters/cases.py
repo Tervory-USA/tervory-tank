@@ -263,8 +263,22 @@ def html_text(raw: str) -> str:
     return "\n\n".join(item for item in paragraphs if item).strip()
 
 
+# CourtListener reporter pagination. Keep the printed page attached to its text
+# when a structured opinion is available alongside unpaginated plain text.
+_PAGE_TAG = re.compile(
+    r"""<(?:page-number|span)\b(?=[^>]*(?:class=["']page-label["']|citation-index=["']1["']))"""
+    r"""[^>]*?\b(?:data-label|label)=["'](\d+)["'][^>]*>.*?</(?:page-number|span)>""",
+    re.I | re.S,
+)
+_PRINTED_PAGE = re.compile(r"(?m)^Page (\d+)\s*$")
+
+
 def opinion_payload_text(payload: dict) -> str:
-    """plain_text from a v4 opinion, else its HTML as text."""
+    """Prefer an opinion with primary-reporter page labels when available."""
+    for key in ("html_with_citations", "xml_harvard", "html"):
+        body = str(payload.get(key) or "")
+        if _PAGE_TAG.search(body):
+            return html_text(_PAGE_TAG.sub(r"</p>Page \1</p>", body))
     plain = str(payload.get("plain_text") or "").strip()
     if plain:
         return plain
@@ -293,6 +307,13 @@ def _opinion_text(row: dict) -> str:
 
 
 def _paragraphs(text: str) -> list[Section]:
+    pages = list(_PRINTED_PAGE.finditer(text))
+    if pages:
+        sections = [Section("", "", text[:pages[0].start()].strip(), [])]
+        for index, mark in enumerate(pages):
+            end = pages[index + 1].start() if index + 1 < len(pages) else len(text)
+            sections.append(Section(f"p. {mark[1]}", "", text[mark.end():end].strip(), []))
+        return [section for section in sections if section.text]
     blocks = [block.strip() for block in text.split("\n\n") if block.strip()]
     if len(blocks) <= 1:
         return [Section("", "", text, [])]

@@ -588,9 +588,11 @@ def test_api_failure_before_first_record_keeps_undeployed_room_changes(tmp_path)
 
 def test_workflow_settles_plans_builds_then_deploys() -> None:
     jobs = _flow()["jobs"]
-    assert list(jobs) == ["settle", "plan", "build", "deploy", "live-check", "engine-live-proof"]
-    # The engine's live proof runs on every deploy that finished, beside the signed-out live check.
-    assert jobs["engine-live-proof"]["needs"] == jobs["live-check"]["needs"] == "deploy"
+    assert list(jobs) == ["settle", "plan", "build", "deploy", "live-check"]
+    assert jobs["live-check"]["needs"] == "deploy"
+    # The engine's live proof runs after server-release promotes both servers, not after this deploy.
+    release_jobs = yaml.safe_load((ROOT / ".github/workflows/server-release.yml").read_text())["jobs"]
+    assert release_jobs["engine-live-proof"]["needs"] == "release"
     assert jobs["settle"]["permissions"] == {"contents": "read", "actions": "write"}
     assert any("deploy_images.py settle" in step.get("run", "") for step in jobs["settle"]["steps"])
     assert jobs["plan"]["needs"] == "settle"

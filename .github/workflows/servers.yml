@@ -11,6 +11,8 @@ on:
       - ops/servers/**
       - tests/servers/**
       - tests/test_servers_*.py
+      - tests/fake_vllm.py
+      - tank/tervor_gpu.py
       - tiger/pool.py
       - docker-compose.yml
       - agents/*/docker-compose*.yml
@@ -44,6 +46,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/user-data"
           python3 ops/servers/render_user_data.py --role a --out "$RUNNER_TEMP/user-data/user-data-a.sh"
           python3 ops/servers/render_user_data.py --role b --out "$RUNNER_TEMP/user-data/user-data-b.sh"
+          python3 ops/servers/render_user_data.py --role gpu --out "$RUNNER_TEMP/user-data/user-data-gpu.sh"
       - name: shellcheck
         run: shellcheck -S style ops/servers/bootstrap.sh tests/servers/bootstrap_check.sh "$RUNNER_TEMP"/user-data/*.sh
       - name: actionlint
@@ -52,8 +55,9 @@ jobs:
         run: |
           python3 ops/servers/release.py names --out "$RUNNER_TEMP/names.env"
           docker compose --env-file "$RUNNER_TEMP/names.env" --file ops/servers/docker-compose.production.yml config --quiet
+          docker compose --env-file "$RUNNER_TEMP/names.env" --file ops/servers/docker-compose.gpu.yml --profile tervor-gpu config --quiet
       - name: Tests (compose rules, updater and release dry runs, Cloudflare plan, edge helpers)
-        run: python -m pytest -q -p no:cacheprovider tests/test_servers_compose.py tests/test_servers_updater.py tests/test_servers_release.py tests/test_servers_cloudflare.py tests/test_servers_edge.py
+        run: python -m pytest -q -p no:cacheprovider tests/test_servers_compose.py tests/test_servers_updater.py tests/test_servers_release.py tests/test_servers_cloudflare.py tests/test_servers_edge.py tests/test_servers_gpu.py
       - name: Keep the user-data (founder pastes it when ordering each server)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

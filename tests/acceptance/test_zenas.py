@@ -110,6 +110,10 @@ async def cited_answer(region, monkeypatch):
         {'id': 'written', 'test': 'The agreement is written.', 'citation': citation, 'quote': quote}],
         'decision_table': [{'element_id': 'written', 'when': {'written': True}, 'finding': 'met'}]}),
         'model': 'fixture-model', 'cost_usd': 0}
+    gateway.complete.side_effect = [
+        gateway.complete.return_value,
+        {'content': json.dumps({'score': 1, 'index': 0}), 'cost_usd': 0},
+    ]
     result = await service.answer_question(store, ladder, gateway, tenant_id=tenant,
         home_region=region, box_region=region, jurisdiction='za' if region == 'za' else 'us',
         provider='za-local' if region == 'za' else 'luna',
@@ -118,6 +122,7 @@ async def cited_answer(region, monkeypatch):
     assert result['ok'] and result['delivered'] and not result['reviewed']
     assert quote in result['memo']['text'] and citation in result['memo']['text']
     assert service._LEGAL_NOTICE in result['memo']['text']
+    assert result['memo']['citation_verification']['support'][0]['verdict'] == 'supports'
 
 
 @pytest.mark.asyncio

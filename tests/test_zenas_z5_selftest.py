@@ -38,6 +38,10 @@ class Gateway:
         if self.error:
             raise self.error
         prompt = messages[0]["content"]
+        if prompt.startswith("Evaluate the proposition"):
+            evidence = json.loads(prompt.split("Evidence:\n")[1])
+            assert evidence["proposition"] in evidence["passages"][0]
+            return {"content": json.dumps({"score": 1, "index": 0}), "cost_usd": 0}
         passage = json.JSONDecoder().raw_decode(prompt.split("Passages:\n", 1)[1])[0][0]
         citation = passage["citation"]
         if "Fictional Party" in prompt:
@@ -107,7 +111,9 @@ def test_kb_failure_retains_library_and_marks_answer(monkeypatch, error):
         question=f"What did [Party A] 270.CAC .Apr25. Judgment {CITE} hold in this placeholder commercial dispute?"))
     assert result["ok"], result
     source = result["memo"]["sources"][0]
-    assert source == {"citation": CITE, "quote": QUOTE}
+    assert source["support"][0]["verdict"] == "supports"
+    assert source["existence"][0]["citation"] == CITE
+    assert {k: v for k, v in source.items() if k not in {"support", "existence"}} == {"citation": CITE, "quote": QUOTE}
     assert result["retrieval"]["fallback"] == "library"
     assert result["retrieval"]["failure"]["exception"] == type(error).__name__
     assert f"“{QUOTE}” ({CITE} [1])" in result["memo"]["text"]

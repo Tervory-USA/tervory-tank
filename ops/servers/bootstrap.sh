@@ -13,9 +13,12 @@
 # read-only, and never needs the Docker socket or Docker's data folder.
 # No application port is ever opened: the Cloudflare Tunnel (cloudflared, started by the first
 # release) dials out to Cloudflare, so the firewall stays closed.
+# On the GPU server (SERVER_ROLE=gpu, a Hetzner GEX box) it also installs the NVIDIA driver
+# (Ubuntu's signed open kernel modules) and the NVIDIA Container Toolkit, both pinned and held;
+# the GPU server runs only Tervor serving (docker-compose.gpu.yml), the others no GPU work.
 #
 # Settings, by name. Fill them below or pass them in the environment. None of these is a secret.
-#   SERVER_ROLE                   a or b
+#   SERVER_ROLE                   a, b or gpu
 #   ADMIN_SSH_KEYS                public keys allowed to log in as "tervory", separated by ";"
 #   ADMIN_IPS                     the founder's addresses or ranges for SSH, separated by spaces
 #   RELEASE_SIGNING_PUBLIC_KEY    the public half of the release key (ssh-ed25519 ...)
@@ -39,6 +42,13 @@ COMPOSE_VERSION="5.7.1-1~ubuntu.24.04~noble"
 AGE_VERSION="1.1.1-1ubuntu0.24.04.3"
 # Docker's release signing key (docs.docker.com/engine/install/ubuntu).
 DOCKER_KEY_FINGERPRINT="9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
+# GPU server only. Ubuntu noble-updates, restricted: the 580 server branch (Blackwell RTX PRO
+# needs the open kernel modules). NVIDIA Container Toolkit from NVIDIA's signed repository.
+NVIDIA_DRIVER_BRANCH="580-server"
+NVIDIA_DRIVER_VERSION="580.126.09-0ubuntu0.24.04.2"
+NVIDIA_TOOLKIT_VERSION="1.19.1-1"
+# NVIDIA's container toolkit repository key (nvidia.github.io/libnvidia-container/gpgkey).
+NVIDIA_SIGNER_FINGERPRINT="C95B321B61E88C1809C4F759DDCAE044F796ECB0"
 RELEASE_REPO="ghcr.io/tervory-ai/tervory-tank/servers-release"
 # The updater, embedded by render_user_data.py (base64 of ops/servers/updater.py).
 TERVORY_UPDATER_B64="${TERVORY_UPDATER_B64:-__UPDATER_PY_BASE64__}"
@@ -71,7 +81,7 @@ check_settings() {
   os_id="$(sed -n 's/^ID=//p' /etc/os-release | tr -d '"')"
   os_version="$(sed -n 's/^VERSION_ID=//p' /etc/os-release | tr -d '"')"
   if [ "$os_id" != ubuntu ] || [ "$os_version" != "24.04" ]; then die "this is for Ubuntu 24.04 only"; fi
-  case "$SERVER_ROLE" in a|b) ;; *) die "SERVER_ROLE must be a or b" ;; esac
+  case "$SERVER_ROLE" in a|b|gpu) ;; *) die "SERVER_ROLE must be a, b or gpu" ;; esac
   [ -n "$ADMIN_SSH_KEYS" ] || die "ADMIN_SSH_KEYS is empty: without a key nobody could log in"
   [ -n "$ADMIN_IPS" ] || die "ADMIN_IPS is empty: SSH would be closed to everyone"
   case "$RELEASE_SIGNING_PUBLIC_KEY" in ssh-ed25519\ *) ;; *) die "RELEASE_SIGNING_PUBLIC_KEY must be an ssh-ed25519 public key" ;; esac
@@ -104,6 +114,7 @@ EOF
   # Reboots when an update needs one, at different hours on the two servers, so one always serves.
   local hour="03:30"
   [ "$SERVER_ROLE" = b ] && hour="05:30"
+  [ "$SERVER_ROLE" = gpu ] && hour="04:30"
   write_if_changed "/etc/apt/apt.conf.d/52tervory-unattended" 0644 <<EOF || true
 Unattended-Upgrade::Allowed-Origins {
         "\${distro_id}:\${distro_codename}-security";
@@ -111,7 +122,9 @@ Unattended-Upgrade::Allowed-Origins {
         "\${distro_id}ESM:\${distro_codename}-infra-security";
 };
 // Docker is pinned and held; it moves only when this file's pinned versions change.
-Unattended-Upgrade::Package-Blacklist { "docker-ce"; "docker-ce-cli"; "docker-compose-plugin"; "containerd.io"; };
+// The NVIDIA driver and toolkit are pinned and held the same way (GPU server).
+Unattended-Upgrade::Package-Blacklist { "docker-ce"; "docker-ce-cli"; "docker-compose-plugin"; "containerd.io";
+        "nvidia-"; "libnvidia-"; "linux-modules-nvidia-"; };
 Unattended-Upgrade::Remove-Unused-Dependencies "true";
 Unattended-Upgrade::Automatic-Reboot "true";
 Unattended-Upgrade::Automatic-Reboot-Time "${hour}";
@@ -220,6 +233,36 @@ EOF
     systemctl restart docker
   fi
   systemctl enable --now docker >/dev/null
+}
+
+nvidia_gpu() {
+  [ "$SERVER_ROLE" = gpu ] || return 0
+  say "NVIDIA driver ${NVIDIA_DRIVER_BRANCH} ${NVIDIA_DRIVER_VERSION} and Container Toolkit ${NVIDIA_TOOLKIT_VERSION}"
+  local key="/etc/apt/keyrings/nvidia-container-toolkit.asc" tmp found
+  if [ ! -s "$key" ]; then
+    tmp="$(mktemp)"
+    curl -fsSL --proto '=https' --tlsv1.2 https://nvidia.github.io/libnvidia-container/gpgkey -o "$tmp"
+    found="$(gpg --batch --show-keys --with-colons "$tmp" | awk -F: '$1 == "fpr" {print $10; exit}')"
+    [ "$found" = "$NVIDIA_SIGNER_FINGERPRINT" ] || { rm -f "$tmp"; die "NVIDIA's signing key has an unexpected fingerprint"; }
+    install -m 0644 "$tmp" "$key"
+    rm -f "$tmp"
+  fi
+  if write_if_changed "/etc/apt/sources.list.d/nvidia-container-toolkit.list" 0644 <<EOF
+deb [signed-by=${key}] https://nvidia.github.io/libnvidia-container/stable/deb/amd64 /
+EOF
+  then
+    apt-get update -q
+  fi
+  local driver="nvidia-headless-${NVIDIA_DRIVER_BRANCH}-open" utils="nvidia-utils-${NVIDIA_DRIVER_BRANCH}"
+  local held=("$driver" "$utils" nvidia-container-toolkit nvidia-container-toolkit-base libnvidia-container-tools libnvidia-container1)
+  apt-mark unhold "${held[@]}" >/dev/null 2>&1 || true
+  apt-get install -y -q --no-install-recommends --allow-downgrades \
+    "${driver}=${NVIDIA_DRIVER_VERSION}" "${utils}=${NVIDIA_DRIVER_VERSION}" \
+    "nvidia-container-toolkit=${NVIDIA_TOOLKIT_VERSION}" "nvidia-container-toolkit-base=${NVIDIA_TOOLKIT_VERSION}" \
+    "libnvidia-container-tools=${NVIDIA_TOOLKIT_VERSION}" "libnvidia-container1=${NVIDIA_TOOLKIT_VERSION}"
+  apt-mark hold "${held[@]}" >/dev/null
+  # Docker hands a container the GPU through the toolkit's hook (compose: deploy.resources
+  # devices, driver nvidia), so daemon.json stays as written above.
 }
 
 journald_limits() {
@@ -365,6 +408,9 @@ summary() {
   local recipient
   recipient="$(grep -o 'age1[0-9a-z]*' "$ETC/age.key" | head -n1)"
   say "done. Server ${SERVER_ROLE} is ready for its first release."
+  if [ "$SERVER_ROLE" = gpu ] && ! nvidia-smi >/dev/null 2>&1; then
+    say "The NVIDIA driver loads after one reboot: sudo reboot, then nvidia-smi shows the GPU."
+  fi
   say "Add this as the GitHub variable SERVER_${SERVER_ROLE^^}_AGE_RECIPIENT (a public key):"
   printf '%s\n' "$recipient"
   if [ ! -s /root/.docker/config.json ] || ! grep -q ghcr.io /root/.docker/config.json; then
@@ -380,6 +426,7 @@ main() {
   ssh_keys_only
   firewall
   docker_engine
+  nvidia_gpu
   journald_limits
   swap
   time_sync
