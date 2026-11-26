@@ -15,7 +15,7 @@ import httpx
 import pgserver
 import pytest
 from exchange_registry import get_kind
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from tenant_db import TenantPool, bind_tenant_endpoints, tenant_scope
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,8 +83,11 @@ async def test_upload_preview_confirm_restart_undo_and_rls(tmp_path, monkeypatch
             yield row
 
     stop = [True]
+    refuse = set()
 
     async def write(a, job, n, entry, undo):
+        if str(job) in refuse:
+            raise HTTPException(409, "Contact changed")
         if undo:
             ident, before = committed[job, n]
             existing[:] = [r for r in existing if r["id"] != ident]
@@ -204,6 +207,13 @@ async def test_upload_preview_confirm_restart_undo_and_rls(tmp_path, monkeypatch
 
         async def pull(api, vendor):
             yield "1001", {k: remote[k] for k in ("first_name", "last_name", "email")}
+            yield (
+                "1002",
+                {
+                    **{k: existing[1][k] for k in ("first_name", "email")},
+                    "last_name": remote["last_name"],
+                },
+            )
 
         async def push(api, vendor, remote_id, changes):
             calls.append((remote_id, changes))
@@ -216,9 +226,11 @@ async def test_upload_preview_confirm_restart_undo_and_rls(tmp_path, monkeypatch
         sync_id = link.json()["id"]
         sync_url = prefix + "/imports/" + sync_id
         q = (await api.post(sync_url + "/preview", json={})).json()
-        assert q["totals"]["unchanged"] == 1
+        assert q["totals"]["unchanged"] == q["totals"]["updated"] == 1
+        refuse.add(sync_id)
         await api.post(sync_url + "/confirm", json={"version": q["version"]})
         with tenant_scope(tenant):
+            assert await jobs.step(pool, tenant, sync_id)
             assert not await jobs.step(pool, tenant, sync_id)
         existing[0]["last_name"] = existing[1]["last_name"]
         proposal = (await api.post(sync_url + "/writeback")).json()

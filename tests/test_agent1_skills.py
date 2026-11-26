@@ -7,6 +7,7 @@ from pathlib import Path
 import asyncpg
 import httpx
 import pytest
+from tank_test_config import configured_tank
 
 import agent_skills
 import skala
@@ -39,10 +40,7 @@ async def test_schema_export_submission_and_existing_run_guard(monkeypatch, tmp_
         monkeypatch.setenv("DATABASE_URL", url)
         monkeypatch.setenv("LITELLM_MASTER_KEY", uuid.uuid4().hex)
         monkeypatch.setenv("TANK_API_KEY", uuid.uuid4().hex)
-        import main as tank
-        # Another test may already have imported Tank before this isolated database was configured.
-        for name in ("DATABASE_URL", "TANK_API_KEY", "LITELLM_MASTER_KEY"):
-            monkeypatch.setattr(tank, name, os.environ[name])
+        tank = configured_tank(monkeypatch)
         packages = skala.load_packages(ROOT / "tank/skills")
         monkeypatch.setattr(tank, "_pool", pool)
         monkeypatch.setattr(tank, "_packages", packages)

@@ -1,6 +1,6 @@
 from command import UrlArgs, authorized_actor, require_tool
 from exchange_registry import Kind
-from tiger_watch_commands import room, watches
+from tiger_watch_commands import room
 
 
 async def authorize(actor, mode):
@@ -28,8 +28,17 @@ async def validate_remote(actor, values):
 
 
 async def records(actor):
-    for watch in await watches(actor):
-        yield watch
+    after = None
+    while True:
+        result = await room(
+            actor, "POST", "/exchange/watchlist/page", body={"after": after}
+        )
+        page = result["watches"]
+        if not page:
+            return
+        for watch in page:
+            yield watch
+        after = page[-1]["id"]
 
 
 async def write(actor, job, number, entry, undo):

@@ -159,7 +159,8 @@ async def propose(job: UUID, actor: Actor = exchange_actor):
             source = await conn.fetchrow(
                 """SELECT s.remote_id,s.original FROM tank.exchange_sources s
                 JOIN tank.exchange_rows r USING (tenant_id,job_id,row_number)
-                WHERE r.tenant_id=$1 AND r.job_id=$2 AND r.record_id=$3""",
+                WHERE r.tenant_id=$1 AND r.job_id=$2 AND r.record_id=$3
+                  AND (r.operation='unchanged' OR (r.operation IN ('new','updated') AND r.state='applied'))""",
                 actor.tenant_id,
                 job,
                 str(record["id"]),
