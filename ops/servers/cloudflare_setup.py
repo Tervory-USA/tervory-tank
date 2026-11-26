@@ -14,12 +14,14 @@ The plan:
               encrypted settings. No token is ever printed or stored in the repository.
   ingress     the same routes in both tunnels: the Workspace hosts to workspace:3000 (never
               /admin or /internal), mcp to mcp:8000, Rig's public widget/store paths to
-              agent-rig:8000, Tank's /health only (health.<domain>, plus health-<role> on that
-              server's tunnel alone), everything else 404.
+              agent-rig:8000, Tank's /health only on health-<role> (that server's tunnel alone,
+              for the release), the server's combined health on health.<domain> (server-health:
+              ok only while Tank, the Workspace, MCP and Rig all are), everything else 404.
   health DNS  health-a and health-b point straight at their own tunnel, so the deploy can
               watch one server at a time.
-  monitor     HTTPS GET /health with Host health.<domain>, expects 200 and "ok":true (Tank
-              answers it only after a database round trip).
+  monitor     HTTPS GET /health with Host health.<domain>, expects 200 and "ok":true
+              (server-health answers it only while every backend a public host reaches is
+              healthy; Tank's part needs a database round trip).
   pools       one per server (one tunnel endpoint each), so the load balancer can prefer a.
   balancers   one per public host, both pools; steering "off" = server a while it is healthy,
               server b the moment it is not (failover). Session affinity is off.
@@ -89,7 +91,7 @@ def ingress(role: str, domain: str) -> list[dict]:
         return gpu_ingress(domain)
     rules: list[dict] = [
         {"hostname": f"health-{role}.{domain}", "path": "^/health$", "service": "http://tank:8000"},
-        {"hostname": f"health.{domain}", "path": "^/health$", "service": "http://tank:8000"},
+        {"hostname": f"health.{domain}", "path": "^/health$", "service": "http://server-health:8081"},
         {"hostname": f"rig.{domain}", "path": RIG_PATHS, "service": "http://agent-rig:8000"},
     ]
     for host in (f"{name}.{domain}" for name in (*WORKSPACE_HOSTS, "rig", "mcp")):

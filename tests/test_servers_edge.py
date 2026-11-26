@@ -1,4 +1,4 @@
-"""The crawler egress proxy and the Postgres relay (ops/servers/edge).
+"""The crawler egress proxy, the Postgres relay and the server health (ops/servers/edge).
 
 Tiger's browser proxy option (tiger/pool.py launch_proxy) is tested in tervory-tiger
 (tests/test_tiger_egress_proxy.py), where the browser moved.
@@ -28,6 +28,7 @@ def _load(name: str, path: Path):
 
 egress = _load("servers_egress", ROOT / "ops/servers/edge/egress_proxy.py")
 relay = _load("servers_pg_relay", ROOT / "ops/servers/edge/pg_relay.py")
+server_health = _load("servers_server_health", ROOT / "ops/servers/edge/server_health.py")
 
 
 class Clock:
@@ -183,3 +184,74 @@ def test_pg_relay_passes_bytes_to_its_one_target_and_answers_health(monkeypatch)
     monkeypatch.setenv("PG_RELAY_TARGET", "postgresql://user@host/db")
     with pytest.raises(SystemExit):
         relay.target()
+
+
+def _backends(answers: dict[str, tuple[int, bytes]]):
+    """Local HTTP backends: name -> (status, body). Returns name -> url and the servers to close."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    urls, servers = {}, []
+    for name, (status, payload) in answers.items():
+        class Backend(BaseHTTPRequestHandler):
+            code, data = status, payload
+
+            def do_GET(self):
+                self.send_response(self.code)
+                if 300 <= self.code < 400:
+                    self.send_header("Location", "http://127.0.0.1:9/elsewhere")
+                self.send_header("Content-Length", str(len(self.data)))
+                self.end_headers()
+                self.wfile.write(self.data)
+
+            def log_message(self, *args):
+                return
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Backend)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        servers.append(server)
+        urls[name] = f"http://127.0.0.1:{server.server_address[1]}/health"
+    return urls, servers
+
+
+def test_server_health_is_ok_only_while_every_backend_a_public_host_reaches_is():
+    healthy = {"tank": (200, b'{"ok":true,"sha":"x"}'), "workspace": (200, b"fine"),
+               "mcp": (200, b"{}"), "rig": (204, b"")}
+    urls, servers = _backends(healthy)
+    try:
+        assert server_health.report(urls) == {"ok": True, "checks": {n: True for n in sorted(healthy)}}
+        assert server_health.body(server_health.report(urls)).startswith(b'{"checks":')
+        assert b'"ok":true' in server_health.body(server_health.report(urls)), "the monitor's expected body"
+    finally:
+        for server in servers:
+            server.shutdown()
+    for name, answer in {"workspace": (503, b""), "tank": (200, b'{"ok":false}'), "tank ": (200, b"not json"),
+                         "mcp": (302, b""), "rig": (500, b"")}.items():
+        urls, servers = _backends({**healthy, name.strip(): answer})
+        try:
+            result = server_health.report(urls)
+        finally:
+            for server in servers:
+                server.shutdown()
+        assert result["ok"] is False and result["checks"][name.strip()] is False, name
+        assert set(result) == {"ok", "checks"}, "nothing from a backend's answer is passed on"
+    urls, servers = _backends(healthy)
+    for server in servers:
+        server.shutdown()
+        server.server_close()
+    assert server_health.report(urls)["ok"] is False, "a backend that does not answer is down"
+
+
+def test_server_health_defaults_cache_and_refuses_bad_settings():
+    checks = server_health.parse_checks(server_health.DEFAULT_CHECKS)
+    assert checks == {"tank": "http://tank:8000/health", "workspace": "http://workspace:3000/api/health",
+                      "mcp": "http://mcp:8000/health", "rig": "http://agent-rig:8000/health"}
+    for bad in ("", "tank", "tank=https://tank/health", "no name=http://x/health"):
+        with pytest.raises(SystemExit):
+            server_health.parse_checks(bad)
+    calls, clock = [], Clock()
+    cached = server_health.Cached({"tank": "u"}, 5, check=lambda n, u: calls.append(n) or True, clock=clock)
+    assert cached.get()["ok"] and cached.get()["ok"] and calls == ["tank"]
+    clock.now = 5
+    cached.get()
+    assert calls == ["tank", "tank"], "a result older than the cache is asked again"

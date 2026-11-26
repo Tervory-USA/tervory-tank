@@ -71,8 +71,12 @@ def test_ingress_routes_only_what_the_servers_serve():
     hosts = [r.get("hostname") for r in rules]
     assert f"health-a.{DOMAIN}" in hosts and f"health-b.{DOMAIN}" not in hosts
     for rule in rules:
-        if rule.get("service") == "http://tank:8000":
-            assert rule["path"] == "^/health$", "only Tank's health is reachable from outside"
+        if rule.get("service") in ("http://tank:8000", "http://server-health:8081"):
+            assert rule["path"] == "^/health$", "only health is reachable from outside"
+    by_host = {r.get("hostname"): r["service"] for r in rules if r.get("path") == "^/health$"}
+    assert by_host[f"health-a.{DOMAIN}"] == "http://tank:8000", "the release watches Tank's own release id"
+    assert by_host[f"health.{DOMAIN}"] == "http://server-health:8081", \
+        "the load balancers fail over when the Workspace, MCP or Rig is down, not only Tank"
     for host in cf_setup.public_hosts(DOMAIN):
         first = next(i for i, r in enumerate(rules) if r.get("hostname") == host and r["service"] != "http://agent-rig:8000")
         assert rules[first]["service"] == "http_status:404" and rules[first]["path"] == cf_setup.BLOCKED_PATHS, host
