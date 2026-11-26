@@ -3,9 +3,9 @@
   "products": {
     "autumbra": {
       "repo": "Tervory-AI/tervory-autumbra",
-      "commit": null,
+      "commit": "2e69d4e29fedffeec94cc90a93bb734204b76670",
       "image": "ghcr.io/tervory-ai/autumbra",
-      "digest": null,
+      "digest": "sha256:5a6c940784fd26e73f387fc4f434297e9492cccd6a57249c8356486e671edd73",
       "mirror": {
         "path": "agents/ghost",
         "tree": "ecf0fc7f657cdb6b47dd090727626857aa52d83d"
@@ -49,6 +49,16 @@
       "mirror": {
         "path": "agents/tisan",
         "tree": "54b599b6529f111302658305e1d5c6ddae27877d"
+      }
+    },
+    "trigger": {
+      "repo": "Tervory-AI/tervory-trigger",
+      "commit": "77bb65f78b6d1054547faa3703df0d14f2f14afe",
+      "image": "ghcr.io/tervory-ai/trigger",
+      "digest": "sha256:90da2eff2ed4e9d190668c7a6d9ef95c9c3047348e76d2f39c9b4260a295f657",
+      "mirror": {
+        "path": "agents/trigger",
+        "tree": "eb3aaa878356dc2c80d0df3faf6b577b13632c94"
       }
     },
     "zenas": {

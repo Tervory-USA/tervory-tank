@@ -369,6 +369,22 @@ zenas Tervory-AI/tervory-zenas tests/zenas_za_laws_africa/
 zenas Tervory-AI/tervory-zenas tests/zenas_za_meaning_search/
 zenas Tervory-AI/tervory-zenas tests/zenas_za_nightly/
 
+# Video Shop, Zin.Zan's player (founder, 25 Nov 2026 18:22 PT; reconfirmed 26 Nov 00:08 PT). The engine,
+# its tests, fixtures, acceptance sheet, Figma register and Cursor briefs live in Tervory-AI/tervory-zinzan,
+# whose check.yml runs the staged-weights CPU job video-shop.yml ran here. No mirror and no lock entry:
+# the engine loads none of it, and Tank's servers never built or ran it (no compose service, no release
+# image). Stay in Tank: tank/zinzan_console.py and its tests (Tank's console routes, reading the events
+# table the room writes), workspace/app/zinzan (Workspace), the Zin.Zan brand files under site/ and
+# workspace/public/, and .github/scripts/install-video-test-tools.sh (ci.yml and tenant-rls.yml use it).
+video_shop Tervory-AI/tervory-zinzan agents/video_shop/
+video_shop Tervory-AI/tervory-zinzan tests/*video_shop*
+video_shop Tervory-AI/tervory-zinzan tests/acceptance/test_video_shop.py
+video_shop Tervory-AI/tervory-zinzan tests/fixtures/video_shop/
+video_shop Tervory-AI/tervory-zinzan docs/acceptance/video_shop.md
+video_shop Tervory-AI/tervory-zinzan docs/figma/video-shop/
+video_shop Tervory-AI/tervory-zinzan docs/cursor/AGENT-in-video-shopping.md
+video_shop Tervory-AI/tervory-zinzan docs/cursor/VSHOP-1-phase-1.md
+video_shop Tervory-AI/tervory-zinzan .github/workflows/video-shop.yml
 # Autumbra (founder, 25 Nov 2026 18:22 PT, reconfirmed 26 Nov 00:08 PT). The room stays as a mirror in
 # agents/ghost: Tank's release builds the Autumbra room images (agent-ghost, ghost-browser) from
 # agents/ghost/docker-compose.yml, agents/market_lab imports agents.ghost.versions, and Tank's rig rooms,
@@ -424,6 +440,59 @@ autumbra Tervory-AI/tervory-autumbra scripts/autumbra_dry_run.py
 autumbra Tervory-AI/tervory-autumbra scripts/clone-autumbra-oss.sh
 autumbra Tervory-AI/tervory-autumbra tank-patches/autumbra/
 autumbra Tervory-AI/tervory-autumbra .github/workflows/autumbra-cloudflare-hand.yml
+
+# Trigger (CRM) (founder, 25 Nov 2026 18:22 PT, reconfirmed 26 Nov 00:08 PT). Its tests, fixtures,
+# acceptance sheet, CRM Figma folder, proposed Tank patches and dry run live in
+# Tervory-AI/tervory-trigger; the servers run the room (agent-trigger) from the image that repo
+# builds, at the commit and digest ops/servers/products-lock.json records. agents/trigger stays
+# here as a mirror (tervory-trigger's tree, changed only by its lock bump): production's
+# trigger-languagetool extends its compose file and mounts languagetool.properties, the room
+# brain suite (tests/room_brains) checks its compose file, tank/requirements-dev.txt installs its
+# requirements, and the Skala intake, access, case-study, servers and tenant-RLS tests load it.
+# Stay in Tank as engine or shared: tank/trigger_*.py and tank/command_tools/trigger.py (Tank's
+# routes), tank/skills/trigger.* (Skala's mirror), workspace/ (the Workspace), ops/trigger-crm
+# (the CRM backend tank/trigger_crm.py talks to; tests/watchdog_health checks it) and its
+# trigger-crm-image.yml proof, Trigger sign-in (ops/trigger-signin, tests/test_trigger_signin_*,
+# tests/acceptance/*trigger_signin*, tests/trigger_signin_*: the sign-in every product uses),
+# tests/trigger_browser_tools (the pinned Playwright Base, Rig and the live checks use),
+# tests/room_brains, tests/seal_check_trigger_radix (Trigger and Radix),
+# db/migrations/tenant_rls/agent_trigger.sql, cli/, docs/ops/TRIGGER-*.md (the engine-side
+# settings above) and the Workspace and Window Figma evidence.
+trigger Tervory-AI/tervory-trigger agents/trigger/ mirror
+trigger Tervory-AI/tervory-trigger docs/acceptance/trigger.md
+trigger Tervory-AI/tervory-trigger docs/figma/crm/
+trigger Tervory-AI/tervory-trigger scripts/dry-run.sh
+trigger Tervory-AI/tervory-trigger scripts/dry_run.py
+trigger Tervory-AI/tervory-trigger tank-patches/trigger/
+trigger Tervory-AI/tervory-trigger tests/acceptance/test_trigger.py
+trigger Tervory-AI/tervory-trigger tests/gates78/products/test_trigger.py
+trigger Tervory-AI/tervory-trigger tests/gates78/products/trigger.json
+trigger Tervory-AI/tervory-trigger tests/gates78/products/trigger_gate78_stack.py
+trigger Tervory-AI/tervory-trigger tests/test_trigger_crm.py
+trigger Tervory-AI/tervory-trigger tests/test_trigger_crm_wsgi.py
+trigger Tervory-AI/tervory-trigger tests/test_trigger_gates_7_8.py
+trigger Tervory-AI/tervory-trigger tests/test_trigger_memory_hermes_contract.py
+trigger Tervory-AI/tervory-trigger tests/test_trigger_memory_t51_user_scope.py
+trigger Tervory-AI/tervory-trigger tests/test_trigger_skill_scratch.py
+trigger Tervory-AI/tervory-trigger tests/test_trigger_w1.py
+trigger Tervory-AI/tervory-trigger tests/test_trigger_x_length.py
+trigger Tervory-AI/tervory-trigger tests/trigger_bot_b1/
+trigger Tervory-AI/tervory-trigger tests/trigger_bot_b3/
+trigger Tervory-AI/tervory-trigger tests/trigger_crm_acceptance_20261031/
+trigger Tervory-AI/tervory-trigger tests/trigger_crm_health/
+trigger Tervory-AI/tervory-trigger tests/trigger_crm_workspace/
+trigger Tervory-AI/tervory-trigger tests/trigger_finish/
+trigger Tervory-AI/tervory-trigger tests/trigger_first_build/
+trigger Tervory-AI/tervory-trigger tests/trigger_gate2/
+trigger Tervory-AI/tervory-trigger tests/trigger_gate4/
+trigger Tervory-AI/tervory-trigger tests/trigger_gate5/
+trigger Tervory-AI/tervory-trigger tests/trigger_gate6/
+trigger Tervory-AI/tervory-trigger tests/trigger_m1/
+trigger Tervory-AI/tervory-trigger tests/trigger_m2/
+trigger Tervory-AI/tervory-trigger tests/trigger_second_build/
+trigger Tervory-AI/tervory-trigger tests/trigger_w1/
+trigger Tervory-AI/tervory-trigger tests/trigger_w3/
+trigger Tervory-AI/tervory-trigger tests/trigger_w4/
 
 # Tisan, the site and app builder (founder, 25 Nov 2026 18:22 PT; "yes do it" 26 Nov 00:08 PT).
 # agents/tisan stays as a mirror because the engine and other products load it by path:
