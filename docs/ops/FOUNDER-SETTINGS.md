@@ -227,6 +227,10 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `ACCESS_BROWSER_KEY_BASE` | Yes | Authenticated access to the matching source or room browser is unavailable. |
 | `BRAVE_API_KEY` | Yes | Base falls back to domain guesses for website discovery. |
 | `CONTEXT_DEV_API_KEY` | Yes | Operations that require this credential cannot authenticate. |
+| `FFL_TRANSFER_DECISION_URL` | No | Dealer transfer emails are not sent; the send returns mail_not_configured. HTTPS page that receives the dealer's Accept or Decline link. |
+| `FFL_TRANSFER_LINK_KEY` | Yes | Dealer transfer emails are not sent; Accept and Decline links cannot be signed or checked. At least 32 characters. |
+| `FFL_TRANSFER_REPLY_TO` | No | Transfer emails carry no Reply-To. JSON mapping of tenant UUID to that client's reply-to address. |
+| `FFL_TRANSFER_SENDERS` | No | Dealer transfer emails are not sent for that client. JSON mapping of tenant UUID to that client's sender address; no default sender. |
 
 ### CLI releases
 

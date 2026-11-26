@@ -247,3 +247,5 @@ def register(app: Any) -> None:
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
     app.include_router(router)
+    from .transfer import register as register_transfer
+    register_transfer(app)
