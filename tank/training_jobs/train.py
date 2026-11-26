@@ -56,17 +56,25 @@ def check_pinned_files(base, revision):
     verify_pinned(base, config, index)
 
 
+def model_type(source):
+    """A local checkpoint's config.json, or the pinned record for an approved Hub base."""
+    config = Path(str(source)) / 'config.json'
+    if config.is_file():
+        return json.loads(config.read_text()).get('model_type')
+    pin = CODE_BASES.get(source)
+    return 'qwen3_5' if pin and pin['multimodal'] else None
+
+
 def load_text_model(source, revision, *, use_cpu=False):
     """A multimodal base (qwen3_5) loads as its text-only causal LM; others return None.
 
     TRL would otherwise build the checkpoint's first architecture (the vision-language
     class) and wrap the vision tower in LoRA too.
     """
-    from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
-    config = AutoConfig.from_pretrained(source, revision=revision, trust_remote_code=False)
-    if config.model_type not in TEXT_ONLY:
+    if model_type(source) not in TEXT_ONLY:
         return None, None
     import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer
     model, info = AutoModelForCausalLM.from_pretrained(source, revision=revision, trust_remote_code=False,
         dtype=torch.float32 if use_cpu else torch.bfloat16, output_loading_info=True)
     if any(info.get(key) for key in ('missing_keys', 'mismatched_keys', 'error_msgs')):
