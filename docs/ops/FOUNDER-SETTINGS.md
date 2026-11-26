@@ -1360,6 +1360,7 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `IMAGE_MAIN_TIGER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MAIN_WORKSPACE` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MARKET_LAB_AGENT_MARKET_LAB` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_PRODUCT_ZENAS` | No | Set by the release (Zenas's image from Tervory-AI/tervory-zenas, by the commit and digest in ops/servers/products-lock.json); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_RADIX_AGENT_RADIX` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_RADIX_EGRESS_PROXY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_RADIX_PASSIVE_EGRESS` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
@@ -1375,7 +1376,6 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `IMAGE_TISAN_AGENT_TISAN` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_TISAN_FIGMA_EGRESS_PROXY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_TRIGGER_AGENT_TRIGGER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
-| `IMAGE_ZENAS_AGENT_ZENAS` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `PG_RELAY_MAX_CLIENTS` | No | Uses the consumer’s built-in fallback (200). |
 | `PG_RELAY_TARGET` | No | Compose sets it from MANAGED_POSTGRES_HOSTPORT; the relay stops if it is missing. |
 | `RELEASE_ID` | No | Set by the release; never set by hand. Tank's /health reports it, so a deploy waits for that exact release (two releases of one commit differ only by their engine switches). |

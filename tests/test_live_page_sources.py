@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import importlib.util
-import json
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -14,7 +13,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PLATFORM = UUID('00000000-0000-0000-0000-000000000001')
-MATCH_ID = UUID('c634c3df-a3e3-4d25-86ea-0286d63ba4c9')
 
 
 class Connection:
@@ -31,19 +29,6 @@ class Connection:
         yield self
 
 
-def match_row(**updates):
-    # Offline match, never persisted or served by a live process.
-    return {
-        'id': MATCH_ID, 'problem_id': 'offline-civil-appeal', 'title': 'Published civil appeal',
-        'body': json.dumps({'title': 'Published civil appeal', 'region': 'us-east'}),
-        'region': 'us-east', 'mode': 'student_student', 'published': True,
-        'fairness': json.dumps({'reading': 'split'}),
-        'runs': json.dumps([{'transcript': [], 'ruling': {'order': 'appeal_dismissed'}}]),
-        **updates,
-    }
-
-
-
 def _own_market_packages(monkeypatch) -> None:
     """Skill runs in the same worker can leave another top-level feeds/engines/core in sys.modules
     (market.series_fetch ships its own). Market Lab's app must import its own; restored after the test."""
@@ -52,50 +37,6 @@ def _own_market_packages(monkeypatch) -> None:
     for name, module in list(sys.modules.items()):
         if name.split(".", 1)[0] in {"feeds", "engines", "core"} and not str(getattr(module, "__file__", "") or "").startswith(room):
             monkeypatch.delitem(sys.modules, name)
-
-@pytest.mark.asyncio
-async def test_moot_published_route_scopes_reads_and_excludes_offline_content(monkeypatch):
-    monkeypatch.setenv("TANK_KEY", "placeholder-zenas-room-key")
-    from agents.zenas import app as room
-
-    conn = Connection([
-        match_row(), match_row(published=False), match_row(title='Fixture Landlord v Tenant [TEST]'),
-        match_row(body='{}'), match_row(body=json.dumps({'fixture': True})),
-    ])
-    monkeypatch.setattr(room.app.state, 'pool', conn, raising=False)
-    monkeypatch.setattr(room, '_box_region', lambda: 'us-east')
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=room.app), base_url='http://test', headers={'X-Tank-Key': 'placeholder-zenas-room-key'}) as client:
-        result = await client.get('/moot/published', params={'home_region': 'us-east', 'match_id': str(MATCH_ID)})
-    assert result.status_code == 200
-    assert [m['matchId'] for m in result.json()['matches']] == [str(MATCH_ID)]
-    assert not any(word in result.text for word in ('Fixture', '[TEST]', '00000000-0000-0000-0000'))
-    sql, args = conn.calls[0]
-    assert args == (PLATFORM, 'us-east', MATCH_ID)
-    assert 'm.tenant_id = $1' in sql and 'm.region = $2' in sql and 'm.published = true' in sql
-    assert 'p.tenant_id = m.tenant_id' in sql and 'p.region = m.region' in sql
-    assert '$3::uuid IS NULL OR m.id = $3' in sql
-
-
-@pytest.mark.asyncio
-async def test_moot_empty_missing_and_wrong_region_never_use_fixtures(monkeypatch):
-    monkeypatch.setenv("TANK_KEY", "placeholder-zenas-room-key")
-    from agents.zenas import app as room
-
-    conn = Connection([])
-    monkeypatch.setattr(room.app.state, 'pool', conn, raising=False)
-    monkeypatch.setattr(room, '_box_region', lambda: 'us-east')
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=room.app), base_url='http://test', headers={'X-Tank-Key': 'placeholder-zenas-room-key'}) as client:
-        result = await client.get('/moot/published?home_region=us-east')
-        assert result.json() == {'matches': []}
-        assert (await client.get('/moot/published?home_region=za')).status_code == 403
-        assert len(conn.calls) == 1
-        monkeypatch.setattr(room, '_box_region', lambda: 'za')
-        assert (await client.get('/moot/published?home_region=us-east')).status_code == 403
-        assert len(conn.calls) == 1
-        monkeypatch.setattr(room, '_box_region', lambda: 'us-east')
-        monkeypatch.setattr(room.app.state, 'pool', None)
-        assert (await client.get('/moot/published?home_region=us-east')).status_code == 503
-
 
 @pytest.mark.asyncio
 async def test_market_quarantine_route_uses_existing_catalogue_name_and_state(monkeypatch):

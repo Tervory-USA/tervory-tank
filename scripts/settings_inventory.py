@@ -103,6 +103,12 @@ class PythonProject:
             if path.name != "catalogue.py":
                 continue
             self.catalog_keys.update(re.findall(r"""\bkey_name\s*=\s*['"]([A-Z][A-Z0-9_]+)['"]""", source))
+        # A catalogue that moved to a product repo (Zenas's law-pool catalogue) still names settings
+        # Tank reads at run time (tank/main.py annotate_key_set): its key names are recorded here.
+        moved = root / "scripts/settings-catalogue-keys.json"
+        if moved.is_file():
+            for names in json.loads(moved.read_text())["catalogues"].values():
+                self.catalog_keys.update(names)
 
     @lru_cache(maxsize=48)
     def module(self, path):

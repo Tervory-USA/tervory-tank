@@ -18,8 +18,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import gold  # noqa: E402
-from agents.zenas.gold_sources import case_candidate, statute_candidate  # noqa: E402
-from test_zenas_gold_sources import case, section  # noqa: E402
 
 
 def _room(path: Path) -> None:
@@ -52,29 +50,6 @@ def test_nine_of_ten_agreements_release_the_family():
     assert gold.source_verdict(["checked"] * 10) == "passed"
     assert gold.source_verdict(["checked"] * 8 + ["rejected", "rejected"]) == "review"
     assert gold.source_verdict(["checked"] * 9 + ["candidate"]) == "pending"
-
-
-def test_zenas_months_are_separate_families_and_holdout_stays_untrained():
-    september = case_candidate(dict(case(), as_at="2026-09-30", doc_date="2024-01-01"), "us-east")
-    october = case_candidate(dict(case(), as_at="2026-10-01", doc_date="2024-01-01"), "us-east")
-    assert september["label_family"] == "converted:courtlistener:2026-09"
-    assert october["label_family"] == "converted:courtlistener:2026-10"
-    held = case_candidate(dict(case(holdout=True), as_at="2026-10-02"), "us-east")
-    assert held["holdout"] is True
-    assert held["label_family"] == october["label_family"]
-    assert held["label_source"].startswith("held_out:")
-    planted = case_candidate(dict(case(), synthetic=True), "us-east")
-    assert planted["label_family"] == "converted-synthetic:courtlistener:2026-10"
-    undated = dict(case())
-    undated.pop("as_at")
-    assert case_candidate(undated, "us-east") is None
-
-    early = statute_candidate(dict(section(), known_from="2026-08-01"), "us-east")
-    later = statute_candidate(dict(section(), known_from="2026-11-01", effective_from="2020-01-01"), "us-east")
-    assert early["label_family"] == "statute_section:govinfo-uscode:2026-08"
-    assert later["label_family"] == "statute_section:govinfo-uscode:2026-11"
-    za = case_candidate(dict(case("za"), as_at="2026-09-01"), "za")
-    assert za["label_family"] == "converted:saflii:2026-09"
 
 
 def test_radix_family_is_per_skill_and_ignores_month(tmp_path, monkeypatch):

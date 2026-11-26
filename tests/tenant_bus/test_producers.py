@@ -79,20 +79,6 @@ async def test_marketlab_emits_once_per_saved_scored_signal(bus, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_zenas_nightly_new_version_only_platform_scope(bus, monkeypatch):
-    from test_zenas_pool_corpus import MemoryStore, ON, _snaps, run_nightly
-    from agents.zenas.pool.ingest import version_saved
-    store = MemoryStore()
-    seen, _ = recorder(bus, monkeypatch)
-    for _ in range(2):
-        await run_nightly(store, region='us-east', snapshots=_snaps(), on=ON, only=['govinfo-uscode'])
-        assert version_saved.get() is None
-    assert len(seen) == 1
-    assert seen[0][0:2] == ('00000000-0000-0000-0000-000000000001', 'zenas.regulation.changed')
-    assert len(seen[0][3]['document_id']) == 64
-
-
-@pytest.mark.asyncio
 async def test_radix_emits_once_after_finding_commit_without_text(database, bus, monkeypatch):
     sys.path.insert(0, str(ROOT / 'agents/radix'))
     from scanlib import orchestrate
