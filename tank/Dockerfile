@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM node:22-slim AS widget
+FROM node:22.23.4-bookworm-slim@sha256:ea11b74b986d520137cdef9a5346e447a00f275ecc4abc0055b7151226231e09 AS widget
 WORKDIR /widget
 COPY customer_widget/package*.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund

@@ -53,7 +53,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.12"
-      - run: python -m pip install uv==0.13.4
+      - run: python -m pip install --require-hashes -r .github/requirements-customer-crm.lock
       - run: uv sync --directory pinned-crm/backend --frozen --no-dev --no-install-project --python 3.12
       - run: pinned-crm/backend/.venv/bin/python pinned-crm/backend/manage.py migrate --noinput
       - run: PYTHONPATH="$PWD/pinned-crm/backend" pinned-crm/backend/.venv/bin/python tests/fixtures/trigger_customer/crm_contact.py
