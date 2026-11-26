@@ -4,9 +4,11 @@ from __future__ import annotations
 import json
 from uuid import UUID
 
+from tervor_providers import provider_of, trainable
 from tervor_registry import PRODUCT, digest, encoded
 
-KINDS = frozenset({'shadow', 'correction', 'teacher', 'public'})
+# own: Tervory's own repositories and accepted build diffs (tervor_code_own).
+KINDS = frozenset({'shadow', 'correction', 'teacher', 'public', 'own'})
 MAX_ROWS = 100_000
 MAX_ROW_BYTES = 64 * 1024
 
@@ -24,6 +26,9 @@ def row(*, tenant, product, kind, source, provider, licence, source_ref, task_ty
         raise ValueError('Each row needs source, provider, licence and reference tags')
     if holdout is not False:
         raise ValueError('Gold rows cannot enter training')
+    if not trainable(kind, provider):
+        # Engine rule 3: barred providers judge; they never author training rows.
+        raise ValueError('Provider outputs may judge but never train (engine rule 3)')
     value = dict(tenant_id=str(UUID(str(tenant))), product=product, kind=kind, source=source,
                  provider=provider, licence=licence, source_ref=source_ref, task_type=task_type,
                  input=input, output=output, holdout=False)
@@ -33,7 +38,7 @@ def row(*, tenant, product, kind, source, provider, licence, source_ref, task_ty
     return json.loads(raw)
 
 
-def build(tenant, product: str, rows, *, gold_inputs=()) -> dict:
+def build(tenant, product: str, rows, *, gold_inputs=(), excluded=None) -> dict:
     tenant = str(UUID(str(tenant)))
     if not PRODUCT.fullmatch(product):
         raise ValueError('Invalid dataset product')
@@ -51,26 +56,51 @@ def build(tenant, product: str, rows, *, gold_inputs=()) -> dict:
             raise ValueError('Gold input overlaps training')
         unique[digest(checked)] = checked
     ordered = [unique[key] for key in sorted(unique)]
-    return dict(tenant_id=tenant, product=product, rows=ordered, count=len(ordered),
-                sha256=digest(ordered), source_counts={k: sum(r['kind'] == k for r in ordered) for k in sorted(KINDS)})
+    counts = {k: sum(r['kind'] == k for r in ordered) for k in sorted(KINDS)}
+    # Sealed snapshots keep their earlier shape: 'own' and 'excluded' appear only when present.
+    result = dict(tenant_id=tenant, product=product, rows=ordered, count=len(ordered), sha256=digest(ordered),
+                  source_counts={k: n for k, n in counts.items() if k != 'own' or n})
+    if excluded:
+        result['excluded'] = dict(sorted(excluded.items()))
+    return result
+
+
+def admit(rows: list, excluded: dict, kind: str, provider, **values) -> None:
+    """Add one collected row, or count it as excluded under engine rule 3."""
+    if trainable(kind, provider):
+        rows.append(row(kind=kind, provider=provider, **values))
+        return
+    key = f'{kind}:{provider_of(provider)}'
+    excluded[key] = excluded.get(key, 0) + 1
 
 
 async def collect(conn, tenant: UUID, product: str, region: str, *, public_rows=()) -> dict:
     """Read masked training evidence and explicit corrections under one tenant.
 
-    Missing historic provenance is tagged unknown for counsel, never filtered by
-    provider or licence. Corpus imports must already carry an explicit tenant.
+    Missing licence provenance is tagged unknown for counsel, never filtered by
+    licence. Model-authored rows follow engine rule 3 (tervor_providers): barred
+    or unattributed authors are counted in ``excluded`` and never returned.
+    Corpus imports must already carry an explicit tenant.
     """
     if not PRODUCT.fullmatch(product) or region not in ('us-east', 'za'):
         raise ValueError('Invalid dataset product or region')
-    rows = list(public_rows)
+    rows, excluded = [], {}
+    for item in public_rows:
+        if trainable(item.get('kind', ''), item.get('provider')):
+            rows.append(item)
+        else:
+            key = f"{item.get('kind')}:{provider_of(item.get('provider'))}"
+            excluded[key] = excluded.get(key, 0) + 1
     pairs = await conn.fetch('''SELECT * FROM tank.training_pairs
         WHERE tenant_id=$1 AND agent=$2 AND region=$3 AND active AND NOT holdout
         AND polarity='positive' ORDER BY id LIMIT 100001''', tenant, product, region)
     for item in pairs:
-        rows.append(row(tenant=tenant, product=product, kind='teacher', source=item['source'],
-            provider=item['teacher_model'] or 'unknown', licence='unknown', source_ref=item['source_ref'],
-            task_type=item['task_type'], input=obj(item['input']), output=obj(item['output'])))
+        # A pair without a teacher model is our own approved data, except a
+        # teacher answer whose model was not recorded: that one fails closed.
+        author = item['teacher_model'] or ('unknown' if item['source'] == 'teacher' else 'tervory')
+        admit(rows, excluded, 'teacher', author,
+            tenant=tenant, product=product, source=item['source'], licence='unknown', source_ref=item['source_ref'],
+            task_type=item['task_type'], input=obj(item['input']), output=obj(item['output']))
     shadows = await conn.fetch('''SELECT s.*,t.messages,l.region FROM tank.shadow s
         JOIN tank.ledger l ON l.id=s.ledger_id AND l.tenant_id=s.tenant_id
         JOIN tank.transcripts t ON t.ledger_id=l.id AND t.tenant_id=l.tenant_id
@@ -81,9 +111,9 @@ async def collect(conn, tenant: UUID, product: str, region: str, *, public_rows=
         messages = obj(item['messages'])
         if not isinstance(messages, list):
             raise ValueError('Shadow transcript is unavailable')
-        rows.append(row(tenant=tenant, product=product, kind='shadow', source='tank.shadow',
-            provider=item['primary_model'], licence='unknown', source_ref=str(item['id']),
-            task_type=item['task_type'], input={'messages': messages}, output=item['primary_content']))
+        admit(rows, excluded, 'shadow', item['primary_model'],
+            tenant=tenant, product=product, source='tank.shadow', licence='unknown', source_ref=str(item['id']),
+            task_type=item['task_type'], input={'messages': messages}, output=item['primary_content'])
     memories = await conn.fetch('''SELECT id,claim,meta FROM agent_tank.memory_records
         WHERE tenant_id=$1 AND kind='correction' AND meta->>'product'=$2
         ORDER BY id LIMIT 100001''', tenant, product)
@@ -91,8 +121,8 @@ async def collect(conn, tenant: UUID, product: str, region: str, *, public_rows=
         meta = obj(item['meta'])
         if 'input' not in meta or 'task_type' not in meta:
             raise ValueError('Memory correction needs its original input and task')
-        rows.append(row(tenant=tenant, product=product, kind='correction', source='hermes.memory',
-            provider=meta.get('provider', 'human'), licence=meta.get('licence', 'unknown'),
-            source_ref=str(item['id']), task_type=meta['task_type'], input=meta['input'], output=item['claim']))
+        admit(rows, excluded, 'correction', meta.get('provider', 'human'),
+            tenant=tenant, product=product, source='hermes.memory', licence=meta.get('licence', 'unknown'),
+            source_ref=str(item['id']), task_type=meta['task_type'], input=meta['input'], output=item['claim'])
     from tervor_gold import forbidden_inputs
-    return build(tenant, product, rows, gold_inputs=await forbidden_inputs(conn, tenant, region))
+    return build(tenant, product, rows, gold_inputs=await forbidden_inputs(conn, tenant, region), excluded=excluded)

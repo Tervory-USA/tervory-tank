@@ -20,7 +20,8 @@ def test_opli_dry_run_without_tank_package_credentials_or_provider_access(tmp_pa
         assert 'COPY training_jobs ./training_jobs' in (ROOT / 'tank/Dockerfile').read_text()
         # Match Dockerfile's flat *.py and training_jobs COPY destinations, with
         # no repository root, tests directory, installed Tank package or deps.
-        for name in ('tervor_code.py', 'tervor_registry.py', 'tervor_dataset.py', 'tervor_gold.py'):
+        for name in ('tervor_code.py', 'tervor_registry.py', 'tervor_dataset.py', 'tervor_gold.py',
+                     'tervor_providers.py', 'tervor_autogold.py'):
             shutil.copyfile(ROOT / 'tank' / name, app / name)
         shutil.copytree(ROOT / 'tank/training_jobs', app / 'training_jobs',
                         ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))

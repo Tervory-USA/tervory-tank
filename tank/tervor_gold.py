@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from uuid import UUID
 
+import tervor_autogold
 from tervor_registry import PRODUCT, digest
 
 FIRST_PRODUCTS = ('zenas', 'base', 'tiger')
@@ -26,7 +27,7 @@ async def forbidden_inputs(conn, tenant: UUID, region: str) -> list:
 async def snapshot(conn, tenant: UUID, product: str, region: str) -> dict:
     if not PRODUCT.fullmatch(product) or region not in ('us-east', 'za'):
         raise ValueError('Invalid gold product or region')
-    rows = await conn.fetch('''SELECT id,skill_id,input,expected,source,source_ref,tolerance
+    rows = await conn.fetch('''SELECT id,skill_id,input,expected,source,source_ref,tolerance,checked_by,verification
         FROM tank.gold_examples WHERE tenant_id=$1 AND agent=$2 AND region=$3
         AND holdout AND status='checked' AND (NOT auto_label OR auto_approved)
         ORDER BY id''', tenant, product, region)
@@ -40,9 +41,11 @@ async def snapshot(conn, tenant: UUID, product: str, region: str) -> dict:
         if fingerprint in seen:
             continue
         seen[fingerprint] = expected
+        # Automatic proof when present; otherwise the recorded human check.
+        verification = obj(row['verification']) or dict(method='reviewed', checked_by=row['checked_by'] or '')
         cases.append(dict(id=str(row['id']), input=value, expected=expected, task_type=row['skill_id'],
             tolerance=row['tolerance'], source=row['source'], source_ref=row['source_ref'],
-            provider='reviewed gold', licence='unknown', holdout=True))
+            provider='verified gold', licence='unknown', holdout=True, verification=verification))
     cases.sort(key=lambda case: digest(case['input']))
     return dict(tenant_id=str(tenant), product=product, region=region, holdout=True,
                 cases=cases, count=len(cases), sha256=digest(cases))
@@ -57,4 +60,14 @@ def verify(gold: dict, tenant, product: str) -> list[dict]:
             or any(case.get('holdout') is not True for case in cases)
             or len({digest(case['input']) for case in cases}) != len(cases)):
         raise ValueError('Gold set integrity check failed')
+    if any('verification' in case and not tervor_autogold.valid(case['verification']) for case in cases):
+        raise ValueError('Gold verification record is invalid')
+    return cases
+
+
+def verified(gold: dict, tenant, product: str) -> list[dict]:
+    """Every case must carry how it was verified and its evidence."""
+    cases = verify(gold, tenant, product)
+    if any(not tervor_autogold.valid(case.get('verification')) for case in cases):
+        raise ValueError('Every gold case needs a recorded verification')
     return cases

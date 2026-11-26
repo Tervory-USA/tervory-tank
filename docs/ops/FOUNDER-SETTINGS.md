@@ -141,8 +141,8 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | Name | Secret | When unset |
 | --- | --- | --- |
 | `CLOUDFLARED_VERSION` | No | server-release variable (a cloudflared release tag). The release stops and names it. |
-| `CLOUDFLARE_ACCOUNT_ID` | No | server-release and restore variable (one value). The Cloudflare step and the release stop and name it; the restore workflow's Hyperdrive job stops before calling Cloudflare. |
-| `CLOUDFLARE_API_TOKEN` | Yes | server-release and restore secret (one token: Tunnel, Load Balancing and DNS edit, plus what the restore workflow's Hyperdrive job needs). The Cloudflare step and the release stop and name it; the Hyperdrive job stops before calling Cloudflare. |
+| `CLOUDFLARE_ACCOUNT_ID` | No | server-release variable. The Cloudflare step and the release stop and name it. The restore workflow's Hyperdrive job also stops before calling Cloudflare. |
+| `CLOUDFLARE_API_TOKEN` | Yes | server-release secret (Tunnel, Load Balancing and DNS edit). The Cloudflare step and the release stop and name it. The restore workflow's Hyperdrive job also stops before calling Cloudflare. |
 | `CLOUDFLARE_ZONE_ID` | No | server-release variable. The Cloudflare step stops and names it. |
 | `MANAGED_POSTGRES_HOSTPORT` | No | In SERVER_SETTINGS (host:port of Neon). Compose refuses to start the Postgres relay without it. |
 | `PG_URL_OPTIONS` | No | In SERVER_SETTINGS. Compose supplies sslmode=require; Neon also needs options=endpoint%3D<id>. |
@@ -496,8 +496,12 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `SIDE_BY_SIDE_CASES_PER_PRODUCT` | No | The side-by-side comparison uses 5 prompts per product. |
 | `SIDE_BY_SIDE_DAILY_CAP_USD` | No | The side-by-side comparison spends at most 1.00 US dollar a day. |
 | `SIDE_BY_SIDE_FRONTIER_MODELS` | No | The side-by-side comparison cannot start and its job fails, naming this setting. |
+| `TERVOR_CONTINUOUS_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
+| `TERVOR_GOLD_JUDGES` | No | Waiting gold candidates are not settled by model consensus. |
 | `TERVOR_RETRAIN_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
 | `TERVOR_SERVING_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
+| `TERVOR_SPEND_MAX_USD_PER_DAY` | No | Continuous training reports not_configured and submits nothing. |
+| `TERVOR_SPEND_MAX_USD_PER_RUN` | No | Continuous training reports not_configured and submits nothing. |
 
 ### Tiger
 
