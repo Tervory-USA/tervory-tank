@@ -1,5 +1,5 @@
 # The engine's live proof (founder, 25 Nov: checking is automatic, never a human step).
-# After every production deploy (deploy-on-merge calls this) and every night, Tank runs the
+# After every release to both servers (server-release calls this) and every night, Tank runs the
 # 20-run graduation proof on its two platform proof tenants (tank/engine_live.py): run 1 paid,
 # then memory, cache and graduation; runs 10-20 at $0; the second proof tenant sees nothing.
 # Tank records the result on the engine status route and the savings ledger, under its own
