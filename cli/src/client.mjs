@@ -370,6 +370,8 @@ export function receiptLines(receipt, { empty = false } = {}) {
     // to the founder). Without them this is a customer receipt: dollar figures only.
     if (typeof row.model !== 'string') {
       return `Step ${index + 1} | cost ${amount(row.cost_usd)} | would have cost ${amount(row.baseline_cost_usd)}`
+        + (row.baseline_basis ? ` | ${safe(row.baseline_basis)}` : '')
+        + (row.baseline_setting ? ` | Missing setting: ${safe(row.baseline_setting)}` : '')
         + ` | saved ${amount(row.saved_usd)}`
         + (pinned ? ` | What Auto would have cost: ${priced ? amount(row.auto_cost_usd) : 'comparison pending'}` : '');
     }
@@ -377,6 +379,9 @@ export function receiptLines(receipt, { empty = false } = {}) {
       ? `would have cost ${amount(row.auto_cost_usd)} (${row.auto_model ?? 'policy model'}, same tokens at policy model prices)` : 'comparison pending';
     return `${row.model === 'code' ? 'code (no model)' : row.model} | tokens ${row.tokens_in}/${row.tokens_out}`
       + ` | cost ${amount(row.cost_usd)} | baseline ${row.baseline_model ? `${row.baseline_model} ` : ''}${amount(row.baseline_cost_usd)}`
+      + ` | would have cost ${amount(row.baseline_cost_usd)}`
+      + (row.baseline_basis ? ` | ${safe(row.baseline_basis)}` : '')
+      + (row.baseline_setting ? ` | Missing setting: ${safe(row.baseline_setting)}` : '')
       + ` | saved ${amount(row.saved_usd)} | ledger ${row.ledger_id}`
       + (pinned ? ` | Auto ${auto}` : '');
   });
@@ -508,7 +513,7 @@ export async function run(argv, { store, transport, io, env = process.env }) {
         ...(error instanceof ConfigurationError ? { missing_settings: error.settings } : {}) };
     }
     io.write(output === 'json' ? JSON.stringify(result) + '\n'
-      : `${safe(redactSecrets(result.answer ?? ''))}\n${result.turns.map(turn => `Model ${turn.model} | cost ${dollars(turn.cost_usd)}\n`).join('')}Status ${result.status}\nCost ${dollars(result.cost_usd)}\n`);
+      : `${safe(redactSecrets(result.answer ?? ''))}\n${result.turns.map(turn => `Model ${turn.model} | cost ${dollars(turn.cost_usd)}\n`).join('')}Status ${result.status}\nCost ${dollars(result.cost_usd)}\n${receiptLines(result.receipt ?? {}).map(safe).join('\n')}\n`);
     if (result.status !== 'completed') {
       const error = new Error('Code task needs attention.'); error.reported = true; error.exitCode = result.status === 'needs_input' ? 2 : 1; throw error;
     }

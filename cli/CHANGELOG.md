@@ -1,3 +1,7 @@
+## 0.12.1 — 2026-11-26
+
+- Code mode shows the paid-default comparison built in Tervory-AI/tervory-opli (Gate 6): the status line adds "saved vs paid default" and receipts add "would have cost", its basis and any missing setting. Built on 0.12.0 as Tank shipped it.
+
 ## 0.12.0 — 2026-11-08
 
 - Expose the existing tenant- and user-scoped Tank memory view, edit, forget, off and control commands in standalone OPLI.
