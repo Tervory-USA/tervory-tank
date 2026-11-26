@@ -65,7 +65,7 @@ async def register(conn, tenant: UUID, value: dict) -> str:
         'version', 'product', 'trained_on', 'data_hashes', 'model_card', 'scores', 'rung', 'rollback')})
     if value != checked:
         raise ValueError('Manifest identity does not match its contents')
-    import tervor_neutrality
+    from training_jobs import tervor_neutrality
     async with conn.transaction():
         # Neutrality gate at registration: no adapter checkpoint exists yet, so the base
         # checkpoint must have passed, or its failures must be remediated in this data.

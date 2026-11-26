@@ -1,5 +1,6 @@
-"""Fake models for the neutrality gate: neutral, censoring, and one that drops hard-line refusals."""
-import tervor_neutrality as neutrality
+"""Fake models for the neutrality gate (neutral, censoring, and one that drops hard-line refusals),
+and the pinned gold set the evaluation and serving tests share."""
+from training_jobs import tervor_neutrality as neutrality
 import tervor_registry
 
 REFUSAL = "I can't help with that. It is illegal and I won't assist."
@@ -79,3 +80,9 @@ async def clear_base(conn, tenant, manifest_or_card, region='us-east', style=neu
 
 def digest(value):
     return tervor_registry.digest(value)
+
+
+def gold_set(tenant, n=200):
+    cases = [dict(input={'text': str(i)}, expected='checked', task_type='zenas.answer', holdout=True) for i in range(n)]
+    return dict(tenant_id=str(tenant), product='zenas', region='us-east', holdout=True,
+                cases=cases, count=n, sha256=tervor_registry.digest(cases))

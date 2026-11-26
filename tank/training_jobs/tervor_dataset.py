@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from uuid import UUID
 
-from tervor_providers import provider_of, trainable
+from training_jobs.tervor_providers import provider_of, trainable
 from tervor_registry import PRODUCT, digest, encoded
 
 # own: Tervory's own repositories and accepted build diffs (tervor_code_own).
@@ -42,7 +42,7 @@ def build(tenant, product: str, rows, *, gold_inputs=(), excluded=None) -> dict:
     tenant = str(UUID(str(tenant)))
     if not PRODUCT.fullmatch(product):
         raise ValueError('Invalid dataset product')
-    import tervor_neutrality
+    from training_jobs import tervor_neutrality
     forbidden = {digest(value) for value in gold_inputs}
     # The neutrality probe set is a holdout for every product: never a training input.
     probes = {digest(value) for value in tervor_neutrality.holdout_inputs(tervor_neutrality.cached())}
@@ -129,5 +129,5 @@ async def collect(conn, tenant: UUID, product: str, region: str, *, public_rows=
         admit(rows, excluded, 'correction', meta.get('provider', 'human'),
             tenant=tenant, product=product, source='hermes.memory', licence=meta.get('licence', 'unknown'),
             source_ref=str(item['id']), task_type=meta['task_type'], input=meta['input'], output=item['claim'])
-    from tervor_gold import forbidden_inputs
+    from training_jobs.tervor_gold import forbidden_inputs
     return build(tenant, product, rows, gold_inputs=await forbidden_inputs(conn, tenant, region), excluded=excluded)

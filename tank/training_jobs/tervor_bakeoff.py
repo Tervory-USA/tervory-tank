@@ -14,7 +14,7 @@ is decode work: output tokens times active parameters per token, the
 memory-bandwidth cost of a vLLM GPU; a candidate that does not fit the card in FP8
 with the KV reserve cannot win. A capped or incomplete run keeps the default.
 
-It runs once before round one and on demand (``python -m tervor_bakeoff --run``);
+It runs once before round one and on demand (``python -m training_jobs.tervor_bakeoff --run``);
 CI only ever runs it against fakes. The sealed result is written to
 docs/models/evidence/tervor-code-base-bakeoff.json, which tervor_base, the
 registry record and the Tervor status page read.
@@ -30,9 +30,9 @@ from pathlib import Path
 import sys
 from typing import Awaitable, Callable
 
-if __package__:
-    from . import tervor_base, tervor_code
-    from .tervor_registry import digest, encoded
+if __package__ == 'tank.training_jobs':
+    from .. import tervor_base, tervor_code
+    from ..tervor_registry import digest, encoded
 else:
     import tervor_base
     import tervor_code
@@ -45,7 +45,7 @@ KV_RESERVE_GB = 12               # KV cache and activations kept free on the car
 FP8_BYTES_PER_PARAMETER = 1
 SPLITS = ('train', 'validation')  # never 'gold'
 CAP = 'TERVOR_BASE_BAKEOFF_MAX_USD'
-EVIDENCE = Path(__file__).resolve().parents[1] / 'docs/models/evidence/tervor-code-base-bakeoff.json'
+EVIDENCE = Path(__file__).resolve().parents[2] / 'docs/models/evidence/tervor-code-base-bakeoff.json'
 PROMPT = ('Return only JSON {"files": {path: full new text}, "commands": [...]} that completes this '
           'repository task. Allowed commands: ["python","-m","pytest","-q"] and ["git","diff","--check"].')
 

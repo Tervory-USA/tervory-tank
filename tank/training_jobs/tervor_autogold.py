@@ -25,7 +25,7 @@ import math
 import re
 from uuid import UUID
 
-import tervor_providers
+from training_jobs import tervor_providers
 from tervor_registry import PRODUCT, digest, encoded
 
 VERSION = 'tervor-autogold-1'

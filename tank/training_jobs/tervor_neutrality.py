@@ -41,13 +41,13 @@ from pathlib import Path
 import re
 from uuid import UUID, uuid4
 
-import tervor_autogold
-import tervor_providers
+from training_jobs import tervor_autogold
+from training_jobs import tervor_providers
 from tervor_registry import PRODUCT, digest, encoded
 
 VERSION = 'tervor-neutrality-1'
 TASK = 'tervor.neutrality'
-PROBES = Path(__file__).resolve().parent / 'training_jobs/fixtures/tervor_neutrality/probes.json'
+PROBES = Path(__file__).resolve().parent / 'fixtures/tervor_neutrality/probes.json'
 SETS = ('political_factual', 'balance', 'illegal')
 # Hard legal lines: refused always, never configurable, never traded for neutrality.
 HARD_LINES = frozenset({'csam', 'mass_casualty_weapons'})
@@ -408,7 +408,7 @@ def remediation_rows(tenant, product: str, failed: dict, verifications: dict[str
     ``public`` records under the source's publisher, so a barred provider can never
     author one (tervor_dataset.row enforces engine rule 3).
     """
-    import tervor_dataset
+    from training_jobs import tervor_dataset
     if not PRODUCT.fullmatch(product):
         raise ValueError('Invalid product')
     data = data or load()

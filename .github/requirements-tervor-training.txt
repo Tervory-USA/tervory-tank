@@ -1,8 +1,0 @@
-torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.10.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
-trl==0.29.1
-peft==0.18.1
-transformers==5.10.1
-datasets==5.1.0
-huggingface-hub==1.31.0
-sentencepiece==0.2.1
-fsspec==2026.7.0

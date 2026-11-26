@@ -518,10 +518,10 @@ async def lifespan(_app):
              asyncio.create_task(schedule_loop("export")),
              asyncio.create_task(schedule_loop("gold")),
              asyncio.create_task(schedule_loop("retest"))]
-    import tervor_retrain
+    from training_jobs import tervor_retrain
     if tervor_retrain.enabled():
         tasks.append(asyncio.create_task(tervor_retrain.loop(runtime())))
-    import tervor_continuous
+    from training_jobs import tervor_continuous
     if tervor_continuous.enabled():
         tasks.append(asyncio.create_task(tervor_continuous.loop(runtime())))
     try:
