@@ -16,7 +16,6 @@ on:
       - 'workspace/Dockerfile'
       - 'workspace/.gitignore'
       - 'docker-compose.yml'
-      - '.github/workflows/cli-release.yml'
       - '.github/workflows/cli.yml'
       - '.github/scripts/cli_version_guard.sh'
 permissions:

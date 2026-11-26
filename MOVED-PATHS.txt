@@ -553,3 +553,36 @@ tisan Tervory-AI/tervory-tisan tests/gates78/products/tisan*
 tisan Tervory-AI/tervory-tisan docs/figma/tisan/
 tisan Tervory-AI/tervory-tisan docs/figma/tisan-quote/
 tisan Tervory-AI/tervory-tisan scripts/tisan-saturday.sh
+
+# OPLI, the CLI (founder, 25 Nov 2026 18:22 PT; "yes do it" 26 Nov 00:08 PT). The CLI stays here as a
+# mirror in cli/ (tervory-opli's tree, changed only by its lock bump): workspace/Dockerfile builds the
+# self-hosted release from it and app.tervory.com serves it at /cli/ (docker-compose.yml
+# additional_contexts.cli), Tank's command acceptance (tests/command_acceptance_20261031) imports
+# cli/src/client.mjs, CI's COMMAND_TEST_TOOLS is cli/node_modules, and cli.yml runs its tests on Linux,
+# macOS and Windows against Tank's device login and the Workspace image. OPLI's memory gates
+# (agents/opli, integrations/tank/opli_memory.py), its tests and acceptance sheet, the Tank proposal and
+# the signed-release workflow live in Tervory-AI/tervory-opli. Tank ships its own copies of the memory
+# code (tank/command_tools/_opli and command_tools/opli_memory.py); tervory-opli checks them byte for
+# byte against its sources. Stays in Tank as engine or shared: tank/command.py's OPLI routes, the
+# command_tools copies above, tests/test_opli_agent.py (tests tank/command.py), the shared memory tests
+# (test_product_memory_integration, test_memory_runtime_packaging, test_oidc_memory_ingress_harness,
+# test_hermes_list_user_isolation: OPLI with Trigger and Workspace), integrations/ (Workspace),
+# workspace/app/cli and tests/cli_sign_ins.cjs (the Workspace's CLI pages), cli.yml and
+# .github/scripts/cli_version_guard.sh, tests/command_acceptance_20261031 and docs/mcp/evidence.
+opli Tervory-AI/tervory-opli cli/ mirror
+opli Tervory-AI/tervory-opli agents/opli/
+opli Tervory-AI/tervory-opli integrations/tank/opli_memory.py
+opli Tervory-AI/tervory-opli tests/opli_agent/
+opli Tervory-AI/tervory-opli tests/gates78/products/opli.json
+opli Tervory-AI/tervory-opli tests/gates78/products/opli_fixture.py
+opli Tervory-AI/tervory-opli tests/gates78/products/test_opli.py
+opli Tervory-AI/tervory-opli tests/acceptance/test_cli.py
+opli Tervory-AI/tervory-opli tests/acceptance/cli_offline.mjs
+opli Tervory-AI/tervory-opli tests/acceptance/cli_workspace.test.mjs
+opli Tervory-AI/tervory-opli tests/cli_1_20261031/
+opli Tervory-AI/tervory-opli tests/cli_code_mode/
+opli Tervory-AI/tervory-opli tests/cli_wave4/
+opli Tervory-AI/tervory-opli docs/acceptance/cli.md
+opli Tervory-AI/tervory-opli docs/cursor/CLI-1-tervory-cli.md
+opli Tervory-AI/tervory-opli tank-patches/opli-agent.patch
+opli Tervory-AI/tervory-opli .github/workflows/cli-release.yml
