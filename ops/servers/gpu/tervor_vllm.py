@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Tervor serving on the GPU server: one pinned base, many pinned LoRA adapters (vLLM).
 
-Runs inside the official vLLM image (python3 and huggingface_hub are already there), mounted
-read-only from the signed release. Nothing here picks a model: the base, the optional draft
+Runs inside the official vLLM image (its python3), mounted read-only from the signed release. Nothing here picks a model: the base, the optional draft
 and every adapter come from the registry pins (tank/tervor_gpu.py prints the settings), and
 each is checked against its sha256 before vLLM is allowed to load it.
 
@@ -20,7 +19,9 @@ TERVOR_GPU_DRAFT, TERVOR_GPU_ADAPTERS, TERVOR_GPU_HF_TOKEN (read-only Hugging Fa
 VLLM_API_KEY (vLLM's own bearer key, from TERVOR_GPU_API_KEY), TERVOR_GPU_MEMORY_UTILIZATION,
 TERVOR_GPU_MAX_MODEL_LEN, TERVOR_GPU_MAX_NUM_SEQS, TERVOR_GPU_MAX_LORAS,
 TERVOR_GPU_MAX_LORA_RANK, TERVOR_GPU_QUANTIZATION, TERVOR_GPU_SPECULATIVE,
-TERVOR_GPU_SPECULATIVE_TOKENS. Standard library only (huggingface_hub is imported to fetch).
+TERVOR_GPU_SPECULATIVE_TOKENS. Standard library only: artifacts are files downloaded from the
+Hugging Face Hub at their pinned commit; this script makes no model call (vLLM serves, behind
+LiteLLM and Tank).
 """
 from __future__ import annotations
 
@@ -33,6 +34,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -153,9 +155,28 @@ def artifact_sha256(path: Path) -> str:
     return hashlib.sha256("".join(lines).encode()).hexdigest()
 
 
+HUB = "https://huggingface.co"
+
+
 def hf_download(artifact: str, revision: str, target: Path, token: str) -> None:
-    from huggingface_hub import snapshot_download  # in the vLLM image
-    snapshot_download(repo_id=artifact, revision=revision, local_dir=str(target), token=token or None)
+    """Every file of the repository at exactly this commit (the Hub's file API, stdlib only)."""
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    request = urllib.request.Request(f"{HUB}/api/models/{artifact}/revision/{revision}", headers=headers)
+    with urllib.request.urlopen(request, timeout=60) as response:
+        info = json.loads(response.read(16 << 20))
+    if info.get("sha") != revision:
+        raise Refused(f"{artifact} did not answer for the pinned revision")
+    for item in info.get("siblings") or []:
+        name = str(item.get("rfilename", ""))
+        parts = name.split("/")
+        if not name or name.startswith("/") or any(part in ("", ".", "..") for part in parts):
+            raise Refused(f"{artifact} lists a file name that is not a plain relative path")
+        dest = target / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        url = f"{HUB}/{artifact}/resolve/{revision}/{urllib.parse.quote(name)}"
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=600) as response, \
+                dest.open("wb") as stream:
+            shutil.copyfileobj(response, stream, 1 << 20)
 
 
 def verified(root: Path, pin: dict, label: str) -> Path:

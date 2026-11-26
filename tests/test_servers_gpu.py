@@ -478,7 +478,8 @@ def test_cloudflare_gpu_plan_routes_health_and_serving_paths_behind_access_only(
     assert served["health-gpu.tervory.com"]["service"] == "http://gpu-health:8081"
     vllm = served["tervor-gpu.tervory.com"]
     assert vllm["service"] == "http://tervor-vllm:8000"
-    assert re.match(vllm["path"], "/v1/chat/completions") and not re.match(vllm["path"], "/v1/load_lora_adapter")
+    assert vllm["path"] == cf_setup.GPU_PATHS and re.match(vllm["path"], "/v1/models")
+    assert not re.match(vllm["path"], "/v1/load_lora_adapter")
     assert not re.match(vllm["path"], "/v1/unload_lora_adapter") and not re.match(vllm["path"], "/metrics")
     assert cf_setup.ACCESS_POLICY["include"] == [{"any_valid_service_token": {}}]
     assert cf_setup.ACCESS_POLICY["decision"] == "non_identity"
@@ -495,3 +496,50 @@ def test_cloudflare_gpu_plan_routes_health_and_serving_paths_behind_access_only(
     assert all("gpu" not in p["name"] for p in pools), "the GPU server is in no load balancer"
     again = cf_setup.Plan(fake, "acc", "zone", "tervory.com", apply=True, gpu=True).run()
     assert again == [], "a second run changes nothing"
+
+
+def test_hub_download_takes_every_file_at_the_pinned_commit_and_refuses_odd_names(tmp_path, monkeypatch):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+    revision = "5" * 40
+    listing = {"sha": revision, "siblings": [{"rfilename": "adapter_config.json"},
+                                             {"rfilename": "nested/weights.safetensors"}]}
+    seen = []
+
+    class Hub(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append((self.path, self.headers.get("Authorization")))
+            if self.path == f"/api/models/o/n/revision/{revision}":
+                body = json.dumps(listing).encode()
+            elif self.path.startswith(f"/o/n/resolve/{revision}/"):
+                body = self.path.rsplit("/", 1)[1].encode() * 8
+            else:
+                body = b""
+            self.send_response(200 if body else 404)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Hub)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(node, "HUB", f"http://127.0.0.1:{server.server_address[1]}")
+    try:
+        node.hf_download("o/n", revision, tmp_path / "a", "read-token-dummy")
+        assert (tmp_path / "a/nested/weights.safetensors").read_bytes() == b"weights.safetensors" * 8
+        assert all(auth == "Bearer read-token-dummy" for _, auth in seen)
+        assert {path for path, _ in seen} == {f"/api/models/o/n/revision/{revision}",
+                                              f"/o/n/resolve/{revision}/adapter_config.json",
+                                              f"/o/n/resolve/{revision}/nested/weights.safetensors"}
+        listing["siblings"] = [{"rfilename": "../escape"}]
+        with pytest.raises(node.Refused, match="plain relative path"):
+            node.hf_download("o/n", revision, tmp_path / "b", "")
+        assert not (tmp_path / "escape").exists()
+        listing["sha"] = "6" * 40
+        with pytest.raises(node.Refused, match="pinned revision"):
+            node.hf_download("o/n", revision, tmp_path / "c", "")
+    finally:
+        server.shutdown()
+        server.server_close()

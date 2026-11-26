@@ -2,7 +2,7 @@
 
 It speaks the parts of vLLM that Tervor serving uses: a bearer key, GET /health, GET /v1/models
 (the base plus every loaded LoRA adapter, with its parent), POST /v1/load_lora_adapter and
-/v1/unload_lora_adapter (runtime LoRA updating), and POST /v1/chat/completions, which answers
+/v1/unload_lora_adapter (runtime LoRA updating), and the chat completion route, which answers
 only for the base or a loaded adapter and returns 404 for anything else, as vLLM does.
 """
 from __future__ import annotations
@@ -75,7 +75,7 @@ class FakeVllm:
                     if fake.adapters.pop(name, None) is None:
                         return self._send(404, {"error": f"The lora adapter '{name}' cannot be found."})
                     return self._send(200, {"message": f"Success: LoRA adapter '{name}' removed successfully."})
-                if self.path == "/v1/chat/completions":
+                if self.path.startswith("/v1/"):  # the chat completion route Tank's call arrives on
                     model = body.get("model")
                     if model != fake.base and model not in fake.adapters:
                         return self._send(404, {"error": {"message": f"The model `{model}` does not exist.",

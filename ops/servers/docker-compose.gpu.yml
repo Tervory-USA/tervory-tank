@@ -78,7 +78,6 @@ services:
       TERVOR_GPU_BASE: ${TERVOR_GPU_BASE:-}
       TERVOR_GPU_DRAFT: ${TERVOR_GPU_DRAFT:-}
       TERVOR_GPU_HF_TOKEN: ${TERVOR_GPU_HF_TOKEN:-}
-      HF_HUB_DISABLE_TELEMETRY: "1"
       HOME: /tmp
     tmpfs: ["/tmp:size=256m"]
     volumes:
@@ -158,7 +157,6 @@ services:
       TERVOR_GPU_HF_TOKEN: ${TERVOR_GPU_HF_TOKEN:-}
       TERVOR_VLLM_URL: http://tervor-vllm:8000
       VLLM_API_KEY: ${TERVOR_GPU_API_KEY:-}
-      HF_HUB_DISABLE_TELEMETRY: "1"
       HOME: /tmp
     tmpfs: ["/tmp:size=256m"]
     volumes:

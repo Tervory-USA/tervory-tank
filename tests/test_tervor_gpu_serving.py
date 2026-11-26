@@ -171,13 +171,15 @@ async def test_pinned_adapter_hot_loads_evaluates_and_registers_only_when_everyt
         monkeypatch.setattr(b.tank, '_roster_models', models)
         original = httpx.AsyncClient
         gpu_rows = {row['model_name']: row['litellm_params'] for row in rows}
+        sent = []
         async def litellm(request):
             data = json.loads(request.content)
             if data['model'] in gpu_rows:
                 params = gpu_rows[data['model']]
                 assert params['api_key'] == 'os.environ/TERVOR_GPU_API_KEY'
+                sent.append(request)
                 async with original(trust_env=False, timeout=30) as client:
-                    answer = await client.post(vllm.url + '/v1/chat/completions',
+                    answer = await client.post(vllm.url + request.url.path,
                         headers={'Authorization': 'Bearer fixture-key'},
                         json={**data, 'model': params['model'].removeprefix('hosted_vllm/')})
                 if answer.status_code != 200:
@@ -195,7 +197,7 @@ async def test_pinned_adapter_hot_loads_evaluates_and_registers_only_when_everyt
         assert (await b.tank.run_route(req)).model == 'local'
         report = await tervor_eval.evaluate(b.tank, req, model['id'], gold)
         assert report['eligible'] and report['artifact_sha256'] == sha
-        answered = [c for c in vllm.calls if c[1] == '/v1/chat/completions']
+        answered = [c for c in vllm.calls if c[1] == sent[-1].url.path]  # the path Tank called
         assert answered and all(c[2]['model'] == model['id'] for c in answered), 'the adapter answered the gold set'
 
         serving = rows[0]['model_info']['tervor_serving']
@@ -230,9 +232,7 @@ async def test_pinned_adapter_hot_loads_evaluates_and_registers_only_when_everyt
         # Unpinned on the GPU server: unloaded, and vLLM no longer answers for it.
         manager.adapters = []
         assert manager.reconcile()['loaded'] == [] and vllm.adapters == {}
-        async with original(trust_env=False, timeout=30) as client:
-            gone = await client.post(vllm.url + '/v1/chat/completions', headers={'Authorization': 'Bearer fixture-key'},
-                                     json={'model': model['id'], 'messages': [{'role': 'user', 'content': 'x'}]})
+        gone = await litellm(sent[-1])  # Tank's last call to the adapter, sent again
         assert gone.status_code == 404
     finally:
         vllm.close()
