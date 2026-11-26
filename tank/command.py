@@ -35,7 +35,8 @@ from command_stream import AnswerText, TokenSink
 router = APIRouter(prefix="/v1/command", tags=["command"])
 logger = logging.getLogger(__name__)
 _background: set[asyncio.Task] = set()
-SQUADS = frozenset({"base", "tiger", "market_lab", "rig", "tisan", "radix", "zenas"})
+LEGACY_SQUADS = frozenset({"base", "tiger", "market_lab", "rig", "tisan", "radix", "zenas"})
+SQUADS = LEGACY_SQUADS | {"zinzan"}
 from trigger_marketing_contract import TOOLS as MARKETING_TOOLS
 
 from command_tools import build_tools, build_founder_tools, build_set, build_admin_tools, build_adapters
@@ -130,7 +131,7 @@ def allowed_tools(actor: Actor) -> list[str]:
     if actor.tenant_admin or actor.founder:
         client_tools = [*client_tools, "paid_steps.approve"]
     plugin_tools = (["plugins.list"] + (["plugins.install", "plugins.remove"] if actor.tenant_admin else [])) if not actor.founder and (actor.squads & SQUADS or actor.tenant_admin) else []
-    return sorted([tool for squad in squads for tool in TOOLS[squad]
+    return sorted([tool for squad in squads for tool in TOOLS.get(squad, ())
                    if (tool not in FOUNDER_ONLY_TOOLS or actor.founder)
                    and (tool not in ADMIN_ONLY_TOOLS or actor.tenant_admin or actor.founder)]
                   + founder_tools + voice_tools + client_tools + plugin_tools + list(actor.mcp_tools))
@@ -348,7 +349,7 @@ async def list_squads(actor: Actor = Depends(identity)) -> list[dict]:
         rows = await conn.fetch("SELECT agent,enabled_by,enabled_at FROM tank.tenant_squad WHERE tenant_id=$1", actor.tenant_id)
     enabled = {row["agent"]: dict(row) for row in rows}
     return [{"agent": agent, "enabled": agent in enabled, "enabled_by": enabled.get(agent, {}).get("enabled_by"),
-             "enabled_at": enabled.get(agent, {}).get("enabled_at")} for agent in sorted(SQUADS)]
+             "enabled_at": enabled.get(agent, {}).get("enabled_at")} for agent in sorted(LEGACY_SQUADS | enabled.keys())]
 
 
 @router.put("/squads/{agent}")
@@ -356,20 +357,28 @@ async def set_squad(agent: str, body: SquadAccess, actor: Actor = Depends(identi
     require_founder(actor)
     if agent not in SQUADS:
         raise HTTPException(422, "Unknown squad member")
+    from client_signon import lock_organisation, record_founder_decision
     async with db().acquire() as conn, conn.transaction():
-        await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))", str(actor.tenant_id), agent)
+        await lock_organisation(conn, actor.tenant_id)
         require_founder(actor)
-        if body.enabled:
-            changed = await conn.fetchval(
-                "INSERT INTO tank.tenant_squad(tenant_id,agent,enabled_by) VALUES($1,$2,$3) "
-                "ON CONFLICT (tenant_id,agent) DO NOTHING RETURNING agent", actor.tenant_id, agent, actor.user_id)
-        else:
-            changed = await conn.fetchval("DELETE FROM tank.tenant_squad WHERE tenant_id=$1 AND agent=$2 RETURNING agent",
-                                           actor.tenant_id, agent)
-        if changed:
-            await conn.execute("INSERT INTO tank.tenant_squad_log(tenant_id,agent,enabled,changed_by) VALUES($1,$2,$3,$4)",
-                               actor.tenant_id, agent, body.enabled, actor.user_id)
-    return {"agent": agent, "enabled": body.enabled, "changed": bool(changed)}
+        changed = await change_squad(conn, actor, agent, body.enabled)
+        await record_founder_decision(conn, actor, agent, body.enabled)
+    return {"agent": agent, "enabled": body.enabled, "changed": changed}
+
+
+async def change_squad(conn, actor: Actor, agent: str, enabled: bool) -> bool:
+    """Caller holds the organisation lock and has authorised this change."""
+    if enabled:
+        changed = await conn.fetchval(
+            "INSERT INTO tank.tenant_squad(tenant_id,agent,enabled_by) VALUES($1,$2,$3) "
+            "ON CONFLICT (tenant_id,agent) DO NOTHING RETURNING agent", actor.tenant_id, agent, actor.user_id)
+    else:
+        changed = await conn.fetchval("DELETE FROM tank.tenant_squad WHERE tenant_id=$1 AND agent=$2 RETURNING agent",
+                                      actor.tenant_id, agent)
+    if changed:
+        await conn.execute("INSERT INTO tank.tenant_squad_log(tenant_id,agent,enabled,changed_by) VALUES($1,$2,$3,$4)",
+                           actor.tenant_id, agent, enabled, actor.user_id)
+    return bool(changed)
 
 
 @router.get("/squads/log")

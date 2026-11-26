@@ -3801,6 +3801,59 @@ DO $$ BEGIN
     END IF;
 END $$;
 
+-- Product eligibility is deployment data; tenant grants reference this catalogue.
+CREATE TABLE IF NOT EXISTS tank.squad_products (
+    agent text PRIMARY KEY,
+    self_serve boolean NOT NULL DEFAULT true
+);
+INSERT INTO tank.squad_products(agent) VALUES
+    ('base'),('tiger'),('market_lab'),('rig'),('tisan'),('radix'),('zenas'),('zinzan')
+    ON CONFLICT DO NOTHING;
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='tank.tenant_squad'::regclass
+                   AND conname='tenant_squad_product_fkey') THEN
+        ALTER TABLE tank.tenant_squad ADD CONSTRAINT tenant_squad_product_fkey
+            FOREIGN KEY (agent) REFERENCES tank.squad_products(agent);
+        ALTER TABLE tank.tenant_squad DROP CONSTRAINT IF EXISTS tenant_squad_agent_check;
+    END IF;
+END $$;
+CREATE TABLE IF NOT EXISTS tank.signon_organisations (
+    tenant_id uuid PRIMARY KEY,
+    suspended boolean NOT NULL DEFAULT false
+);
+CREATE TABLE IF NOT EXISTS tank.signon_revocations (
+    tenant_id uuid NOT NULL,
+    agent text NOT NULL REFERENCES tank.squad_products,
+    PRIMARY KEY (tenant_id,agent)
+);
+CREATE TABLE IF NOT EXISTS tank.signon_events (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    tenant_id uuid NOT NULL,
+    actor text NOT NULL,
+    event text NOT NULL,
+    products text[] NOT NULL,
+    terms_version text,
+    decision text NOT NULL,
+    happened_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS signon_events_org ON tank.signon_events(tenant_id,id DESC);
+DO $$
+DECLARE tab text;
+BEGIN
+    FOREACH tab IN ARRAY ARRAY['signon_organisations','signon_revocations','signon_events'] LOOP
+        EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY',tab);
+        EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY',tab);
+        IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid=format('tank.%I',tab)::regclass AND polname='tenant_access') THEN
+            EXECUTE format($policy$CREATE POLICY tenant_access ON tank.%I FOR ALL
+                USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)$policy$,tab);
+            EXECUTE format($policy$CREATE POLICY tenant_boundary ON tank.%I AS RESTRICTIVE FOR ALL
+                USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)$policy$,tab);
+        END IF;
+    END LOOP;
+END $$;
+
 -- END workspace
 
 -- BEGIN tervor
