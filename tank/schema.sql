@@ -3183,6 +3183,22 @@ CREATE TABLE IF NOT EXISTS tank.ffl_state_rules (
     PRIMARY KEY(state,item_class),
     CHECK((confirmed_by IS NULL) = (confirmed_on IS NULL))
 );
+-- Shared, counsel-confirmed catalogue rules. An empty city denotes the state row.
+CREATE TABLE IF NOT EXISTS tank.jurisdiction_rules (
+    state text NOT NULL CHECK(state ~ '^[A-Z]{2}$'),
+    city text NOT NULL DEFAULT '' CHECK(city = lower(btrim(city))),
+    regulated_class text NOT NULL CHECK(length(btrim(regulated_class)) > 0),
+    rule text NOT NULL CHECK(rule IN ('allowed','not_allowed','allowed_with_conditions')),
+    conditions text,
+    citation_url text NOT NULL CHECK(citation_url ~ '^https://[^/[:space:]]+'),
+    as_of date NOT NULL,
+    confirmed_by text NOT NULL CHECK(length(btrim(confirmed_by)) > 0),
+    confirmed_on date NOT NULL,
+    saved_by text NOT NULL,
+    PRIMARY KEY(state,city,regulated_class),
+    CHECK ((rule = 'allowed_with_conditions') = (conditions IS NOT NULL)),
+    CHECK (conditions IS NULL OR length(btrim(conditions)) > 0)
+);
 CREATE INDEX IF NOT EXISTS ffl_results_licence ON tank.base_record_results(tenant_id,licence_key,checked_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS ffl_transfer_open_order ON tank.ffl_transfer_requests(tenant_id,order_reference)
     WHERE status IN ('requested','accepted');
