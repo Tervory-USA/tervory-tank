@@ -132,6 +132,11 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `CLIENT_SIGNON_WINDOW_SECONDS` | No | Registration requires a positive rolling window in seconds. |
 | `CLIENT_SIGNON_INGRESS_KEY` | Yes | Private Workspace registration requires the trusted ingress to overwrite X-Signon-Ingress and CF-Connecting-IP before forwarding. |
 | `CLIENT_SIGNON_APPROVED_WORDING` | No | New sign-on screens stay hidden until an approved wording map is supplied. |
+| `CLIENT_SIGNON_TERMS_URL` | No | Product selection requires the HTTPS location of the published terms. |
+| `CLIENT_SIGNON_LIVE_ENABLED` | No | The standalone signed-in live check is off. It always stays off in CI. |
+| `CLIENT_SIGNON_TEST_ORGANISATION` | No | The live check requires the exact native test organisation name. |
+| `CLIENT_SIGNON_TEST_STORE` | No | The live check requires the exact store site or store hash returned by Rig. |
+| `CLIENT_SIGNON_TEST_SESSION_FILE` | Yes | The live check requires a file path to a signed-in Playwright storage state for the test admin. |
 | `CLIENT_SIGNON_TERMS_VERSION` | No | Self-serve grants remain unavailable until the published terms version is configured. |
 | `TRIGGER_SIGNIN_DIRECTORY_TOKEN` | Yes | Workspace cannot authenticate directory lookups. |
 | `TRIGGER_SIGNIN_LOGIN_CLIENT_PAT_EXPIRATION` | No | The sign-in deployment fails Compose validation. |

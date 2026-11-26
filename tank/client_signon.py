@@ -51,7 +51,32 @@ async def catalogue(response: Response, actor: Actor = Depends(identity)):
                 UNION ALL SELECT agent FROM tank.squad_product_grants WHERE tenant_id=$1
             ) s ON s.agent=p.agent
             ORDER BY p.agent <> 'zinzan',p.agent""", actor.tenant_id)
-    return {"products": [dict(row) for row in rows], "terms_version": os.getenv("CLIENT_SIGNON_TERMS_VERSION") or None}
+        state = await conn.fetchrow("""SELECT
+            EXISTS(SELECT 1 FROM tank.signon_registrations WHERE workspace_id=$1 AND sent) AS managed,
+            EXISTS(SELECT 1 FROM tank.signon_events WHERE tenant_id=$1 AND event='organisation' AND decision='confirmed') AS organisation,
+            EXISTS(SELECT 1 FROM tank.signon_events WHERE tenant_id=$1 AND event='product_choice' AND decision='active') AS chosen""", actor.tenant_id)
+    products = [dict(row) for row in rows]
+    current = "organisation" if not state["organisation"] else "products"
+    if state["chosen"] and any(product["active"] for product in products):
+        current = "store"
+    return {"products": products, "terms_version": os.getenv("CLIENT_SIGNON_TERMS_VERSION") or None,
+            "managed": state["managed"], "current": current}
+
+
+@router.post("/organisation")
+async def organisation(request: Request, actor: Actor = Depends(identity)):
+    principal = getattr(request.state, "trigger_signin", {})
+    if principal.get("credential_type") != "native" or not actor.tenant_admin:
+        raise HTTPException(403, "signon.admin_required")
+    if not getattr(request.state, "signin_email_verified", False):
+        raise HTTPException(403, "signon.verified_email_required")
+    async with db().acquire() as conn, conn.transaction():
+        if await lock_organisation(conn, actor.tenant_id):
+            raise HTTPException(403, "signon.organisation_suspended")
+        if not await conn.fetchval("""SELECT EXISTS(SELECT 1 FROM tank.signon_events WHERE tenant_id=$1
+                AND event='organisation' AND decision='confirmed')""", actor.tenant_id):
+            await audit(conn, actor, "organisation", [], "confirmed")
+    return {"current": "products"}
 
 
 async def refusal(conn, actor, native, verified, selection, products, version, suspended):
@@ -129,3 +154,29 @@ async def events(response: Response, before: int | None = None, actor: Actor = D
             FROM tank.signon_events WHERE tenant_id=$1 AND ($2::bigint IS NULL OR id<$2)
             ORDER BY id DESC LIMIT 100""", actor.tenant_id, before)
     return [dict(row) for row in rows]
+
+
+@router.get("/store-status")
+async def store_status(response: Response, actor: Actor = Depends(identity)):
+    """Read the retailer's saved connection and most recent importer receipt."""
+    from access import rig_request
+    if not actor.founder and (not actor.tenant_admin or not actor.squads.intersection({"zinzan", "rig"})):
+        raise HTTPException(403, "signon.admin_required")
+    response.headers["Cache-Control"] = "private, no-store"
+    # Rig treats an empty commerce-connect body as a read of the saved configuration.
+    store = await rig_request(actor, "commerce-connect", {})
+    site = store.get("site")
+    identifier = site or store.get("store_hash")
+    connected = store.get("platform") in {"shopify", "woocommerce", "bigcommerce"} and isinstance(identifier, str) and bool(identifier)
+    counts = None
+    if connected and site:
+        async with db().acquire() as conn:
+            row = await conn.fetchrow("""SELECT (rig_summary->>'added')::integer AS added,
+                (rig_summary->>'updated')::integer AS updated,(rig_summary->>'rejected')::integer AS rejected
+                FROM tank.access_feed_batches WHERE tenant_id=$1 AND site=$2 AND rig_summary IS NOT NULL
+                ORDER BY fetched_at DESC,id DESC LIMIT 1""", actor.tenant_id, site)
+        if row is not None:
+            counts = dict(row)
+    return {"store": identifier if connected else None, "connection": "connected" if connected else "pending",
+            "catalogue": "pending" if not counts else "needs_attention" if counts["rejected"] else "done",
+            "counts": counts}

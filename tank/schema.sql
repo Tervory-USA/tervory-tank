@@ -1257,6 +1257,24 @@ CREATE TABLE IF NOT EXISTS tank.command_events (
     PRIMARY KEY (thread_id,seq),
     FOREIGN KEY (thread_id,tenant_id) REFERENCES tank.command_threads(thread_id,tenant_id)
 );
+-- Product eligibility is deployment data; tenant grants reference this catalogue.
+CREATE TABLE IF NOT EXISTS tank.squad_products (
+    agent text PRIMARY KEY,
+    self_serve boolean NOT NULL DEFAULT true
+);
+INSERT INTO tank.squad_products(agent) VALUES
+    ('base'),('tiger'),('market_lab'),('rig'),('tisan'),('radix'),('zenas'),('zinzan')
+    ON CONFLICT DO NOTHING;
+-- Existing installations constrain tenant_squad to its original seven products.
+-- Keep existing rows and constraints in place. The extended catalogue owns new grants.
+CREATE TABLE IF NOT EXISTS tank.squad_product_grants (
+    tenant_id uuid NOT NULL,
+    agent text NOT NULL REFERENCES tank.squad_products(agent)
+        CHECK (agent NOT IN ('base','tiger','market_lab','rig','tisan','radix','zenas')),
+    enabled_by text NOT NULL,
+    enabled_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id,agent)
+);
 CREATE TABLE IF NOT EXISTS tank.command_builds (
     build_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     thread_id uuid NOT NULL,
@@ -3819,24 +3837,6 @@ DO $$ BEGIN
     END IF;
 END $$;
 
--- Product eligibility is deployment data; tenant grants reference this catalogue.
-CREATE TABLE IF NOT EXISTS tank.squad_products (
-    agent text PRIMARY KEY,
-    self_serve boolean NOT NULL DEFAULT true
-);
-INSERT INTO tank.squad_products(agent) VALUES
-    ('base'),('tiger'),('market_lab'),('rig'),('tisan'),('radix'),('zenas'),('zinzan')
-    ON CONFLICT DO NOTHING;
--- Existing installations constrain tenant_squad to its original seven products.
--- Keep existing rows and constraints in place. The extended catalogue owns new grants.
-CREATE TABLE IF NOT EXISTS tank.squad_product_grants (
-    tenant_id uuid NOT NULL,
-    agent text NOT NULL REFERENCES tank.squad_products(agent)
-        CHECK (agent NOT IN ('base','tiger','market_lab','rig','tisan','radix','zenas')),
-    enabled_by text NOT NULL,
-    enabled_at timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (tenant_id,agent)
-);
 CREATE TABLE IF NOT EXISTS tank.signon_organisations (
     tenant_id uuid PRIMARY KEY,
     suspended boolean NOT NULL DEFAULT false
