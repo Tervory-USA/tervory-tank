@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { activeTenant } from "@/lib/tenant";
+import { waitingAction } from "../../edge/action";
 import {
   addVaultConnection,
   addVaultLink,
@@ -64,7 +65,7 @@ export async function uploadTigerFiles(formData: FormData): Promise<PluginResult
   if (!tenant) return { ok: false, message: "Sign in to change Plugins." };
   if (formData.getAll("file").length === 0) return { ok: false, message: "Choose a file first. Nothing was saved." };
   try {
-    await uploadVaultFiles(VAULT, SQUAD, tenant.tenantId, tenant.userId, formData);
+    await waitingAction("/api/edge/actions/vaults/tiger/files", formData, () => uploadVaultFiles(VAULT, SQUAD, tenant.tenantId, tenant.userId, formData));
     return done("Saved.");
   } catch (error) {
     return { ok: false, message: safe(error, "The file was not saved.") };

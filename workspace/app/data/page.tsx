@@ -46,6 +46,7 @@ export default function DataPage() {
   const [records, setRecords] = useState<Rec[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const submitting = useRef(false);
+  const pending = useRef<{ batch: string; csv: string; file: File | null; link: string; engine: string; splitByState: boolean; key: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const refreshBatches = useCallback(async () => {
@@ -101,22 +102,28 @@ export default function DataPage() {
     submitting.current = true;
     setBusy(true);
     setError(null);
+    const previous = pending.current;
+    if (!previous || previous.batch !== batch || previous.csv !== csv || previous.file !== file || previous.link !== link || previous.engine !== engine || previous.splitByState !== splitByState) {
+      pending.current = { batch, csv, file, link, engine, splitByState, key: crypto.randomUUID() };
+    }
+    const headers = { "Idempotency-Key": pending.current!.key, "X-Workspace-Label": encodeURIComponent(batch || file?.name || "") };
     try {
       let res: Response;
       if (file) {
         const fd = new FormData();
         fd.set("batch", batch); fd.set("preview", String(preview)); fd.set("engine", engine); fd.set("file", file);
         fd.set("split_by_state", String(splitByState));
-        res = await fetch("/api/base", { method: "POST", body: fd });
+        res = await fetch("/api/base", { method: "POST", headers, body: fd });
       } else {
         res = await fetch("/api/base", {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: { ...headers, "content-type": "application/json" },
           body: JSON.stringify({ batch, csv: link.trim() ? "" : csv, url: link.trim() || undefined, preview, engine: engine || null, split_by_state: splitByState }),
         });
       }
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+      pending.current = null;
       const data2 = data as { labels?: string[] };
       setSelected(data2.labels?.[0] ?? batch);
       setBatch("");

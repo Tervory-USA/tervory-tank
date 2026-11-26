@@ -1,0 +1,8 @@
+{
+  "queues": [
+    { "queue_name": "workspace-waiting-work", "settings": { "message_retention_period": 86400 } },
+    { "queue_name": "workspace-waiting-dead-letters", "settings": { "message_retention_period": 1209600 } },
+    { "queue_name": "workspace-waiting-work-staging", "settings": { "message_retention_period": 86400 } },
+    { "queue_name": "workspace-waiting-dead-letters-staging", "settings": { "message_retention_period": 1209600 } }
+  ]
+}

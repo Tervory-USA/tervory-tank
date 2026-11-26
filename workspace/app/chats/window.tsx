@@ -12,7 +12,8 @@ import plannedDot from "./assets/planned.svg";
 import "./window.css";
 
 async function api(path: string, init: RequestInit = {}) {
-  const response = await fetch(`/chats/api/${path}`, { ...init, headers: { "Content-Type": "application/json", ...init.headers }, cache: "no-store" });
+  const thread = new URL(window.location.href).searchParams.get("thread");
+  const response = await fetch(`/chats/api/${path}`, { ...init, headers: { "Content-Type": "application/json", ...(init.method && init.method !== "GET" ? { "Idempotency-Key": crypto.randomUUID(), ...(thread ? { "X-Workspace-Thread": thread } : {}) } : {}), ...init.headers }, cache: "no-store" });
   if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.error ?? "Your request could not be completed."); }
   return response;
 }
@@ -48,6 +49,18 @@ export function CommandWindow({ initialThreads, models, founder, account, initia
   const [text, setText] = useState("");
   const [model, setModel] = useState("auto");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  useEffect(() => {
+    const recovered = (event: globalThis.Event) => {
+      const detail = (event as CustomEvent<{ path: string; result: { attachment_id?: string; name?: string; size?: number; model_readable?: boolean } }>).detail;
+      if (!detail || typeof detail.path !== "string" || !detail.result) return;
+      const match = /^\/chats\/api\/threads\/([\w-]+)\/attachments/.exec(detail.path);
+      if (!match || match[1] !== active.current || !detail.result.attachment_id || typeof detail.result.name !== "string") return;
+      const addition: Attachment = { attachment_id: detail.result.attachment_id, name: detail.result.name, content_type: "application/octet-stream", size: detail.result.size, model_readable: detail.result.model_readable };
+      setAttachments(rows => rows.some(file => file.attachment_id === addition.attachment_id) ? rows : [...rows, addition]);
+    };
+    window.addEventListener("workspace-work-recovered", recovered);
+    return () => window.removeEventListener("workspace-work-recovered", recovered);
+  }, []);
   const [error, setError] = useState(initialError);
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);

@@ -5,6 +5,7 @@
 
 import { revalidatePath } from "next/cache";
 import { activeTenant } from "@/lib/tenant";
+import { waitingAction } from "../../edge/action";
 import {
   addVaultConnection,
   addVaultLink,
@@ -54,7 +55,7 @@ export async function uploadBaseFiles(formData: FormData): Promise<PluginResult>
   if (!tenant) return { ok: false, message: SIGN_IN };
   if (formData.getAll("file").length === 0) return { ok: false, message: NEED_FILE };
   try {
-    await uploadVaultFiles(BASE_VAULT, BASE_SQUAD, tenant.tenantId, tenant.userId, formData);
+    await waitingAction("/api/edge/actions/vaults/base/files", formData, () => uploadVaultFiles(BASE_VAULT, BASE_SQUAD, tenant.tenantId, tenant.userId, formData));
     return done("Saved.");
   } catch (error) {
     return { ok: false, message: safeMessage(error, "The file was not saved.") };
