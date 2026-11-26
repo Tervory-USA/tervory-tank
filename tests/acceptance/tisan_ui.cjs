@@ -57,7 +57,7 @@ tank.commandRequest=async (actor,path,init={})=>{
    const reply = await window.realCommand(path, init.body || null);
    return Response.json(reply.data, {status:reply.status});
  }
- if(path.startsWith('tisan/builds?')) return Response.json({items:saved?[{id,name:'placeholder founder site',brief:'placeholder founder site',stage:window.stage,result:null,url:null,build:null}]:[],pages:[],more:false});
+ if(path.startsWith('tisan/builds?')) { window.reads=(window.reads||[]).concat(path); return Response.json({items:saved?[{id,name:'placeholder founder site',brief:'placeholder founder site',stage:window.stage,result:null,url:window.stagedUrl||null,build:null}]:[],pages:[],more:false}); }
  const body=JSON.parse(init.body);
  window.calls.push({path,body});
  if(path==='threads') return Response.json({thread_id:id});
@@ -103,12 +103,27 @@ if (process.argv[2] === '--browser-script') {
    await page.getByRole('button',{name:'Start build',exact:true}).click();
    await page.getByLabel('What should Tisan build?').fill('placeholder founder site');
    await page.getByRole('dialog').getByRole('button',{name:'Start build',exact:true}).click();
-   const job=page.getByRole('link',{name:'placeholder founder site'});
-   await job.waitFor();
-   assert.equal(await job.getAttribute('href'),'/tisan?build=00000000-0000-4000-a000-000000000001');
-   await page.getByRole('status',{name:'requested'}).waitFor();
-   await page.evaluate(()=>{window.stage='build';});
-   await page.getByRole('status',{name:'build',exact:true}).waitFor();
+   // The buyer's detail view shows only the approved page 17 states.
+   const detail=page.locator('.build-state');
+   await detail.getByRole('heading',{name:'Waiting for approval',exact:true}).waitFor();
+   assert.equal(await detail.getByRole('status').innerText(),"Building starts once it's approved.");
+   assert(await page.evaluate(()=>window.reads.includes('tisan/builds?request_id=00000000-0000-4000-a000-000000000001')));
+   assert.equal(await page.evaluate(()=>location.search),'?build=00000000-0000-4000-a000-000000000001');
+   assert.equal(await detail.getByRole('button',{name:'Start build'}).count(),0);
+   for(const [stage,title,body] of [['queued','Queued','Your build starts soon.'],['build','Building','Your staging site is being built.'],
+     ['awaiting_promote','Ready to review','Your staging site is ready.'],['blocked',"This build didn't finish",'Nothing was published. Your request is saved.']]) {
+    await page.evaluate(s=>{window.stage=s;},stage);
+    await detail.getByRole('heading',{name:title,exact:true}).waitFor();
+    assert.equal(await detail.getByRole('status').innerText(),body);
+    assert.deepEqual((await detail.innerText()).split('\n').filter(Boolean),['Tisan','Builds',title,body]);
+   }
+   await page.evaluate(()=>{window.stage='awaiting_promote';window.stagedUrl='https://placeholder-stage.invalid/';});
+   const open=detail.getByRole('link',{name:'Open staging site',exact:true});
+   await open.waitFor();
+   assert.equal(await open.getAttribute('href'),'https://placeholder-stage.invalid/');
+   await page.evaluate(()=>{window.stage='unavailable';});
+   await detail.getByText('Builds are unavailable. Please try again.',{exact:true}).waitFor();
+   assert.deepEqual((await detail.innerText()).split('\n').filter(Boolean),['Tisan','Builds','Builds are unavailable. Please try again.']);
    const writes=await page.evaluate(()=>window.calls);
    assert.equal(writes.length,3);
    assert.equal(writes[1].body.arguments.request,'placeholder founder site');

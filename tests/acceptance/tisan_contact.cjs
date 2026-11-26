@@ -45,11 +45,13 @@ module.exports = async function contact(template) {
     const failed = page.waitForResponse(r=>r.url().endsWith('/api/contact') && r.status()===503);
     await page.getByRole('button',{name:'Send'}).click();
     await failed;
-    await page.getByText('{"ok":false}',{exact:true}).waitFor();
+    await page.getByRole('heading',{name:"Your message wasn't sent",exact:true}).waitFor();
+    await page.getByRole('button',{name:'Try again',exact:true}).waitFor();
     assert.equal(await page.getByLabel('Message',{exact:true}).inputValue(), form.message);
     const retried = page.waitForResponse(r=>r.url().endsWith('/api/contact') && r.status()===202);
     fs.unlinkSync(inbox); fs.mkdirSync(inbox);
     assert.deepEqual(await (await retried).json(),{ok:true});
+    await page.getByRole('heading',{name:'Your message is sent',exact:true}).waitFor();
     const replay = await Promise.all([post(form),post(form)]);
     assert.deepEqual(replay.map(r=>r.status),[202,202]);
     assert.equal((await post({...form,message:'Changed'})).status,409);

@@ -41,6 +41,8 @@ from pathlib import Path
 
 PROJECT = "tervory"
 COMPOSE_FILE = "files/ops/servers/docker-compose.production.yml"
+# The GPU server (role gpu) runs its own compose file from the same signed release.
+COMPOSE_FILES = {"a": COMPOSE_FILE, "b": COMPOSE_FILE, "gpu": "files/ops/servers/docker-compose.gpu.yml"}
 SIGNER = "tervory-release"
 NAMESPACE = "tervory-release"
 IMAGE_RULES = (
@@ -48,10 +50,11 @@ IMAGE_RULES = (
     # A product moved to its own repo (release.py, ops/servers/products-lock.json).
     re.compile(r"ghcr\.io/tervory-ai/(?!tervory-tank:)[a-z0-9][a-z0-9-]*:[0-9a-f]{40}@sha256:[0-9a-f]{64}"),
     re.compile(r"docker\.io/cloudflare/cloudflared:[0-9][0-9.]*@sha256:[0-9a-f]{64}"),
+    re.compile(r"docker\.io/vllm/vllm-openai:v[0-9][0-9.]*@sha256:[0-9a-f]{64}"),
     re.compile(r"docker\.io/grafana/alloy:v[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}"),
 )
 SHA = re.compile(r"[0-9a-f]{40}")
-ROLE = re.compile(r"[ab]")
+ROLE = re.compile(r"[ab]|gpu")
 WAIT_S = 300
 
 
@@ -137,10 +140,11 @@ class State:
 class Updater:
     def __init__(self, paths: Paths, runner: Runner, *, role: str, release_repo: str, wait_s: int = WAIT_S) -> None:
         if not ROLE.fullmatch(role):
-            raise ReleaseError("SERVER_ROLE must be a or b")
+            raise ReleaseError("SERVER_ROLE must be a, b or gpu")
         if not re.fullmatch(r"ghcr\.io/tervory-ai/tervory-tank/servers-release", release_repo):
             raise ReleaseError("RELEASE_REPO must be ghcr.io/tervory-ai/tervory-tank/servers-release")
         self.paths, self.runner, self.role, self.repo, self.wait_s = paths, runner, role, release_repo, wait_s
+        self.compose_file = COMPOSE_FILES[role]
 
     # ------------------------------------------------------------ fetch and verify
     def fetch(self) -> tuple[str, Path]:
@@ -190,8 +194,8 @@ class Updater:
                 raise ReleaseError(f"release image {name} is not a digest-pinned allowed image")
         if f"settings.{self.role}.age" not in listed:
             raise ReleaseError(f"release has no settings for server {self.role}")
-        if COMPOSE_FILE not in listed:
-            raise ReleaseError("release has no production compose file")
+        if self.compose_file not in listed:
+            raise ReleaseError(f"release has no compose file for server {self.role}")
         return manifest
 
     # ------------------------------------------------------------ compose helpers
@@ -211,7 +215,7 @@ class Updater:
 
     def compose(self, release: Path, env: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
         return self.runner.run(["docker", "compose", "--project-name", PROJECT, "--env-file", str(env),
-                                "--file", str(release / COMPOSE_FILE), *args], check=check)
+                                "--file", str(release / self.compose_file), *args], check=check)
 
     def services(self, release: Path, env: Path) -> dict[str, dict]:
         rendered = self.compose(release, env, "config", "--format", "json").stdout

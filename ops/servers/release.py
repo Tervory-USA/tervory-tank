@@ -7,7 +7,7 @@ server's settings encrypted to that server alone, all listed with their sha256 i
 and signed with the release key (an ssh ed25519 key held only in the production environment).
 Each server's updater (updater.py) pulls the tag server-<role> and applies a signed release.
 
-  names    --out names.env             every setting name with a placeholder (CI renders the compose)
+  names    --out names.env             every setting name with a placeholder (CI renders the composes)
   plan     --sha S --out plan.json   the image of every production service at commit S: for each
                                      app, the newest commit at or before S whose images exist in
                                      GHCR (deploy-on-merge builds only changed apps, #822); for a
@@ -17,6 +17,8 @@ Each server's updater (updater.py) pulls the tag server-<role> and applies a sig
   bundle   --plan P --out DIR        files, settings (names from the compose files, values from
                                      the environment's secrets and variables), encryption, signature
   publish  --dir DIR --tag T         push the release image, print its digest
+  The GPU server (role gpu, docker-compose.gpu.yml) is in a release only when the variable
+  TERVOR_GPU_SERVER is true; its vLLM image is the official one at VLLM_VERSION, by digest.
   promote  --role R --digest D --sha S   server-R -> D (old one kept as server-R-previous), then
                                      wait until that server's Tank reports S; on timeout the tag
                                      goes back and the job fails, so the next server is never touched
@@ -64,16 +66,20 @@ LOCK = "ops/servers/products-lock.json"
 PRODUCT_IMAGE = re.compile(r"ghcr\.io/tervory-ai/[a-z0-9][a-z0-9-]*")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 MIRROR_TREE_LABEL = "org.tervory.mirror.tree"
+GPU = "ops/servers/docker-compose.gpu.yml"
 REGISTRY = deploy_images.REGISTRY
 RELEASE_REPO = f"{REGISTRY}/servers-release"
 EDGE_REPO = f"{REGISTRY}/servers-edge"
 CLOUDFLARED_REPO = "docker.io/cloudflare/cloudflared"
+VLLM_REPO = "docker.io/vllm/vllm-openai"
 # Grafana Alloy (monitoring, ships to Grafana Cloud). The version lives in the repository so a
 # change is reviewed; the release pins the digest that tag has at release time, and the server
 # refuses anything else (updater.IMAGE_RULES).
 ALLOY_REPO = "docker.io/grafana/alloy"
 ALLOY_VERSION = (ROOT / "ops/servers/monitoring/alloy-version").read_text().strip()
-ROLES = ("a", "b")
+ROLES = ("a", "b")              # the load-balanced servers
+ALL_ROLES = (*ROLES, "gpu")     # plus the GPU server, which is in no load balancer
+GPU_PROFILE = "tervor-gpu"
 SHA = deploy_images.SHA
 VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(:?[?-])?")
 RELEASE_PROVIDED = {"RELEASE_SHA", "SERVER_ROLE", "COMPOSE_PROFILES", "CLOUDFLARE_TUNNEL_TOKEN"}
@@ -136,9 +142,13 @@ def load_lock(root: Path = ROOT) -> dict[str, dict]:
     return data["products"]
 
 
-def needs(root: Path = ROOT) -> list[Need]:
-    data = load_yaml((root / PRODUCTION).read_text())
-    base = PurePosixPath(PRODUCTION).parent
+def compose_of(role: str) -> str:
+    return GPU if role == "gpu" else PRODUCTION
+
+
+def needs(root: Path = ROOT, compose: str = PRODUCTION) -> list[Need]:
+    data = load_yaml((root / compose).read_text())
+    base = PurePosixPath(compose).parent
     out = []
     for name, service in data["services"].items():
         image = str(service.get("image", ""))
@@ -150,6 +160,8 @@ def needs(root: Path = ROOT) -> list[Need]:
             out.append(Need(var, name, "edge", EDGE_REPO))
         elif var == "IMAGE_CLOUDFLARED":
             out.append(Need(var, name, "cloudflared", CLOUDFLARED_REPO))
+        elif var == "IMAGE_VLLM":
+            out.append(Need(var, name, "vllm", VLLM_REPO))
         elif var == "IMAGE_ALLOY":
             out.append(Need(var, name, "alloy", ALLOY_REPO))
         elif service.get("x-product"):
@@ -175,35 +187,42 @@ def needs(root: Path = ROOT) -> list[Need]:
     return out
 
 
-def bundle_files(root: Path = ROOT) -> list[str]:
-    """Every file the production compose reads on a server, as repo paths."""
-    data = load_yaml((root / PRODUCTION).read_text())
-    base = PurePosixPath(PRODUCTION).parent
-    files = {PRODUCTION}
+def _host_files(compose: str, volumes) -> set[str]:
+    out = set()
+    for volume in volumes or []:
+        text = volume if isinstance(volume, str) else str(volume.get("source", ""))
+        if text.startswith("./"):
+            host = text.split(":", 1)[0]
+            out.add(str(PurePosixPath(os.path.normpath(str(PurePosixPath(compose).parent / host)))))
+    return out
+
+
+def compose_files(root: Path = ROOT, compose: str = PRODUCTION) -> list[str]:
+    """Every file one server compose reads on a server, as repo paths."""
+    data = load_yaml((root / compose).read_text())
+    base = PurePosixPath(compose).parent
+    files = {compose}
     for service in data["services"].values():
-        # Config files the production file mounts itself (read-only, e.g. the Alloy config).
-        for volume in service.get("volumes") or []:
-            text = volume if isinstance(volume, str) else str(volume.get("source", ""))
-            if text.startswith("./"):
-                files.add(str(PurePosixPath(os.path.normpath(str(base / text.split(":", 1)[0])))))
+        files |= _host_files(compose, service.get("volumes"))
         ext = service.get("extends")
         if not ext:
             continue
-        compose = str(PurePosixPath(os.path.normpath(str(base / ext["file"]))))
-        files.add(compose)
-        source = load_yaml((root / compose).read_text())["services"][ext["service"]]
-        for volume in source.get("volumes") or []:
-            text = volume if isinstance(volume, str) else str(volume.get("source", ""))
-            if text.startswith("./"):
-                host = text.split(":", 1)[0]
-                files.add(str(PurePosixPath(os.path.normpath(str(PurePosixPath(compose).parent / host)))))
+        source_file = str(PurePosixPath(os.path.normpath(str(base / ext["file"]))))
+        files.add(source_file)
+        source = load_yaml((root / source_file).read_text())["services"][ext["service"]]
+        files |= _host_files(source_file, source.get("volumes"))
     return sorted(files)
 
 
-def setting_names(root: Path = ROOT) -> tuple[set[str], set[str], set[str]]:
+def bundle_files(root: Path = ROOT) -> list[str]:
+    """Every file the server composes (a and b, and the GPU server) read, as repo paths."""
+    return sorted(set(compose_files(root, PRODUCTION)) | set(compose_files(root, GPU)))
+
+
+def setting_names(root: Path = ROOT, compose: str = PRODUCTION) -> tuple[set[str], set[str], set[str]]:
     """(every name, names required anywhere, names used by a service that runs on the servers)."""
     every, required = set(), set()
-    for rel in bundle_files(root):
+    for rel in compose_files(root, compose):
         if not rel.endswith(".yml"):
             continue
         for name, mark in VAR.findall((root / rel).read_text()):
@@ -212,8 +231,8 @@ def setting_names(root: Path = ROOT) -> tuple[set[str], set[str], set[str]]:
                 required.add(name)
     import yaml
     used: set[str] = set()
-    production = load_yaml((root / PRODUCTION).read_text())
-    base = PurePosixPath(PRODUCTION).parent
+    production = load_yaml((root / compose).read_text())
+    base = PurePosixPath(compose).parent
     for service in production["services"].values():
         used |= {n for n, _ in VAR.findall(yaml.safe_dump(service))}
         ext = service.get("extends")
@@ -233,7 +252,7 @@ def ancestors(sha: str, root: Path = ROOT, limit: int = 300) -> list[str]:
 
 
 def resolve(sha: str, wanted: list[Need], digest: Callable[[str], str], history: list[str], *,
-            cloudflared_version: str, alloy_version: str = ALLOY_VERSION,
+            cloudflared_version: str, vllm_version: str = "", alloy_version: str = ALLOY_VERSION,
             lock: dict[str, dict] | None = None) -> dict[str, str]:
     """IMAGE_* -> repo:tag@sha256:digest. All images of one app come from the same commit."""
     if not SHA.fullmatch(sha):
@@ -257,6 +276,14 @@ def resolve(sha: str, wanted: list[Need], digest: Callable[[str], str], history:
             if not found:
                 raise deploy_images.MissingImage(f"servers-edge has no image for {sha[:8]} (build-edge runs first)")
             refs[need.var] = f"{need.repo}:{sha}@{found}"
+        elif need.kind == "vllm":
+            # The official vLLM image, at the release the founder set, pinned here by digest.
+            if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", vllm_version or ""):
+                raise ValueError("set the repository variable VLLM_VERSION to a vLLM release, like v0.11.0")
+            found = digest(f"{need.repo}:{vllm_version}")
+            if not found:
+                raise deploy_images.MissingImage(f"vLLM {vllm_version} was not found")
+            refs[need.var] = f"{need.repo}:{vllm_version}@{found}"
         else:
             if not re.fullmatch(r"[0-9]{4}\.[0-9]{1,2}\.[0-9]+", cloudflared_version or ""):
                 raise ValueError("ops/servers/cloudflared-version (or the CLOUDFLARED_VERSION override) must be a "
@@ -349,7 +376,7 @@ def cloudflared_version(root: Path = ROOT) -> str:
 
 def settings_text(role: str, values: dict[str, str], tunnel_token: str, root: Path = ROOT) -> str:
     """This server's settings file body (names from the compose files; values never printed)."""
-    every, required, used = setting_names(root)
+    every, required, used = setting_names(root, compose_of(role))
     lines, missing = [], []
     for name in sorted(every - RELEASE_PROVIDED):
         if name.startswith("IMAGE_"):
@@ -377,6 +404,12 @@ def file_sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def profiles_for(values: dict[str, str], roles: Iterable[str]) -> dict[str, list[str]]:
+    """Compose profiles per server: the Tervor GPU services run only when serving is on."""
+    on = values.get("TERVOR_GPU_SERVING_ENABLED") == "true"
+    return {role: [GPU_PROFILE] if on else [] for role in roles}
+
+
 def write_bundle(out: Path, sha: str, images: dict[str, str], settings: dict[str, str], *,
                  recipients: dict[str, str], run: Callable = subprocess.run, root: Path = ROOT,
                  profiles: dict[str, list[str]] | None = None) -> dict:
@@ -389,7 +422,7 @@ def write_bundle(out: Path, sha: str, images: dict[str, str], settings: dict[str
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / rel, target)
         listed[f"files/{rel}"] = file_sha(target)
-    for role in ROLES:
+    for role in (r for r in ALL_ROLES if r in settings):
         recipient = recipients.get(role, "")
         if not re.fullmatch(r"age1[0-9a-z]{58}", recipient):
             raise SystemExit(f"SERVER_{role.upper()}_AGE_RECIPIENT is not an age public key")
@@ -568,11 +601,11 @@ def main(argv: Iterable[str] | None = None) -> int:
     p.add_argument("--dir", required=True)
     p.add_argument("--tag", required=True)
     p = sub.add_parser("promote")
-    p.add_argument("--role", choices=ROLES, required=True)
+    p.add_argument("--role", choices=ALL_ROLES, required=True)
     p.add_argument("--digest", required=True)
     p.add_argument("--sha", required=True)
     p = sub.add_parser("rollback")
-    p.add_argument("--role", choices=ROLES, required=True)
+    p.add_argument("--role", choices=ALL_ROLES, required=True)
     args = parser.parse_args(list(argv) if argv is not None else None)
     registry = deploy_images.Registry()
     domain = os.environ.get("SERVER_DOMAIN") or "tervory.com"
@@ -581,8 +614,13 @@ def main(argv: Iterable[str] | None = None) -> int:
     if args.command == "plan":
         lock = load_lock()
         check_mirrors(args.sha, lock, registry.digest)
-        images = resolve(args.sha, needs(), registry.digest, ancestors(args.sha),
-                         cloudflared_version=cloudflared_version(), lock=lock)
+        wanted = needs()
+        if os.environ.get("TERVOR_GPU_SERVER") == "true":
+            have = {n.var for n in wanted}
+            wanted += [n for n in needs(compose=GPU) if n.var not in have]
+        images = resolve(args.sha, wanted, registry.digest, ancestors(args.sha),
+                         cloudflared_version=cloudflared_version(),
+                         vllm_version=os.environ.get("VLLM_VERSION", ""), lock=lock)
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out).write_text(json.dumps({"sha": args.sha, "images": images}, indent=2))
         for var, ref in sorted(images.items()):
@@ -590,7 +628,7 @@ def main(argv: Iterable[str] | None = None) -> int:
         return 0
     if args.command == "names":
         # Every setting name with a placeholder value, to render the compose file in CI (no values).
-        names, _, _ = setting_names()
+        names = setting_names()[0] | setting_names(compose=GPU)[0]
         Path(args.out).write_text("".join(f"{name}=placeholder\n" for name in sorted(names)))
         return 0
     if args.command == "build-edge":
@@ -609,12 +647,15 @@ def main(argv: Iterable[str] | None = None) -> int:
         cf = cloudflare_setup.Cloudflare(os.environ.get("CLOUDFLARE_API_TOKEN") or values.get("CLOUDFLARE_API_TOKEN", ""))
         account = os.environ.get("CLOUDFLARE_ACCOUNT_ID") or values.get("CLOUDFLARE_ACCOUNT_ID", "")
         settings = {}
-        for role in ROLES:
+        # The GPU server is in this release only when its image was planned (TERVOR_GPU_SERVER).
+        roles = ALL_ROLES if "IMAGE_VLLM" in plan["images"] else ROLES
+        for role in roles:
             token = cloudflare_setup.tunnel_token(cf, account, role)
             print(f"::add-mask::{token}")
             settings[role] = settings_text(role, values, token)
-        recipients = {role: values.get(f"SERVER_{role.upper()}_AGE_RECIPIENT", "") for role in ROLES}
-        write_bundle(Path(args.out), plan["sha"], plan["images"], settings, recipients=recipients)
+        recipients = {role: values.get(f"SERVER_{role.upper()}_AGE_RECIPIENT", "") for role in roles}
+        write_bundle(Path(args.out), plan["sha"], plan["images"], settings, recipients=recipients,
+                     profiles=profiles_for(values, roles))
         sign(Path(args.out), values.get("RELEASE_SIGNING_KEY", ""))
         print(f"release bundle for {plan['sha'][:12]}: {len(plan['images'])} images, signed")
         return 0
@@ -639,6 +680,8 @@ def main(argv: Iterable[str] | None = None) -> int:
         other = "b" if args.role == "a" else "a"
 
         def drain(enabled: bool) -> None:
+            if args.role == "gpu":
+                return  # in no load balancer: LiteLLM's next rung serves while it restarts
             # Never take a server out while the other one is not healthy: that would leave nobody.
             if not enabled and not fetch_health(health_url(other, domain)).ok:
                 print(f"server {other} is not healthy: server {args.role} stays in the load balancers while it updates")

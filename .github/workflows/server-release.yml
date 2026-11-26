@@ -11,6 +11,9 @@
 #   op=rollback          each server back to its previous release (the same order)
 #   op=cloudflare-plan   what the Cloudflare step would change (no writes)
 #   op=cloudflare-apply  tunnels, routes, health DNS, monitor, pools and load balancers
+# The GPU server (role gpu) is in the Cloudflare plan and in each release only while the
+# variable TERVOR_GPU_SERVER is true; it is deployed on its own (servers: gpu), never by the
+# automatic deploy after a merge, and it is in no load balancer.
 # After a deploy merged to main builds its images (deploy-on-merge), a deploy of that commit is
 # queued here and waits for approval.
 name: server-release
@@ -30,7 +33,7 @@ on:
       servers:
         description: "Which servers, in order"
         type: choice
-        options: ["a b", "a", "b"]
+        options: ["a b", "a", "b", "gpu"]
         default: "a b"
   workflow_run:
     workflows: [deploy-on-merge]
@@ -61,6 +64,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
       STEERING: ${{ vars.SERVER_STEERING || 'off' }}
+      TERVOR_GPU_SERVER: ${{ vars.TERVOR_GPU_SERVER }}
     steps:
       - name: What to do
         id: what
@@ -70,7 +74,7 @@ jobs:
           SERVERS: ${{ github.event_name == 'workflow_dispatch' && inputs.servers || 'a b' }}
         run: |
           case "$OP" in deploy|rollback|cloudflare-plan|cloudflare-apply) ;; *) echo "::error::unknown op"; exit 1 ;; esac
-          case "$SERVERS" in "a b"|a|b) ;; *) echo "::error::servers must be 'a b', a or b"; exit 1 ;; esac
+          case "$SERVERS" in "a b"|a|b|gpu) ;; *) echo "::error::servers must be 'a b', a, b or gpu"; exit 1 ;; esac
           echo "op=$OP" >> "$GITHUB_OUTPUT"
           { echo "OP=$OP"; echo "SHA_IN=$SHA_IN"; echo "SERVERS=$SERVERS"; } >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -114,6 +118,7 @@ jobs:
         if: ${{ env.OP == 'deploy' }}
         env:
           CLOUDFLARED_VERSION: ${{ vars.CLOUDFLARED_VERSION }}
+          VLLM_VERSION: ${{ vars.VLLM_VERSION }}
         run: python3 ops/servers/release.py plan --sha "$SHA" --out "$RUNNER_TEMP/release/plan.json"
       - name: Bundle, encrypt each server's settings, sign
         if: ${{ env.OP == 'deploy' }}

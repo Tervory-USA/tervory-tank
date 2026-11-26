@@ -1,12 +1,61 @@
 """Remove offline engine deployments before the LiteLLM router is initialized."""
 from copy import deepcopy
+import json
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 
 import yaml
 import engine_runtime
+
+
+# Tervor on the GPU server (tank/tervor_gpu.py prints these settings from the registry pins).
+GPU_URL = 'http://tervor-gpu:8000/v1'   # the relay on this server (ops/servers), never public
+_MODEL = re.compile(r'tervor-(?:lite|core|max|code)-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-[a-z][a-z0-9_]{0,39}-[0-9]{8}\Z')
+_ARTIFACT = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*\Z')
+_HEX = {'revision': re.compile(r'[a-f0-9]{40}\Z'), 'sha256': re.compile(r'[a-f0-9]{64}\Z')}
+
+
+def _pinned(value, keys):
+    if not isinstance(value, dict) or set(value) != set(keys):
+        raise ValueError('wrong fields')
+    if not _ARTIFACT.fullmatch(str(value['artifact'])) or '..' in str(value['artifact']).split('/'):
+        raise ValueError('artifact')
+    for key, pattern in _HEX.items():
+        if not pattern.fullmatch(str(value[key])):
+            raise ValueError(key)
+    return value
+
+
+def tervor_rows():
+    """One roster row per pinned adapter, generated, never hand-written. Off unless the switch
+    is true; a malformed setting serves no adapter (and never stops the paid roster)."""
+    if os.environ.get('TERVOR_GPU_SERVING_ENABLED') != 'true':
+        return []
+    try:
+        base = _pinned(json.loads(os.environ.get('TERVOR_GPU_BASE') or 'null'), ('artifact', 'revision', 'sha256'))
+        adapters = json.loads(os.environ.get('TERVOR_GPU_ADAPTERS') or '[]')
+        if not isinstance(adapters, list):
+            raise ValueError('adapters')
+        rows, seen = [], set()
+        for item in adapters:
+            _pinned(item, ('model', 'tenant_id', 'artifact', 'revision', 'sha256'))
+            if not _MODEL.fullmatch(str(item['model'])) or item['model'] in seen or item['sha256'] == base['sha256']:
+                raise ValueError('model')
+            seen.add(item['model'])
+            rows.append({'model_name': item['model'],
+                         'litellm_params': {'model': 'hosted_vllm/' + item['model'], 'api_base': GPU_URL,
+                                            'api_key': 'os.environ/TERVOR_GPU_API_KEY'},
+                         'model_info': {'input_cost_per_token': 0, 'output_cost_per_token': 0,
+                                        'tervor_serving': {'kind': 'vllm-lora', 'artifact': item['artifact'],
+                                                           'sha256': item['sha256'], 'revision': item['revision'],
+                                                           'base_sha256': base['sha256'], 'min_replicas': 0}}})
+        return rows
+    except (ValueError, TypeError, KeyError):
+        print('Tervor GPU settings are malformed; no GPU adapter is served', flush=True)
+        return []
 
 
 def configure(config):
@@ -27,6 +76,8 @@ def configure(config):
             url = engine_runtime.local_url(name)
             row['litellm_params']['api_base'] = url if url.endswith('/v1') else url + '/v1'
         rows.append(row)
+    names = {row['model_name'] for row in rows}
+    rows += [row for row in tervor_rows() if row['model_name'] not in names]
     config['model_list'] = rows
     # Retain the disabled model's fallback key so an older caller falls through
     # to an existing hosted seat. No attempt ever reaches an offline local host.
