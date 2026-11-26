@@ -1,6 +1,16 @@
 {
   "schema": 1,
   "products": {
+    "autumbra": {
+      "repo": "Tervory-AI/tervory-autumbra",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/autumbra",
+      "digest": null,
+      "mirror": {
+        "path": "agents/ghost",
+        "tree": "ecf0fc7f657cdb6b47dd090727626857aa52d83d"
+      }
+    },
     "skala": {
       "repo": "Tervory-AI/tervory-skala",
       "commit": "e24d86f096f424f37db4afd00b93339477811287",
