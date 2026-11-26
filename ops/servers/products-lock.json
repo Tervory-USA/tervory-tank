@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "products": {
+    "skala": {
+      "repo": "Tervory-AI/tervory-skala",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/skala",
+      "digest": null,
+      "mirror": {
+        "path": "tank/skills",
+        "tree": "1843095faa8d9ca3cbb0c2461be935af920f02d1"
+      }
+    }
+  }
+}

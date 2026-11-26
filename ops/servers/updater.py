@@ -45,6 +45,8 @@ SIGNER = "tervory-release"
 NAMESPACE = "tervory-release"
 IMAGE_RULES = (
     re.compile(r"ghcr\.io/tervory-ai/tervory-tank/[a-z0-9][a-z0-9-]*:[0-9a-f]{40}@sha256:[0-9a-f]{64}"),
+    # A product moved to its own repo (release.py, ops/servers/products-lock.json).
+    re.compile(r"ghcr\.io/tervory-ai/(?!tervory-tank:)[a-z0-9][a-z0-9-]*:[0-9a-f]{40}@sha256:[0-9a-f]{64}"),
     re.compile(r"docker\.io/cloudflare/cloudflared:[0-9][0-9.]*@sha256:[0-9a-f]{64}"),
     re.compile(r"docker\.io/grafana/alloy:v[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}"),
 )

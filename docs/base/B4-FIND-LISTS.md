@@ -44,7 +44,7 @@ Times include `tracemalloc` instrumentation. RSS is the Python client process's 
 Working directory `/workspace/codex-base-b4` unless specified.
 
 ```sh
-.venv/bin/python -m pytest -q -ra tests/test_base_* tests/test_command.py tests/test_trigger_crm.py tests/test_skills_offline.py --disable-socket --allow-unix-socket --allow-hosts=127.0.0.1,localhost,::1
+.venv/bin/python -m pytest -q -ra tests/test_base_* tests/test_command.py tests/test_trigger_crm.py --disable-socket --allow-unix-socket --allow-hosts=127.0.0.1,localhost,::1
 ```
 
 **406 passed, 101 skipped, 15 warnings in 74.75 seconds; exit 0.** Includes every existing Base test, the Command/CRM tests and all offline skill evals. The 101 skips require explicit local Postgres fixtures (`BASE_TEST_DATABASE_URL` / `POOL_SCHEMA_DATABASE_URL`), not production settings. Their existing per-module breakdown is 10 ATF, 14 audit, 6 Base database, 1 new saved-list RLS test, 14 reference adoption, 7 reference file, 3 source reliability and 46 Command tests. Warnings are existing framework/Pydantic warnings. CI's isolated Postgres jobs provide the remaining integration coverage; use the current PR checks, not this local skip result, as CI proof.

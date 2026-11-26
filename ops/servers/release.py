@@ -10,7 +10,9 @@ Each server's updater (updater.py) pulls the tag server-<role> and applies a sig
   names    --out names.env             every setting name with a placeholder (CI renders the compose)
   plan     --sha S --out plan.json   the image of every production service at commit S: for each
                                      app, the newest commit at or before S whose images exist in
-                                     GHCR (deploy-on-merge builds only changed apps, #822)
+                                     GHCR (deploy-on-merge builds only changed apps, #822); for a
+                                     product moved to its own repo (x-product: <name>), the commit
+                                     and digest reviewed in ops/servers/products-lock.json
   build-edge --sha S                 build and push servers-edge:S in CI if it is not there yet
   bundle   --plan P --out DIR        files, settings (names from the compose files, values from
                                      the environment's secrets and variables), encryption, signature
@@ -55,6 +57,13 @@ def _load(name: str, path: Path):
 deploy_images = _load("deploy_images", ROOT / ".github" / "scripts" / "deploy_images.py")
 
 PRODUCTION = "ops/servers/docker-compose.production.yml"
+# Products moved to their own repos (founder, 25 Nov 2026). Each line names the product repo,
+# the commit its image was built from, the image repo ghcr.io/tervory-ai/<product> and the
+# digest; every change to a line is a reviewed pull request (product-image.yml opens it).
+LOCK = "ops/servers/products-lock.json"
+PRODUCT_IMAGE = re.compile(r"ghcr\.io/tervory-ai/[a-z0-9][a-z0-9-]*")
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+MIRROR_TREE_LABEL = "org.tervory.mirror.tree"
 REGISTRY = deploy_images.REGISTRY
 RELEASE_REPO = f"{REGISTRY}/servers-release"
 EDGE_REPO = f"{REGISTRY}/servers-edge"
@@ -98,10 +107,33 @@ def load_yaml(text: str) -> dict:
 class Need:
     var: str          # IMAGE_* setting in the production file
     service: str      # production service name
-    kind: str         # app | edge | cloudflared | alloy
+    kind: str         # app | edge | cloudflared | alloy | product
     repo: str = ""
     compose: str = "" # source compose (repo path) for app images
-    source: str = ""  # source service name
+    source: str = ""  # source service name (for a product: the product's name in the lock)
+
+
+def load_lock(root: Path = ROOT) -> dict[str, dict]:
+    """products-lock.json -> {product: entry}. A malformed file stops the release."""
+    path = root / LOCK
+    if not path.exists():
+        return {}
+    data = json.loads(path.read_text())
+    if data.get("schema") != 1 or not isinstance(data.get("products"), dict):
+        raise ValueError(f"{LOCK}: expected schema 1 with a products map")
+    for name, entry in data["products"].items():
+        if not re.fullmatch(r"[a-z][a-z0-9-]*", name):
+            raise ValueError(f"{LOCK}: bad product name {name!r}")
+        if not re.fullmatch(r"Tervory-AI/tervory-[a-z0-9-]+", str(entry.get("repo", ""))):
+            raise ValueError(f"{LOCK}: {name} must name its Tervory-AI repo")
+        if entry.get("image") != f"ghcr.io/tervory-ai/{name}":
+            raise ValueError(f"{LOCK}: {name} image must be ghcr.io/tervory-ai/{name}")
+        commit, digest = entry.get("commit"), entry.get("digest")
+        if (commit is None) != (digest is None):
+            raise ValueError(f"{LOCK}: {name} needs both a commit and a digest, or neither (not built yet)")
+        if commit is not None and not (SHA.fullmatch(str(commit)) and DIGEST.fullmatch(str(digest))):
+            raise ValueError(f"{LOCK}: {name} commit must be a full sha and digest sha256:<64 hex>")
+    return data["products"]
 
 
 def needs(root: Path = ROOT) -> list[Need]:
@@ -120,6 +152,15 @@ def needs(root: Path = ROOT) -> list[Need]:
             out.append(Need(var, name, "cloudflared", CLOUDFLARED_REPO))
         elif var == "IMAGE_ALLOY":
             out.append(Need(var, name, "alloy", ALLOY_REPO))
+        elif service.get("x-product"):
+            product = str(service["x-product"])
+            entry = load_lock(root).get(product)
+            if not entry:
+                raise ValueError(f"{name}: product {product} has no line in {LOCK}")
+            expected = "IMAGE_PRODUCT_" + re.sub(r"[^A-Z0-9]", "_", product.upper())
+            if var != expected:
+                raise ValueError(f"{name}: image setting {var} should be {expected}")
+            out.append(Need(var, name, "product", entry["image"], source=product))
         else:
             ext = service.get("extends") or service.get("x-image-from") or {}
             if not ext.get("file"):
@@ -192,14 +233,17 @@ def ancestors(sha: str, root: Path = ROOT, limit: int = 300) -> list[str]:
 
 
 def resolve(sha: str, wanted: list[Need], digest: Callable[[str], str], history: list[str], *,
-            cloudflared_version: str, alloy_version: str = ALLOY_VERSION) -> dict[str, str]:
+            cloudflared_version: str, alloy_version: str = ALLOY_VERSION,
+            lock: dict[str, dict] | None = None) -> dict[str, str]:
     """IMAGE_* -> repo:tag@sha256:digest. All images of one app come from the same commit."""
     if not SHA.fullmatch(sha):
         raise ValueError("the release commit must be a full 40-character sha")
     refs: dict[str, str] = {}
     apps: dict[str, list[Need]] = {}
     for need in wanted:
-        if need.kind == "app":
+        if need.kind == "product":
+            refs[need.var] = product_ref(need.source, (lock if lock is not None else load_lock()).get(need.source), digest)
+        elif need.kind == "app":
             apps.setdefault(need.compose, []).append(need)
         elif need.kind == "alloy":
             if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", alloy_version or ""):
@@ -233,6 +277,62 @@ def resolve(sha: str, wanted: list[Need], digest: Callable[[str], str], history:
             raise deploy_images.MissingImage(
                 f"{deploy_images.compose_key(compose)}: no commit at or before {sha[:8]} has images for {names}")
     return refs
+
+
+def product_ref(product: str, entry: dict | None, digest: Callable[[str], str]) -> str:
+    """The reviewed image of a moved product: refused unless GHCR has exactly the locked digest."""
+    if not entry or not entry.get("commit") or not entry.get("digest"):
+        raise deploy_images.MissingImage(f"{product}: {LOCK} has no built commit and digest yet")
+    image, commit, locked = entry["image"], entry["commit"], entry["digest"]
+    if not PRODUCT_IMAGE.fullmatch(image):
+        raise ValueError(f"{product}: {image} is not a ghcr.io/tervory-ai product image")
+    found = digest(f"{image}:{commit}")
+    if not found:
+        raise deploy_images.MissingImage(f"{product}: {image}:{commit[:8]} was not found")
+    if found != locked:
+        raise deploy_images.MissingImage(
+            f"{product}: {image}:{commit[:8]} is {found[:19]}, not the digest in {LOCK} ({locked[:19]})")
+    return f"{image}:{commit}@{locked}"
+
+
+def git_tree(sha: str, path: str, root: Path = ROOT) -> str:
+    out = subprocess.run(["git", "rev-parse", f"{sha}:{path}"], cwd=root, capture_output=True, text=True)
+    return out.stdout.strip() if out.returncode == 0 else ""
+
+
+def image_labels(ref: str) -> dict[str, str]:
+    """The labels of one image (the runner is logged in)."""
+    out = subprocess.run(["docker", "buildx", "imagetools", "inspect", ref, "--format", "{{json .Image}}"],
+                         capture_output=True, text=True)
+    if out.returncode != 0:
+        return {}
+    data = json.loads(out.stdout or "{}")
+    if "config" not in data and len(data) == 1:   # one platform, keyed by name
+        data = next(iter(data.values()))
+    return dict((data.get("config") or {}).get("Labels") or {})
+
+
+def check_mirrors(sha: str, lock: dict[str, dict], digest: Callable[[str], str], *,
+                  tree: Callable[[str, str], str] = git_tree,
+                  labels: Callable[[str], dict[str, str]] = image_labels) -> None:
+    """A path Tank keeps as a mirror of a product repo (MOVED-PATHS.txt "mirror") ships in Tank's
+    own image. The release refuses it unless it is exactly the tree the locked product image was
+    built from: same tree in this commit, and an image at the locked digest that says so."""
+    for product, entry in sorted(lock.items()):
+        mirror = entry.get("mirror")
+        if not mirror:
+            continue
+        here = tree(sha, mirror["path"])
+        if not here or here != mirror.get("tree"):
+            raise deploy_images.MissingImage(
+                f"{product}: {mirror['path']} at {sha[:8]} is not the tree {LOCK} records")
+        if not entry.get("commit"):
+            continue  # not built yet: Tank holds the tree it had when the product moved
+        ref = product_ref(product, entry, digest).split(":", 1)[0] + "@" + entry["digest"]
+        found = labels(ref)
+        if found.get("org.opencontainers.image.revision") != entry["commit"] or found.get(MIRROR_TREE_LABEL) != here:
+            raise deploy_images.MissingImage(
+                f"{product}: the locked image was not built from {entry['commit'][:8]} with this {mirror['path']}")
 
 
 def cloudflared_version(root: Path = ROOT) -> str:
@@ -479,8 +579,10 @@ def main(argv: Iterable[str] | None = None) -> int:
     timeout_s = int(os.environ.get("SERVER_WAIT_S") or 1500)
 
     if args.command == "plan":
+        lock = load_lock()
+        check_mirrors(args.sha, lock, registry.digest)
         images = resolve(args.sha, needs(), registry.digest, ancestors(args.sha),
-                         cloudflared_version=cloudflared_version())
+                         cloudflared_version=cloudflared_version(), lock=lock)
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out).write_text(json.dumps({"sha": args.sha, "images": images}, indent=2))
         for var, ref in sorted(images.items()):

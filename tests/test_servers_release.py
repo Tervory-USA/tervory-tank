@@ -246,3 +246,112 @@ def test_alloy_is_pinned_by_the_repository_version_and_its_digest():
                            cloudflared_version="2026.11.0")
     assert any(rule.fullmatch(refs["IMAGE_ALLOY"]) for rule in updater.IMAGE_RULES), "the server accepts it"
     assert not any(rule.fullmatch(f"{release.ALLOY_REPO}:latest@{DIGEST}") for rule in updater.IMAGE_RULES)
+
+
+# ---------------------------------------------------------------- products moved to their own repos
+
+PRODUCT_COMMIT = "1" * 40
+PRODUCT_DIGEST = "sha256:" + "7" * 64
+
+
+def _product_lock(commit=PRODUCT_COMMIT, digest=PRODUCT_DIGEST, mirror=None):
+    entry = {"repo": "Tervory-AI/tervory-tiger", "commit": commit, "image": "ghcr.io/tervory-ai/tiger",
+             "digest": digest}
+    if mirror:
+        entry["mirror"] = mirror
+    return {"tiger": entry}
+
+
+def _product_root(tmp_path, lock):
+    import json
+    (tmp_path / "ops/servers").mkdir(parents=True)
+    (tmp_path / release.PRODUCTION).write_text(
+        "services:\n"
+        "  agent-tiger:\n"
+        "    image: ${IMAGE_PRODUCT_TIGER:?release sets the image}\n"
+        "    x-product: tiger\n")
+    (tmp_path / release.LOCK).write_text(json.dumps({"schema": 1, "products": lock}))
+    return tmp_path
+
+
+def test_moved_product_image_comes_from_the_lock_pinned_by_digest(tmp_path):
+    lock = _product_lock()
+    wanted = release.needs(_product_root(tmp_path, lock))
+    assert wanted == [release.Need("IMAGE_PRODUCT_TIGER", "agent-tiger", "product", "ghcr.io/tervory-ai/tiger",
+                                   source="tiger")]
+    digest = lambda ref: PRODUCT_DIGEST if ref == f"ghcr.io/tervory-ai/tiger:{PRODUCT_COMMIT}" else ""
+    refs = release.resolve(C[0], wanted, digest, C, cloudflared_version="2026.11.0", lock=lock)
+    assert refs == {"IMAGE_PRODUCT_TIGER": f"ghcr.io/tervory-ai/tiger:{PRODUCT_COMMIT}@{PRODUCT_DIGEST}"}
+    assert any(rule.fullmatch(refs["IMAGE_PRODUCT_TIGER"]) for rule in updater.IMAGE_RULES), "the server accepts it"
+    assert not any(rule.fullmatch(f"ghcr.io/tervory-ai/tiger:latest@{PRODUCT_DIGEST}") for rule in updater.IMAGE_RULES)
+    assert not any(rule.fullmatch(f"ghcr.io/tervory-ai/tervory-tank:{PRODUCT_COMMIT}@{PRODUCT_DIGEST}")
+                   for rule in updater.IMAGE_RULES)
+
+
+def test_moved_product_with_missing_or_mismatched_digest_is_refused(tmp_path):
+    wanted = release.needs(_product_root(tmp_path, _product_lock()))
+    with pytest.raises(deploy_images.MissingImage, match="was not found"):
+        release.resolve(C[0], wanted, lambda ref: "", C, cloudflared_version="2026.11.0", lock=_product_lock())
+    other = "sha256:" + "8" * 64
+    with pytest.raises(deploy_images.MissingImage, match="not the digest in ops/servers/products-lock.json"):
+        release.resolve(C[0], wanted, lambda ref: other, C, cloudflared_version="2026.11.0", lock=_product_lock())
+    unbuilt = _product_lock(None, None)
+    with pytest.raises(deploy_images.MissingImage, match="no built commit and digest"):
+        release.resolve(C[0], wanted, lambda ref: PRODUCT_DIGEST, C, cloudflared_version="2026.11.0", lock=unbuilt)
+
+
+@pytest.mark.parametrize("entry, message", [
+    ({"commit": PRODUCT_COMMIT, "digest": None}, "both a commit and a digest"),
+    ({"commit": "abc", "digest": PRODUCT_DIGEST}, "full sha"),
+    ({"digest": "sha256:short"}, "full sha"),
+    ({"image": "ghcr.io/tervory-ai/tervory-tank/tiger"}, "image must be ghcr.io/tervory-ai/tiger"),
+    ({"repo": "someone/else"}, "Tervory-AI repo"),
+])
+def test_malformed_lock_lines_stop_the_release(tmp_path, entry, message):
+    lock = _product_lock()
+    lock["tiger"].update(entry)
+    root = _product_root(tmp_path, lock)
+    with pytest.raises(ValueError, match=message):
+        release.load_lock(root)
+
+
+def test_product_service_must_have_a_lock_line_and_the_right_setting(tmp_path):
+    root = _product_root(tmp_path, {})
+    with pytest.raises(ValueError, match="no line in ops/servers/products-lock.json"):
+        release.needs(root)
+    root = _product_root(tmp_path / "b", _product_lock())
+    (root / release.PRODUCTION).write_text((root / release.PRODUCTION).read_text().replace(
+        "IMAGE_PRODUCT_TIGER", "IMAGE_TIGER"))
+    with pytest.raises(ValueError, match="should be IMAGE_PRODUCT_TIGER"):
+        release.needs(root)
+
+
+def test_mirror_must_be_the_tree_the_locked_image_was_built_from():
+    tree = "e" * 40
+    mirror = {"path": "tank/skills", "tree": tree}
+    good_labels = {"org.opencontainers.image.revision": PRODUCT_COMMIT, release.MIRROR_TREE_LABEL: tree}
+    digest = lambda ref: PRODUCT_DIGEST
+    # built and matching
+    release.check_mirrors(C[0], _product_lock(mirror=mirror), digest,
+                          tree=lambda sha, path: tree, labels=lambda ref: good_labels)
+    # not built yet: only Tank's tree is checked (the tree it held when the product moved)
+    release.check_mirrors(C[0], _product_lock(None, None, mirror), digest,
+                          tree=lambda sha, path: tree, labels=lambda ref: {})
+    with pytest.raises(deploy_images.MissingImage, match="is not the tree"):
+        release.check_mirrors(C[0], _product_lock(None, None, mirror), digest,
+                              tree=lambda sha, path: "f" * 40, labels=lambda ref: {})
+    with pytest.raises(deploy_images.MissingImage, match="was not built from"):
+        release.check_mirrors(C[0], _product_lock(mirror=mirror), digest, tree=lambda sha, path: tree,
+                              labels=lambda ref: good_labels | {release.MIRROR_TREE_LABEL: "f" * 40})
+    with pytest.raises(deploy_images.MissingImage, match="not the digest"):
+        release.check_mirrors(C[0], _product_lock(mirror=mirror), lambda ref: "sha256:" + "9" * 64,
+                              tree=lambda sha, path: tree, labels=lambda ref: good_labels)
+
+
+def test_the_repository_lock_is_valid_and_its_mirrors_match_this_tree():
+    lock = release.load_lock()
+    assert "skala" in lock
+    head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    release.check_mirrors(head, {k: v for k, v in lock.items() if not v.get("commit")}, lambda ref: "")
+    # No production service takes a product image yet; unmoved products keep today's path.
+    assert not [n for n in release.needs() if n.kind == "product"]

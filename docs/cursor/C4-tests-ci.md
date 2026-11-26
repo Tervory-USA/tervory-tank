@@ -6,7 +6,7 @@
 
 **Do:**
 - `tank/requirements-dev.txt`: `pytest`, `pytest-asyncio`, `ruff`.
-- `tests/test_skills_offline.py`: discover every `tank/skills/*/*/skill.yaml`; for each skill with `rung: 3` run its `evals/cases.jsonl` through `run.py` with a stub context (no network: `ctx.http` raises, `ctx.model` raises, `ctx.env = {}`) and the same scoring as `tank/skala.py::score_case`. Cases that need the network must be skipped automatically: mark a case as network-bound if the run raises from the stub `http`. Report per-skill pass counts. Fail the test if an offline-capable case fails.
+- `tests/test_skills_offline.py` (moved to Tervory-AI/tervory-skala with the skill packages, 26 Nov 2026; it runs in that repo's scripts/check.sh): discover every `tank/skills/*/*/skill.yaml`; for each skill with `rung: 3` run its `evals/cases.jsonl` through `run.py` with a stub context (no network: `ctx.http` raises, `ctx.model` raises, `ctx.env = {}`) and the same scoring as `tank/skala.py::score_case`. Cases that need the network must be skipped automatically: mark a case as network-bound if the run raises from the stub `http`. Report per-skill pass counts. Fail the test if an offline-capable case fails.
 - `tests/test_schema.py`: assert every statement in `tank/schema.sql` is idempotent-shaped (`CREATE … IF NOT EXISTS`, `ALTER … ADD COLUMN IF NOT EXISTS`, `INSERT … ON CONFLICT`, `UPDATE`), no `DROP`, no `RENAME`.
 - `tests/test_tenant_scoping.py`: parse `tank/main.py` with `ast`; every function decorated with an `@app.get/post/put` route whose path starts `/v1/` and takes a `tenant_id` parameter must reference `tenant_id` inside every SQL string it passes to `conn.fetch*`/`execute`. (A cheap guard, not a proof.)
 - Keep `tests/test_smoke.py` passing.
