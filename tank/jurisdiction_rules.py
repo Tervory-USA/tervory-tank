@@ -78,10 +78,14 @@ async def save_rules(request: Request):
     batch = await parse(request, RuleSet, limit=400_000)
     async with db().acquire() as conn, conn.transaction():
         await conn.executemany("""
-            INSERT INTO tank.jurisdiction_rules
+            INSERT INTO tank.jurisdiction_rules AS current_rule
                 (state,city,regulated_class,rule,conditions,citation_url,as_of,confirmed_by,confirmed_on,saved_by)
             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
             ON CONFLICT (state,city,regulated_class) DO UPDATE SET
+                condition_version=current_rule.condition_version + CASE WHEN
+                    (current_rule.rule,current_rule.conditions,current_rule.citation_url,current_rule.as_of)
+                    IS DISTINCT FROM (excluded.rule,excluded.conditions,excluded.citation_url,excluded.as_of)
+                    THEN 1 ELSE 0 END,
                 rule=excluded.rule, conditions=excluded.conditions, citation_url=excluded.citation_url,
                 as_of=excluded.as_of, confirmed_by=excluded.confirmed_by, confirmed_on=excluded.confirmed_on,
                 saved_by=excluded.saved_by
@@ -97,7 +101,8 @@ async def lookup(request: Request):
     with tenant_scope(actor.tenant_id):
         async with db().acquire() as conn:
             rows = await conn.fetch("""
-                SELECT DISTINCT ON (regulated_class) regulated_class, city, rule, conditions, citation_url, as_of
+                SELECT DISTINCT ON (regulated_class) regulated_class, city, rule, conditions, condition_id,
+                    condition_version, citation_url, as_of
                 FROM tank.jurisdiction_rules
                 WHERE state=$1 AND city IN ('',$2) AND regulated_class=ANY($3::text[])
                 ORDER BY regulated_class, (city <> '') DESC

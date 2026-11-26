@@ -70,6 +70,12 @@ async def test_jurisdiction_access(local_postgres, monkeypatch):
             city, unknown = result.json()["items"]
             assert (city["rule"], city["conditions"]) == ("allowed_with_conditions", DATA["conditions"])
             assert (city["citation_url"], city["as_of"]) == (DATA["citation_url"], DATA["as_of"])
+            assert city["condition_id"] and city["condition_version"] == 1
+            revised = {**city_rule, "conditions": DATA["revised_conditions"]}
+            assert (await client.post(prefix, headers=headers, json={"rules": [revised]})).status_code == 200
+            changed = (await client.post(lookup, json=query)).json()["items"][0]
+            assert changed["condition_id"] == city["condition_id"]
+            assert changed["condition_version"] == 2 and changed["conditions"] == DATA["revised_conditions"]
             assert unknown == {"regulated_class": DATA["unlisted"], "rule": "unknown"}
             state = await client.post(lookup, json={**query, "city": DATA["state"]})
             assert state.json()["items"][0]["rule"] == "not_allowed"

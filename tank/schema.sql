@@ -3190,6 +3190,8 @@ CREATE TABLE IF NOT EXISTS tank.jurisdiction_rules (
     regulated_class text NOT NULL CHECK(length(btrim(regulated_class)) > 0),
     rule text NOT NULL CHECK(rule IN ('allowed','not_allowed','allowed_with_conditions')),
     conditions text,
+    condition_id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+    condition_version bigint NOT NULL DEFAULT 1 CHECK(condition_version > 0),
     citation_url text NOT NULL CHECK(citation_url ~ '^https://[^/[:space:]]+'),
     as_of date NOT NULL,
     confirmed_by text NOT NULL CHECK(length(btrim(confirmed_by)) > 0),

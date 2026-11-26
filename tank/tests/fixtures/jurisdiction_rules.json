@@ -7,5 +7,6 @@
   "as_of": "2026-01-01",
   "confirmed_by": "Fixture reviewer",
   "confirmed_on": "2026-01-02",
-  "conditions": "Fixture condition"
+  "conditions": "Fixture condition",
+  "revised_conditions": "Revised fixture condition"
 }
