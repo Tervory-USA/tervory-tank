@@ -4,7 +4,9 @@ Renders the file with `docker compose config` (every setting name given a placeh
 the way a server renders it with real values) and checks the rules the founder set on 25 Nov:
 no build on a server, every service capped, health-checked and restarted, no published port,
 no host path but the read-only config files of the release, Postgres through the relay, and the
-crawlers on a network whose only way out is the egress proxy.
+crawlers on a network whose only way out is the egress proxy. One named exception for monitoring:
+alloy reads the host journal and the folder tervory-metrics writes, read-only, and nothing else
+(HOST_READS below; no Docker socket, /proc, /sys or Docker data folder anywhere).
 """
 from __future__ import annotations
 
@@ -37,7 +39,13 @@ ROUTE_OUT = {"cloudflared", "crawler-egress", "postgres", "tank", "litellm", "he
              # Room corridors keep today's reach (pull request: room crawlers get the proxy settings).
              "agent-base", "base-brain", "base-browser-gateway", "agent-ghost", "ghost-browser",
              "agent-market-lab", "agent-rig", "rig-browser-gateway", "agent-tiger", "tiger-browser-gateway",
-             "agent-tisan", "agent-trigger", "agent-zenas"}
+             "agent-tisan", "agent-trigger", "agent-zenas",
+             # Monitoring: ships to Grafana Cloud (dials out only).
+             "alloy"}
+# The only host folders any service may read, and only read-only: monitoring's journal and the
+# numbers the host's metrics writer leaves (ops/servers/monitoring/host_metrics.py).
+HOST_READS = {"alloy": {"/var/log/journal": "/var/log/journal",
+                        "/var/lib/tervory-metrics": "/host/tervory-metrics"}}
 CRAWLERS_SEALED = {"tiger", "market-research"}
 CRAWLERS_WITH_PROXY = {"tiger", "market-research", "base-browser-gateway", "ghost-browser",
                        "rig-browser-gateway", "tiger-browser-gateway"}
@@ -114,6 +122,9 @@ def test_volumes_are_caches_or_listed_room_files(rendered, raw):
         for volume in service.get("volumes") or []:
             if volume["type"] == "volume":
                 assert volume["source"] in listed, f"{name}: unlisted volume {volume['source']}"
+            elif volume["type"] == "bind" and volume["source"] in HOST_READS.get(name, {}):
+                assert volume.get("read_only"), f"{name}: {volume['source']} must be read-only"
+                assert HOST_READS[name][volume["source"]] == volume["target"], f"{name}: {volume['source']} target"
             elif volume["type"] == "bind":
                 # Only a config file shipped in the signed release, read-only.
                 assert volume["source"] in bundle and volume.get("read_only"), f"{name}: host path {volume['source']}"
@@ -188,3 +199,25 @@ def test_bundle_ships_every_file_the_compose_reads():
     assert "agents/trigger/languagetool.properties" in files
     for rel in files:
         assert (ROOT / rel).is_file(), rel
+
+
+def test_monitoring_reads_only_what_it_needs_and_publishes_nothing(rendered):
+    alloy = rendered["services"]["alloy"]
+    binds = {v["source"]: v for v in alloy["volumes"] if v["type"] == "bind"}
+    assert set(binds) == set(HOST_READS["alloy"]) | {str(ROOT / "ops/servers/monitoring/config.alloy")}
+    assert all(v.get("read_only") for v in binds.values()), "every host path alloy sees is read-only"
+    for name, service in rendered["services"].items():
+        for volume in service.get("volumes") or []:
+            source = str(volume.get("source"))
+            assert not source.startswith(("/proc", "/sys", "/var/lib/docker", "/var/run", "/run")), f"{name}: {source}"
+    assert alloy["read_only"] is True and alloy["cap_drop"] == ["ALL"]
+    assert alloy["user"] == "0:0", "root without capabilities: reads only root-owned or world-readable files"
+    assert "no-new-privileges:true" in alloy["security_opt"]
+    assert set(alloy["networks"]) == {"default"}, "alloy reaches Grafana Cloud and the probed services, nothing else"
+    assert "--server.http.listen-addr=127.0.0.1:12345" in alloy["command"], "Alloy's own UI is not reachable"
+    env = alloy["environment"]
+    assert env["SERVER_ROLE"] == "placeholder-server_role" and env["RELEASE_SHA"] == "placeholder-release_sha"
+    for name in ("GRAFANA_CLOUD_PROM_URL", "GRAFANA_CLOUD_PROM_USER", "GRAFANA_CLOUD_LOKI_URL",
+                 "GRAFANA_CLOUD_LOKI_USER", "GRAFANA_CLOUD_ALLOY_TOKEN"):
+        assert env[name] == f"placeholder-{name.lower()}", f"{name} comes from the server's settings by name"
+    assert "ops/servers/monitoring/config.alloy" in release.bundle_files(), "the Alloy config ships in the signed release"

@@ -7,6 +7,7 @@ a fake age), and promote/rollback with a fake registry, health probe and clock.
 from __future__ import annotations
 
 import importlib.util
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -41,7 +42,8 @@ def test_each_app_takes_the_newest_commit_that_has_all_its_images():
     rooms = [n for n in wanted if n.kind == "app" and n.compose != "docker-compose.yml"]
     present = {f"{n.repo}:{C[2]}" for n in main} | {f"{n.repo}:{C[0]}" for n in main[:-1]}  # C0 is incomplete
     present |= {f"{n.repo}:{C[4]}" for n in rooms}
-    present |= {f"{release.EDGE_REPO}:{C[0]}", f"{release.CLOUDFLARED_REPO}:2026.11.0"}
+    present |= {f"{release.EDGE_REPO}:{C[0]}", f"{release.CLOUDFLARED_REPO}:2026.11.0",
+                f"{release.ALLOY_REPO}:{release.ALLOY_VERSION}"}
     refs = release.resolve(C[0], wanted, fake_digest(present), C, cloudflared_version="2026.11.0")
     for n in main:
         assert refs[n.var] == f"{n.repo}:{C[2]}@{DIGEST}", "a half-built commit is skipped for the whole app"
@@ -49,6 +51,7 @@ def test_each_app_takes_the_newest_commit_that_has_all_its_images():
         assert refs[n.var].startswith(f"{n.repo}:{C[4]}@")
     assert refs["IMAGE_SERVERS_EDGE"] == f"{release.EDGE_REPO}:{C[0]}@{DIGEST}"
     assert refs["IMAGE_CLOUDFLARED"] == f"{release.CLOUDFLARED_REPO}:2026.11.0@{DIGEST}"
+    assert refs["IMAGE_ALLOY"] == f"{release.ALLOY_REPO}:{release.ALLOY_VERSION}@{DIGEST}"
     for ref in refs.values():
         assert any(rule.fullmatch(ref) for rule in updater.IMAGE_RULES), f"the server would refuse {ref}"
 
@@ -56,7 +59,8 @@ def test_each_app_takes_the_newest_commit_that_has_all_its_images():
 def test_missing_images_stop_the_release_with_the_app_named():
     with pytest.raises(deploy_images.MissingImage, match="no commit at or before ffffffff has images for"):
         release.resolve(C[0], release.needs(), fake_digest({f"{release.EDGE_REPO}:{C[0]}",
-                                                            f"{release.CLOUDFLARED_REPO}:2026.11.0"}),
+                                                            f"{release.CLOUDFLARED_REPO}:2026.11.0",
+                                                            f"{release.ALLOY_REPO}:{release.ALLOY_VERSION}"}),
                         C, cloudflared_version="2026.11.0")
 
 
@@ -215,3 +219,17 @@ def test_settings_secret_is_parsed_by_name_and_bad_lines_are_refused_without_val
     with pytest.raises(SystemExit) as stopped:
         release.parse_settings("TANK_API_KEY=abc\nthis is not a setting with-secret-value\n")
     assert "line 2" in str(stopped.value) and "secret-value" not in str(stopped.value)
+
+
+def test_alloy_is_pinned_by_the_repository_version_and_its_digest():
+    assert re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", release.ALLOY_VERSION)
+    wanted = [n for n in release.needs() if n.kind == "alloy"]
+    assert [n.var for n in wanted] == ["IMAGE_ALLOY"]
+    with pytest.raises(deploy_images.MissingImage, match="grafana/alloy"):
+        release.resolve(C[0], wanted, fake_digest(set()), C, cloudflared_version="2026.11.0")
+    with pytest.raises(ValueError, match="alloy-version"):
+        release.resolve(C[0], wanted, fake_digest(set()), C, cloudflared_version="2026.11.0", alloy_version="latest")
+    refs = release.resolve(C[0], wanted, fake_digest({f"{release.ALLOY_REPO}:{release.ALLOY_VERSION}"}), C,
+                           cloudflared_version="2026.11.0")
+    assert any(rule.fullmatch(refs["IMAGE_ALLOY"]) for rule in updater.IMAGE_RULES), "the server accepts it"
+    assert not any(rule.fullmatch(f"{release.ALLOY_REPO}:latest@{DIGEST}") for rule in updater.IMAGE_RULES)
