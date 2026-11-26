@@ -11,7 +11,7 @@ import pytest
 from chassis import events
 from event_bus import EVENTS, FACTS, Scope
 from test_bus import A
-from test_tiger import _load
+from room_loader import _load
 
 ROOT = Path(__file__).resolve().parents[2]
 

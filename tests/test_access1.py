@@ -282,6 +282,11 @@ async def test_hand_back_preserves_same_live_page(keys, monkeypatch, tmp_path, r
 
 @pytest.mark.asyncio
 async def test_gateway_refuses_brain_or_other_room_peer(monkeypatch):
+    # test_agent1_isolation registers agents/_brain as the "brain" package at import; a test
+    # earlier in the same worker can leave sys.modules without it, so pin it for this test.
+    import sys
+    import test_agent1_isolation
+    monkeypatch.setitem(sys.modules, "brain", test_agent1_isolation.brain)
     from brain import browser_gateway
     import asyncio
     async def resolve(*args, **kwargs): return [(2, 1, 6, "", ("172.20.0.2", 3000))]

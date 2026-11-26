@@ -11,8 +11,8 @@ import pytest
 
 from chassis.app import _context, create_app
 from chassis.job_contract import Job
+from room_loader import _load
 from test_bus import A, B
-from test_tiger import _load
 
 ROOT = Path(__file__).resolve().parents[2]
 

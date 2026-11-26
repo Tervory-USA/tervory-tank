@@ -21,6 +21,16 @@
         "tree": "373c1129a88f46cad2da6b58bfbc629c05105813"
       }
     },
+    "tiger": {
+      "repo": "Tervory-AI/tervory-tiger",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/tiger",
+      "digest": null,
+      "mirror": {
+        "path": "agents/tiger",
+        "tree": "1030736a8549ddec77a00bc6b77dfd1ea6d349f9"
+      }
+    },
     "zenas": {
       "repo": "Tervory-AI/tervory-zenas",
       "commit": null,

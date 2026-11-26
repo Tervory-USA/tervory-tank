@@ -10,8 +10,10 @@ from test_paid_steps import routing_pool as routing_pool
 
 ROOT = Path(__file__).resolve().parents[2]
 PRODUCTS = ('base','tiger','market_lab','rig','tisan','radix','zenas','trigger','autumbra','model')
-# Zenas's sheet (docs/acceptance/zenas.md) moved to Tervory-AI/tervory-zenas, which checks its row.
-SHEETS = tuple(owner for owner in PRODUCTS if owner != 'zenas')
+# Sheets that moved with their product (MOVED-PATHS.txt): the product repo checks its own row.
+# Tank still runs that product's router case in test_paid_step_sheet_row.
+MOVED = {line.split()[2]: line.split()[1] for line in (ROOT/'MOVED-PATHS.txt').read_text().splitlines()
+         if line.strip() and not line.startswith('#')}
 
 
 @pytest.mark.asyncio(loop_scope='module')
@@ -22,10 +24,14 @@ async def test_paid_step_sheet_row(router_database,monkeypatch,owner):
 
 def test_every_paid_sheet_row_has_one_offline_case():
     rows = []
-    for owner in SHEETS:
+    for owner in PRODUCTS:
         sheet_owner = 'tank' if owner == 'model' else owner
-        text = (ROOT/f'docs/acceptance/{sheet_owner}.md').read_text()
+        sheet = f'docs/acceptance/{sheet_owner}.md'
+        if sheet in MOVED:
+            assert not (ROOT/sheet).exists() and MOVED[sheet] == f'Tervory-AI/tervory-{sheet_owner}'
+            continue
+        text = (ROOT/sheet).read_text()
         found = re.findall(r'^\| (PAID-[A-Z_]+) \|',text,flags=re.M)
         assert found == ['PAID-'+sheet_owner.upper()]
         rows.extend(found)
-    assert len(rows) == len(set(rows)) == len(SHEETS)
+    assert len(rows) == len(set(rows)) == len([o for o in PRODUCTS if f"docs/acceptance/{'tank' if o == 'model' else o}.md" not in MOVED])

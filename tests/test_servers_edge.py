@@ -1,4 +1,7 @@
-"""The crawler egress proxy and the Postgres relay (ops/servers/edge), plus Tiger's proxy option.
+"""The crawler egress proxy and the Postgres relay (ops/servers/edge).
+
+Tiger's browser proxy option (tiger/pool.py launch_proxy) is tested in tervory-tiger
+(tests/test_tiger_egress_proxy.py), where the browser moved.
 
 The proxy is exercised over real local sockets: a fake resolver and opener stand in for DNS
 and the internet, so the test sees admissions, refusals and the bytes that pass.
@@ -25,7 +28,6 @@ def _load(name: str, path: Path):
 
 egress = _load("servers_egress", ROOT / "ops/servers/edge/egress_proxy.py")
 relay = _load("servers_pg_relay", ROOT / "ops/servers/edge/pg_relay.py")
-tiger_pool = _load("servers_tiger_pool", ROOT / "tiger/pool.py")
 
 
 class Clock:
@@ -181,11 +183,3 @@ def test_pg_relay_passes_bytes_to_its_one_target_and_answers_health(monkeypatch)
     monkeypatch.setenv("PG_RELAY_TARGET", "postgresql://user@host/db")
     with pytest.raises(SystemExit):
         relay.target()
-
-
-def test_tiger_browser_uses_the_egress_proxy_only_when_set():
-    assert tiger_pool.launch_proxy({}) == {}
-    assert tiger_pool.launch_proxy({"TIGER_EGRESS_PROXY": "http://crawler-egress:3128"}) == {
-        "proxy": {"server": "http://crawler-egress:3128", "bypass": "localhost,127.0.0.1"}}
-    with pytest.raises(ValueError):
-        tiger_pool.launch_proxy({"TIGER_EGRESS_PROXY": "socks5://elsewhere:1080"})

@@ -1,4 +1,7 @@
-"""Build and start four non-root images with no network or provider credentials."""
+"""Build and start three non-root images with no network or provider credentials.
+
+Tiger's browser image (the fourth until it moved) has the same check in tervory-tiger's check.yml.
+"""
 
 import json
 from pathlib import Path
@@ -32,7 +35,7 @@ def main():
             path.chmod(0o644)
         for service, port, path in [("litellm", 4000, "/health/liveliness"),
                                     ("searxng", 8080, "/healthz"),
-                                    ("site", 3000, "/"), ("tiger", 3000, "/health")]:
+                                    ("site", 3000, "/")]:
             image = f"tervory-rls-{service}:test"
             command("docker", "build", "--memory=1g", "-t", image, service)
             name = "rls-smoke-" + service + "-" + uuid4().hex[:10]
@@ -49,8 +52,6 @@ def main():
                             "-v", f"{ROOT / 'tank/gateway_contracts/maker_headers.py'}:/tmp/maker_headers.py:ro"]
             if service == "searxng":
                 options += ["-v", f"{temp / 'searxng.yml'}:/etc/searxng/settings.yml:ro"]
-            if service == "tiger":
-                options += ["-e", "TANK_KEY=offline-tiger-fixture"]
             options += [image]
             if service == "litellm":
                 options += ["--config", "/tmp/offline.yml", "--port", "4000"]
@@ -64,10 +65,8 @@ def main():
                              "console.log('uid',process.getuid(),'health',r.status)})"]
                 else:
                     python = "/usr/local/searxng/.venv/bin/python" if service == "searxng" else "python"
-                    request = (f"urllib.request.Request({url!r}, headers={{'X-Tank-Key': os.environ['TANK_KEY']}})"
-                               if service == "tiger" else repr(url))
                     probe = [python, "-c", "import os,urllib.request; assert os.getuid()!=0; "
-                             f"print('uid',os.getuid(),'health',urllib.request.urlopen({request},timeout=3).status)"]
+                             f"print('uid',os.getuid(),'health',urllib.request.urlopen({url!r},timeout=3).status)"]
                 for attempt in range(90):
                     result = subprocess.run(["docker", "exec", name, *probe], capture_output=True, text=True)
                     if result.returncode == 0:

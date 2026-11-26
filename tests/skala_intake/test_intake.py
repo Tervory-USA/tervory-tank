@@ -326,9 +326,10 @@ async def test_tiger_approved_playbook_uses_no_room_rules(monkeypatch):
         monkeypatch.setattr(domain_playbooks, "_advance", forbidden)
         async def extract(html, url):
             return await skala.run_skill(reader, {"html": html, "url": url}, context(reader, http))
-        files = [ROOT / "tests/tiger_alert_page/fixtures/live" / ("books-toscrape-com--" + name + ".html")
+        # Tiger's saved book pages (tervory-tiger tests/tiger_alert_page and tests/tiger_playbooks).
+        files = [ROOT / "tests/skala_intake/fixtures" / ("books-toscrape-com--" + name + ".html")
                  for name in ("a-light-in-the-attic", "tipping-the-velvet", "soumission")]
-        files.append(ROOT / "tests/tiger_playbooks/fixtures/fourth.html")
+        files.append(ROOT / "tests/skala_intake/fixtures/fourth.html")
         for index, file in enumerate(files):
             url = "https://books.toscrape.com/catalogue/" + file.stem
             async def render(*args):

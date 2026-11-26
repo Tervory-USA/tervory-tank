@@ -270,7 +270,6 @@ EXCEPTIONS: dict[tuple[str, str, str], tuple[int, str]] = {
     ('tests/test_rig_box_runtime.py', 'model/paid endpoint', '002e2d93cf20a64b'): (1, 'Local fake Tank HTTP handler used by the Rig runtime test.'),
     ('tests/test_rig_box_tank.py', 'model/paid endpoint', '002e2d93cf20a64b'): (4, 'In-process Tank endpoint tests with mocked upstream completion.'),
     ('tests/test_searxng_ferry.py', 'provider/brain setting', 'ec23636177f7c561'): (1, 'Service URL in a network-isolation rejection fixture.'),
-    ('tests/test_tiger.py', 'model/paid endpoint', '91b5d315e825c7a3'): (1, 'Internal LiteLLM URL is a rejected SSRF target.'),
     ('tests/test_workers_1.py', 'model/paid endpoint', '19dbe6b9d49db063'): (1, 'Provider host is a refused worker destination.'),
     ('tests/test_za_region.py', 'model/paid endpoint', '41e71010f55fab11'): (1, 'Checks a configured backend URL in a region contract fixture.'),
     ('workers/task/__main__.py', 'model/paid endpoint', '7c773e03813fb599'): (1, 'Inbound loopback compatibility endpoint; forward_chat only sends to Tank /v1/route.'),
