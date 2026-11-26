@@ -3,12 +3,12 @@
   "products": {
     "skala": {
       "repo": "Tervory-AI/tervory-skala",
-      "commit": null,
+      "commit": "e24d86f096f424f37db4afd00b93339477811287",
       "image": "ghcr.io/tervory-ai/skala",
-      "digest": null,
+      "digest": "sha256:be1e8b2124fac5de3035bd377ff78fe6676351d02d8d57131213c25df73fcab9",
       "mirror": {
         "path": "tank/skills",
-        "tree": "1843095faa8d9ca3cbb0c2461be935af920f02d1"
+        "tree": "3ce8d85e5385d0ad0979ef5054b21c13575406db"
       }
     },
     "tervor": {
