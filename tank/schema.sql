@@ -3711,15 +3711,20 @@ CREATE TABLE IF NOT EXISTS tank.customer_login_events (
 DO $$
 DECLARE relation text;
 BEGIN
-    FOREACH relation IN ARRAY ARRAY['customer_signins','customer_consent_events','customer_login_events'] LOOP
-        EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY', relation);
-        EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY', relation);
-        IF NOT EXISTS (SELECT FROM pg_policy WHERE polrelid=format('tank.%I',relation)::regclass AND polname='tenant_access') THEN
-            EXECUTE format('CREATE POLICY tenant_access ON tank.%I FOR ALL
-                USING (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)
-                WITH CHECK (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)', relation);
-        END IF;
-    END LOOP;
+ -- Follow an existing RLS rollout; do not turn it on for a legacy installation.
+ IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+  RETURN;
+ END IF;
+ FOREACH relation IN ARRAY ARRAY['customer_signins','customer_consent_events','customer_login_events'] LOOP
+  EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY', relation);
+  EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY', relation);
+  IF NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid=to_regclass('tank.' || relation) AND polname='tenant_access') THEN
+   EXECUTE format('CREATE POLICY tenant_access ON tank.%I FOR ALL TO PUBLIC USING (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid) WITH CHECK (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)', relation);
+  END IF;
+  IF NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid=to_regclass('tank.' || relation) AND polname='tenant_boundary') THEN
+   EXECUTE format('CREATE POLICY tenant_boundary ON tank.%I AS RESTRICTIVE FOR ALL TO PUBLIC USING (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid) WITH CHECK (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)', relation);
+  END IF;
+ END LOOP;
 END $$;
 -- END trigger_signin
 

@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 import json
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -99,10 +100,39 @@ async def test_customer_token_bound_to_issuer_audience_and_organisation(api, set
                            json={})).status_code == 401
 
 
+async def enable_customer_rls(pool):
+    # Existing installations enable RLS on command_threads during their rollout.
+    # Reapplying the production schema must extend that rollout to the widget.
+    await pool.execute("ALTER TABLE tank.command_threads ENABLE ROW LEVEL SECURITY")
+    await pool.execute((ROOT / "tank/schema.sql").read_text())
+
+
+@pytest_asyncio.fixture
+async def customer_role_pool(command_pool):
+    role = "customer_widget_" + uuid4().hex
+    await command_pool.execute(f"CREATE ROLE {role}")
+    try:
+        await command_pool.execute(f"GRANT USAGE ON SCHEMA tank TO {role}")
+        await command_pool.execute(f"GRANT SELECT, INSERT, UPDATE ON tank.customer_signins, "
+                                   f"tank.customer_login_events, tank.customer_consent_events TO {role}")
+
+        class RestrictedPool:
+            @asynccontextmanager
+            async def acquire(self):
+                async with command_pool.acquire() as conn, conn.transaction():
+                    await conn.execute(f"SET LOCAL ROLE {role}")
+                    yield conn
+
+        yield TenantPool(RestrictedPool())
+    finally:
+        await command_pool.execute(f"DROP OWNED BY {role}")
+        await command_pool.execute(f"DROP ROLE {role}")
+
+
 @pytest.mark.asyncio
-async def test_consent_lifecycle_and_audit(api, settings, provider, command_pool, monkeypatch):
+async def test_consent_lifecycle_and_audit(api, settings, provider, command_pool, customer_role_pool, monkeypatch):
     import main
-    monkeypatch.setattr(main, "pool", lambda: TenantPool(command_pool))
+    monkeypatch.setattr(main, "pool", lambda: customer_role_pool)
     monkeypatch.setattr(main, "box_region", lambda: "us-east")
     for client in CLIENTS.values():
         await command_pool.execute("INSERT INTO tank.tenants VALUES ($1,'us-east','test',now())", UUID(client["tenant_id"]))
@@ -119,6 +149,11 @@ async def test_consent_lifecycle_and_audit(api, settings, provider, command_pool
     async def send(op, body):
         return await api.post(PATH + FIRST + "/" + op, headers=headers, json=body)
     yes = {"consent": True, "consent_version": "consent_version"}
+    assert (await send("session", {})).status_code == 503
+    assert (await send("consent", yes)).status_code == 503
+    assert await command_pool.fetchval("SELECT count(*) FROM tank.customer_signins") == 0
+    sync.assert_not_awaited()
+    await enable_customer_rls(command_pool)
     assert (await send("session", {})).json() == {"choice": None}
     sync.assert_not_awaited()
     assert (await send("consent", {**yes, "tenant_id": CLIENTS[SECOND]["tenant_id"]})).status_code == 422
@@ -160,6 +195,7 @@ async def test_consent_lifecycle_and_audit(api, settings, provider, command_pool
 @pytest.mark.asyncio
 async def test_rls_refuses_another_clients_reads_and_writes(command_pool):
     import asyncpg
+    await enable_customer_rls(command_pool)
     for item in CLIENTS.values():
         tenant = UUID(item["tenant_id"])
         await command_pool.execute("INSERT INTO tank.tenants VALUES ($1,'us-east','test',now())", tenant)

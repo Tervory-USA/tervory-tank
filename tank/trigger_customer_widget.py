@@ -118,6 +118,10 @@ async def customer_operation(key: str, operation: str, request: Request):
         customer_binding(client.tenant, user_id)
     with tenant_scope(client.tenant):
         async with pool().acquire() as conn:
+            if not await conn.fetchval("""SELECT row_security_active('tank.customer_signins')
+                  AND row_security_active('tank.customer_consent_events')
+                  AND row_security_active('tank.customer_login_events')"""):
+                raise not_configured()
             await conn.execute("""INSERT INTO tank.customer_signins (tenant_id,user_id,region)
                 VALUES ($1,$2,$3) ON CONFLICT DO NOTHING""", client.tenant, user_id, box_region())
             current = await conn.fetchrow("""SELECT choice,consent_version FROM tank.customer_signins
