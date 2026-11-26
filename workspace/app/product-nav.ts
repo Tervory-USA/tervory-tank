@@ -22,6 +22,7 @@ export const SQUAD_MEMBERS: readonly SquadMember[] = [
   { href: "/zenas", label: "Zenas", logo: "/brand/zenas-on-dark.png", width: 1970, height: 701, job: "US and South African legal research.", founderOnly: false },
   { href: "/autumbra", label: "Autumbra", logo: "/brand/autumbra-on-dark.png", width: 3768, height: 613, job: "Air-gapped cybersecurity", founderOnly: false },
   { href: "/trigger", label: "Trigger CRM", logo: "/brand/trigger-on-dark.png", width: 2686, height: 801, job: "Leads and contacts", founderOnly: false },
+  { href: "/zinzan", label: "Zin.Zan", logo: "/brand/zinzan-on-dark.png", width: 14146, height: 2932, job: "Shopping inside videos", founderOnly: false },
   { href: "/skala", label: "Skala", logo: "/brand/skala-on-dark.png", width: 3796, height: 901, job: "Tests skills before they are used.", founderOnly: true },
   { href: "/tank", label: "Tank", logo: "/brand/tank-on-dark.png", width: 2466, height: 601, job: "Routes each task and keeps receipts.", founderOnly: true },
 ];

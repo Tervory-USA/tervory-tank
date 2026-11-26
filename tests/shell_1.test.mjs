@@ -14,7 +14,7 @@ const logicFile = join(tmpdir(), "shell-1-logic.mjs");
 writeFileSync(logicFile, stripTypeScriptTypes(logicSource, { mode: "strip" }));
 const logic = await import(pathToFileURL(logicFile).href);
 
-const names = ["Base", "Tiger", "Market Lab", "Rig", "Tisan", "Radix", "Zenas", "Autumbra", "Trigger CRM", "Skala", "Tank"];
+const names = ["Base", "Tiger", "Market Lab", "Rig", "Tisan", "Radix", "Zenas", "Autumbra", "Trigger CRM", "Zin.Zan", "Skala", "Tank"];
 
 function panel(founder, pathname) {
   return {
@@ -98,7 +98,9 @@ test("Escape closes and arrow keys move between members", () => {
   last = customer.act(last, { type: "arrow", key: "ArrowDown" });
   assert.equal(last.focus, "/trigger");
   last = customer.act(last, { type: "arrow", key: "ArrowDown" });
-  assert.equal(last.focus, "/trigger");
+  assert.equal(last.focus, "/zinzan");
+  last = customer.act(last, { type: "arrow", key: "ArrowDown" });
+  assert.equal(last.focus, "/zinzan");
   const viewSource = source.split("// shell-1 view")[1];
   assert.match(viewSource, /aria-expanded=\{panel\.open\}/);
   assert.match(viewSource, /aria-controls=\{panelId\}/);

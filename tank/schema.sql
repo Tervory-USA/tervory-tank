@@ -4078,6 +4078,36 @@ END;
 $$;
 -- END engine_live
 
+-- BEGIN zinzan
+-- zinzan_console.py: the client's dealer no-reply time for Zin.Zan transfer requests
+-- (Figma page 20, frame E), one row per tenant. Unset means the console default.
+CREATE TABLE IF NOT EXISTS tank.zinzan_settings (
+    tenant_id uuid PRIMARY KEY,
+    no_reply_hours integer NOT NULL CHECK (no_reply_hours BETWEEN 1 AND 720),
+    updated_by text NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+-- Join an existing tenant-RLS rollout, as the engine tables above do; never start one.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+        ALTER TABLE tank.zinzan_settings ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE tank.zinzan_settings FORCE ROW LEVEL SECURITY;
+        IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.zinzan_settings'::regclass AND polname='tenant_access') THEN
+            CREATE POLICY tenant_access ON tank.zinzan_settings FOR ALL TO PUBLIC
+                USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.zinzan_settings'::regclass AND polname='tenant_boundary') THEN
+            CREATE POLICY tenant_boundary ON tank.zinzan_settings AS RESTRICTIVE FOR ALL TO PUBLIC
+                USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+        END IF;
+    END IF;
+END;
+$$;
+-- END zinzan
+
 -- BEGIN GENERATED AGENT MEMORY (hermes/record_schema.py)
 CREATE SCHEMA IF NOT EXISTS agent_tank;
 CREATE TABLE IF NOT EXISTS agent_tank.memory_records (
