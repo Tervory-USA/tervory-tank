@@ -368,3 +368,20 @@ zenas Tervory-AI/tervory-zenas tests/zenas_z5_fixtures.py
 zenas Tervory-AI/tervory-zenas tests/zenas_za_laws_africa/
 zenas Tervory-AI/tervory-zenas tests/zenas_za_meaning_search/
 zenas Tervory-AI/tervory-zenas tests/zenas_za_nightly/
+
+# Video Shop, Zin.Zan's player (founder, 25 Nov 2026 18:22 PT; reconfirmed 26 Nov 00:08 PT). The engine,
+# its tests, fixtures, acceptance sheet, Figma register and Cursor briefs live in Tervory-AI/tervory-zinzan,
+# whose check.yml runs the staged-weights CPU job video-shop.yml ran here. No mirror and no lock entry:
+# the engine loads none of it, and Tank's servers never built or ran it (no compose service, no release
+# image). Stay in Tank: tank/zinzan_console.py and its tests (Tank's console routes, reading the events
+# table the room writes), workspace/app/zinzan (Workspace), the Zin.Zan brand files under site/ and
+# workspace/public/, and .github/scripts/install-video-test-tools.sh (ci.yml and tenant-rls.yml use it).
+video_shop Tervory-AI/tervory-zinzan agents/video_shop/
+video_shop Tervory-AI/tervory-zinzan tests/*video_shop*
+video_shop Tervory-AI/tervory-zinzan tests/acceptance/test_video_shop.py
+video_shop Tervory-AI/tervory-zinzan tests/fixtures/video_shop/
+video_shop Tervory-AI/tervory-zinzan docs/acceptance/video_shop.md
+video_shop Tervory-AI/tervory-zinzan docs/figma/video-shop/
+video_shop Tervory-AI/tervory-zinzan docs/cursor/AGENT-in-video-shopping.md
+video_shop Tervory-AI/tervory-zinzan docs/cursor/VSHOP-1-phase-1.md
+video_shop Tervory-AI/tervory-zinzan .github/workflows/video-shop.yml

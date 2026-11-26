@@ -1202,7 +1202,6 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `TRIGGER_REPORT_EVIDENCE` | No | The test runner receives no override for this check. |
 | `TRIGGER_SECOND_EVIDENCE` | No | The test runner receives no override for this check. |
 | `TYPESCRIPT_PATH` | No | The check uses its built-in test configuration. |
-| `VIDEO_SHOP_TEST_MODELS` | No | The test harness must supply this before the affected check can run. |
 | `W4_BASELINE` | No | The test runner receives no override for this check. |
 | `W4_FIXTURES` | No | The check uses its built-in test configuration. |
 | `W4_OUTPUT` | No | The check uses its built-in test configuration. |
