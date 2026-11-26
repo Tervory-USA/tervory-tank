@@ -14,12 +14,14 @@ The plan:
               encrypted settings. No token is ever printed or stored in the repository.
   ingress     the same routes in both tunnels: the Workspace hosts to workspace:3000 (never
               /admin or /internal), mcp to mcp:8000, Rig's public widget/store paths to
-              agent-rig:8000, Tank's /health only (health.<domain>, plus health-<role> on that
-              server's tunnel alone), everything else 404.
+              agent-rig:8000, Tank's /health only on health-<role> (that server's tunnel alone,
+              for the release), the server's combined health on health.<domain> (server-health:
+              ok only while Tank, the Workspace, MCP and Rig all are), everything else 404.
   health DNS  health-a and health-b point straight at their own tunnel, so the deploy can
               watch one server at a time.
-  monitor     HTTPS GET /health with Host health.<domain>, expects 200 and "ok":true (Tank
-              answers it only after a database round trip).
+  monitor     HTTPS GET /health with Host health.<domain>, expects 200 and "ok":true
+              (server-health answers it only while every backend a public host reaches is
+              healthy; Tank's part needs a database round trip).
   pools       one per server (one tunnel endpoint each), so the load balancer can prefer a.
   balancers   one per public host, both pools; steering "off" = server a while it is healthy,
               server b the moment it is not (failover). Session affinity is off.
@@ -34,6 +36,10 @@ The plan:
 
   cloudflare_setup.py plan     print what would change (no writes)
   cloudflare_setup.py apply    make the changes
+  ... --tunnels-only           the tunnels, their routes and the health-<role> DNS only: no monitor,
+                               pool or load balancer, so no public host moves yet (server day: the
+                               first release needs the tunnels; the public hosts move once both
+                               servers report healthy, with the founder's DNS approval)
 """
 from __future__ import annotations
 
@@ -89,7 +95,7 @@ def ingress(role: str, domain: str) -> list[dict]:
         return gpu_ingress(domain)
     rules: list[dict] = [
         {"hostname": f"health-{role}.{domain}", "path": "^/health$", "service": "http://tank:8000"},
-        {"hostname": f"health.{domain}", "path": "^/health$", "service": "http://tank:8000"},
+        {"hostname": f"health.{domain}", "path": "^/health$", "service": "http://server-health:8081"},
         {"hostname": f"rig.{domain}", "path": RIG_PATHS, "service": "http://agent-rig:8000"},
     ]
     for host in (f"{name}.{domain}" for name in (*WORKSPACE_HOSTS, "rig", "mcp")):
@@ -138,11 +144,11 @@ class Plan:
     """Collects the writes; apply=False only records them."""
 
     def __init__(self, cf: Cloudflare, account: str, zone: str, domain: str, *, apply: bool,
-                 steering: str = "off", gpu: bool = False) -> None:
+                 steering: str = "off", gpu: bool = False, balancers: bool = True) -> None:
         if steering not in {"off", "random"}:
             raise SystemExit("STEERING must be off (failover) or random")
         self.cf, self.account, self.zone, self.domain, self.apply = cf, account, zone, domain, apply
-        self.steering, self.gpu = steering, gpu
+        self.steering, self.gpu, self.balancers = steering, gpu, balancers
         self.changes: list[str] = []
 
     def write(self, label: str, method: str, path: str, body: dict) -> object:
@@ -193,6 +199,10 @@ class Plan:
         tunnels = {role: self.tunnel(role) for role in ROLES}
         for role, tunnel_id in tunnels.items():
             self.health_dns(role, tunnel_id)
+        if not self.balancers:
+            if self.gpu:
+                self.gpu_server()
+            return self.changes
         monitors = f"/accounts/{self.account}/load_balancers/monitors"
         monitor = self.converge("health monitor", monitors, "description", "tervory-servers Tank health",
                                 monitor_body(self.domain))
@@ -227,13 +237,18 @@ class Plan:
                       ACCESS_POLICY)
 
 
-def set_pool_enabled(cf: Cloudflare, account: str, role: str, enabled: bool) -> None:
-    """Take one server out of the load balancers (or back in) while it updates."""
+def set_pool_enabled(cf: Cloudflare, account: str, role: str, enabled: bool, *, missing_ok: bool = False) -> bool:
+    """Take one server out of the load balancers (or back in) while it updates. With missing_ok,
+    a server whose pool does not exist yet (tunnels only, before the public hosts move) is in no
+    load balancer, so there is nothing to change: False."""
     pools = [p for p in (cf.call("GET", f"/accounts/{account}/load_balancers/pools") or [])
              if p.get("name") == tunnel_name(role)]
     if not pools:
+        if missing_ok:
+            return False
         raise SystemExit(f"pool {tunnel_name(role)} does not exist yet: run the cloudflare step first")
     cf.call("PATCH", f"/accounts/{account}/load_balancers/pools/{pools[0]['id']}", {"enabled": enabled})
+    return True
 
 
 def tunnel_token(cf: Cloudflare, account: str, role: str) -> str:
@@ -251,13 +266,15 @@ def tunnel_token(cf: Cloudflare, account: str, role: str) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Cloudflare Tunnel and Load Balancing for the servers")
     parser.add_argument("command", choices=["plan", "apply"])
+    parser.add_argument("--tunnels-only", action="store_true", help="no monitor, pools or load balancers")
     args = parser.parse_args(argv)
     account, zone = os.environ.get("CLOUDFLARE_ACCOUNT_ID", ""), os.environ.get("CLOUDFLARE_ZONE_ID", "")
     if not account or not zone:
         raise SystemExit("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_ZONE_ID must be set")
     plan = Plan(Cloudflare(os.environ.get("CLOUDFLARE_API_TOKEN", "")), account, zone,
                 os.environ.get("SERVER_DOMAIN") or "tervory.com", apply=args.command == "apply",
-                steering=os.environ.get("STEERING") or "off", gpu=os.environ.get("TERVOR_GPU_SERVER") == "true")
+                steering=os.environ.get("STEERING") or "off", gpu=os.environ.get("TERVOR_GPU_SERVER") == "true",
+                balancers=not args.tunnels_only)
     changes = plan.run()
     print("\n".join(changes) if changes else "Cloudflare already matches the plan.")
     return 0

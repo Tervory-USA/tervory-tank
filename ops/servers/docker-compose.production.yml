@@ -149,6 +149,25 @@ services:
                tervory-gw-radix, tervory-gw-tisan, tervory-gw-zenas, tervory-gw-base, tervory-gw-rig,
                tervory-gw-ghost]
 
+  # What the load balancers' monitor asks (health.<domain>/health): ok only while Tank, the
+  # Workspace, MCP and Rig all answer healthy here, since every public host lands on one of them.
+  # On the internal edge network only: it reaches nothing but those four and the tunnel.
+  server-health:
+    image: ${IMAGE_SERVERS_EDGE:?release sets the image}
+    command: [python, server_health.py]
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.25
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/live', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks: [edge]
+
   # The private path to the GPU server (docker-compose.gpu.yml), for LiteLLM only. Off unless
   # TERVOR_GPU_SERVING_ENABLED is true (the release then turns on the profile tervor-gpu).
   tervor-gpu:

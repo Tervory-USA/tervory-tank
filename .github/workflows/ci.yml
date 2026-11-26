@@ -283,21 +283,12 @@ jobs:
         run: |
           npm ci --prefix tests/browser --ignore-scripts --no-audit --no-fund
           echo "WORKSPACE_BROWSER_TOOLS=$GITHUB_WORKSPACE/tests/browser/node_modules" >> "$GITHUB_ENV"
-      - name: Prepare CLI acceptance fixtures
+      - name: Prepare CLI dependencies
+        # cli/ is OPLI's mirror (MOVED-PATHS.txt): its node_modules are COMMAND_TEST_TOOLS below.
+        # The CLI acceptance sheet and its eight-platform release payloads moved to
+        # Tervory-AI/tervory-opli with OPLI, so no keyring tarballs are warmed here.
         run: |
           npm ci --prefix cli --ignore-scripts --no-audit --no-fund
-          # Setup may fetch pinned dependencies; the acceptance tests themselves stay offline.
-          node --input-type=module - <<'JS'
-          import { PLATFORMS } from './cli/scripts/build-release.mjs';
-          import { readFileSync } from 'node:fs';
-          import { execFileSync } from 'node:child_process';
-          const lock = JSON.parse(readFileSync('cli/package-lock.json'));
-          for (const platform of Object.keys(PLATFORMS)) {
-            const name = '@napi-rs/keyring-' + platform;
-            const version = lock.packages['node_modules/' + name].version;
-            execFileSync('npm', ['cache', 'add', name + '@' + version], { stdio: 'inherit' });
-          }
-          JS
           if ! command -v bwrap >/dev/null; then
             if [ "$RUNNER_ENVIRONMENT" != github-hosted ]; then
               echo "Self-hosted CLI acceptance needs preinstalled Bubblewrap."
@@ -456,27 +447,6 @@ jobs:
         run: |
           npm ci --prefix tests/browser --ignore-scripts --no-audit --no-fund
           echo "WORKSPACE_BROWSER_TOOLS=$GITHUB_WORKSPACE/tests/browser/node_modules" >> "$GITHUB_ENV"
-      - name: Prepare CLI acceptance fixtures
-        run: |
-          npm ci --prefix cli --ignore-scripts --no-audit --no-fund
-          # Build the real locked eight-platform payload once online to warm
-          # its tarballs; later acceptance repeats it with npm forced offline.
-          CLI_ACCEPTANCE_WARMUP="$RUNNER_TEMP/gates78-cli-warmup" node --input-type=module - <<'JS'
-          import { buildRelease } from './cli/scripts/build-release.mjs';
-          buildRelease({ out: process.env.CLI_ACCEPTANCE_WARMUP });
-          JS
-          if ! command -v bwrap >/dev/null; then
-            if [ "$RUNNER_ENVIRONMENT" != github-hosted ]; then
-              echo "Self-hosted CLI acceptance needs preinstalled Bubblewrap."
-              exit 1
-            fi
-            sudo apt-get update
-            sudo apt-get install -y bubblewrap
-          fi
-          # Kernel changes are restricted to disposable hosted runners.
-          if [ "$RUNNER_ENVIRONMENT" = github-hosted ] && test -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
       - name: Prepare the submitted Rig runtime SDK
         run: |
           if [ -f tests/gates78/products/rig.json ]; then

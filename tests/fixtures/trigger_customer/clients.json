@@ -1,0 +1,10 @@
+{
+  "cw_pub_first": {
+    "tenant_id": "00000000-0000-0000-0000-000000000411", "organization_id": "10001",
+    "client_id": "widget-1", "origins": ["https://client.invalid", "https://test.client.invalid"]
+  },
+  "cw_pub_second": {
+    "tenant_id": "00000000-0000-0000-0000-000000000412", "organization_id": "10002",
+    "client_id": "widget-2", "origins": ["https://other.invalid"]
+  }
+}
