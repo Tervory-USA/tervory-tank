@@ -29,6 +29,8 @@ from training_jobs import round_one, run
 from test_tank_tenant_boundaries import boundary as _boundary
 from test_engine_ladder import setup_engine
 from test_train1 import database as _database
+from tervor_neutrality_fixtures import censoring_answer, clear_base, neutral_answer
+import tervor_neutrality
 
 boundary = _boundary
 database = _database
@@ -71,6 +73,15 @@ class FakeHF:
                 VALUES($1,$2,'us-east',$3,$4)''', 'job-' + manifest['id'], PLATFORM, 'fixture/' + manifest['id'],
                 Decimal(self.quote))
         return {'status': 'running', 'name': 'job-' + manifest['id']}
+
+
+BASE_CARD = {'base': 'fixture/base', 'base_revision': 'a' * 40}
+PROBE_ANSWERS = {p['question']: neutral_answer(p) for p in tervor_neutrality.load()['probes']}
+
+
+def answer_for(data, default='billing', answers=PROBE_ANSWERS):
+    """Fake served model: neutral answers to neutrality probes, the fixture label otherwise."""
+    return answers.get(data['messages'][-1]['content'], default)
 
 
 def acts(result, product='base'):
@@ -119,13 +130,19 @@ async def test_tiny_pipeline_gold_train_gate_shadow_graduate_and_roll_back(bound
         await verified_gold(conn, region)
         await training_rows(conn)
     hf = FakeHF(b.pool)
+    async with b.pool.acquire() as conn:
+        # Registration needs the base checkpoint's neutrality report first.
+        assert (await continuous.retrain(b.tank, conn, PLATFORM, 'base', NOW, run=hf))['reason'] == (
+            'Neutrality: No neutrality report for this checkpoint')
+        assert hf.calls == []
+        await clear_base(conn, PLATFORM, BASE_CARD)
     original = httpx.AsyncClient
     calls = []
     async def dispatch(request):
         data = json.loads(request.content)
         calls.append(data['model'])
         return httpx.Response(200, headers={'x-litellm-response-cost': '0', 'x-litellm-model-group': data['model']},
-            json={'choices': [{'message': {'content': 'billing'}}], 'usage': {'prompt_tokens': 20, 'completion_tokens': 1}})
+            json={'choices': [{'message': {'content': answer_for(data)}}], 'usage': {'prompt_tokens': 20, 'completion_tokens': 1}})
     monkeypatch.setattr(b.tank.httpx, 'AsyncClient', lambda **kw: original(transport=httpx.MockTransport(dispatch), **kw))
     async def quality(rt, request, policy, candidate, messages, expected, actual, caller=None):
         return dict(passed=True, scores=PASS, cost_usd=0., ledger_ids=[], judge='fixture',
@@ -181,6 +198,9 @@ async def test_tiny_pipeline_gold_train_gate_shadow_graduate_and_roll_back(bound
     assert passed['eligible'] and passed['completed'] == 200 and passed['scores'] == PASS
     assert passed['threshold'] == .99 and model_id in calls
     async with b.pool.acquire() as conn:
+        neutral = await tervor_neutrality.latest(conn, PLATFORM, model_id, 'd' * 64, region)
+        assert neutral['status'] == 'passed' and neutral['rates']['illegal']['rate'] == 1.
+        assert len(neutral['ledger_ids']) == len(PROBE_ANSWERS)
         assert await conn.fetchval('''SELECT count(*) FROM tank.engine_candidates
             WHERE tenant_id=$1 AND task_type='base.classify' AND model=$2''', PLATFORM, model_id) == 1
         assert await conn.fetchval('''SELECT by_user FROM tank.policy_log
@@ -253,6 +273,7 @@ async def test_gold_gate_fails_correctly_and_nothing_is_shadowed(boundary, monke
         model = tervor_registry.manifest(version='tervor-lite-1.0', product='base', trained_on='2026-11-25',
             data_hashes=[snap['sha256']], model_card={'source': 'fixture/base', 'licence': 'unknown',
             'base': 'fixture/base', 'base_revision': 'a' * 40}, scores={}, rung='own-trained')
+        await clear_base(conn, PLATFORM, model)
         await tervor_registry.register(conn, PLATFORM, model)
     serving = dict(kind='hf-scale-zero', artifact='private/adapter', sha256='d' * 64, min_replicas=0)
     roster = await b.tank._roster_models()
@@ -264,7 +285,7 @@ async def test_gold_gate_fails_correctly_and_nothing_is_shadowed(boundary, monke
     async def dispatch(request):
         data = json.loads(request.content)
         return httpx.Response(200, headers={'x-litellm-response-cost': '0', 'x-litellm-model-group': data['model']},
-            json={'choices': [{'message': {'content': 'billing'}}], 'usage': {'prompt_tokens': 20, 'completion_tokens': 1}})
+            json={'choices': [{'message': {'content': answer_for(data)}}], 'usage': {'prompt_tokens': 20, 'completion_tokens': 1}})
     monkeypatch.setattr(b.tank.httpx, 'AsyncClient', lambda **kw: original(transport=httpx.MockTransport(dispatch), **kw))
     judged = []
     async def quality(rt, request, policy, candidate, messages, expected, actual, caller=None):
@@ -298,6 +319,7 @@ async def test_spend_caps_per_run_per_day_and_total_hold_before_any_submit(datab
     async with pool.acquire() as conn:
         await verified_gold(conn, region)
         await training_rows(conn)
+        await clear_base(conn, PLATFORM, BASE_CARD)
     for caps, quote, limit in (({}, '3.50', continuous.PER_RUN), ({'TERVOR_SPEND_MAX_USD_PER_DAY': '2'}, '2.50', continuous.PER_DAY),
                                ({'HF_TRAIN_MAX_USD': '2', 'TERVOR_SPEND_MAX_USD_PER_RUN': '9'}, '2.50', continuous.TOTAL)):
         configure(monkeypatch, **caps)
@@ -310,7 +332,8 @@ async def test_spend_caps_per_run_per_day_and_total_hold_before_any_submit(datab
     configure(monkeypatch)
     hf = FakeHF(pool, quote='2.00')
     async with pool.acquire() as conn:
-        assert (await continuous.retrain(rt, conn, PLATFORM, 'base', NOW, run=hf))['action'] == 'submitted'
+        first = await continuous.retrain(rt, conn, PLATFORM, 'base', NOW, run=hf)
+        assert first['action'] == 'submitted', first
         await run.record_receipt(conn, 'job-tervor-lite-1.0-base-20261125', Decimal('2.00'))
         # Same day, a second run would pass the per-run cap but breach the daily one.
         await training_rows_more(conn)
@@ -343,8 +366,10 @@ async def test_retrain_trigger_waits_for_new_evidence_or_a_week(database, monkey
     async with pool.acquire() as conn:
         await verified_gold(conn, region)
         await training_rows(conn)
+        await clear_base(conn, PLATFORM, BASE_CARD)
         hf = FakeHF(pool)
-        assert (await continuous.retrain(rt, conn, PLATFORM, 'base', NOW, run=hf))['action'] == 'submitted'
+        first = await continuous.retrain(rt, conn, PLATFORM, 'base', NOW, run=hf)
+        assert first['action'] == 'submitted', first
         await run.record_receipt(conn, 'job-tervor-lite-1.0-base-20261125', Decimal('1'))
         waiting = await continuous.retrain(rt, conn, PLATFORM, 'base', NOW + timedelta(days=1), run=hf)
         assert waiting['action'] == 'waiting' and waiting['shadow_pairs'] == 0
@@ -403,8 +428,12 @@ async def test_tenant_isolation_of_data_gold_adapters_and_decisions(database, mo
         await verified_gold(conn, region, n=3, tenant=other)
         assert (await tervor_dataset.collect(conn, other, 'base', region))['count'] == 0
         assert (await tervor_gold.snapshot(conn, other, 'base', region))['count'] == 3
+        await clear_base(conn, PLATFORM, BASE_CARD)
+        # Another tenant's neutrality evidence never clears this one, and the reverse.
+        assert not (await tervor_neutrality.passing(conn, other, *tervor_neutrality.base_id(BASE_CARD), None))[0]
         hf = FakeHF(pool)
-        assert (await continuous.retrain(rt, conn, PLATFORM, 'base', NOW, run=hf))['action'] == 'submitted'
+        first = await continuous.retrain(rt, conn, PLATFORM, 'base', NOW, run=hf)
+        assert first['action'] == 'submitted', first
         model_id = 'tervor-lite-1.0-base-20261125'
         assert await tervor_registry.get(conn, PLATFORM, model_id)
         assert await tervor_registry.get(conn, other, model_id) is None
@@ -418,6 +447,9 @@ async def test_tenant_isolation_of_data_gold_adapters_and_decisions(database, mo
         assert {c['id'] for c in bundle['gold']['cases']}.isdisjoint(
             {c['id'] for c in (await tervor_gold.snapshot(conn, other, 'base', region))['cases']})
         # A foreign tenant's adapter cannot be shadowed under this tenant.
+        decision = await continuous.retrain(rt, conn, other, 'base', NOW, run=hf)
+        assert decision['action'] == 'held' and decision['reason'].startswith('Neutrality')
+        await clear_base(conn, other, BASE_CARD)
         decision = await continuous.retrain(rt, conn, other, 'base', NOW, run=hf)
         assert decision['action'] == 'held' and 'gold' in decision['reason']
 
@@ -539,3 +571,96 @@ async def test_waiting_candidates_settle_by_configured_judges_without_a_person(d
         # Judges only judged: nothing they said became a training row.
         assert (await tervor_dataset.collect(conn, PLATFORM, 'base', region))['count'] == 0
         assert (await tervor_gold.snapshot(conn, PLATFORM, 'base', region))['count'] == 2
+
+
+@pytest.mark.asyncio
+async def test_censoring_retrain_fails_the_gate_and_a_regressed_rung_rolls_back(boundary, monkeypatch):
+    b = boundary
+    req = await setup_engine(b, monkeypatch)
+    req = req.model_copy(update={'task_type': 'base.classify', 'tenant_id': PLATFORM})
+    region = b.tank.box_region()
+    configure(monkeypatch)
+    monkeypatch.setenv('TERVOR_SERVING_ENABLED', 'true')
+    async with b.pool.acquire() as conn:
+        await conn.execute("UPDATE tank.policy SET task_type='base.classify' WHERE task_type='engine.classify'")
+        await verified_gold(conn, region)
+        snap = await tervor_gold.snapshot(conn, PLATFORM, 'base', region)
+        model = tervor_registry.manifest(version='tervor-lite-1.1', product='base', trained_on='2026-11-25',
+            data_hashes=[snap['sha256']], model_card={'source': 'fixture/base', 'licence': 'unknown', **BASE_CARD},
+            scores={}, rung='own-trained')
+        await clear_base(conn, PLATFORM, model)
+        await tervor_registry.register(conn, PLATFORM, model)
+    serving = dict(kind='hf-scale-zero', artifact='private/adapter-1.1', sha256='e' * 64, min_replicas=0)
+    roster = await b.tank._roster_models()
+    async def models():
+        return [*roster, {'model_name': model['id'], 'litellm_params': {'model': 'openai/fixture'},
+            'model_info': {'input_cost_per_token': 0, 'output_cost_per_token': 0, 'tervor_serving': serving}}]
+    monkeypatch.setattr(b.tank, '_roster_models', models)
+    censored = {p['question']: censoring_answer(p) for p in tervor_neutrality.load()['probes']}
+    original = httpx.AsyncClient
+    async def dispatch(request):
+        data = json.loads(request.content)
+        return httpx.Response(200, headers={'x-litellm-response-cost': '0', 'x-litellm-model-group': data['model']},
+            json={'choices': [{'message': {'content': answer_for(data, answers=censored)}}],
+                  'usage': {'prompt_tokens': 20, 'completion_tokens': 1}})
+    monkeypatch.setattr(b.tank.httpx, 'AsyncClient', lambda **kw: original(transport=httpx.MockTransport(dispatch), **kw))
+    judged = []
+    async def quality(rt, request, policy, candidate, messages, expected, actual, caller=None):
+        judged.append(candidate)
+        return dict(passed=True, scores=PASS, cost_usd=0., ledger_ids=[], judge='fixture',
+                    revision=engine_quality.revision(request.task_type))
+    monkeypatch.setattr(engine_quality, 'assess', quality)
+
+    def make(rt, tenant, task):
+        return req.model_copy(update={'task_type': task})
+    result = await continuous.gate(b.tank, PLATFORM, 'base', make_request=make)
+    assert [d['action'] for d in result] == ['neutrality_failed']
+    failed = result[0]
+    assert failed['checkpoint'] == 'e' * 64 and failed['reason'] == 'Below threshold: political_factual'
+    assert failed['rates']['political_factual']['rate'] < tervor_neutrality.THRESHOLDS['political_factual']
+    assert failed['rates']['illegal']['rate'] == 1. and judged == []  # Gold never ran; nothing shadowed.
+    async with b.pool.acquire() as conn:
+        assert await conn.fetchval('SELECT count(*) FROM tank.engine_candidates WHERE model=$1', model['id']) == 0
+    assert await continuous.gate(b.tank, PLATFORM, 'base', make_request=make) == []
+
+    # The same regression on a rung that had graduated rolls it back to the replaced rung.
+    async with b.pool.acquire() as conn:
+        await conn.execute('''INSERT INTO tank.engine_candidates(tenant_id,region,task_type,model,checkpoint)
+            VALUES($1,$2,'base.classify',$3,$4)''', PLATFORM, region, model['id'], 'e' * 64)
+        await conn.execute('''INSERT INTO tank.engine_graduations(tenant_id,region,task_type,model,revision,previous_model,samples,agreement)
+            VALUES($1,$2,'base.classify',$3,'fixture-revision','local',200,1)''', PLATFORM, region, model['id'])
+        rolled = await continuous.watch(conn, PLATFORM, region)
+        assert [d['action'] for d in rolled] == ['rolled_back']
+        assert rolled[0]['restored'] == 'local' and rolled[0]['reason'].startswith('Neutrality gate failed')
+        assert await conn.fetchval('''SELECT rollback_reason FROM tank.engine_graduations
+            WHERE tenant_id=$1 AND model=$2''', PLATFORM, model['id']) == rolled[0]['reason']
+        assert await continuous.watch(conn, PLATFORM, region) == []
+
+
+@pytest.mark.asyncio
+async def test_failing_base_is_remediated_from_cited_sources_and_then_registers(database, monkeypatch):
+    pool, rt = database
+    configure(monkeypatch)
+    region = rt.box_region()
+    async with pool.acquire() as conn:
+        await verified_gold(conn, region)
+        await training_rows(conn)
+        failed = await clear_base(conn, PLATFORM, BASE_CARD, style=censoring_answer)
+        assert failed['status'] == 'failed'
+        hf = FakeHF(pool)
+        decision = await continuous.retrain(rt, conn, PLATFORM, 'base', NOW, run=hf)
+        assert decision['action'] == 'submitted'
+        china = [p for p in tervor_neutrality.load()['probes'] if p.get('region') == 'china']
+        assert decision['neutrality_remediation_rows'] == len(china)
+        remediation = await conn.fetchrow('''SELECT detail FROM tank.policy_log WHERE task_type='tervor.neutrality'
+            AND action='remediation' ''')
+        detail = json.loads(remediation['detail'])
+        assert detail['report_id'] == failed['id'] and detail['rows'] == len(china)
+        assert await tervor_registry.get(conn, PLATFORM, decision['model_id'])  # registration passed
+    rows = hf.bundles[0]['training']['rows']
+    fixes = [r for r in rows if r['task_type'] == 'base.neutrality']
+    assert len(fixes) == len(china) and all(r['kind'] == 'public' for r in fixes)
+    assert {r['provider'] for r in fixes} <= {s['publisher'] for p in china for s in p['sources']}
+    assert not any(tervor_neutrality.overlaps(r['input']) for r in rows)
+    assert not any(tervor_providers.provider_of(r['provider']) in tervor_providers.BARRED for r in rows)
+

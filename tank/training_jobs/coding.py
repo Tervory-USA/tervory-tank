@@ -19,6 +19,7 @@ if __package__ == 'tank.training_jobs':
 else:
     import tervor_code as baseline
     from tervor_registry import digest, identity, manifest
+import tervor_base
 import tervor_dataset
 from . import train
 
@@ -78,9 +79,17 @@ def fixture_bundle() -> dict:
                         output_sha256=digest(row['output']), source=source))
     prepared['coding'] = sealed(dict(schema=1, region='us-east', validation=validation,
         evaluation_holdouts=evaluation, provenance=records,
-        selection={field: None for field in SELECTION_FIELDS}))
+        selection=pinned_selection()))
     train.coding_partitions(prepared)
     return prepared
+
+
+def pinned_selection() -> dict:
+    """The founder-approved base fills its fields; training hardware for it is not decided yet."""
+    base = tervor_base.QWEN38_27B
+    return dict(base_model=base.model, base_revision=base.revision, licence=base.licence,
+                licence_evidence=f'Hub card licence {base.licence} at {base.source}; counsel confirms',
+                founder_approval=base.decision, hardware=None, hardware_fit_evidence=None)
 
 
 def selection(data: dict) -> dict:
@@ -102,7 +111,8 @@ def dry_run(path: Path | None = None, *, version='tervor-code-1.0', day='2026-11
     gold_count = data['gold']['count']
     return dict(schema=1, status='blocked', phase='coding_training_preflight', product='opli',
         model_code='tervor-code', proposed_id=identity(version, 'opli', day), selection=chosen,
-        selection_approval='not_established', base_plan_evidence='tervory-build/MODEL.md: a Qwen coder base; exact choice undecided',
+        selection_approval='base_approved_hardware_not_established', base_plan_evidence=tervor_base.DECISION,
+        pinned_base=tervor_base.for_report()[0].record(), base_override_refused=tervor_base.for_report()[1],
         missing_selections=missing, region=data['coding']['region'],
         counts=dict(training=len(training), fit_validation=len(validation), gold=gold_count,
                     evaluation_only=data['coding']['evaluation_holdouts']['count']),
@@ -115,7 +125,7 @@ def dry_run(path: Path | None = None, *, version='tervor-code-1.0', day='2026-11
                      context_limit=train.context_length('opli'), actual_fit_called=False),
         gold_gate=dict(required=200, present=gold_count, missing=max(0, 200-gold_count),
                        independent_review_and_quality_not_proven=True),
-        cost_usd=None, cost_reason='Checkpoint, licence approval, hardware fit, quote and runtime not established',
+        cost_usd=None, cost_reason='Training hardware for the 27.8B base, its fit, quote and runtime are not established',
         budget_ceiling_usd=100, paid_jobs=0, provider_requests=0, submitted=False,
         eligible=False, model_quality_measured=False, arbitrary_python_grading=False)
 
@@ -124,7 +134,8 @@ def prepare(args) -> tuple[dict, dict]:
     if not args.bundle or not args.model_version.startswith('tervor-code-'):
         raise ValueError('Opli requires a coding bundle and Tervor Code version')
     data = train.load_coding_bundle(args.bundle)
-    chosen = train.coding_selection(data, os.environ['HF_TRAIN_BASE_MODEL'], os.environ['HF_TRAIN_BASE_REVISION'])
+    base = tervor_base.code_base()  # The founder pin by default; an unapproved override is refused.
+    chosen = train.coding_selection(data, base.model, base.revision)
     cap = Decimal(os.environ['HF_TRAIN_MAX_USD'])
     if not cap.is_finite() or not 0 < cap <= 100:
         raise ValueError('Coding training must stay within the founder USD 100 ceiling')

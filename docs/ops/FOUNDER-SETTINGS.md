@@ -512,8 +512,9 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `SIDE_BY_SIDE_CASES_PER_PRODUCT` | No | The side-by-side comparison uses 5 prompts per product. |
 | `SIDE_BY_SIDE_DAILY_CAP_USD` | No | The side-by-side comparison spends at most 1.00 US dollar a day. |
 | `SIDE_BY_SIDE_FRONTIER_MODELS` | No | The side-by-side comparison cannot start and its job fails, naming this setting. |
+| `TERVOR_BASE_BAKEOFF_MAX_USD` | No | The Tervor Code base bake-off refuses to run; Qwen3.8-27B stays the base. |
 | `TERVOR_CONTINUOUS_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
-| `TERVOR_GOLD_JUDGES` | No | Waiting gold candidates are not settled by model consensus. |
+| `TERVOR_GOLD_JUDGES` | No | Waiting gold candidates and neutrality probes are not settled by model consensus. |
 | `TERVOR_RETRAIN_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
 | `TERVOR_SERVING_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
 | `TERVOR_SPEND_MAX_USD_PER_DAY` | No | Continuous training reports not_configured and submits nothing. |
@@ -1221,8 +1222,8 @@ Configure only the integrations you plan to run. In particular, each model provi
 | --- | --- | --- |
 | `GOLD_AUTO_MAX` | No | Uses the consumer’s built-in fallback. |
 | `HF_JOBS_PYTHON` | No | The consumer tries its next configured alternative. |
-| `HF_TRAIN_BASE_MODEL` | No | Uses the consumer’s built-in fallback. |
-| `HF_TRAIN_BASE_REVISION` | No | Uses the consumer’s built-in fallback. |
+| `HF_TRAIN_BASE_MODEL` | No | Tervor Code uses the founder pin, Qwen/Qwen3.8-27B (an unapproved base is refused); Lite training reports not_configured. |
+| `HF_TRAIN_BASE_REVISION` | No | Tervor Code uses the pinned Hub commit; Lite training reports not_configured. |
 | `HF_TRAIN_MAX_USD` | No | Uses the consumer’s built-in fallback. |
 | `OUTPUT_REPO` | No | Uses the consumer’s built-in fallback. |
 | `TRAIN_AGENT` | No | Uses the consumer’s built-in fallback. |

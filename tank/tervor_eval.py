@@ -9,6 +9,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 import engine_quality
 import tervor_gold
+import tervor_neutrality
 import tervor_registry
 
 MIN_CASES = 200
@@ -109,6 +110,13 @@ async def evaluate(rt, req, model_id: str, gold: dict, *, caller=None) -> dict:
         except (RuntimeError, ValueError, TimeoutError, HTTPException, OSError):
             report['status'] = 'failed'
     async with rt.pool().acquire() as conn:
+        if report['eligible']:
+            # Promotion needs the neutrality gate for this exact checkpoint as well.
+            passed, why = await tervor_neutrality.passing(conn, req.tenant_id, model_id,
+                                                          report.get('artifact_sha256') or '', region)
+            report['neutrality'] = why
+            if not passed:
+                report.update(eligible=False, reason='Gold passed; ' + why)
         await conn.execute('''INSERT INTO tank.policy_log(task_type,action,by_user,detail)
             VALUES ('tervor.evaluation','report','tank',$1::jsonb)''', tervor_registry.encoded(report))
     return report

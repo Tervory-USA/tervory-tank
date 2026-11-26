@@ -201,7 +201,7 @@ def test_cli_reports_blocked_training_separately_from_fixture_measurement(monkey
     assert behaviour.cli(['--dry-run']) == 3
     value = json.loads(capsys.readouterr().out)
     assert value['model_quality_measured'] is False and value['eligible'] is False
-    assert value['training_preflight']['base_model'] is None
+    assert value['training_preflight']['base_model'] == 'Qwen/Qwen3.8-27B'
     assert value['training_preflight']['submitted'] is False
     assert value['comparisons']['reference_fixture']['infrastructure_errors'] == 5
     with pytest.raises(SystemExit):

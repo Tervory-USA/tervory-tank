@@ -7,6 +7,7 @@ from training_jobs import run, train
 import tervor_registry
 from test_train1 import database as _database
 from test_tervor_round_one import fixture_bundle
+from tervor_neutrality_fixtures import clear_base
 
 database = _database
 
@@ -31,6 +32,8 @@ async def test_bundled_job_uses_private_identity_cap_and_exact_billing_receipt(d
     data = fixture_bundle(product)
     path = tmp_path/'bundle.json'
     path.write_text(json.dumps(data))
+    async with pool.acquire() as conn:
+        await clear_base(conn, run.PLATFORM, {'base': 'fixture/base', 'base_revision': 'a' * 40})
     uploaded, jobs = {}, []
     class API:
         def list_jobs_hardware(self):
