@@ -28,6 +28,7 @@ ENV TANK_DEEPEVAL_PYTHON=/opt/deepeval/bin/python DEEPEVAL_TELEMETRY_OPT_OUT=YES
 # (it used to be a hand-kept list that clashed on almost every Tank PR).
 COPY *.py schema.sql cl100k_base.tiktoken cl100k_base.LICENSE ./
 COPY model_candidates.csv ./
+COPY tax_data ./tax_data
 COPY command_tools ./command_tools
 COPY fonts ./fonts
 COPY skills ./skills
