@@ -61,6 +61,8 @@ def digest(key, kind, value):
 
 async def reserve(pool, key, person, address, limits):
     address_cap, network_cap, window = limits
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
     prefix = 24 if address.version == 4 else 64
     network = ipaddress.ip_network((address, prefix), strict=False)
     email_hash = digest(key, "email", person.email.strip().casefold())

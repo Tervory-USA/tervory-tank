@@ -70,3 +70,28 @@ async def test_private_signup_to_active_and_team_invitations(command_pool, runti
         member_headers = provider.workspace_headers(member_id, tenant, role="member")
         assert (await client.post(team, json=body, headers=member_headers)).status_code == 403
     assert all(fixture["admin"]["email"] not in url and fixture["member"]["email"] not in url for url in directory.paths)
+
+
+@pytest.mark.asyncio
+async def test_distinct_emails_share_an_address_and_a_network(command_pool):
+    import ipaddress
+    fixture = json.loads(Path("tests/fixtures/client_signon/registration.json").read_text())
+    key = fixture["policy"]["CLIENT_SIGNON_RATE_KEY"].encode()
+
+    async def try_signup(address, email, limits):
+        person = registration.Contact(**{**fixture["admin"], "email": email})
+        return await registration.reserve(command_pool, key, person, ipaddress.ip_address(address), limits)
+
+    one, two, three = fixture["other_contacts"]
+    same_address = (2, 3, 300)
+    assert await try_signup(fixture["addresses"][0], one, same_address)
+    assert await try_signup(fixture["mapped_address"], two, same_address)
+    assert await try_signup(fixture["addresses"][0], three, same_address) is None
+    assert await try_signup(fixture["addresses"][1], three, same_address)
+    v6a, v6b, outside = fixture["ipv6_addresses"]
+    one_per_network = (4, 1, 300)
+    assert await try_signup(v6a, one, one_per_network)
+    assert await try_signup(v6b, two, one_per_network) is None
+    assert await try_signup(outside, two, one_per_network)
+    await command_pool.execute("UPDATE tank.signon_attempts SET attempted_at=attempted_at-interval '301 seconds'")
+    assert await try_signup(v6b, three, one_per_network)
