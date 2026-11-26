@@ -8,7 +8,7 @@ type Receipt = {
   counts: { added: number; updated: number; rejected: number } | null;
 };
 
-export function StoreProgress({ words }: { words: Record<string, string> }) {
+export function StoreProgress({ words, videoProduct }: { words: Record<string, string>; videoProduct: boolean }) {
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [error, setError] = useState(false);
   const [reading, setReading] = useState(true);
@@ -38,6 +38,15 @@ export function StoreProgress({ words }: { words: Record<string, string> }) {
       {receipt.counts && <dl>{(["added", "updated", "rejected"] as const).map(key =>
         <div key={key}><dt>{words[key]}</dt><dd>{receipt.counts![key]}</dd></div>)}</dl>}
     </>}</div>
+    <details><summary>{words.setup_summary}</summary>
+      <dl>
+        <div><dt>{words.products}</dt><dd>{words.active}</dd></div>
+        <div><dt>{words.store}</dt><dd>{words[receipt?.connection ?? "unverified"]}</dd></div>
+        <div><dt>{words.catalogue}</dt><dd>{words[receipt?.catalogue ?? "unverified"]}</dd></div>
+        {videoProduct && ["videos", "moments", "kiosk", "device_test"].map(step =>
+          <div key={step}><dt>{words[step]}</dt><dd>{words.unverified}</dd></div>)}
+      </dl>
+    </details>
     {error && <p role="alert">{words.context_unavailable}</p>}
     <button disabled={reading} onClick={() => void read()}>{words.refresh}</button>
   </section>;

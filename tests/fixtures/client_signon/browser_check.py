@@ -137,6 +137,10 @@ async def journey(pool, runtime, monkeypatch, width, tmp):
             await page.get_by_text(store["site"], exact=False).wait_for()
             await page.get_by_role("heading", name=words["catalogue"]).wait_for()
             await measure("grants_saved")
+            await page.get_by_text(words["setup_summary"], exact=True).click()
+            await page.get_by_text(words["device_test"], exact=True).wait_for()
+            assert await page.get_by_text(words["unverified"], exact=True).count() == 4
+            await measure("setup_summary")
             assert not errors
             assert all(value not in url for value in person.values() if len(value) > 1 for url in urls)
             assert all(person["email"] not in message for message in logs)

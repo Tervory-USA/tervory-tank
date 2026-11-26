@@ -130,7 +130,7 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `CLIENT_SIGNON_ADDRESS_LIMIT` | No | Registration requires a positive attempt limit for each email and each client address. |
 | `CLIENT_SIGNON_NETWORK_LIMIT` | No | Registration requires a positive attempt limit per IPv4 /24 or IPv6 /64. |
 | `CLIENT_SIGNON_WINDOW_SECONDS` | No | Registration requires a positive rolling window in seconds. |
-| `CLIENT_SIGNON_INGRESS_KEY` | Yes | Private Workspace registration requires the trusted ingress to overwrite X-Signon-Ingress and CF-Connecting-IP before forwarding. |
+| `CLIENT_SIGNON_INGRESS_KEY` | Yes | The Workspace Worker uses this binding on direct registration submissions with a Cloudflare client address. Configure the same private value at the registration handler. Other ingress deployments must replace both headers at the trusted boundary. |
 | `CLIENT_SIGNON_APPROVED_WORDING` | No | New sign-on screens stay hidden until an approved wording map is supplied. |
 | `CLIENT_SIGNON_TERMS_URL` | No | Product selection requires the HTTPS location of the published terms. |
 | `CLIENT_SIGNON_LIVE_ENABLED` | No | The standalone signed-in live check is off. It always stays off in CI. |

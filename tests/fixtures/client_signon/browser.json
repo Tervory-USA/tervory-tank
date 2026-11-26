@@ -38,5 +38,12 @@
   "updated": "Updated",
   "rejected": "Rejected",
   "context_unavailable": "Status unavailable",
-  "refresh": "Refresh"
+  "refresh": "Refresh",
+  "setup_summary": "Setup summary",
+  "active": "Active",
+  "videos": "Promo videos",
+  "moments": "Moment review",
+  "kiosk": "Kiosk settings",
+  "device_test": "Device test",
+  "unverified": "Awaiting confirmation"
 }

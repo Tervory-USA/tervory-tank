@@ -21,6 +21,21 @@ async function run() {
     return Response.json({}, { status: 202 });
   };
   const load = workspace({ env, fetch });
+  const { registrationHeaders } = load('edge/registration.ts');
+  for (const [host, route, method, extra, permitted] of [
+    ['app.tervory.com', '/sign-up/submit', 'POST', {}, true],
+    ['app.tervory.com', '/sign-up/submit', 'GET', {}, false],
+    ['app.tervory.com', '/sign-up/submit', 'POST', { 'cf-worker': 'another.example.invalid' }, false],
+    ['app.tervory.com', '/api/workspace/signon/products', 'POST', {}, false],
+    ['other.example.invalid', '/sign-up/submit', 'POST', {}, false],
+  ]) {
+    const request = new Request('https://' + host + route, { method, headers: {
+      'cf-connecting-ip': fixture.addresses[0], 'x-signon-ingress': 'untrusted', ...extra,
+    }});
+    const headers = new Headers(request.headers);
+    registrationHeaders(request, headers, env.CLIENT_SIGNON_INGRESS_KEY);
+    assert.equal(headers.get('x-signon-ingress'), permitted ? env.CLIENT_SIGNON_INGRESS_KEY : null);
+  }
   const { POST } = load('app/sign-up/submit/route.ts');
   function submit(overrides) {
     return POST(new Request('https://app.tervory.com/sign-up/submit', {

@@ -3897,6 +3897,23 @@ BEGIN
                 WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)$policy$,tab);
         END IF;
     END LOOP;
+    ALTER TABLE tank.signon_attempts ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE tank.signon_attempts FORCE ROW LEVEL SECURITY;
+    IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.signon_attempts'::regclass AND polname='registration_authority') THEN
+        CREATE POLICY registration_authority ON tank.signon_attempts
+            USING (current_setting('app.tenant_id',true)='00000000-0000-0000-0000-000000000001')
+            WITH CHECK (current_setting('app.tenant_id',true)='00000000-0000-0000-0000-000000000001');
+    END IF;
+    ALTER TABLE tank.signon_registrations ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE tank.signon_registrations FORCE ROW LEVEL SECURITY;
+    IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.signon_registrations'::regclass AND polname='registration_authority') THEN
+        CREATE POLICY registration_authority ON tank.signon_registrations
+            USING (current_setting('app.tenant_id',true)='00000000-0000-0000-0000-000000000001')
+            WITH CHECK (current_setting('app.tenant_id',true)='00000000-0000-0000-0000-000000000001');
+        CREATE POLICY own_registration ON tank.signon_registrations
+            USING (workspace_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+            WITH CHECK (workspace_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+    END IF;
 END $$;
 
 -- END workspace

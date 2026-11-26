@@ -99,3 +99,29 @@ async def test_store_status_requires_grant_and_reads_own_receipt(signon, command
         reply = await client.get(path, headers=native(tenant=tenant))
         assert reply.json() == {"store": store, "catalogue": status, "connection": "connected", "counts": receipt}
     assert (await client.get(path, headers=native(role="member"))).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_registration_storage_after_rls_rollout(command_pool):
+    import signon_registration as registration
+    fixture = json.loads((Path(__file__).parent / "fixtures/client_signon/registration.json").read_text())
+    key = fixture["policy"]["CLIENT_SIGNON_RATE_KEY"].encode()
+    contact = registration.Contact(**fixture["admin"])
+    import ipaddress
+    owner = await registration.reserve(command_pool, key, contact, ipaddress.ip_address(fixture["addresses"][0]), (2, 3, 300))
+    schema = (Path(__file__).resolve().parents[1] / "tank/schema.sql").read_text()
+    async with command_pool.acquire() as conn, conn.transaction():
+        await conn.execute("ALTER TABLE tank.command_threads ENABLE ROW LEVEL SECURITY")
+        await conn.execute(schema)
+        await conn.execute("CREATE ROLE signon_isolation_fixture NOLOGIN NOBYPASSRLS")
+        await conn.execute("GRANT USAGE ON SCHEMA tank TO signon_isolation_fixture")
+        await conn.execute("GRANT SELECT ON tank.signon_attempts,tank.signon_registrations TO signon_isolation_fixture")
+        await conn.execute("SET LOCAL ROLE signon_isolation_fixture")
+        for tenant, reservations, buckets in [(OTHER, 0, 0), (owner["workspace_id"], 1, 0), (registration.PLATFORM, 1, 3)]:
+            await conn.execute("SELECT set_config('app.tenant_id',$1,true)", str(tenant))
+            assert await conn.fetchval("SELECT count(*) FROM tank.signon_registrations") == reservations
+            assert await conn.fetchval("SELECT count(*) FROM tank.signon_attempts") == buckets
+        await conn.execute("RESET ROLE")
+        await conn.execute("REVOKE ALL ON tank.signon_attempts,tank.signon_registrations FROM signon_isolation_fixture")
+        await conn.execute("REVOKE USAGE ON SCHEMA tank FROM signon_isolation_fixture")
+        await conn.execute("DROP ROLE signon_isolation_fixture")
