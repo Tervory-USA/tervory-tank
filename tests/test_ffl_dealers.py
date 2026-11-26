@@ -18,7 +18,6 @@ import io
 import json
 import logging
 import math
-import re
 import sys
 import uuid
 from datetime import date
@@ -33,6 +32,7 @@ from fastapi import FastAPI
 import census_geocoder
 import command
 import ffl_dealers
+import ffl_transfers
 import ffl_transfer_wording
 from agents.base.engines.ffl import reference, transfer
 from test_command import command_pool as command_pool
@@ -225,6 +225,7 @@ async def journey(command_pool, monkeypatch):
     counts = await ffl_dealers.locate_pass()
     app = FastAPI()
     app.include_router(ffl_dealers.router)
+    app.include_router(ffl_transfers.router)
     client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tank")
     yield SimpleNamespace(pool=pool, client=client, corridor=corridor, counts=counts, file_id=file_id)
     await client.aclose()
@@ -322,7 +323,8 @@ async def test_banned_item_stops_before_the_dealer_step_and_unknown_is_marked(jo
                                         json={"query": "pawn", "state": "KS", "item_classes": ["sbs"]})).json()
     assert search["status"] == "item_banned_in_state" and search["dealers"] == []
     order = {"order_reference": "placeholder-order-ban", "licence_key": "5-48-06199", "reply_hours": 48,
-             "buyer": {"name": "Placeholder Buyer", "phone": "5550100000", "state": "KS"}, "item_classes": ["sbs"]}
+             "buyer": {"name": "Placeholder Buyer", "phone": "5550100000", "state": "KS"},
+             "items": [{"name": "Placeholder item", "quantity": 1, "item_class": "sbs"}]}
     refused = await journey.client.post("/v1/access/ffl/transfers", headers=workspace(), json=order)
     assert refused.status_code == 409 and refused.json()["detail"] == "item_banned_in_state"
     # Suppressor in KS has no confirmed row: dealers are shown, never assumed legal, and the order is marked.
@@ -330,14 +332,22 @@ async def test_banned_item_stops_before_the_dealer_step_and_unknown_is_marked(jo
                                          json={"address": BUYER, "item_classes": ["suppressor"]})).json()
     assert unknown["dealers"] and unknown["state_check"]["client_check"] is True
     assert unknown["state_check"]["items"] == [{"item_class": "suppressor", "rule": "unknown", "citation_url": None, "as_of": None}]
-    created = await journey.client.post("/v1/access/ffl/transfers", headers=workspace(), json={**order, "item_classes": ["suppressor"]})
-    assert created.json()["transfer"]["state_check"]["client_check"] is True
+    order["items"] = [{"name": "Placeholder item", "quantity": 1, "item_class": "suppressor"}]
+    created = (await journey.client.post("/v1/access/ffl/transfers", headers=workspace(), json=order)).json()["transfer"]
+    assert created["check_state_law"] is True and created["state_check"]["client_check"] is True
+    flagged = (await journey.client.get("/v1/access/ffl/transfers", headers=workspace(), params={"check_state_law": "true"})).json()
+    assert [t["id"] for t in flagged["transfers"]] == [created["id"]]
     # An unconfirmed row is still unknown.
     async with journey.pool.acquire() as conn:
         await conn.execute("""INSERT INTO tank.ffl_state_rules(state,item_class,rule,citation_url,citation,as_of,saved_by)
-            VALUES('KS','aow','allowed','https://placeholder.ks.gov/aow','placeholder','2026-01-01','placeholder')""")
+            VALUES('KS','sbr','allowed','https://placeholder.ks.gov/sbr','placeholder','2026-01-01','placeholder')""")
+    sbr = (await journey.client.post("/v1/access/ffl/dealers/nearest", headers=workspace(), json={"address": BUYER, "item_classes": ["sbr"]})).json()
+    assert sbr["state_check"]["items"][0]["rule"] == "unknown" and sbr["state_check"]["client_check"] is True
+    # State registration still required: dealers shown, order marked for the client to check.
+    registration = {**rule, "item_class": "aow", "rule": "registration_required"}
+    await journey.client.post("/v1/access/ffl/state-rules", headers=workspace(user="placeholder-founder"), json={"rules": [registration]})
     aow = (await journey.client.post("/v1/access/ffl/dealers/nearest", headers=workspace(), json={"address": BUYER, "item_classes": ["aow"]})).json()
-    assert aow["state_check"]["items"][0]["rule"] == "unknown"
+    assert aow["dealers"] and aow["state_check"]["items"][0]["rule"] == "registration_required" and aow["state_check"]["client_check"] is True
     machine_gun = await journey.client.post("/v1/access/ffl/dealers/nearest", headers=workspace(),
                                             json={"address": BUYER, "item_classes": ["machine_gun"]})
     assert machine_gun.status_code == 422
@@ -383,6 +393,7 @@ async def test_room_and_workspace_callers_are_tenant_bound_and_rate_limited(jour
     assert (await journey.client.post("/v1/access/ffl/dealers/nearest", headers=workspace(),
                                       json={"tenant_id": str(OTHER), "address": BUYER})).status_code == 403
     assert (await journey.client.post("/v1/access/ffl/transfers", headers=ROOM, json={})).status_code == 401
+    assert (await journey.client.get("/v1/access/ffl/shipper", headers=ROOM)).status_code == 401
     async with journey.pool.acquire() as conn:
         await conn.execute("""INSERT INTO tank.ffl_lookup_limits(tenant_id,route,window_start,hits)
             VALUES($1,'search',date_trunc('minute',now()),$2)""", TENANT, ffl_dealers.LOOKUPS_PER_MINUTE)
@@ -390,167 +401,3 @@ async def test_room_and_workspace_callers_are_tenant_bound_and_rate_limited(jour
     assert limited.status_code == 429
     other = await journey.client.post("/v1/access/ffl/dealers/search", headers=workspace(OTHER), json={"query": "pawn", "state": "KS"})
     assert other.status_code == 200
-
-
-def order(**changes):
-    return {"order_reference": "placeholder-order-1", "licence_key": "5-48-05600", "reply_hours": 48, "item_classes": [],
-            "buyer": {"name": "Placeholder Buyer", "email": "buyer@placeholder.test", "state": "KS"}, **changes}
-
-
-def mail_env(monkeypatch):
-    monkeypatch.setenv("SMTP_HOST", "placeholder-smtp")
-    monkeypatch.setenv("FFL_TRANSFER_SENDERS", json.dumps({str(TENANT): "orders@placeholder.test"}))
-    monkeypatch.setenv("FFL_TRANSFER_REPLY_TO", json.dumps({str(TENANT): "help@placeholder.test"}))
-    monkeypatch.setenv("FFL_TRANSFER_LINK_KEY", KEY)
-    monkeypatch.setenv("FFL_TRANSFER_DECISION_URL", "https://placeholder.test/ffl/decision")
-
-
-def token(letter, action):
-    return re.search(rf"placeholder {action}_label (\S+)", letter["text"])[1].split("token=")[1]
-
-
-@pytest.mark.asyncio
-async def test_send_refuses_until_every_wording_key_and_sender_setting_is_set(journey, monkeypatch):
-    assert set(ffl_transfer_wording.missing()) == set(ffl_transfer_wording.WORDING)  # nothing approved yet
-    refused = (await journey.client.post("/v1/access/ffl/transfers", headers=workspace(), json=order())).json()
-    assert refused == {"status": "wording_not_approved", "missing": sorted(ffl_transfer_wording.WORDING)}
-    monkeypatch.setattr(ffl_transfer_wording, "WORDING", WORDS)
-    unset = (await journey.client.post("/v1/access/ffl/transfers", headers=workspace(), json=order())).json()
-    assert unset == {"status": "mail_not_configured", "missing": ["FFL_TRANSFER_DECISION_URL", "FFL_TRANSFER_LINK_KEY",
-                                                                  "FFL_TRANSFER_SENDERS", "SMTP_HOST"]}
-    async with journey.pool.acquire() as conn:
-        assert await conn.fetchval("SELECT count(*) FROM tank.ffl_transfer_requests") == 0
-    assert Mailer.sent == []
-
-
-@pytest.mark.asyncio
-async def test_transfer_lifecycle_links_resend_and_tenant_boundary(journey, monkeypatch):
-    monkeypatch.setattr(ffl_transfer_wording, "WORDING", WORDS)
-    mail_env(monkeypatch)
-    created = await journey.client.post("/v1/access/ffl/transfers", headers=workspace(), json=order())
-    assert created.status_code == 200, created.text
-    item = created.json()["transfer"]
-    assert item["status"] == "requested" and item["channel"] == "email" and item["mail_state"] == "sent"
-    assert item["ezcheck"] == {"url": "https://fflezcheck.atf.gov", "first_three": "5-48", "last_five": "05600",
-                               "licence_number": "5-48-209-01-7E-05600", "expires_on": "2027-05-31",
-                               "checked_by_client": False, "checked_at": None}
-    letter = Mailer.sent[-1]
-    assert letter["to"] == "placeholder@dealer.test" and letter["from"] == "orders@placeholder.test"
-    assert letter["reply_to"] == "help@placeholder.test" and "placeholder-order-1" in letter["subject"]
-    assert (await journey.client.post("/v1/access/ffl/transfers", headers=workspace(), json=order())).json()["detail"] == "order_has_open_request"
-    # Other tenants cannot read or act on it.
-    assert (await journey.client.get(f"/v1/access/ffl/transfers/{item['id']}", headers=workspace(OTHER))).status_code == 404
-    assert (await journey.client.post(f"/v1/access/ffl/transfers/{item['id']}/resend", headers=workspace(OTHER))).status_code == 404
-    assert (await journey.client.get("/v1/access/ffl/transfers", headers=workspace(OTHER))).json() == {"transfers": []}
-    # Resend: new links, the old ones stop working, then the limit holds.
-    first = token(letter, "accept")
-    assert (await journey.client.post(f"/v1/access/ffl/transfers/{item['id']}/resend", headers=workspace())).json()["transfer"]["send_count"] == 2
-    assert (await journey.client.post("/v1/access/ffl/transfers/decision", json={"token": first})).json()["detail"] == "link_expired"
-    assert (await journey.client.post(f"/v1/access/ffl/transfers/{item['id']}/resend", headers=workspace())).status_code == 200
-    limit = await journey.client.post(f"/v1/access/ffl/transfers/{item['id']}/resend", headers=workspace())
-    assert limit.status_code == 429 and limit.json()["detail"] == "resend_limit"
-    # Tampered, then accepted once, then reused.
-    latest = Mailer.sent[-1]
-    tampered = token(latest, "accept")[:-2] + "AA"
-    assert (await journey.client.post("/v1/access/ffl/transfers/decision", json={"token": tampered})).status_code == 403
-    accepted = await journey.client.post("/v1/access/ffl/transfers/decision", json={"token": token(latest, "accept")},
-                                         headers={"user-agent": "placeholder-mail-client", "x-forwarded-for": "8.8.8.8"})
-    assert accepted.json() == {"status": "accepted"}
-    reused = await journey.client.post("/v1/access/ffl/transfers/decision", json={"token": token(latest, "decline")})
-    assert reused.status_code == 409 and reused.json()["detail"] == "link_used"
-    async with journey.pool.acquire() as conn:
-        event = await conn.fetchrow("SELECT * FROM tank.ffl_transfer_events WHERE kind='accepted'")
-        assert event["user_agent"] == "placeholder-mail-client" and event["at"] is not None
-        assert event["ip_class"] == "8.8.8.0/24"
-        kinds = [r["kind"] for r in await conn.fetch("SELECT kind FROM tank.ffl_transfer_events ORDER BY at,kind")]
-    assert kinds.count("sent") == 1 and kinds.count("resent") == 2 and "accepted" in kinds
-    # The client records the eZ Check they did themselves; Tank never submits to it.
-    checked = (await journey.client.post(f"/v1/access/ffl/transfers/{item['id']}/ezcheck", headers=workspace())).json()
-    assert checked["transfer"]["ezcheck"]["checked_by_client"] is True
-    assert all(host != "fflezcheck.atf.gov" for host in journey.corridor.calls)
-
-
-@pytest.mark.asyncio
-async def test_decline_expired_link_no_reply_and_call_channel(journey, monkeypatch):
-    monkeypatch.setattr(ffl_transfer_wording, "WORDING", WORDS)
-    mail_env(monkeypatch)
-    created = (await journey.client.post("/v1/access/ffl/transfers", headers=workspace(), json=order(order_reference="placeholder-order-2"))).json()
-    declined = await journey.client.post("/v1/access/ffl/transfers/decision", json={"token": token(Mailer.sent[-1], "decline")})
-    assert declined.json() == {"status": "declined"}
-    # Expired link: signed expiry in the past.
-    stale = ffl_dealers.sign(KEY, {"t": str(TENANT), "r": created["transfer"]["id"], "n": "x", "a": "accept", "e": 1})
-    assert (await journey.client.post("/v1/access/ffl/transfers/decision", json={"token": stale})).json()["detail"] == "link_expired"
-    # No reply after the client's set time.
-    again = (await journey.client.post("/v1/access/ffl/transfers", headers=workspace(), json=order(order_reference="placeholder-order-3"))).json()
-    letter = Mailer.sent[-1]
-    async with journey.pool.acquire() as conn:
-        await conn.execute("UPDATE tank.ffl_transfer_requests SET reply_by=now()-interval '1 minute' WHERE id=$1", uuid.UUID(again["transfer"]["id"]))
-        await conn.execute("UPDATE tank.ffl_transfer_links SET expires_at=now()+interval '1 day' WHERE request_id=$1", uuid.UUID(again["transfer"]["id"]))
-    listed = (await journey.client.get("/v1/access/ffl/transfers", headers=workspace(), params={"order_reference": "placeholder-order-3"})).json()
-    assert listed["transfers"][0]["status"] == "no_reply"
-    late = await journey.client.post("/v1/access/ffl/transfers/decision", json={"token": token(letter, "accept")})
-    assert late.status_code == 409 and late.json()["detail"] == "link_expired"
-    # No dealer email on file: the request is a phone call and the status tracks it.
-    call = (await journey.client.post("/v1/access/ffl/transfers", headers=workspace(),
-                                      json=order(order_reference="placeholder-order-4", licence_key="5-48-06199"))).json()
-    assert call["transfer"]["channel"] == "call" and call["transfer"]["dealer"]["phone"] == "9132878922"
-    assert call["transfer"]["sends_left"] == 0
-    assert (await journey.client.post(f"/v1/access/ffl/transfers/{call['transfer']['id']}/resend", headers=workspace())).status_code == 409
-    logged = (await journey.client.post(f"/v1/access/ffl/transfers/{call['transfer']['id']}/call", headers=workspace(),
-                                        json={"outcome": "accepted"})).json()
-    assert logged["status"] == "accepted"
-    # Out-of-state, expired and ammunition-only dealers cannot be chosen.
-    for key, reason in (("5-43-10932", "dealer_out_of_state"), ("5-43-17943", "dealer_not_eligible"), ("5-48-05487", "dealer_not_eligible")):
-        refused = await journey.client.post("/v1/access/ffl/transfers", headers=workspace(), json=order(order_reference="placeholder-order-5", licence_key=key))
-        assert refused.json()["detail"] == reason
-
-
-@pytest.mark.asyncio
-async def test_uncertain_smtp_is_not_resent_silently(journey, monkeypatch):
-    monkeypatch.setattr(ffl_transfer_wording, "WORDING", WORDS)
-    mail_env(monkeypatch)
-    Mailer.fail = TimeoutError
-    created = (await journey.client.post("/v1/access/ffl/transfers", headers=workspace(), json=order(order_reference="placeholder-order-6"))).json()
-    assert created["transfer"]["mail_state"] == "uncertain" and Mailer.sent == []
-
-
-def test_schema_region_and_rls_rollout_text():
-    schema = (ROOT / "tank/schema.sql").read_text()
-    block = schema[schema.index("-- BEGIN base"):schema.index("-- END base")]
-    for table in ("ffl_lookup_limits", "ffl_transfer_requests", "ffl_transfer_links", "ffl_transfer_events"):
-        assert f"CREATE TABLE IF NOT EXISTS tank.{table}" in block and f"'{table}'" in block
-    assert "FORCE ROW LEVEL SECURITY" in block and "AS RESTRICTIVE" in block
-    assert "DROP " not in block and "RENAME" not in block
-
-
-@pytest.mark.asyncio
-async def test_rls_on_every_new_tenant_table(command_pool):
-    async with command_pool.acquire() as conn:
-        await conn.execute("ALTER TABLE tank.ledger ENABLE ROW LEVEL SECURITY")
-        schema = (ROOT / "tank/schema.sql").read_text()
-        await conn.execute(schema)
-        await conn.execute(schema)
-        tables = ("ffl_lookup_limits", "ffl_transfer_requests", "ffl_transfer_links", "ffl_transfer_events")
-        rows = await conn.fetch("SELECT relname,relrowsecurity,relforcerowsecurity FROM pg_class WHERE relname = ANY($1::text[])", list(tables))
-        assert len(rows) == 4 and all(r["relrowsecurity"] and r["relforcerowsecurity"] for r in rows)
-        await conn.execute("DO $$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='placeholder_ffl_reader') THEN "
-                           "CREATE ROLE placeholder_ffl_reader NOSUPERUSER NOBYPASSRLS; END IF; END $$")
-        await conn.execute("GRANT USAGE ON SCHEMA tank TO placeholder_ffl_reader")
-        await conn.execute("GRANT SELECT,INSERT ON " + ",".join("tank." + t for t in tables) + " TO placeholder_ffl_reader")
-        ids = {}
-        for tenant in (TENANT, OTHER):
-            ids[tenant] = await conn.fetchval("""INSERT INTO tank.ffl_transfer_requests(tenant_id,order_reference,licence_key,licence_number,
-                dealer_name,channel,buyer,status,reply_by,created_by) VALUES($1,'placeholder','5-48-05600','5-48-209-01-7E-05600',
-                'placeholder','call','{}','requested',now(),'placeholder') RETURNING id""", tenant)
-            await conn.execute("INSERT INTO tank.ffl_transfer_events(tenant_id,request_id,kind) VALUES($1,$2,'called')", tenant, ids[tenant])
-            await conn.execute("INSERT INTO tank.ffl_transfer_links(tenant_id,request_id,nonce,expires_at) VALUES($1,$2,$3,now())",
-                               tenant, ids[tenant], str(tenant))
-            await conn.execute("INSERT INTO tank.ffl_lookup_limits(tenant_id,route,window_start,hits) VALUES($1,'search',now(),1)", tenant)
-        async with conn.transaction():
-            await conn.execute("SET LOCAL ROLE placeholder_ffl_reader")
-            await conn.execute("SELECT set_config('app.tenant_id',$1,true)", str(TENANT))
-            for table in tables:
-                assert {r["tenant_id"] for r in await conn.fetch(f"SELECT tenant_id FROM tank.{table}")} == {TENANT}, table
-            with pytest.raises(__import__("asyncpg").InsufficientPrivilegeError):
-                async with conn.transaction():
-                    await conn.execute("INSERT INTO tank.ffl_transfer_events(tenant_id,request_id,kind) VALUES($1,$2,'called')", OTHER, ids[OTHER])

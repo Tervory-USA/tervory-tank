@@ -3130,14 +3130,21 @@ CREATE TABLE IF NOT EXISTS tank.ffl_transfer_requests (
     tenant_id uuid NOT NULL,
     id uuid NOT NULL DEFAULT gen_random_uuid(),
     order_reference text NOT NULL CHECK(length(order_reference) BETWEEN 1 AND 120),
-    licence_key text NOT NULL,
+    licence_key text,
     licence_number text NOT NULL,
     licence_expires_on date,
+    licence_on_record boolean NOT NULL,
     dealer_name text NOT NULL,
+    dealer_state text NOT NULL,
+    dealer_premises jsonb NOT NULL DEFAULT '{}'::jsonb,
     dealer_phone text,
     dealer_email text,
     channel text NOT NULL CHECK(channel IN ('email','call')),
     buyer jsonb NOT NULL,
+    items jsonb NOT NULL DEFAULT '[]'::jsonb,
+    item_classes text[] NOT NULL DEFAULT '{}',
+    state_check jsonb NOT NULL DEFAULT '{}'::jsonb,
+    check_state_law boolean NOT NULL DEFAULT false,
     status text NOT NULL CHECK(status IN ('requested','accepted','declined','no_reply')),
     mail_state text CHECK(mail_state IN ('sent','uncertain','failed')),
     reply_by timestamptz NOT NULL,
@@ -3150,8 +3157,16 @@ CREATE TABLE IF NOT EXISTS tank.ffl_transfer_requests (
     updated_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY(tenant_id,id)
 );
-ALTER TABLE tank.ffl_transfer_requests ADD COLUMN IF NOT EXISTS item_classes text[] NOT NULL DEFAULT '{}';
-ALTER TABLE tank.ffl_transfer_requests ADD COLUMN IF NOT EXISTS state_check jsonb NOT NULL DEFAULT '{}'::jsonb;
+-- The client's own shipping licence and contact details shown in the transfer email.
+CREATE TABLE IF NOT EXISTS tank.ffl_transfer_shippers (
+    tenant_id uuid PRIMARY KEY,
+    client_name text NOT NULL CHECK(length(client_name) BETWEEN 1 AND 200),
+    licence_key text NOT NULL,
+    contact_email text NOT NULL,
+    contact_phone text NOT NULL,
+    updated_by text NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
 -- State restrictions per NFA item class. A row counts only once counsel has confirmed it;
 -- a state with no confirmed row is "unknown" and is never treated as allowed.
 CREATE TABLE IF NOT EXISTS tank.ffl_state_rules (
@@ -3199,7 +3214,7 @@ DECLARE relation text;
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
      WHERE n.nspname='tank' AND c.relname='ledger' AND c.relrowsecurity) THEN RETURN; END IF;
- FOREACH relation IN ARRAY ARRAY['ffl_lookup_limits','ffl_transfer_requests','ffl_transfer_links','ffl_transfer_events'] LOOP
+ FOREACH relation IN ARRAY ARRAY['ffl_lookup_limits','ffl_transfer_shippers','ffl_transfer_requests','ffl_transfer_links','ffl_transfer_events'] LOOP
   EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY', relation);
   EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY', relation);
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename=relation AND policyname='tenant_access') THEN
