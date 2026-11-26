@@ -45,7 +45,9 @@ class Migration(migrations.Migration):
             ALTER TABLE tervory_exchange_importwrite ENABLE ROW LEVEL SECURITY;
             ALTER TABLE tervory_exchange_importwrite FORCE ROW LEVEL SECURITY;
             CREATE POLICY import_org ON tervory_exchange_importwrite
-              USING (org_id = NULLIF(current_setting('app.current_org', true), '')::uuid)
-              WITH CHECK (org_id = NULLIF(current_setting('app.current_org', true), '')::uuid);
+              USING (org_id = NULLIF(current_setting('app.current_org', true), '')::uuid
+                   AND tenant_id = NULLIF(current_setting('tervory.import_tenant', true), '')::uuid)
+              WITH CHECK (org_id = NULLIF(current_setting('app.current_org', true), '')::uuid
+                   AND tenant_id = NULLIF(current_setting('tervory.import_tenant', true), '')::uuid);
         """),
     ]

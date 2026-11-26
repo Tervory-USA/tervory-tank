@@ -222,5 +222,30 @@ async def test_upload_preview_confirm_restart_undo_and_rls(tmp_path, monkeypatch
         assert (await api.post(approve)).is_success
         assert (await api.post(approve)).is_success
         assert calls == [("1001", {"last_name": existing[1]["last_name"]})]
+        tables = (
+            "jobs",
+            "parts",
+            "rows",
+            "maps",
+            "exports",
+            "sources",
+            "writebacks",
+            "patches",
+        )
+        for table in tables:
+            assert await setup.fetchval(
+                "SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid=$1::regclass",
+                "tank.exchange_" + table,
+            )
+            with tenant_scope(other.tenant_id):
+                assert (
+                    await pool.fetchval(f"SELECT count(*) FROM tank.exchange_{table}")
+                    == 0
+                )
+            with tenant_scope(tenant):
+                assert (
+                    await pool.fetchval(f"SELECT count(*) FROM tank.exchange_{table}")
+                    > 0
+                )
     await raw.close()
     await setup.close()

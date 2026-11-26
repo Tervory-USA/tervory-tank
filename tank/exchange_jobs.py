@@ -80,15 +80,17 @@ async def _source(conn, job, file):
     store = uploads()
     try:
         async for part_row in conn.cursor(
-            "SELECT object_name FROM tank.exchange_parts WHERE tenant_id=$1 AND job_id=$2 ORDER BY byte_offset",
+            "SELECT object_name,size_bytes FROM tank.exchange_parts WHERE tenant_id=$1 AND job_id=$2 ORDER BY byte_offset",
             job["tenant_id"],
             job["id"],
         ):
-            file.write(
-                await store.get(
-                    str(job["tenant_id"]), "uploads", part_row["object_name"]
-                )
-            )
+            name = part_row["object_name"]
+            data = await store.get(str(job["tenant_id"]), "uploads", name)
+            if len(data) != part_row["size_bytes"] or not name.endswith(
+                "-" + hashlib.sha256(data).hexdigest()
+            ):
+                raise ValueError("Upload part changed")
+            file.write(data)
     finally:
         await store.close()
     if file.tell() != job["size_bytes"]:
@@ -263,6 +265,7 @@ async def progress(actor, job_id):
         "state": job["state"],
         "received": job["received"],
         "size": job["size_bytes"],
+        "format": job["format"],
         "version": job["version"],
         "metadata": unpack(job["meta"]),
         "error": job["error"],
@@ -340,6 +343,20 @@ async def step(pool, tenant, job_id):
                 undo,
             )
         except Exception as exc:
+            if (
+                not undo
+                and isinstance(exc, HTTPException)
+                and exc.status_code in {409, 422}
+            ):
+                await conn.execute(
+                    """UPDATE tank.exchange_rows SET operation='rejected',reason=$4
+                    WHERE tenant_id=$1 AND job_id=$2 AND row_number=$3""",
+                    tenant,
+                    job_id,
+                    row["row_number"],
+                    "Product refused the confirmed row",
+                )
+                return True
             # Never persist upstream bodies or connection settings.
             await conn.execute(
                 "UPDATE tank.exchange_jobs SET state=$3,error=$4 WHERE tenant_id=$1 AND id=$2",

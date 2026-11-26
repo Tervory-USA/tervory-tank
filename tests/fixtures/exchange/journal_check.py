@@ -127,6 +127,17 @@ assert request("DELETE", "undo", 1, pk).status_code == 200
 assert list(Account.objects.values_list("pk", flat=True)) == [old.pk]
 assert calls == ["POST", "PATCH", "PATCH", "DELETE"]
 with connection.cursor() as cursor:
+    cursor.execute(
+        "SELECT set_config('tervory.import_tenant', %s, false)", [str(tenant)]
+    )
+    assert ImportWrite.objects.exists()
+    cursor.execute(
+        "SELECT set_config('tervory.import_tenant', %s, false)", [str(uuid4())]
+    )
+    assert not ImportWrite.objects.exists()
+    cursor.execute(
+        "SELECT set_config('tervory.import_tenant', %s, false)", [str(tenant)]
+    )
     cursor.execute("SELECT set_config('app.current_org', %s, false)", [str(uuid4())])
     assert not ImportWrite.objects.exists()
 connection.close()

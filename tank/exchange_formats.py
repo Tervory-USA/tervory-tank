@@ -38,8 +38,8 @@ def _csv_encoding(source):
                 decoder.decode(chunk)
             decoder.decode(b"", final=True)
             return "utf-8"
-        except UnicodeDecodeError:
-            pass
+        except UnicodeDecodeError as exc:
+            sample = sample + exc.object
         finally:
             source.seek(0)
     guess = from_bytes(sample).best()
@@ -96,7 +96,7 @@ def _dicts(rows):
 
 
 def _cards(text):
-    for card in vobject.readComponents(text):
+    for card in vobject.readComponents(text, allowQP=True):
         if card.name != "VCARD":
             yield None, "Expected a contact card"
             continue

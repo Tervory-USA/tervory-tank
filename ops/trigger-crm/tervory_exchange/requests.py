@@ -204,6 +204,11 @@ def import_request(request, org, view):
             raise Conflict()
         action = request.headers["X-Tervory-Import-Action"]
         with transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT set_config('tervory.import_tenant', %s, true)",
+                    [str(key["tenant_id"])],
+                )
             journal = ImportWrite.objects.select_for_update()
             if action == "undo":
                 return _undo(request, view, resource, pk, journal.get(**key))
