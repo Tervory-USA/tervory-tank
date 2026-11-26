@@ -8,10 +8,17 @@ between two identical runs and turn an exact repeat into a second paid call.
 from __future__ import annotations
 
 import itertools
+import os
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
+# main reads these at import. Collected before a fixture that sets them (the tenant boundary
+# and ladder tests in the same worker), a bare import left LITELLM_MASTER_KEY unset and every
+# later request answered 503 "unconfigured". Same defaults as the other module-level importers.
+os.environ.setdefault("DATABASE_URL", "postgresql://x:y@localhost/z")
+os.environ.setdefault("LITELLM_MASTER_KEY", "test")
+os.environ.setdefault("TANK_API_KEY", "test")
 import main
 
 
