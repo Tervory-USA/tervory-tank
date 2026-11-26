@@ -478,10 +478,14 @@ services:
     image: ${IMAGE_TISAN_FIGMA_EGRESS_PROXY:?release sets the image}
     networks: !override [tisan-figma-internal, tisan-egress]
 
+  # Trigger (CRM) moved to Tervory-AI/tervory-trigger: the room runs the image that repo builds, at
+  # the commit and digest ops/servers/products-lock.json records (release.py); the service is the
+  # one agents/trigger/docker-compose.yml declares, with this file's database URL and networks.
   agent-trigger:
     extends: {file: ../../agents/trigger/docker-compose.yml, service: agent-trigger}
+    x-product: trigger
     build: !reset null
-    image: ${IMAGE_TRIGGER_AGENT_TRIGGER:?release sets the image}
+    image: ${IMAGE_PRODUCT_TRIGGER:?release sets the image}
     environment:
       DATABASE_URL: postgresql://agent_trigger:${AGENT_DB_PASSWORD_TRIGGER}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
     networks: !override [tervory-gw-trigger, trigger-checkers]

@@ -31,6 +31,12 @@
         "tree": "1030736a8549ddec77a00bc6b77dfd1ea6d349f9"
       }
     },
+    "trigger": {
+      "repo": "Tervory-AI/tervory-trigger",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/trigger",
+      "digest": null
+    },
     "zenas": {
       "repo": "Tervory-AI/tervory-zenas",
       "commit": null,

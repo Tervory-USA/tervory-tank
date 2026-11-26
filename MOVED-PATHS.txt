@@ -368,3 +368,56 @@ zenas Tervory-AI/tervory-zenas tests/zenas_z5_fixtures.py
 zenas Tervory-AI/tervory-zenas tests/zenas_za_laws_africa/
 zenas Tervory-AI/tervory-zenas tests/zenas_za_meaning_search/
 zenas Tervory-AI/tervory-zenas tests/zenas_za_nightly/
+
+# Trigger (CRM) (founder, 25 Nov 2026 18:22 PT, reconfirmed 26 Nov 00:08 PT). Its tests, fixtures,
+# acceptance sheet, CRM Figma folder, proposed Tank patches and dry run live in
+# Tervory-AI/tervory-trigger; the servers run the room (agent-trigger) from the image that repo
+# builds, at the commit and digest ops/servers/products-lock.json records. agents/trigger stays
+# here and becomes a mirror in a one-line follow-up (this pull request changes its compose file,
+# and a mirror line cannot be added in the pull request that changes its files): production's
+# trigger-languagetool extends its compose file and mounts languagetool.properties, the room
+# brain suite (tests/room_brains) checks its compose file, tank/requirements-dev.txt installs its
+# requirements, and the Skala intake, access, case-study, servers and tenant-RLS tests load it.
+# Stay in Tank as engine or shared: tank/trigger_*.py and tank/command_tools/trigger.py (Tank's
+# routes), tank/skills/trigger.* (Skala's mirror), workspace/ (the Workspace), ops/trigger-crm
+# (the CRM backend tank/trigger_crm.py talks to; tests/watchdog_health checks it) and its
+# trigger-crm-image.yml proof, Trigger sign-in (ops/trigger-signin, tests/test_trigger_signin_*,
+# tests/acceptance/*trigger_signin*, tests/trigger_signin_*: the sign-in every product uses),
+# tests/trigger_browser_tools (the pinned Playwright Base, Rig and the live checks use),
+# tests/room_brains, tests/seal_check_trigger_radix (Trigger and Radix),
+# db/migrations/tenant_rls/agent_trigger.sql, cli/, docs/ops/TRIGGER-*.md (the engine-side
+# settings above) and the Workspace and Window Figma evidence.
+trigger Tervory-AI/tervory-trigger docs/acceptance/trigger.md
+trigger Tervory-AI/tervory-trigger docs/figma/crm/
+trigger Tervory-AI/tervory-trigger scripts/dry-run.sh
+trigger Tervory-AI/tervory-trigger scripts/dry_run.py
+trigger Tervory-AI/tervory-trigger tank-patches/trigger/
+trigger Tervory-AI/tervory-trigger tests/acceptance/test_trigger.py
+trigger Tervory-AI/tervory-trigger tests/gates78/products/test_trigger.py
+trigger Tervory-AI/tervory-trigger tests/gates78/products/trigger.json
+trigger Tervory-AI/tervory-trigger tests/gates78/products/trigger_gate78_stack.py
+trigger Tervory-AI/tervory-trigger tests/test_trigger_crm.py
+trigger Tervory-AI/tervory-trigger tests/test_trigger_crm_wsgi.py
+trigger Tervory-AI/tervory-trigger tests/test_trigger_gates_7_8.py
+trigger Tervory-AI/tervory-trigger tests/test_trigger_memory_hermes_contract.py
+trigger Tervory-AI/tervory-trigger tests/test_trigger_memory_t51_user_scope.py
+trigger Tervory-AI/tervory-trigger tests/test_trigger_skill_scratch.py
+trigger Tervory-AI/tervory-trigger tests/test_trigger_w1.py
+trigger Tervory-AI/tervory-trigger tests/test_trigger_x_length.py
+trigger Tervory-AI/tervory-trigger tests/trigger_bot_b1/
+trigger Tervory-AI/tervory-trigger tests/trigger_bot_b3/
+trigger Tervory-AI/tervory-trigger tests/trigger_crm_acceptance_20261031/
+trigger Tervory-AI/tervory-trigger tests/trigger_crm_health/
+trigger Tervory-AI/tervory-trigger tests/trigger_crm_workspace/
+trigger Tervory-AI/tervory-trigger tests/trigger_finish/
+trigger Tervory-AI/tervory-trigger tests/trigger_first_build/
+trigger Tervory-AI/tervory-trigger tests/trigger_gate2/
+trigger Tervory-AI/tervory-trigger tests/trigger_gate4/
+trigger Tervory-AI/tervory-trigger tests/trigger_gate5/
+trigger Tervory-AI/tervory-trigger tests/trigger_gate6/
+trigger Tervory-AI/tervory-trigger tests/trigger_m1/
+trigger Tervory-AI/tervory-trigger tests/trigger_m2/
+trigger Tervory-AI/tervory-trigger tests/trigger_second_build/
+trigger Tervory-AI/tervory-trigger tests/trigger_w1/
+trigger Tervory-AI/tervory-trigger tests/trigger_w3/
+trigger Tervory-AI/tervory-trigger tests/trigger_w4/
