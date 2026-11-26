@@ -1,6 +1,7 @@
 import hashlib
 import io
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 import asyncpg
@@ -29,10 +30,20 @@ class OfflineObjects:
         self.data.pop((tenant, category, name), None)
 
 
+@pytest.fixture
+def database_uri():
+    # The local socket path must fit in sockaddr_un even in long CI worktrees.
+    with TemporaryDirectory(prefix='import-pg-', dir='/tmp') as folder:
+        server = pgserver.get_server(Path(folder) / 'db', cleanup_mode='delete')
+        try:
+            yield server.get_uri()
+        finally:
+            server.cleanup()
+
+
 @pytest.mark.asyncio
-async def test_r2_write_restart_and_removal_with_real_rls(tmp_path):
-    server = pgserver.get_server(tmp_path / 'postgres', cleanup_mode='delete')
-    uri = server.get_uri()
+async def test_r2_write_restart_and_removal_with_real_rls(database_uri):
+    uri = database_uri
     ddl = (Path(__file__).resolve().parents[1] / 'tank/schema.sql').read_text()
     schema = ddl.split('-- BEGIN assistant_import\n', 1)[1].split('-- END assistant_import', 1)[0]
     admin = await asyncpg.connect(uri)
@@ -88,4 +99,3 @@ async def test_r2_write_restart_and_removal_with_real_rls(tmp_path):
             assert await pool.fetchval('SELECT count(*) FROM tank.assistant_import_parts') == 0
     finally:
         await raw.close()
-        server.cleanup()
