@@ -14,6 +14,7 @@ export async function signonRequest(path: string, init: RequestInit) {
     return NextResponse.json(result, { headers });
   } catch (error) {
     const status = error instanceof CommandRequestError ? error.status : 503;
-    return NextResponse.json({ key: "signon.products_unavailable" }, { status, headers });
+    const key = error instanceof CommandRequestError && error.code.startsWith("signon.") ? error.code : "signon.products_unavailable";
+    return NextResponse.json({ key }, { status, headers });
   }
 }

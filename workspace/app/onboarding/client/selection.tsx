@@ -8,12 +8,12 @@ type Props = { catalogue: Catalogue; words: Record<string, string>; termsUrl: st
 export function Selection({ catalogue, words, termsUrl, organisation }: Props) {
   const [state, setState] = useState(catalogue);
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState(false);
+  const [problem, setProblem] = useState("");
   const [teamMessage, setTeamMessage] = useState("");
   async function advance(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    setProblem(false);
+    setProblem("");
     setBusy(true);
     try {
       const org = state.current === "organisation";
@@ -21,11 +21,15 @@ export function Selection({ catalogue, words, termsUrl, organisation }: Props) {
         method: "POST", headers: { "content-type": "application/json" }, redirect: "error",
         body: JSON.stringify(org ? {} : { products: form.getAll("product"), accepted: form.has("terms"), terms_version: state.terms_version }),
       });
-      if (!result.ok) throw Error();
+      if (!result.ok) {
+        const key = (await result.json())?.key;
+        setProblem(typeof key === "string" && key.startsWith("signon.") && words[key.slice(7)] ? words[key.slice(7)] : words.products_unavailable);
+        return;
+      }
       const saved = await fetch("/api/workspace/signon/products", { cache: "no-store", redirect: "error" });
       if (!saved.ok) throw Error();
       setState(await saved.json());
-    } catch { setProblem(true); } finally { setBusy(false); }
+    } catch { setProblem(words.products_unavailable); } finally { setBusy(false); }
   }
   async function invite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -52,7 +56,7 @@ export function Selection({ catalogue, words, termsUrl, organisation }: Props) {
     </form>}
     {state.current === "store" && state.products.some(p => p.active && (p.agent === "zinzan" || p.agent === "rig")) &&
       <StoreProgress words={words} />}
-    {problem && <p role="alert">{words.products_unavailable}</p>}
+    {problem && <p role="alert">{problem}</p>}
     <details><summary>{words.team}</summary><form method="post" action="/api/workspace/signon/team" onSubmit={invite}>
       <label>{words.first_name}<input name="first_name" autoComplete="given-name" required /></label>
       <label>{words.last_name}<input name="last_name" autoComplete="family-name" required /></label>

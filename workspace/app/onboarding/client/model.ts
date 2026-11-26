@@ -10,6 +10,7 @@ export function productWording(catalogue: Catalogue): Record<string, string> | n
     const all = JSON.parse(process.env.CLIENT_SIGNON_APPROVED_WORDING ?? "{}");
     const keys = ["organisation", "products", "continue", "accept_terms", "terms", "store", "products_unavailable",
       "catalogue", "connected", "pending", "done", "needs_attention", "added", "updated", "rejected", "context_unavailable", "refresh",
+      "verified_email_required", "terms_required", "admin_required", "founder_revoked", "invite_only", "organisation_suspended", "invalid_products", "terms_unavailable",
       "team", "first_name", "last_name", "email", "role", "member", "org_admin", "invite", "check_email",
       "invite_unavailable", ...catalogue.products.map(p => "product." + p.agent)];
     if (keys.some(k => typeof all["signon." + k] !== "string" || !all["signon." + k].trim())) return null;
