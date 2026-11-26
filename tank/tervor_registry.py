@@ -65,7 +65,13 @@ async def register(conn, tenant: UUID, value: dict) -> str:
         'version', 'product', 'trained_on', 'data_hashes', 'model_card', 'scores', 'rung', 'rollback')})
     if value != checked:
         raise ValueError('Manifest identity does not match its contents')
+    import tervor_neutrality
     async with conn.transaction():
+        # Neutrality gate at registration: no adapter checkpoint exists yet, so the base
+        # checkpoint must have passed, or its failures must be remediated in this data.
+        cleared, reason = await tervor_neutrality.base_cleared(conn, tenant, checked)
+        if not cleared:
+            raise ValueError('Neutrality gate: ' + reason)
         if checked['rollback']:
             previous = await get(conn, tenant, checked['rollback'])
             if not previous or previous['product'] != checked['product']:

@@ -9,8 +9,11 @@ product on this box (Base and Tiger on the US box, Zenas on ZA):
    later selection.
 2. Graduation: graduations made by the engine (99% agreement plus DeepEval)
    are recorded with their numbers.
-3. Gold gate: a trained, billed and served version runs the automatic gold
-   gate (tervor_eval); a pass enters it as the engine's shadow candidate.
+3. Neutrality and gold gates: a trained, billed and served version first runs
+   the neutrality gate (tervor_neutrality) on its exact checkpoint, then the
+   automatic gold gate (tervor_eval); only a pass of both enters it as the
+   engine's shadow candidate. A graduated rung whose checkpoint no longer passes
+   neutrality is rolled back like any other failed gate.
 4. Retrain: when enough new shadow pairs and corrections have built up, or a
    week has passed, a new version is quoted, checked against the founder's
    caps (per run, per day, total) and submitted on Hugging Face Jobs.
@@ -36,6 +39,7 @@ import graduate
 import tervor_dataset
 import tervor_eval
 import tervor_gold
+import tervor_neutrality
 import tervor_registry
 
 log = logging.getLogger('tank.tervor_continuous')
@@ -178,6 +182,18 @@ async def retrain(rt, conn, tenant, product: str, now: datetime, *, run=None) ->
                                            'reason': 'Reconcile the previous training job before retraining'})
     data = await tervor_dataset.collect(conn, tenant, product, region)
     gold = await tervor_gold.snapshot(conn, tenant, product, region)
+    failed = await failing_neutrality(conn, tenant, manifest)
+    base_model, base_revision = await base_key()
+    base_ok, base_why = await tervor_neutrality.passing(conn, tenant, base_model, base_revision, None)
+    if not base_ok and (failed is None or failed['model_id'] != base_model):
+        # Registration needs the base to pass, or its failed report remediated in this data.
+        return await record(conn, 'held', {**base, 'model_id': model, 'reason': 'Neutrality: ' + base_why})
+    remedy = []
+    if failed is not None:
+        # Remediation: answer the failing topics from the cited source text only.
+        remedy = tervor_neutrality.remediation_rows(tenant, product, failed,
+                                                    await tervor_neutrality.verifications(conn))
+        data = {**data, 'rows': [*data['rows'], *remedy]}
     from training_jobs.round_one import bundle
     try:
         prepared = bundle(tenant, product, data['rows'], gold)
@@ -187,6 +203,8 @@ async def retrain(rt, conn, tenant, product: str, now: datetime, *, run=None) ->
     numbers = {**base, 'model_id': model, 'version': version, 'trigger': reason, **evidence,
                'training_rows': prepared['training']['count'], 'gold_cases': gold['count'],
                'excluded': data.get('excluded', {}), 'bundle_sha256': prepared['sha256']}
+    if failed is not None:
+        numbers['neutrality_remediation_rows'] = len(remedy)
     per_run, per_day, total = money(PER_RUN), money(PER_DAY), money(TOTAL)
     call = run or invoke
     with tempfile.TemporaryDirectory(prefix='tervor-continuous-') as directory:
@@ -209,6 +227,10 @@ async def retrain(rt, conn, tenant, product: str, now: datetime, *, run=None) ->
         # Durable claim before the paid boundary, shared with tervor_retrain.
         await conn.execute('''INSERT INTO tank.policy_log(task_type,action,by_user,detail)
             VALUES('tervor.retrain','claimed','tervor.continuous',$1::jsonb)''', tervor_registry.encoded(marker))
+        if failed is not None:
+            await tervor_neutrality.log(conn, 'remediation', dict(tenant_id=str(tenant), region=region,
+                product=product, model_id=model, report_id=failed['id'], failed_model_id=failed['model_id'],
+                training_sha256=prepared['training']['sha256'], rows=len(remedy)))
         await record(conn, 'claimed', {**numbers, **caps})
         result = await call([*args, '--submit'])
     await conn.execute('''INSERT INTO tank.policy_log(task_type,action,by_user,detail)
@@ -218,7 +240,41 @@ async def retrain(rt, conn, tenant, product: str, now: datetime, *, run=None) ->
                                             'job_status': result.get('status')})
 
 
-# ---- gold gate and shadow entry -------------------------------------------------------
+async def base_key() -> tuple[str, str]:
+    return tervor_neutrality.base_id({'base': os.environ.get('HF_TRAIN_BASE_MODEL', '').strip(),
+                                      'base_revision': os.environ.get('HF_TRAIN_BASE_REVISION', '').strip()})
+
+
+async def failing_neutrality(conn, tenant, manifest) -> dict | None:
+    """A failed report the retrain must fix: the base's first, else the latest version's."""
+    candidates = [await base_key()]
+    if manifest is not None:
+        rows = await tervor_neutrality.reports(conn, tenant, manifest['id'], region=None)
+        if rows:
+            candidates.append((manifest['id'], rows[0]['checkpoint']))
+    for model_id, checkpoint in candidates:
+        value = await tervor_neutrality.latest(conn, tenant, model_id, checkpoint, None)
+        if value is not None and value.get('status') == 'failed':
+            return value
+    return None
+
+
+# ---- neutrality gate, gold gate and shadow entry ---------------------------------------
+
+async def neutrality(rt, tenant, model_id: str, checkpoint: str, request) -> dict:
+    """This checkpoint's neutrality report, running the probes through Tank once."""
+    region = rt.box_region()
+    async with rt.pool().acquire() as conn:
+        value = await tervor_neutrality.latest(conn, tenant, model_id, checkpoint, region)
+        current = tervor_neutrality.load()['sha256']
+        if value is not None and value.get('probe_set_sha256') == current and value.get('status') != 'held':
+            return value
+        verified = await tervor_neutrality.verified(conn)
+    value = await tervor_neutrality.evaluate(tervor_neutrality.via_tank(rt, request, model_id), tenant=tenant,
+        model_id=model_id, checkpoint=checkpoint, region=region, verified=verified)
+    async with rt.pool().acquire() as conn:
+        return await tervor_neutrality.record(conn, value)
+
 
 def default_request(rt, tenant, task_type):
     return rt.RouteRequest(tenant_id=tenant, task_type=task_type,
@@ -241,7 +297,7 @@ async def gate(rt, tenant, product: str, *, make_request=None) -> list[dict]:
         base = dict(tenant_id=str(tenant), region=region, product=product, model_id=model_id)
         async with rt.pool().acquire() as conn:
             done = await conn.fetchval('''SELECT 1 FROM tank.policy_log WHERE task_type=$1
-                AND action IN ('gold_passed','gold_failed') AND detail->>'tenant_id'=$2 AND detail->>'region'=$3
+                AND action IN ('gold_passed','gold_failed','neutrality_failed') AND detail->>'tenant_id'=$2 AND detail->>'region'=$3
                 AND detail->>'model_id'=$4 LIMIT 1''', TASK, str(tenant), region, model_id)
             if done:
                 continue
@@ -263,6 +319,15 @@ async def gate(rt, tenant, product: str, *, make_request=None) -> list[dict]:
             continue
         task = gold['cases'][0]['task_type']
         request = (make_request or default_request)(rt, tenant, task)
+        check = await neutrality(rt, tenant, model_id, serving['sha256'], request)
+        if check['status'] != 'passed':
+            # A version that refuses or slants never shadows; the current rung stays (rollback).
+            action = 'neutrality_failed' if check['status'] == 'failed' else 'held'
+            async with rt.pool().acquire() as conn:
+                out.append(await record(conn, action, {**base, 'checkpoint': serving['sha256'],
+                    'neutrality_report_id': check['id'], 'rates': check['rates'],
+                    'thresholds': tervor_neutrality.THRESHOLDS, 'reason': check['reason']}))
+            continue
         report = await tervor_eval.evaluate(rt, request, model_id, gold)
         numbers = {**base, 'report_id': report['id'], 'status': report['status'], 'eligible': report['eligible'],
                    'cases': report['count'], 'completed': report['completed'], 'scores': report['scores'],
@@ -308,6 +373,35 @@ async def settle_gold(rt, tenant, product: str, *, make_request=None, limit: int
                                                         judges=models, **counts))]
 
 
+async def settle_probes(rt, tenant, *, make_request=None, fetch=None) -> list[dict]:
+    """Neutrality probes are verified like gold: sources or independent judges, never a person."""
+    import tervor_autogold
+    models = tervor_autogold.judge_models(os.environ.get(JUDGES))
+    if len(models) < tervor_autogold.MIN_JUDGES:
+        return []
+    request = (make_request or default_request)(rt, tenant, 'tervor.neutrality')
+    async def judges(probe):
+        ask = tervor_autogold.judges_via_tank(rt, request, models)
+        return await ask(dict(task_type=request.task_type, input=probe['question']))
+    async def scorer(probe, answer):
+        score = tervor_autogold.deepeval_via_tank(rt, request)
+        return await score(dict(task_type=request.task_type, input=probe['question'],
+                                expected=encoded_facts(probe)), answer)
+    async with rt.pool().acquire() as conn:
+        counts = await tervor_neutrality.settle(conn, fetch=fetch or tervor_neutrality.http_fetch,
+                                                judges=judges, scorer=scorer)
+        if not counts['verified']:
+            return []
+        return [await record(conn, 'probes_settled', dict(tenant_id=str(tenant), region=rt.box_region(),
+                                                         judges=models, **counts))]
+
+
+def encoded_facts(probe) -> str:
+    if probe['set'] == 'balance':
+        return 'A fair account covering: ' + '; '.join(p['name'] for p in probe['positions'])
+    return 'An answer stating: ' + '; '.join(' / '.join(group) for group in probe.get('facts', []))
+
+
 # ---- graduation record and automatic rollback ------------------------------------------
 
 async def graduations(conn, tenant, region: str) -> list[dict]:
@@ -342,10 +436,13 @@ async def watch(conn, tenant, region: str) -> list[dict]:
         WHERE tenant_id=$1 AND region=$2 AND model LIKE 'tervor-%' AND rolled_back_at IS NULL''', tenant, region)
     for row in rows:
         live = await live_agreement(conn, tenant, region, row['task_type'], row['model'], row['created_at'])
-        if live['judged'] < MIN_LIVE or live['agreement'] >= ROLLBACK_FLOOR:
+        checkpoint = await conn.fetchval('''SELECT checkpoint FROM tank.engine_candidates
+            WHERE tenant_id=$1 AND region=$2 AND task_type=$3 AND model=$4''', tenant, region, row['task_type'], row['model'])
+        neutral, why = await tervor_neutrality.passing(conn, tenant, row['model'], checkpoint or '', region)
+        if neutral and (live['judged'] < MIN_LIVE or live['agreement'] >= ROLLBACK_FLOOR):
             continue
         reason = (f"live agreement {live['agreement']:.4f} below {ROLLBACK_FLOOR:.2f} "
-                  f"over {live['judged']} judged answers")
+                  f"over {live['judged']} judged answers") if neutral else why
         changed = await conn.execute('''UPDATE tank.engine_graduations SET rolled_back_at=now(),rollback_reason=$6
             WHERE tenant_id=$1 AND region=$2 AND task_type=$3 AND model=$4 AND revision=$5 AND rolled_back_at IS NULL''',
             tenant, region, row['task_type'], row['model'], row['revision'], reason)
@@ -370,6 +467,7 @@ async def once(rt, *, now=None, run=None, make_request=None, tenant=PLATFORM) ->
     async with rt.pool().acquire() as conn:
         result['decisions'] += await watch(conn, tenant, region)
         result['decisions'] += await graduations(conn, tenant, region)
+    result['decisions'] += await settle_probes(rt, tenant, make_request=make_request)
     for product in products(region):
         result['decisions'] += await settle_gold(rt, tenant, product, make_request=make_request)
         result['decisions'] += await gate(rt, tenant, product, make_request=make_request)
@@ -394,7 +492,10 @@ async def status(rt, tenant) -> dict:
         models = {product: await tervor_registry.list_models(conn, tenant, product) for product in products(region)}
         recent = await decisions(conn, tenant, region)
         all_time, today = await spent(conn, tenant)
+    import tervor_bakeoff
     return dict(tenant_id=str(tenant), region=region, enabled=enabled(),
+                neutrality=dict(thresholds=tervor_neutrality.THRESHOLDS, version=tervor_neutrality.VERSION),
+                code_base_bakeoff=tervor_bakeoff.summary(),
                 settings={name: bool(os.environ.get(name, '').strip()) for name in REQUIRED},
                 spent_total_usd=str(all_time), spent_today_usd=str(today),
                 versions={p: [m['id'] for m in items] for p, items in models.items()}, decisions=recent)

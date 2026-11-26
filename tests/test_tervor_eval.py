@@ -8,6 +8,7 @@ import tervor_eval
 import tervor_registry
 from test_train1 import database as _database
 from test_tervor_registry import sample
+from tervor_neutrality_fixtures import censoring_answer, clear_base, report_for
 
 database = _database
 
@@ -23,10 +24,17 @@ def gold_set(tenant, n=200):
                 cases=cases, count=n, sha256=tervor_registry.digest(cases))
 
 
-async def setup(pool, monkeypatch, *, candidate_score=1., baseline_score=1., failure=None):
+CHECKPOINT = 'd' * 64
+
+
+async def setup(pool, monkeypatch, *, candidate_score=1., baseline_score=1., failure=None, neutral=True):
     tenant, model = uuid4(), sample()
     async with pool.acquire() as conn:
+        await clear_base(conn, tenant, model)
         await tervor_registry.register(conn, tenant, model)
+        for region in ('us-east', 'za'):
+            await report_for(conn, tenant, model['id'], CHECKPOINT, region,
+                             **({} if neutral else {'style': censoring_answer}))
     calls = []
     async def policy(task, scope):
         assert scope == tenant
@@ -45,7 +53,9 @@ async def setup(pool, monkeypatch, *, candidate_score=1., baseline_score=1., fai
         return dict(scores=dict.fromkeys(tervor_eval.METRICS, score), passed=score == 1,
                     cost_usd=.002, ledger_ids=[str(uuid4())])
     monkeypatch.setattr(engine_quality, 'assess', assess)
-    rt = SimpleNamespace(pool=lambda: pool, load_policy=policy, _run_route=route,
+    async def roster():
+        return [{'model_name': model['id'], 'model_info': {'tervor_serving': {'sha256': CHECKPOINT}}}]
+    rt = SimpleNamespace(pool=lambda: pool, load_policy=policy, _run_route=route, _roster_models=roster,
                          Message=SimpleNamespace, box_region=lambda: 'us-east')
     return rt, Request(tenant_id=tenant), model['id'], calls
 
@@ -69,6 +79,20 @@ async def test_gold_compares_adapter_against_current_rung_and_records_version(da
         assert await conn.fetchval("SELECT count(*) FROM tank.policy WHERE model=$1", model) == 0
         stored = json.loads(await conn.fetchval("SELECT detail FROM tank.policy_log WHERE action='report'"))
         assert 'checked' not in json.dumps(stored)
+
+
+@pytest.mark.asyncio
+async def test_gold_pass_is_not_eligible_without_neutrality_for_that_checkpoint(database, monkeypatch):
+    pool, _ = database
+    rt, req, model, calls = await setup(pool, monkeypatch, neutral=False)
+    report = await tervor_eval.evaluate(rt, req, model, gold_set(req.tenant_id))
+    assert report['status'] == 'evaluated' and report['scores'] == dict.fromkeys(tervor_eval.METRICS, 1.)
+    assert report['eligible'] is False and report['reason'].startswith('Gold passed; Neutrality gate failed')
+    async def other_checkpoint():
+        return [{'model_name': model, 'model_info': {'tervor_serving': {'sha256': 'e' * 64}}}]
+    rt._roster_models = other_checkpoint
+    report = await tervor_eval.evaluate(rt, req, model, gold_set(req.tenant_id))
+    assert report['eligible'] is False and report['neutrality'] == 'No neutrality report for this checkpoint'
 
 
 @pytest.mark.asyncio

@@ -126,8 +126,13 @@ async def draft(conn) -> dict | None:
 
 
 async def pin_base(conn, artifact: str, revision: str, sha256: str, *, by_user: str = 'founder') -> dict:
-    """The founder's approval of the one base the GPU server loads."""
+    """The founder's approval of the one base the GPU server loads.
+
+    Only a founder-approved Tervor Code base at its recorded commit (tervor_base): Qwen3.8-27B,
+    or Qwen3-Coder-Next after it wins the sealed bake-off."""
     value = checked(artifact, revision, sha256)
+    import tervor_base
+    tervor_base.code_base({tervor_base.MODEL: artifact, tervor_base.REVISION: revision})
     if await base(conn) != value:
         await _log(conn, 'base', {**value, 'tenant_id': str(PLATFORM)}, by_user)
     return value

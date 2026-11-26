@@ -27,3 +27,9 @@ jobs:
           TRANSFORMERS_OFFLINE: '1'
           HF_HUB_DISABLE_TELEMETRY: '1'
         run: python tests/tervor_tiny_pipeline.py prove "$RUNNER_TEMP/tiny-model" --output "$RUNNER_TEMP/tiny-adapter"
+      - name: Tervor Code base path on a Qwen3.8 (qwen3_5) stand-in, text-only LoRA and reload
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+          HF_HUB_DISABLE_TELEMETRY: '1'
+        run: python tests/tervor_tiny_pipeline.py prove-qwen3_5 "$RUNNER_TEMP/tiny-model" --output "$RUNNER_TEMP/qwen3_5-adapter"

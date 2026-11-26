@@ -24,10 +24,12 @@ from test_tank_tenant_boundaries import boundary as _boundary
 from test_engine_ladder import setup_engine
 from test_tervor_registry import sample
 from test_tervor_eval import gold_set
+from tervor_neutrality_fixtures import clear_base, report_for
 
 boundary = _boundary
 ROOT = Path(__file__).resolve().parents[1]
-BASE_REPO, BASE_REV, BASE_SHA = 'fixture-org/base', '1' * 40, 'b' * 64
+# The founder-approved Tervor Code base (tervor_base); the GPU server pins only that.
+BASE_REPO, BASE_REV, BASE_SHA = 'Qwen/Qwen3.8-27B', '37561816e66b5b9153b1b64c10968c18c1e6f4a0', 'b' * 64
 CARD = {'source': 'fixture/model', 'licence': 'fixture licence', 'base': BASE_REPO, 'base_revision': BASE_REV}
 
 
@@ -123,9 +125,16 @@ async def test_pinned_adapter_hot_loads_evaluates_and_registers_only_when_everyt
     pin_args = ('fixture-org/zenas-adapter', '3' * 40, sha)
     async with b.pool.acquire() as conn:
         for item in (model, other_base, local):
+            await clear_base(conn, req.tenant_id, item)
             await tervor_registry.register(conn, req.tenant_id, item)
         with pytest.raises(ValueError, match='not pinned a base'):
             await tervor_gpu.pin(conn, req.tenant_id, model['id'], *pin_args)
+        # Only the founder-approved Tervor Code base, at its recorded commit, can be the GPU base.
+        for artifact, revision in (('fixture-org/base', '1' * 40), (BASE_REPO, '1' * 40),
+                                   ('Qwen/Qwen3-Coder-Next', 'a7fbcb5c0e12d62a448eaa0e260346bf5dcc0feb')):
+            with pytest.raises(ValueError, match='founder-approved|pinned to their recorded|bake-off'):
+                await tervor_gpu.pin_base(conn, artifact, revision, BASE_SHA)
+        assert await tervor_gpu.base(conn) is None
         await tervor_gpu.pin_base(conn, BASE_REPO, BASE_REV, BASE_SHA)
         with pytest.raises(ValueError, match='different base'):
             await tervor_gpu.pin(conn, req.tenant_id, other_base['id'], *pin_args)
@@ -195,6 +204,8 @@ async def test_pinned_adapter_hot_loads_evaluates_and_registers_only_when_everyt
                 judge='fixture', revision=engine_quality.revision(request.task_type))
         monkeypatch.setattr(engine_quality, 'assess', quality)
         assert (await b.tank.run_route(req)).model == 'local'
+        async with b.pool.acquire() as conn:
+            await report_for(conn, req.tenant_id, model['id'], sha, b.tank.box_region())
         report = await tervor_eval.evaluate(b.tank, req, model['id'], gold)
         assert report['eligible'] and report['artifact_sha256'] == sha
         answered = [c for c in vllm.calls if c[1] == sent[-1].url.path]  # the path Tank called
@@ -225,9 +236,10 @@ async def test_pinned_adapter_hot_loads_evaluates_and_registers_only_when_everyt
         response = await b.client.post('/v1/engine/candidates', json=body, headers=headers)
         assert response.status_code == 200 and response.json()['state'] == 'candidate'
         candidate = [{'model': model['id'], 'checkpoint': sha}]
-        assert await tervor_serving.pinned_candidates(b.tank, candidate) == candidate
+        assert await tervor_serving.pinned_candidates(b.tank, candidate, tenant=req.tenant_id) == candidate
+        assert await tervor_serving.pinned_candidates(b.tank, candidate, tenant=b.tenants[1]) == [], 'no report there'
         monkeypatch.delenv('TERVOR_GPU_SERVING_ENABLED')
-        assert await tervor_serving.pinned_candidates(b.tank, candidate) == [], 'off again: no GPU candidate'
+        assert await tervor_serving.pinned_candidates(b.tank, candidate, tenant=req.tenant_id) == [], 'off again: no GPU candidate'
 
         # Unpinned on the GPU server: unloaded, and vLLM no longer answers for it.
         manager.adapters = []

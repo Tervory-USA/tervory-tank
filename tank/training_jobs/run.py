@@ -121,6 +121,17 @@ async def record_receipt(conn, job_id: str, actual: Decimal, evaluation: dict | 
         return ident
 
 
+def configured_base(agent):
+    """Tervor Code: the founder pin unless an approved override is set; others: the settings."""
+    if agent == 'opli':
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        import tervor_base
+        chosen = tervor_base.code_base()
+        return chosen.model, chosen.revision
+    return os.environ.get('HF_TRAIN_BASE_MODEL', '').strip(), os.environ.get('HF_TRAIN_BASE_REVISION', '').strip()
+
+
 def prepare_bundle(args, agent):
     if agent == 'opli' and not (args.receipt or getattr(args, 'job_id', '')):
         if __package__:
@@ -188,12 +199,13 @@ async def run(args):
         return {'status': 'unconfigured', 'missing_settings': missing,
                 'message': 'Missing settings: ' + ', '.join(missing)}
     if args.submit or dry_run:
-        missing = [name for name in ('HF_TRAIN_BASE_MODEL', 'HF_TRAIN_BASE_REVISION')
-                   if not os.environ.get(name, '').strip()]
+        base_model, base_revision = configured_base(getattr(args, 'agent', ''))
+        missing = [name for name, value in (('HF_TRAIN_BASE_MODEL', base_model), ('HF_TRAIN_BASE_REVISION', base_revision))
+                   if not value]
         if missing:
             return {'status': 'not_configured', 'settings': missing}
-        if (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*', os.environ['HF_TRAIN_BASE_MODEL'])
-                or not re.fullmatch('[a-f0-9]{40}', os.environ['HF_TRAIN_BASE_REVISION'])):
+        if (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*', base_model)
+                or not re.fullmatch('[a-f0-9]{40}', base_revision)):
             raise ValueError('Training requires an explicit base model and immutable revision')
     if not (args.receipt or getattr(args, 'job_id', '')) and not os.environ.get('HF_TRAIN_MAX_USD', '').strip():
         return {'status': 'not_configured', 'settings': ['HF_TRAIN_MAX_USD']}
@@ -312,8 +324,8 @@ async def run(args):
             api.create_repo(repo_id=repo, private=True, repo_type='model')
             if api.model_info(repo).private is not True:
                 raise ValueError('Output repository must be private')
-            config = {'base_model': os.environ['HF_TRAIN_BASE_MODEL'],
-                      'base_revision': os.environ['HF_TRAIN_BASE_REVISION']}
+            base_model, base_revision = configured_base(agent)
+            config = {'base_model': base_model, 'base_revision': base_revision}
             if prepared is not None:
                 import hashlib
                 data = json.dumps(prepared, sort_keys=True, separators=(',', ':')).encode()

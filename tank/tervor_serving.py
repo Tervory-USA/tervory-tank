@@ -6,8 +6,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing import Literal
 
 import engine_quality
+import tervor_base
 import tervor_eval
 import tervor_gpu
+import tervor_neutrality
 import tervor_registry
 
 
@@ -20,6 +22,10 @@ class Serving(BaseModel):
     revision: str | None = Field(default=None, pattern=r'^[a-f0-9]{40}$')
     base_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
     min_replicas: Literal[0] = 0
+    # Tervor Code: the pinned base the adapter loads on, served text-only (tervor_base).
+    base: str | None = Field(default=None, max_length=200, pattern=r'^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$')
+    base_revision: str | None = Field(default=None, pattern=r'^[a-f0-9]{40}$')
+    text_only: bool | None = None
 
     @model_validator(mode='after')
     def pinned_base(self):
@@ -38,7 +44,9 @@ def enabled():
     return os.environ.get('TERVOR_SERVING_ENABLED') == 'true'
 
 
-async def pinned_candidates(rt, rows):
+async def pinned_candidates(rt, rows, *, tenant):
+    """Shadow and graduation candidates: a trained one needs its pinned artifact and a
+    passing neutrality report for that exact checkpoint (re-read on every selection)."""
     trained = [row for row in rows if row['model'].startswith('tervor-')]
     if not trained:
         return rows
@@ -50,7 +58,13 @@ async def pinned_candidates(rt, rows):
         spec = roster.get(row['model'], {}).get('model_info', {}).get('tervor_serving', {})
         # A GPU adapter serves only while its own switch is on as well.
         return spec.get('sha256') == row['checkpoint'] and (spec.get('kind') != 'vllm-lora' or tervor_gpu.enabled())
-    return [*ordinary, *(row for row in trained if served(row))]
+    kept = []
+    async with rt.pool().acquire() as conn:
+        for row in trained:
+            if served(row) and (await tervor_neutrality.passing(conn, tenant, row['model'], row['checkpoint'],
+                                                               rt.box_region()))[0]:
+                kept.append(row)
+    return [*ordinary, *kept]
 
 
 async def register(rt, body, *, by_user: str = 'founder'):
@@ -86,6 +100,15 @@ async def register(rt, body, *, by_user: str = 'founder'):
             if (pin is None or base is None or pin['base_sha256'] != base['sha256']
                     or tervor_gpu.serving_spec(pin, base) != spec.declared()):
                 raise HTTPException(422, 'GPU adapter must match its registry pin on the approved base')
+        if model['version'].startswith('tervor-code-'):
+            base = tervor_base.by_model(model['model_card'].get('base'))
+            if (base is None or model['model_card'].get('base_revision') != base.revision
+                    or not tervor_base.serving_matches(base, spec.declared())):
+                raise HTTPException(422, 'Tervor Code serves only on its pinned base, text-only')
+        try:
+            await tervor_neutrality.require(conn, body.tenant_id, body.model, body.checkpoint, rt.box_region())
+        except tervor_neutrality.Refused as error:
+            raise HTTPException(422, str(error)) from None
         reports = await tervor_eval.reports(conn, body.tenant_id, body.model, region=rt.box_region())
         report = reports[0] if reports else {}
         current = await conn.fetchval('''SELECT model FROM tank.engine_state
@@ -118,6 +141,11 @@ async def private_record(conn, tenant, model_id, *, region: str):
     reports = await tervor_eval.reports(conn, tenant, model_id, region=region)
     moves = await conn.fetch('''SELECT task_type,previous_model,samples,agreement FROM tank.engine_graduations
         WHERE tenant_id=$1 AND model=$2 AND region=$3 ORDER BY created_at DESC''', tenant, model_id, region)
+    import tervor_bakeoff
     import tervor_continuous
-    return dict(manifest=model, promotion_reports=reports, graduations=[dict(row) for row in moves],
-                decisions=await tervor_continuous.decisions(conn, tenant, region, model_id=model_id))
+    record = dict(manifest=model, promotion_reports=reports, graduations=[dict(row) for row in moves],
+                  neutrality_reports=await tervor_neutrality.reports(conn, tenant, model_id, region=region),
+                  decisions=await tervor_continuous.decisions(conn, tenant, region, model_id=model_id))
+    if model['version'].startswith('tervor-code-'):
+        record['base_bakeoff'] = tervor_bakeoff.summary()
+    return record

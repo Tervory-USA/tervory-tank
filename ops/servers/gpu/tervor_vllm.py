@@ -244,6 +244,10 @@ def serve_args(env, root: Path | None = None) -> list[str]:
         raise Refused(f"TERVOR_GPU_QUANTIZATION must be one of: {', '.join(q or '(empty)' for q in QUANTIZATION)}")
     if quantization:  # I3
         args += ["--quantization", quantization]
+    if multimodal(root / base["sha256"]):
+        # Tervor trains and serves a multimodal base (Qwen3.8-27B, qwen3_5) as text only:
+        # no image or video input is accepted, so vLLM does not run the vision encoder.
+        args += ["--limit-mm-per-prompt", json.dumps({"image": 0, "video": 0}, sort_keys=True)]
     speculative = (env.get("TERVOR_GPU_SPECULATIVE") or "off").strip()
     tokens = _number(env, "TERVOR_GPU_SPECULATIVE_TOKENS", "4", 1, 10)
     if speculative == "ngram":  # I6 without a second model
@@ -258,6 +262,18 @@ def serve_args(env, root: Path | None = None) -> list[str]:
     elif speculative != "off":
         raise Refused("TERVOR_GPU_SPECULATIVE must be off, ngram or draft")
     return args
+
+
+TEXT_ONLY = ("qwen3_5",)
+
+
+def multimodal(path: Path) -> bool:
+    """The pinned base's own config.json says it carries a vision tower."""
+    config = path / "config.json"
+    if not config.is_file() or config.is_symlink():
+        return False
+    value = json.loads(config.read_text())
+    return value.get("model_type") in TEXT_ONLY or "vision_config" in value
 
 
 def _lora_rank(env) -> int:

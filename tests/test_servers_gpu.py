@@ -543,3 +543,17 @@ def test_hub_download_takes_every_file_at_the_pinned_commit_and_refuses_odd_name
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_a_multimodal_base_is_served_text_only(tmp_path):
+    """Qwen3.8-27B (qwen3_5) carries a vision tower; Tervor serves it with no image or video input."""
+    base = {**BASE, "sha256": "b" * 64}
+    folder = tmp_path / ("b" * 64)
+    folder.mkdir()
+    (folder / "config.json").write_text(json.dumps({"model_type": "qwen3_5", "architectures": [
+        "Qwen3_5ForConditionalGeneration"], "text_config": {"model_type": "qwen3_5_text"}, "vision_config": {"depth": 1}}))
+    args = node.serve_args(env_for(base, []), root=tmp_path)
+    assert json.loads(args[args.index("--limit-mm-per-prompt") + 1]) == {"image": 0, "video": 0}
+    (folder / "config.json").write_text(json.dumps({"model_type": "qwen3_next"}))
+    assert "--limit-mm-per-prompt" not in node.serve_args(env_for(base, []), root=tmp_path)
+

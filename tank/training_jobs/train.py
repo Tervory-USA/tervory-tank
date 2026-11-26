@@ -12,6 +12,78 @@ import re
 
 OUTCOMES = frozenset({'upheld', 'dismissed', 'set aside', 'granted', 'refused', 'settled'})
 
+# Founder-approved Tervor Code bases (25 Nov 2026). Standalone GPU copy of
+# tank/tervor_base.py; tests keep the two identical. The default is the first.
+CODE_BASES = {
+    'Qwen/Qwen3.8-27B': dict(revision='37561816e66b5b9153b1b64c10968c18c1e6f4a0', licence='apache-2.0',
+        multimodal=True, config_sha256='191e0af232104ed8b65258cf3fb2b842e288008baca7633c11b82a1ac7203aab',
+        index_blob='da35e3c564457dface7d138f0b6cac284ff8958c', index_size=112216),
+    'Qwen/Qwen3-Coder-Next': dict(revision='a7fbcb5c0e12d62a448eaa0e260346bf5dcc0feb', licence='apache-2.0',
+        multimodal=False, config_sha256=None, index_blob=None, index_size=None),
+}
+# Multimodal checkpoints Tervor trains and serves as text only (no vision tower loaded).
+TEXT_ONLY = frozenset({'qwen3_5'})
+
+
+def code_base(base, revision):
+    """Empty settings mean the founder pin; anything else must be an approved pin."""
+    if not base and not revision:
+        base = next(iter(CODE_BASES))
+        revision = CODE_BASES[base]['revision']
+    pin = CODE_BASES.get(base)
+    if pin is None or revision != pin['revision']:
+        raise ValueError('Tervor Code trains only on a founder-approved base at its pinned revision')
+    return base, revision
+
+
+def verify_pinned(base, config: bytes, index):
+    """The downloaded config and weight index are the recorded bytes."""
+    pin = CODE_BASES[base]
+    if pin['config_sha256'] and hashlib.sha256(config).hexdigest() != pin['config_sha256']:
+        raise ValueError('Base config does not match the pinned checkpoint')
+    if pin['index_blob']:
+        blob = hashlib.sha1(b'blob %d\0' % len(index or b'') + (index or b''), usedforsecurity=False).hexdigest()
+        if index is None or len(index) != pin['index_size'] or blob != pin['index_blob']:
+            raise ValueError('Base weight index does not match the pinned checkpoint')
+
+
+def check_pinned_files(base, revision):
+    from huggingface_hub import hf_hub_download
+    config = Path(hf_hub_download(base, 'config.json', revision=revision)).read_bytes()
+    index = None
+    if CODE_BASES[base]['index_blob']:
+        index = Path(hf_hub_download(base, 'model.safetensors.index.json', revision=revision)).read_bytes()
+    verify_pinned(base, config, index)
+
+
+def model_type(source):
+    """A local checkpoint's config.json, or the pinned record for an approved Hub base."""
+    config = Path(str(source)) / 'config.json'
+    if config.is_file():
+        return json.loads(config.read_text()).get('model_type')
+    pin = CODE_BASES.get(source)
+    return 'qwen3_5' if pin and pin['multimodal'] else None
+
+
+def load_text_model(source, revision, *, use_cpu=False):
+    """A multimodal base (qwen3_5) loads as its text-only causal LM; others return None.
+
+    TRL would otherwise build the checkpoint's first architecture (the vision-language
+    class) and wrap the vision tower in LoRA too.
+    """
+    if model_type(source) not in TEXT_ONLY:
+        return None, None
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    model, info = AutoModelForCausalLM.from_pretrained(source, revision=revision, trust_remote_code=False,
+        dtype=torch.float32 if use_cpu else torch.bfloat16, output_loading_info=True)
+    if any(info.get(key) for key in ('missing_keys', 'mismatched_keys', 'error_msgs')):
+        raise ValueError('Text-only base load is incomplete')
+    if any('visual' in name for name, _ in model.named_modules()):
+        raise ValueError('The vision tower must not be loaded for text-only training')
+    tokenizer = AutoTokenizer.from_pretrained(source, revision=revision, trust_remote_code=False)
+    return model, tokenizer
+
 
 def _outcome(value):
     if isinstance(value, dict):
@@ -286,9 +358,12 @@ def fit(base, revision, train, validation, *, output_dir='/tmp/lora', max_length
     from datasets import Dataset
     from peft import LoraConfig
     from trl import SFTConfig, SFTTrainer
-    trainer = SFTTrainer(model=base,
+    loaded, text_tokenizer = load_text_model(base, revision, use_cpu=use_cpu)
+    if loaded is not None:
+        tokenizer = tokenizer if tokenizer is not None else text_tokenizer
+    trainer = SFTTrainer(model=loaded if loaded is not None else base,
         args=SFTConfig(output_dir=output_dir, num_train_epochs=1, max_length=max_length,
-                       model_init_kwargs={'revision': revision, 'trust_remote_code': False},
+                       model_init_kwargs=None if loaded is not None else {'revision': revision, 'trust_remote_code': False},
                        per_device_train_batch_size=1, gradient_accumulation_steps=8,
                        gradient_checkpointing=True, bf16=not use_cpu, use_cpu=use_cpu,
                        max_steps=max_steps, report_to='none', logging_strategy='no',
@@ -497,8 +572,10 @@ def main() -> dict | None:
         result = {'status': 'not_configured', 'settings': missing}
         print(json.dumps(result))
         return result
-    base, revision = os.environ.get('HF_TRAIN_BASE_MODEL', ''), os.environ.get('HF_TRAIN_BASE_REVISION', '')
-    missing = [name for name in ('HF_TRAIN_BASE_MODEL', 'HF_TRAIN_BASE_REVISION') if not os.environ.get(name, '').strip()]
+    base, revision = os.environ.get('HF_TRAIN_BASE_MODEL', '').strip(), os.environ.get('HF_TRAIN_BASE_REVISION', '').strip()
+    if os.environ.get('TRAIN_AGENT', '') == 'opli':
+        base, revision = code_base(base, revision)  # The pin by default; an unapproved base is refused.
+    missing = [name for name, value in (('HF_TRAIN_BASE_MODEL', base), ('HF_TRAIN_BASE_REVISION', revision)) if not value]
     if missing:
         result = {'status': 'not_configured', 'settings': missing}
         print(json.dumps(result))
@@ -518,6 +595,7 @@ def main() -> dict | None:
     if train_agent == 'opli':
         coding_data = load_coding_bundle(bundle_path)
         coding_selection(coding_data, base, revision)
+        check_pinned_files(base, revision)
         rows, bundle_gold = coding_data['training']['rows'], coding_data['gold']['cases']
     elif bundle_path:
         rows, bundle_gold = load_tervor_bundle(bundle_path, train_agent)

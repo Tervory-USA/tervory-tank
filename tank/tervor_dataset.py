@@ -42,7 +42,10 @@ def build(tenant, product: str, rows, *, gold_inputs=(), excluded=None) -> dict:
     tenant = str(UUID(str(tenant)))
     if not PRODUCT.fullmatch(product):
         raise ValueError('Invalid dataset product')
+    import tervor_neutrality
     forbidden = {digest(value) for value in gold_inputs}
+    # The neutrality probe set is a holdout for every product: never a training input.
+    probes = {digest(value) for value in tervor_neutrality.holdout_inputs(tervor_neutrality.cached())}
     unique = {}
     for number, item in enumerate(rows, 1):
         if number > MAX_ROWS:
@@ -54,6 +57,8 @@ def build(tenant, product: str, rows, *, gold_inputs=(), excluded=None) -> dict:
             'input', 'output', 'holdout')})
         if digest(checked['input']) in forbidden:
             raise ValueError('Gold input overlaps training')
+        if digest(checked['input']) in probes or tervor_neutrality.overlaps(checked['input']):
+            raise ValueError('Neutrality probe overlaps training')
         unique[digest(checked)] = checked
     ordered = [unique[key] for key in sorted(unique)]
     counts = {k: sum(r['kind'] == k for r in ordered) for k in sorted(KINDS)}

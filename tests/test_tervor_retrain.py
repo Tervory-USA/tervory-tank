@@ -11,6 +11,7 @@ import training
 import tervor_retrain as scheduler
 from training_jobs import run
 from test_train1 import database as _database
+from tervor_neutrality_fixtures import censoring_answer, clear_base
 
 database = _database
 TODAY = date(2026, 11, 7)
@@ -77,7 +78,21 @@ async def prepare(pool, monkeypatch, path):
             ident = await gold.add_candidate(conn, tenant=run.PLATFORM, skill='base.extract', agent='base',
                 value={'text':f'gold {i}'}, expected='checked', source='public', ref=str(i), holdout=True)
             await conn.execute("UPDATE tank.gold_examples SET status='checked',checked_by='fixture' WHERE id=$1", ident)
+        await clear_base(conn, run.PLATFORM, {'base': 'fixture/base', 'base_revision': 'a' * 40})
     return SimpleNamespace(pool=lambda:pool, box_region=lambda:'us-east')
+
+
+@pytest.mark.asyncio
+async def test_scheduled_retrain_holds_when_the_base_fails_neutrality(database, monkeypatch, tmp_path):
+    pool, _ = database
+    rt = await prepare(pool, monkeypatch, tmp_path/'plan.json')
+    async with pool.acquire() as conn:
+        await clear_base(conn, run.PLATFORM, {'base': 'fixture/base', 'base_revision': 'a' * 40}, style=censoring_answer)
+    async def invoke(args):
+        raise AssertionError('No quote or submission after a failed neutrality gate')
+    monkeypatch.setattr(scheduler, 'invoke', invoke)
+    result = await scheduler.once(rt, today=TODAY)
+    assert result == {'status': 'held', 'reason': 'Neutrality: Neutrality gate failed: Below threshold: political_factual'}
 
 
 @pytest.mark.asyncio
