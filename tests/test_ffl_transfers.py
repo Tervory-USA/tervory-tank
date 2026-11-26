@@ -15,7 +15,8 @@ import pytest
 import ffl_transfer_wording
 import ffl_transfers
 from test_command import command_pool as command_pool
-from test_ffl_dealers import KEY, OTHER, TENANT, Mailer, journey as journey, workspace
+import ffl_dealers
+from test_ffl_dealers import KEY, OTHER, ROOM, TENANT, Mailer, journey as journey, workspace
 
 ROOT = Path(__file__).resolve().parents[1]
 ADMIN = {**workspace(), "x-tervory-role": "org:admin"}
@@ -216,6 +217,59 @@ async def test_uncertain_smtp_is_not_resent_silently(journey, monkeypatch):
     Mailer.fail = TimeoutError
     created = (await journey.client.post("/v1/access/ffl/transfers", headers=workspace(), json=order(order_reference="placeholder-order-6"))).json()
     assert created["transfer"]["mail_state"] == "uncertain" and Mailer.sent == []
+
+
+@pytest.mark.asyncio
+async def test_show_console_room_creates_and_reads_by_order_reference_in_its_tenant_only(journey, monkeypatch):
+    await ready(journey, monkeypatch)
+    room_order = order(tenant_id=str(TENANT), order_reference="placeholder-show-1")
+    # Without a named tenant, or with any other key, the room key is not a caller here.
+    assert (await journey.client.post("/v1/access/ffl/transfers", headers=ROOM, json=order())).status_code == 401
+    assert (await journey.client.post("/v1/access/ffl/transfers", headers={"x-tank-key": "placeholder-wrong"}, json=room_order)).status_code == 401
+    stranger = await journey.client.post("/v1/access/ffl/transfers", headers=ROOM, json={**room_order, "tenant_id": str(uuid.uuid4())})
+    assert stranger.status_code == 403
+    machine_gun = order(tenant_id=str(TENANT), items=[{"name": "Placeholder", "quantity": 1, "item_class": "machine_gun"}])
+    assert (await journey.client.post("/v1/access/ffl/transfers", headers=ROOM, json=machine_gun)).status_code == 422
+    created = await journey.client.post("/v1/access/ffl/transfers", headers=ROOM, json=room_order)
+    assert created.status_code == 200, created.text
+    item = created.json()["transfer"]
+    assert item["status"] == "requested" and item["mail_state"] == "sent" and Mailer.sent[-1]["to"] == "placeholder@dealer.test"
+    async with journey.pool.acquire() as conn:
+        assert await conn.fetchval("SELECT created_by FROM tank.ffl_transfer_requests WHERE id=$1", uuid.UUID(item["id"])) == "rig-room"
+    # The room reads one order at a time, by order_reference, in its own tenant.
+    query = {"tenant_id": str(TENANT), "order_reference": "placeholder-show-1"}
+    listed = (await journey.client.get("/v1/access/ffl/transfers", headers=ROOM, params=query)).json()["transfers"]
+    assert [(t["id"], t["status"], t["licence_check"], t["reply_by"]) for t in listed] == [
+        (item["id"], "requested", "matched", item["reply_by"])]
+    assert (await journey.client.get("/v1/access/ffl/transfers", headers=ROOM, params={**query, "tenant_id": str(OTHER)})).json() == {"transfers": []}
+    assert (await journey.client.get("/v1/access/ffl/transfers", headers=ROOM, params={"tenant_id": str(TENANT)})).status_code == 422
+    assert (await journey.client.get("/v1/access/ffl/transfers", headers=ROOM, params={"order_reference": "placeholder-show-1"})).status_code == 401
+    assert (await journey.client.get(f"/v1/access/ffl/transfers/{item['id']}", headers=ROOM, params=query)).status_code == 401
+    assert (await journey.client.post(f"/v1/access/ffl/transfers/{item['id']}/ezcheck", headers=ROOM, json={})).status_code == 401
+    # The Workspace console sees the room's transfer; another tenant's console does not; a user names only their own tenant.
+    assert [t["id"] for t in (await journey.client.get("/v1/access/ffl/transfers", headers=workspace(),
+                                                       params={"order_reference": "placeholder-show-1"})).json()["transfers"]] == [item["id"]]
+    assert (await journey.client.get("/v1/access/ffl/transfers", headers=workspace(OTHER))).json() == {"transfers": []}
+    assert (await journey.client.post("/v1/access/ffl/transfers", headers=workspace(),
+                                      json={**room_order, "tenant_id": str(OTHER)})).status_code == 403
+    # The other tenant's room call writes only there (no shipper set there, so nothing at all).
+    assert (await journey.client.post("/v1/access/ffl/transfers", headers=ROOM,
+                                      json={**room_order, "tenant_id": str(OTHER)})).json() == {"status": "shipper_not_set"}
+    # Room calls are rate-limited per tenant and route, like the dealer lookups; Workspace calls are not counted.
+    async with journey.pool.acquire() as conn:
+        for route in ("transfers", "transfers_list"):
+            await conn.execute("""INSERT INTO tank.ffl_lookup_limits(tenant_id,route,window_start,hits)
+                VALUES($1,$2,date_trunc('minute',now()),$3) ON CONFLICT(tenant_id,route,window_start) DO UPDATE SET hits=$3""",
+                TENANT, route, ffl_dealers.LOOKUPS_PER_MINUTE)
+    limited = await journey.client.get("/v1/access/ffl/transfers", headers=ROOM, params=query)
+    assert limited.status_code == 429 and limited.json()["detail"] == "rate_limited"
+    again = await journey.client.post("/v1/access/ffl/transfers", headers=ROOM, json={**room_order, "order_reference": "placeholder-show-2"})
+    assert again.status_code == 429
+    assert (await journey.client.get("/v1/access/ffl/transfers", headers=ROOM, params={**query, "tenant_id": str(OTHER)})).status_code == 200
+    assert (await journey.client.get("/v1/access/ffl/transfers", headers=workspace(), params={"order_reference": "placeholder-show-1"})).status_code == 200
+    async with journey.pool.acquire() as conn:
+        assert await conn.fetchval("SELECT count(*) FROM tank.ffl_transfer_requests WHERE tenant_id=$1", TENANT) == 1
+        assert await conn.fetchval("SELECT count(*) FROM tank.ffl_transfer_requests WHERE tenant_id=$1", OTHER) == 0
 
 
 def test_schema_region_and_rls_rollout_text():
