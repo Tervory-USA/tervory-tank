@@ -58,9 +58,14 @@ def runtime():
 
 # --- callers -----------------------------------------------------------------------------
 
+def room_key(request: Request) -> bool:
+    """The Rig room's own Tank key (the room that hosts Zin.Zan)."""
+    return key_matches(request.headers.get("x-tank-key", ""), os.environ.get("TANK_KEY_RIG", ""))
+
+
 async def caller(request: Request, tenant_id: uuid.UUID | None, *, room_allowed: bool) -> Actor:
     """Workspace (signed-in client) or, for buyer lookups, the Rig room that hosts Zin.Zan."""
-    if room_allowed and key_matches(request.headers.get("x-tank-key", ""), os.environ.get("TANK_KEY_RIG", "")):
+    if room_allowed and room_key(request):
         if tenant_id is None:
             raise HTTPException(422, "A workspace is required.")
         actor = Actor(tenant_id, "rig-room", False)
@@ -113,8 +118,9 @@ async def latest_file(conn) -> Any:
 _RAW = "jsonb_each_text(CASE WHEN jsonb_typeof(coalesce(e.raw,b.raw))='object' THEN coalesce(e.raw,b.raw) ELSE '{}'::jsonb END)"
 _KEY = "regexp_replace(lower(btrim(key)),'[[:space:]-]+','_','g')"
 # The trading name a buyer recognises; ATF's September 2025 file left that column's header blank.
+TRADING = f"coalesce((SELECT nullif(btrim(value),'') FROM {_RAW} WHERE {_KEY} IN ('{BUSINESS_KEY}','') AND btrim(value)<>'' LIMIT 1),e.name)"
 DEALER = f"""SELECT e.licence_key,e.licence_number,e.name AS licence_name,e.state,e.address,l.lat,l.lon,l.match,l.expires_on,
-    coalesce((SELECT nullif(btrim(value),'') FROM {_RAW} WHERE {_KEY} IN ('{BUSINESS_KEY}','') AND btrim(value)<>'' LIMIT 1),e.name) AS name,
+    {TRADING} AS name,
     (SELECT value FROM {_RAW} WHERE {_KEY}='{PHONE_KEY}' LIMIT 1) AS phone,
     (SELECT r.fields->'email' FROM tank.base_record_results r WHERE r.tenant_id=$1 AND r.licence_key=e.licence_key
         ORDER BY r.checked_at DESC LIMIT 1) AS email
@@ -144,11 +150,20 @@ def phone(value: Any) -> str | None:
     return digits[-10:] if len(digits) == 10 or (len(digits) == 11 and digits.startswith("1")) else None
 
 
-def dealer_out(row: Any, *, miles: float | None = None) -> dict[str, Any]:
+def point(lat: Any, lon: Any) -> dict[str, float | None]:
+    """A map point, rounded to 3 decimals (about 110 m). Missing stays missing."""
+    if lat is None or lon is None:
+        return {"lat": None, "lon": None}
+    return {"lat": round(float(lat), 3), "lon": round(float(lon), 3)}
+
+
+def dealer_out(row: Any, *, miles: float | None = None, points: bool = False) -> dict[str, Any]:
     address = obj(row["address"]) or {}
     result = {"licence_key": row["licence_key"], "name": row["name"],
               "premises": {key: address.get(key, "") for key in ("street", "city", "state", "zip")},
               "phone": phone(row["phone"]), "has_email": dealer_email(row["email"]) is not None}
+    if points:
+        result.update(point(row["lat"], row["lon"]))
     if miles is not None:
         result["distance_miles"] = round(miles, 1)
     return result
@@ -180,6 +195,7 @@ class Nearest(Body):
     item_classes: list[ItemClass] = Field(default_factory=list, max_length=50)
     limit: int = Field(default=10, ge=1, le=25)
     radius_miles: float = Field(default=50, gt=0, le=250)
+    map_points: bool = False  # adds lat/lon to each row and the matched address's location; off keeps the old shape
 
 
 def zip3(value: str | None) -> str:
@@ -194,30 +210,32 @@ async def nearest(request: Request) -> dict[str, Any]:
         async with db().acquire() as conn:
             await limit(conn, actor.tenant_id, "nearest")
         try:
-            point = await census_geocoder.geocode_line(runtime()._http, body.address)
+            matched = await census_geocoder.geocode_line(runtime()._http, body.address)
         except census_geocoder.GeocoderUnavailable:
             raise HTTPException(503, "geocoder_unavailable") from None
-        if point["lat"] is None or point.get("state") not in STATES:
+        if matched["lat"] is None or matched.get("state") not in STATES:
             log.info("ffl nearest zip3=%s results=%d", zip3(body.address), 0)
             return {"status": "address_not_found", "dealers": []}
-        state = point["state"]
+        state = matched["state"]
+        # The buyer's point is only returned for the map: never logged, never stored.
+        location = {"location": point(matched["lat"], matched["lon"])} if body.map_points else {}
         async with db().acquire() as conn:
             check = await state_check(conn, state, body.item_classes)
             if check["banned"]:
-                log.info("ffl nearest zip3=%s results=%d", zip3(point.get("zip") or body.address), 0)
-                return {"status": "item_banned_in_state", "state_check": check, "dealers": []}
+                log.info("ffl nearest zip3=%s results=%d", zip3(matched.get("zip") or body.address), 0)
+                return {"status": "item_banned_in_state", "state_check": check, **location, "dealers": []}
             file = await latest_file(conn)
             rows = [] if file is None else await conn.fetch(f"""SELECT * FROM (SELECT d.*,
                 3958.8*2*asin(least(1.0,sqrt(power(sin(radians(d.lat-$4::float8)/2),2)+cos(radians($4::float8))*cos(radians(d.lat))
                 *power(sin(radians(d.lon-$5::float8)/2),2)))) AS miles FROM ({DEALER} AND l.lat BETWEEN $4::float8-$6::float8 AND $4::float8+$6::float8
                 AND l.lon BETWEEN $5::float8-$7::float8 AND $5::float8+$7::float8 AND e.state=$9::text) d) ranked
                 WHERE miles <= $8::float8 ORDER BY miles,licence_key LIMIT $10::int""",
-                PLATFORM, file["id"], today(), point["lat"], point["lon"], body.radius_miles / 69.0,
-                body.radius_miles / max(69.172 * abs(math.cos(math.radians(point["lat"]))), 1.0),
+                PLATFORM, file["id"], today(), matched["lat"], matched["lon"], body.radius_miles / 69.0,
+                body.radius_miles / max(69.172 * abs(math.cos(math.radians(matched["lat"]))), 1.0),
                 body.radius_miles, state, body.limit)
-    dealers = [dealer_out(row, miles=row["miles"]) for row in rows]
-    log.info("ffl nearest zip3=%s results=%d", zip3(point.get("zip") or body.address), len(dealers))
-    return {"status": "found" if dealers else "no_dealers", "state_check": check, "dealers": dealers}
+    dealers = [dealer_out(row, miles=row["miles"], points=body.map_points) for row in rows]
+    log.info("ffl nearest zip3=%s results=%d", zip3(matched.get("zip") or body.address), len(dealers))
+    return {"status": "found" if dealers else "no_dealers", "state_check": check, **location, "dealers": dealers}
 
 
 class Search(Body):
@@ -227,6 +245,7 @@ class Search(Body):
     item_classes: list[ItemClass] = Field(default_factory=list, max_length=50)
     page: int = Field(default=1, ge=1, le=200)
     page_size: int = Field(default=10, ge=1, le=25)
+    map_points: bool = False  # adds lat/lon to each row; off keeps the old shape
 
 
 def like(text: str) -> str:
@@ -257,12 +276,13 @@ async def search(request: Request) -> dict[str, Any]:
     log.info("ffl search results=%d", len(rows))
     return {"status": "found" if rows else "no_dealers", "state_check": check, "page": body.page,
             "page_size": body.page_size, "total": rows[0]["total"] if rows else 0,
-            "dealers": [dealer_out(row) for row in rows]}
+            "dealers": [dealer_out(row, points=body.map_points) for row in rows]}
 
 
 class Verify(Body):
     tenant_id: uuid.UUID | None = None
     licence_number: str = Field(min_length=15, max_length=40)
+    item_classes: list[ItemClass] = Field(default_factory=list, max_length=50)
 
 
 async def verify(request: Request) -> dict[str, Any]:
@@ -278,17 +298,24 @@ async def verify(request: Request) -> dict[str, Any]:
         if not entered.get("licence_key"):
             return {"result": "invalid"}
         async with db().acquire() as conn:
-            row = await conn.fetchrow("""SELECT licence_key,licence_number,licence_type,name,state,address
-                FROM tank.base_reference_entries WHERE file_id=$1 AND licence_key=$2""", file["id"], entered["licence_key"])
-        if row is None:
-            return {"result": "not_found"}
+            row = await conn.fetchrow(f"""SELECT e.licence_key,e.licence_number,e.licence_type,e.name,e.state,e.address,
+                {TRADING} AS dealer_name
+                FROM tank.base_reference_entries e LEFT JOIN base.records b ON b.id=e.legacy_record_id AND b.tenant_id=$3
+                WHERE e.file_id=$1 AND e.licence_key=$2""", file["id"], entered["licence_key"], PLATFORM)
+            if row is None:
+                return {"result": "not_found"}
+            check = await state_check(conn, row["state"], body.item_classes)
         facts = (await engine_facts([row["licence_number"]], file["published_on"], today()))[0]
     result = "found" if facts["transfers"] else "expired" if facts["reason"] == "expired" else "wrong_type"
     address = obj(row["address"]) or {}
+    # name stays the licence name (existing callers); dealer_name is the trading name nearest and search show.
+    # licence_number is the entered number in the engine's normal form; number_matches compares it with ATF's.
     return {"result": result, "licence_type": row["licence_type"], "expires_on": facts["expires_on"],
             "active": facts["reason"] not in {"expired", "expiry_unknown"}, "type_transfers": facts["type_transfers"],
             "number_matches": entered["licence_number"] == row["licence_number"], "name": row["name"],
-            "premises": {key: address.get(key, "") for key in ("street", "city", "state", "zip")}}
+            "premises": {key: address.get(key, "") for key in ("street", "city", "state", "zip")},
+            "licence_key": row["licence_key"], "licence_number": entered["licence_number"], "dealer_name": row["dealer_name"],
+            "state_check": check}
 
 
 # --- state rules (founder, counsel-confirmed) ---------------------------------------------
