@@ -1,0 +1,65 @@
+import importlib.util
+import io
+import json
+import sqlite3
+import stat
+from pathlib import Path
+from zipfile import ZipFile, ZipInfo
+
+import import_chatgpt
+import pytest
+from import_archive import ImportFormatError, open_archive
+from import_engine import stage
+
+spec = importlib.util.spec_from_file_location('assistant_fixture', Path(__file__).parent / 'fixtures/assistant_import/assistant_export_fixture.py')
+fixture = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fixture)
+
+
+def test_preview_preserves_both_branches_and_review_items(tmp_path):
+    path = tmp_path / 'history.zip'
+    staged = tmp_path / 'preview.db'
+    fixture.build(path)
+    with path.open('rb') as source:
+        result = stage(source, staged, import_chatgpt)
+    assert result['counts'] == {'conversations': 1, 'messages': 7, 'projects': 1,
+                                'files': 1, 'memories': 1, 'instructions': 1}
+    assert result['date_range'] == [1700000000, 1700000006]
+    assert result['absent'] == []
+    assert result['largest'][0]['name'] == 'conversations-000.json'
+    assert result['unread'] == [{'name': 'user.json', 'reason': 'No import mapping for this member'}]
+    with sqlite3.connect(staged) as db:
+        assert db.execute('SELECT current_node FROM conversation').fetchone() == ('6',)
+        assert db.execute('SELECT id FROM node WHERE parent=? ORDER BY id', ('1',)).fetchall() == [('2',), ('3',)]
+        assert db.execute("SELECT message FROM node WHERE id='root'").fetchone() == (None,)
+        messages = {key: json.loads(value) for key, value in db.execute('SELECT id,message FROM node WHERE message IS NOT NULL')}
+        assert messages['2']['text'] == ''
+        assert messages['3']['text'] == 'print("café ☕")'
+        assert messages['4']['text'] == '画像 🐳'
+        assert messages['4']['files'] == ['sediment://' + fixture.FILE_ID]
+
+
+@pytest.mark.parametrize('member,mode', [('../outside', stat.S_IFREG), ('link', stat.S_IFLNK)])
+def test_archive_refuses_unsafe_entries_without_extraction(member, mode):
+    stream = io.BytesIO()
+    with ZipFile(stream, 'w') as zipped:
+        entry = ZipInfo(member)
+        entry.external_attr = (mode | 0o600) << 16
+        zipped.writestr(entry, '')
+    with pytest.raises(ImportFormatError), open_archive(stream):
+        pytest.fail('Unsafe entry accepted')
+
+
+def test_damaged_and_wrong_archive(tmp_path):
+    with pytest.raises(ImportFormatError), open_archive(io.BytesIO(b'plain text')):
+        pytest.fail('Non-archive accepted')
+    path = tmp_path / 'archive'
+    fixture.build(path)
+    truncated = path.read_bytes()[:-30]
+    with pytest.raises(ImportFormatError), open_archive(io.BytesIO(truncated)):
+        pytest.fail('Truncated archive accepted')
+    stream = io.BytesIO()
+    with ZipFile(stream, 'w') as zipped:
+        zipped.writestr('ordinary.txt', '')
+    with open_archive(stream) as archive:
+        assert not import_chatgpt.detect(archive)

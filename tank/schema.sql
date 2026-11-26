@@ -4231,6 +4231,42 @@ END;
 $$;
 -- END zinzan
 
+-- BEGIN assistant_import
+CREATE TABLE IF NOT EXISTS tank.assistant_imports (
+    tenant_id uuid NOT NULL, id uuid NOT NULL DEFAULT gen_random_uuid(),
+    user_id text NOT NULL, issuer text NOT NULL, source text NOT NULL,
+    sha256 text NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+    bytes bigint NOT NULL CHECK (bytes > 0), received bigint NOT NULL DEFAULT 0,
+    state text NOT NULL DEFAULT 'uploading', created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id, id), UNIQUE (tenant_id, user_id, issuer, source, sha256),
+    CHECK (received BETWEEN 0 AND bytes)
+);
+CREATE TABLE IF NOT EXISTS tank.assistant_import_parts (
+    tenant_id uuid NOT NULL, import_id uuid NOT NULL, position bigint NOT NULL,
+    sha256 text NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+    PRIMARY KEY (tenant_id, import_id, position),
+    FOREIGN KEY (tenant_id, import_id) REFERENCES tank.assistant_imports (tenant_id, id) ON DELETE CASCADE
+);
+DO $$
+DECLARE relation text;
+BEGIN
+    FOREACH relation IN ARRAY ARRAY['assistant_imports','assistant_import_parts'] LOOP
+        EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY', relation);
+        EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY', relation);
+        IF NOT EXISTS (SELECT FROM pg_policy WHERE polrelid=format('tank.%I', relation)::regclass AND polname='tenant_access') THEN
+            EXECUTE format('CREATE POLICY tenant_access ON tank.%I FOR ALL USING
+                (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)', relation);
+        END IF;
+        IF NOT EXISTS (SELECT FROM pg_policy WHERE polrelid=format('tank.%I', relation)::regclass AND polname='tenant_boundary') THEN
+            EXECUTE format('CREATE POLICY tenant_boundary ON tank.%I AS RESTRICTIVE FOR ALL USING
+                (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)', relation);
+        END IF;
+    END LOOP;
+END $$;
+-- END assistant_import
+
 -- BEGIN GENERATED AGENT MEMORY (hermes/record_schema.py)
 CREATE SCHEMA IF NOT EXISTS agent_tank;
 CREATE TABLE IF NOT EXISTS agent_tank.memory_records (

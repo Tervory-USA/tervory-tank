@@ -52,3 +52,6 @@ feedparser-sgmllib==2.1.0
 PyJWT[crypto]==2.15.1
 # Offline phone validation and line types from Apache-2.0 libphonenumber metadata.
 phonenumbers==9.0.42
+
+# Incremental parsing of assistant export JSON. BSD-3-Clause AND ISC, https://github.com/ICRAR/ijson
+ijson==3.6.0
