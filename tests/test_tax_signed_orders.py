@@ -7,6 +7,7 @@ import hmac
 import json
 import os
 import sys
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -62,7 +63,18 @@ async def rig(command_pool, monkeypatch):
     for name in ("TANK_VAULT_KEY", "TANK_KEY_RIG", "ACCESS_BROWSER_KEY_RIG"):
         monkeypatch.setenv(name, base64.urlsafe_b64encode(os.urandom(32)).decode())
     monkeypatch.setenv("TAX_REPORTING_ENABLED", "true")
-    monkeypatch.setattr(access, "db", lambda: command_pool)
+    # Exercise the same non-bypass application role and staged migration as a live Tank.
+    role = "tax_app_" + uuid4().hex
+
+    @asynccontextmanager
+    async def scoped_connection():
+        async with command_pool.acquire() as conn, conn.transaction():
+            await conn.execute(f'SET LOCAL ROLE "{role}"')
+            yield conn
+
+    monkeypatch.setattr(
+        access, "db", lambda: SimpleNamespace(acquire=scoped_connection)
+    )
     keys = []
 
     async def receive(method, path, params, content, *, timeout):
@@ -81,16 +93,30 @@ async def rig(command_pool, monkeypatch):
         SimpleNamespace(_rig_call=receive, box_region=lambda: "us-east"),
     )
     async with command_pool.acquire() as conn:
+        schema = (HERE.parents[2] / "tank/schema.sql").read_text()
+        await conn.execute("ALTER TABLE tank.command_threads ENABLE ROW LEVEL SECURITY")
+        await conn.execute(schema)
+        await conn.execute(f'CREATE ROLE "{role}" NOLOGIN NOSUPERUSER NOBYPASSRLS')
+        await conn.execute(f'GRANT USAGE ON SCHEMA tank TO "{role}"')
+        await conn.execute(
+            f'GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA tank TO "{role}"'
+        )
+        await conn.execute(f'GRANT USAGE ON ALL SEQUENCES IN SCHEMA tank TO "{role}"')
         await conn.execute(
             "INSERT INTO tank.tenant_squad(tenant_id,agent,enabled_by) VALUES($1,'rig','fixture')",
             tenant,
         )
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://fixture"
-    ) as client:
-        yield SimpleNamespace(
-            client=client, tenant=tenant, keys=keys, pool=command_pool, app=app
-        )
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://fixture"
+        ) as client:
+            yield SimpleNamespace(
+                client=client, tenant=tenant, keys=keys, pool=command_pool, app=app
+            )
+    finally:
+        async with command_pool.acquire() as conn:
+            await conn.execute(f'DROP OWNED BY "{role}"')
+            await conn.execute(f'DROP ROLE "{role}"')
 
 
 async def change(rig, action, confirm=True):
@@ -552,3 +578,22 @@ async def test_denver_monthly_pack_includes_city_use_tax(rig):
     assert (await rig.client.post(route + "/confirm", json=confirmation)).json()[
         "status"
     ] == "ready_to_file"
+
+
+@pytest.mark.asyncio
+async def test_tax_routes_require_enforced_rls_and_a_nonbypass_role(rig, monkeypatch):
+    async with rig.pool.acquire() as conn:
+        await conn.execute(
+            "ALTER TABLE tank.tax_report_nonces DISABLE ROW LEVEL SECURITY"
+        )
+    response = await change(rig, "enable")
+    assert (response.status_code, response.json()["detail"]) == (503, "not configured")
+    assert not rig.keys
+    async with rig.pool.acquire() as conn:
+        await conn.execute(
+            "ALTER TABLE tank.tax_report_nonces ENABLE ROW LEVEL SECURITY"
+        )
+    monkeypatch.setattr(access, "db", lambda: rig.pool)
+    response = await change(rig, "enable")
+    assert (response.status_code, response.json()["detail"]) == (503, "not configured")
+    assert not rig.keys

@@ -35,6 +35,20 @@ def configured():
 async def transaction(tenant: UUID):
     with tenant_scope(tenant):
         async with access.db().acquire() as conn, conn.transaction():
+            protected = await conn.fetchval(
+                """SELECT NOT (rolsuper OR rolbypassrls) AND (
+                    SELECT bool_and(c.relrowsecurity AND c.relforcerowsecurity)
+                    FROM pg_class c WHERE c.oid=ANY(ARRAY[
+                        'tank.tax_classes'::regclass,'tank.tax_rules'::regclass,
+                        'tank.tax_store_keys'::regclass,'tank.tax_report_nonces'::regclass,
+                        'tank.tax_order_reports'::regclass,'tank.tax_registrations'::regclass,
+                        'tank.tax_returns'::regclass,'tank.tax_periods'::regclass,
+                        'tank.tax_pack_confirmations'::regclass,'tank.tax_provider_receipts'::regclass,
+                        'tank.tax_catalogue_units'::regclass]))
+                FROM pg_roles r WHERE rolname=current_user"""
+            )
+            if not protected:
+                raise HTTPException(503, "not configured")
             await conn.execute(
                 "SELECT set_config('app.tenant_id',$1,true)", str(tenant)
             )

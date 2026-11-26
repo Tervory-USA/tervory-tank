@@ -4235,16 +4235,23 @@ CREATE TABLE IF NOT EXISTS tank.tax_returns (
 DO $$
 DECLARE relation text;
 BEGIN
+ -- Legacy databases stage tenant RLS separately. The application refuses tax access until enforcement.
+ IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+  RETURN;
+ END IF;
  FOREACH relation IN ARRAY ARRAY['tax_store_keys','tax_report_nonces','tax_order_reports','tax_registrations','tax_returns','tax_periods','tax_pack_confirmations','tax_provider_receipts','tax_catalogue_units'] LOOP
   EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY',relation);
   EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY',relation);
   IF NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename=relation AND policyname='tenant_access') THEN
    EXECUTE format('CREATE POLICY tenant_access ON tank.%I USING(tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid) WITH CHECK(tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)',relation);
+  END IF;
+  IF NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename=relation AND policyname='tenant_boundary') THEN
    EXECUTE format('CREATE POLICY tenant_boundary ON tank.%I AS RESTRICTIVE USING(tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid) WITH CHECK(tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)',relation);
   END IF;
  END LOOP;
  FOREACH relation IN ARRAY ARRAY['tax_classes','tax_rules'] LOOP
   EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY',relation);
+  EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY',relation);
   IF NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename=relation AND policyname='reference_read') THEN
    EXECUTE format('CREATE POLICY reference_read ON tank.%I FOR SELECT USING(true)',relation);
   END IF;
