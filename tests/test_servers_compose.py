@@ -174,7 +174,10 @@ def test_tank_health_reports_the_release_and_only_the_tunnel_reaches_in(rendered
     assert services["tank"]["environment"]["SOURCE_COMMIT"] == "placeholder-release_sha"
     assert services["cloudflared"]["environment"]["TUNNEL_TOKEN"] == "placeholder-cloudflare_tunnel_token"
     edge = {name for name, s in services.items() if "edge" in (s.get("networks") or {})}
-    assert edge == {"cloudflared", "workspace", "mcp", "tank", "agent-rig"}
+    assert edge == {"cloudflared", "workspace", "mcp", "tank", "agent-rig", "server-health"}
+    # The load balancers' health sees every backend a public host reaches, and nothing else.
+    assert set(services["server-health"]["networks"]) == {"edge"}
+    assert services["server-health"]["command"] == ["python", "server_health.py"]
 
 
 def test_room_names_the_rooms_dial_still_resolve(rendered):
