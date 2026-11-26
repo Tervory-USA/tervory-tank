@@ -11,6 +11,16 @@
         "tree": "ecf0fc7f657cdb6b47dd090727626857aa52d83d"
       }
     },
+    "opli": {
+      "repo": "Tervory-AI/tervory-opli",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/opli",
+      "digest": null,
+      "mirror": {
+        "path": "cli",
+        "tree": "9cf0ea0a1bd4c87d3298ff5bffeea2ffdeade951"
+      }
+    },
     "skala": {
       "repo": "Tervory-AI/tervory-skala",
       "commit": "33fd7e92ce3640820cda403dfc3e6b5e6ac3c487",
