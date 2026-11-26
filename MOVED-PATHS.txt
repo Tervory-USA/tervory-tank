@@ -1,0 +1,20 @@
+# Products moved out of Tank (founder, 25 Nov 2026: "split each product onto its own repo").
+# A split is a move: the product is deleted here in the same step, and the diff gate
+# (.github/scripts/diff_gate.py) refuses any pull request that adds or changes a file under a
+# path below, naming the repo it belongs in.
+#
+#   <product> <owner/repo> <path: file, folder/ or glob> [mirror]
+#
+# "mirror": Tank keeps a copy because the engine itself loads it. The copy is exactly the tree
+# of a commit of the product repo, recorded in ops/servers/products-lock.json, and changes only
+# in the reviewed lock bump that repo's image workflow opens (.github/workflows/product-image.yml).
+
+# Skala (pilot). The skill packages stay in Tank as a mirror: tank/skala.py loads every package
+# from tank/skills (SKILLS_DIR), tank/Dockerfile bakes them into the engine image, and tank/
+# imports zenas.pii, zenas.shared and base.find_site by path. The registry (tank/skala*.py) and
+# its tests are engine and stay.
+skala Tervory-AI/tervory-skala tank/skills/ mirror
+skala Tervory-AI/tervory-skala tests/test_skills_offline.py
+skala Tervory-AI/tervory-skala tests/test_skill_temp_sweep.py
+skala Tervory-AI/tervory-skala tests/test_skala_compose_brief_minor.py
+skala Tervory-AI/tervory-skala tests/test_skala_series_fetch_minor.py

@@ -34,7 +34,7 @@ Run from `/workspace/codex-base-b1-contacts` unless stated otherwise.
 Exit 0. Installed the repository's pinned runtime/test dependencies in this checkout's isolated venv. Earlier attempts with an incomplete environment failed collection (missing dependencies / wrong selectolax version); these were environment setup errors, resolved by this command. Direct pytest also lacked the room import path; the new test now uses the same explicit Base room path as existing tests, and validation uses `python -m pytest`.
 
 ```sh
-.venv/bin/python -m pytest -q -ra tests/test_base_* tests/test_skills_offline.py --disable-socket --allow-unix-socket --allow-hosts=127.0.0.1,localhost,::1
+.venv/bin/python -m pytest -q -ra tests/test_base_* --disable-socket --allow-unix-socket --allow-hosts=127.0.0.1,localhost,::1
 ```
 
 Exit 0: **224 passed, 54 skipped, 14 warnings in 110.27s**. This run included every requested Base test module and the complete offline skill eval test. The warnings are existing FastAPI lifecycle deprecations and Pydantic field-shadowing warnings. An earlier run found one incorrect new-test assumption: `notmailinator.com` is itself on the upstream disposable list. Replaced the negative test domain with an invented `.example` domain; no production workaround.

@@ -164,3 +164,120 @@ def test_workflow_unlock_trusts_only_the_founder_label():
     assert '"$who" = "$FOUNDER"' in text
     assert "labeled" in text and "unlabeled" in text
     assert "FOUNDER_UNLOCK" not in (ROOT / "scripts/precheck.sh").read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------- moved products (25 Nov 2026)
+
+MOVED = ("skala Tervory-AI/tervory-skala tank/skills/ mirror\n"
+         "skala Tervory-AI/tervory-skala tests/test_skills_offline.py\n"
+         "tiger Tervory-AI/tervory-tiger agents/tiger/\n"
+         "tiger Tervory-AI/tervory-tiger tests/*tiger*\n")
+
+
+def _lock(tree: str, commit=None, digest=None) -> str:
+    import json
+    return json.dumps({"schema": 1, "products": {"skala": {
+        "repo": "Tervory-AI/tervory-skala", "commit": commit, "image": "ghcr.io/tervory-ai/skala",
+        "digest": digest, "mirror": {"path": "tank/skills", "tree": tree}}}})
+
+
+def _tree(repo, rev, path="tank/skills"):
+    return _git(repo, "rev-parse", f"{rev}:{path}")
+
+
+def _split(repo):
+    """A base commit with the moved list and a lock whose mirror tree matches tank/skills."""
+    _commit(repo, {"MOVED-PATHS.txt": MOVED, "tank/skills/a/run.py": "x = 1\n"})
+    tree = _tree(repo, "HEAD")
+    return _commit(repo, {"ops/servers/products-lock.json": _lock(tree)})
+
+
+def test_parse_moved_rejects_bad_lines():
+    with pytest.raises(ValueError):
+        gate.parse_moved("skala tank/skills/\n")
+    with pytest.raises(ValueError):
+        gate.parse_moved("skala Tervory-AI/tervory-skala tank/skills/ copy\n")
+    moved = gate.parse_moved("# comment\n\nskala Tervory-AI/tervory-skala tank/skills/ mirror  # engine\n")
+    assert moved == [gate.Moved("skala", "Tervory-AI/tervory-skala", "tank/skills/", True)]
+
+
+@pytest.mark.parametrize("path", ["agents/tiger/app.py", "tests/test_tiger_watch.py", "tests/test_skills_offline.py"])
+def test_change_under_moved_path_blocks_and_names_repo(repo, path):
+    base = _split(repo)
+    head = _commit(repo, {path: "x = 1\n"})
+    rep = gate.check(base, head)
+    _, code = gate.receipt(rep, True)  # founder-unlock does not free a moved path
+    assert code == 1
+    repo_name = "Tervory-AI/tervory-skala" if "skills" in path else "Tervory-AI/tervory-tiger"
+    assert any(path in b and repo_name in b for b in rep.blocks)
+
+
+def test_moved_list_from_base_still_counts(repo):
+    base = _split(repo)
+    head = _commit(repo, {"MOVED-PATHS.txt": "", "agents/tiger/app.py": "x = 2\n"})
+    rep = gate.check(base, head)
+    assert any("agents/tiger/app.py" in b and "tervory-tiger" in b for b in rep.blocks)
+    assert any("MOVED-PATHS.txt: protected" in u for u in rep.unlockable)
+
+
+def test_deleting_a_moved_path_is_the_move(repo):
+    base = _commit(repo, {"MOVED-PATHS.txt": MOVED, "agents/tiger/app.py": "x = 1\n", "app/x.py": "a = 1\n"})
+    head = _commit(repo, {"agents/tiger/app.py": None})
+    rep = gate.check(base, head)
+    assert not rep.blocks
+
+
+def test_unmoved_paths_are_untouched(repo):
+    base = _split(repo)
+    head = _commit(repo, {"agents/rig/app.py": "x = 1\n", "tank/skala.py": "y = 2\n"})
+    rep = gate.check(base, head)
+    assert not rep.blocks
+
+
+def test_mirror_change_without_lock_bump_blocks(repo):
+    base = _split(repo)
+    head = _commit(repo, {"tank/skills/a/run.py": "x = 2\n"})
+    rep = gate.check(base, head)
+    assert any("tank/skills/a/run.py" in b and "lock bump" in b for b in rep.blocks)
+
+
+def test_mirror_change_in_matching_lock_bump_passes(repo):
+    base = _split(repo)
+    _commit(repo, {"tank/skills/a/run.py": "x = 2\n", "tank/skills/b/run.py": "y = 1\n"})
+    tree = _tree(repo, "HEAD")
+    head = _commit(repo, {"ops/servers/products-lock.json": _lock(tree, "a" * 40, "sha256:" + "b" * 64)})
+    rep = gate.check(base, head)
+    assert not rep.blocks
+
+
+def test_mirror_bump_with_wrong_tree_blocks(repo):
+    base = _split(repo)
+    head = _commit(repo, {"tank/skills/a/run.py": "x = 2\n",
+                          "ops/servers/products-lock.json": _lock("c" * 40, "a" * 40, "sha256:" + "b" * 64)})
+    rep = gate.check(base, head)
+    assert any("not the tree the lock records" in b for b in rep.blocks)
+    assert any("tank/skills/a/run.py" in b for b in rep.blocks)
+
+
+def test_mirror_bump_without_built_digest_blocks(repo):
+    base = _split(repo)
+    _commit(repo, {"tank/skills/a/run.py": "x = 2\n"})
+    tree = _tree(repo, "HEAD")
+    head = _commit(repo, {"ops/servers/products-lock.json": _lock(tree, "a" * 40, None)})
+    rep = gate.check(base, head)
+    assert any("tank/skills/a/run.py" in b for b in rep.blocks)
+
+
+def test_repository_moved_list_and_lock_agree():
+    """Tank's own MOVED-PATHS.txt parses, and every mirror path's tree is the one the lock records."""
+    import json
+    moved = gate.parse_moved((ROOT / "MOVED-PATHS.txt").read_text())
+    lock = json.loads((ROOT / "ops/servers/products-lock.json").read_text())["products"]
+    for m in moved:
+        assert not any((ROOT / p).exists() for p in [m.pattern] if not m.mirror and "*" not in p and not p.endswith("/")), m
+        if m.mirror:
+            entry = lock[m.product]
+            assert entry["repo"] == m.repo and entry["mirror"]["path"] == m.pattern.rstrip("/")
+            tree = subprocess.run(["git", "-C", str(ROOT), "rev-parse", f"HEAD:{entry['mirror']['path']}"],
+                                  capture_output=True, text=True).stdout.strip()
+            assert tree == entry["mirror"]["tree"]

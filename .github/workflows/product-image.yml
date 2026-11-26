@@ -1,0 +1,185 @@
+# Product images from product repos (founder, 25 Nov 2026: each product on its own repo, Tank
+# focused as the engine). A product repo calls this on a push to its default branch:
+#
+#   jobs:
+#     image:
+#       uses: Tervory-AI/tervory-tank/.github/workflows/product-image.yml@<tank commit sha>
+#       with: { product: skala, mirror: tank/skills }
+#       secrets: { TANK_LOCK_PR_TOKEN: "${{ secrets.TANK_LOCK_PR_TOKEN }}" }
+#       permissions: { contents: read, packages: write }
+#
+# 1. check, then image: the product's own check (scripts/check.sh, Tank's hash-locked
+#    dependencies at the vendored SOURCE, read-only token), then build its Dockerfile and
+#    push ghcr.io/tervory-ai/<product>:<commit> with the product
+#    repo's GITHUB_TOKEN. Labels: the commit, the source repo and, for a product Tank keeps a
+#    mirror of, the git tree of that path (release.py checks it).
+# 2. lock-pr: a pull request in Tank that moves the product's line in
+#    ops/servers/products-lock.json to that commit and digest (and, for a mirror, replaces
+#    Tank's copy with the product's tree at that commit). Nothing reaches production until the
+#    founder merges it; release.py refuses a digest the lock does not name.
+#
+# TANK_LOCK_PR_TOKEN is the one secret: a product repo's GITHUB_TOKEN cannot push a branch or
+# open a pull request in another repo. It needs contents and pull requests (write) on
+# Tervory-AI/tervory-tank only (a GitHub App installation token or a fine-grained token).
+name: product-image
+
+on:
+  workflow_call:
+    inputs:
+      product:
+        description: "Product name: the image is ghcr.io/tervory-ai/<product>"
+        type: string
+        required: true
+      dockerfile:
+        type: string
+        default: Dockerfile
+      mirror:
+        description: "Path Tank keeps as a mirror of this product (MOVED-PATHS.txt), or empty"
+        type: string
+        default: ""
+    secrets:
+      TANK_LOCK_PR_TOKEN:
+        required: true
+    outputs:
+      digest:
+        value: ${{ jobs.image.outputs.digest }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: product-image-${{ inputs.product }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    # Only the default branch builds production images. The product's own check runs here with
+    # read-only permissions; the job that can push images installs nothing.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12.14"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "22"
+      - name: Tank source at the vendored commit
+        run: |
+          src=$(tr -d '[:space:]' < vendor/tervory-tank/SOURCE)
+          git init -q "$RUNNER_TEMP/tank-src"
+          git -C "$RUNNER_TEMP/tank-src" fetch -q --depth 1 https://github.com/Tervory-AI/tervory-tank.git "$src"
+          git -C "$RUNNER_TEMP/tank-src" checkout -q FETCH_HEAD
+          echo "TANK_SOURCE_REPO=$RUNNER_TEMP/tank-src" >> "$GITHUB_ENV"
+      - name: Install Tank's hash-locked dependencies at that commit
+        working-directory: ${{ runner.temp }}/tank-src
+        run: |
+          python -m pip install --disable-pip-version-check --require-hashes -r tank/requirements.lock -r tank/requirements-dev.lock
+          echo "TANK_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
+          echo "TIGER_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
+      - name: Use the runner's Chrome for browser tests
+        run: sudo ln -sf "$(command -v google-chrome)" /usr/bin/chromium && /usr/bin/chromium --version
+      - name: Product check (the image is built only from a commit that passes it)
+        run: scripts/check.sh
+
+  image:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+      tree: ${{ steps.push.outputs.tree }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Build and push ghcr.io/tervory-ai/${{ inputs.product }}:<commit>
+        id: push
+        env:
+          PRODUCT: ${{ inputs.product }}
+          DOCKERFILE: ${{ inputs.dockerfile }}
+          MIRROR: ${{ inputs.mirror }}
+          GITHUB_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          [[ "$PRODUCT" =~ ^[a-z][a-z0-9-]*$ ]] || { echo "bad product name"; exit 1; }
+          image="ghcr.io/tervory-ai/$PRODUCT"
+          labels=(--label "org.opencontainers.image.revision=$GITHUB_SHA"
+                  --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY")
+          tree=""
+          if [ -n "$MIRROR" ]; then
+            tree=$(git rev-parse "HEAD:$MIRROR")
+            labels+=(--label "org.tervory.mirror.tree=$tree")
+          fi
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker buildx create --use --driver docker-container --name product-image
+          docker buildx build --push --provenance=false --platform linux/amd64 --file "$DOCKERFILE" \
+            --tag "$image:$GITHUB_SHA" "${labels[@]}" .
+          digest=$(docker buildx imagetools inspect "$image:$GITHUB_SHA" | awk '/^Digest:/ {print $2; exit}')
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "pushed, but no digest was found"; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          echo "$image:$GITHUB_SHA@$digest" >> "$GITHUB_STEP_SUMMARY"
+
+  lock-pr:
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Product repo at the built commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: product
+          persist-credentials: false
+      - name: Tank main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Tervory-AI/tervory-tank
+          ref: main
+          path: tank
+          token: ${{ secrets.TANK_LOCK_PR_TOKEN }}
+      - name: Bump the lock (and mirror) and open the pull request in Tank
+        working-directory: tank
+        env:
+          PRODUCT: ${{ inputs.product }}
+          MIRROR: ${{ inputs.mirror }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+          TREE: ${{ needs.image.outputs.tree }}
+          GH_TOKEN: ${{ secrets.TANK_LOCK_PR_TOKEN }}
+        run: |
+          set -euo pipefail
+          short=${GITHUB_SHA:0:12}
+          branch="lock/$PRODUCT-$short"
+          args=(bump --product "$PRODUCT" --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --digest "$DIGEST")
+          if [ -n "$MIRROR" ]; then args+=(--source ../product --tree "$TREE"); fi
+          python3 .github/scripts/product_lock.py "${args[@]}"
+          if git diff --cached --quiet; then echo "Tank already locks $PRODUCT at $short"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Lock $PRODUCT at $short" -m "Built by $GITHUB_REPOSITORY run $GITHUB_RUN_ID: ghcr.io/tervory-ai/$PRODUCT:$GITHUB_SHA@$DIGEST"
+          git push -q origin "HEAD:refs/heads/$branch"
+          {
+            echo "Moves **$PRODUCT** in \`ops/servers/products-lock.json\` to $GITHUB_REPOSITORY@$GITHUB_SHA."
+            echo
+            echo "- Image: \`ghcr.io/tervory-ai/$PRODUCT:$GITHUB_SHA@$DIGEST\` (built after the product check passed)"
+            if [ -n "$MIRROR" ]; then
+              echo "- Mirror: \`$MIRROR\` replaced by the product's tree \`$TREE\` at that commit"
+            fi
+            echo "- Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo
+            echo "Nothing deploys until this is merged; release.py refuses any other digest."
+          } > "$RUNNER_TEMP/body.md"
+          gh pr create --repo Tervory-AI/tervory-tank --base main --head "$branch" \
+            --title "Lock $PRODUCT at $short" --body-file "$RUNNER_TEMP/body.md"
