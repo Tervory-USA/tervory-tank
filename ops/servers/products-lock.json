@@ -13,9 +13,9 @@
     },
     "tervor": {
       "repo": "Tervory-AI/tervory-tervor",
-      "commit": null,
+      "commit": "adbed09d958d1fc7e49e71656440ab67aa3db16c",
       "image": "ghcr.io/tervory-ai/tervor",
-      "digest": null,
+      "digest": "sha256:293cede9a131030931261ae18a84af43b1bd402296f350ab200e6ccd2e8af24e",
       "mirror": {
         "path": "tank/training_jobs",
         "tree": "373c1129a88f46cad2da6b58bfbc629c05105813"
@@ -30,6 +30,12 @@
         "path": "agents/tiger",
         "tree": "1030736a8549ddec77a00bc6b77dfd1ea6d349f9"
       }
+    },
+    "zenas": {
+      "repo": "Tervory-AI/tervory-zenas",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/zenas",
+      "digest": null
     }
   }
 }

@@ -1,9 +1,0 @@
-{
-  "author": "Damien Charlotin",
-  "title": "AI Hallucination Cases Database",
-  "licence": "CC BY 4.0",
-  "url": "https://www.damiencharlotin.com/hallucinations/",
-  "csv_sha256": "04555084fd2d5500d7a8fea1875b452762dd77f1a6d692cd292bfd6023fd3abb",
-  "retrieved": "2026-11-25",
-  "selection": "Three decisions. Select columns for case IDs 1, 127 and 314. Wrong-page control 349 U.S. 999 is coordinator-supplied."
-}

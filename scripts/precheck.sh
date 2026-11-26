@@ -120,17 +120,8 @@ mapfile -t tests < <(printf '%s\n' "${expanded[@]}" | sort -u)
 echo "${#tests[@]} test files"
 xdist=()
 python3 -c "import xdist" 2>/dev/null && xdist=(-n auto)
-for suite in main tests/zenas_regulation_alerts; do
-  selected=()
-  for test in "${tests[@]}"; do
-    case "$test" in
-      tests/zenas_regulation_alerts|tests/zenas_regulation_alerts/*) group=tests/zenas_regulation_alerts ;;
-      *) group=main ;;
-    esac
-    [ "$group" != "$suite" ] || selected+=("$test")
-  done
-  [ ${#selected[@]} -eq 0 ] || python3 -m pytest -q -p no:cacheprovider "${xdist[@]}" "${selected[@]}" || failed+=(tests)
-done
+# One run: no test folder needs its own process any more (offline_suite.py's ALONE is empty).
+[ ${#tests[@]} -eq 0 ] || python3 -m pytest -q -p no:cacheprovider "${xdist[@]}" "${tests[@]}" || failed+=(tests)
 
 echo
 if [ ${#failed[@]} -eq 0 ]; then

@@ -6,10 +6,11 @@ Offline means: no provider keys in the environment, and in-process sockets
 may only reach loopback (pytest-socket). The Postgres service, a local Redis
 container started by tests/tenant_bus, Chromium and Node all run on the runner.
 
-Two pytest runs, because a test folder imports sibling modules by bare name
-(test_alerts) and so cannot share one process with other folders that have
-files of the same name: 1. everything else, 2. tests/zenas_regulation_alerts.
-(tests/tiger_g5, the other one, moved to Tervory-AI/tervory-tiger with Tiger.)
+One pytest run for everything here. A test folder that imports sibling modules by bare
+name cannot share one process with other folders that have files of the same name, so
+such a folder is listed in ALONE and gets its own run. None is left: tests/tiger_g5 moved
+to Tervory-AI/tervory-tiger with Tiger and tests/zenas_regulation_alerts to
+Tervory-AI/tervory-zenas with Zenas.
 tests/ci_security runs in the security job (it needs the pinned gitleaks),
 tests/test_live_check.py in live-check.yml and tests/test_signed_in_runner.py in
 signed-in-check.yml (both need Playwright for Node).
@@ -39,7 +40,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-ALONE = ["tests/zenas_regulation_alerts"]
+ALONE = []  # isolated groups, each its own pytest run (see the docstring); none today
 # Run by their own workflows: security job (pinned gitleaks), live-check.yml (Node Playwright).
 ELSEWHERE = ["tests/ci_security", "tests/test_live_check.py", "tests/test_signed_in_runner.py",
              "tests/gates78/products/test_market_lab.py"]  # required gates78 job, isolated researcher pins
@@ -73,11 +74,12 @@ SIDE_WORKFLOW = {
 }
 # Provider keys and tokens must never reach the suite, even if a runner has them set.
 # Wall-clock seconds per run. Hosted-runner times on main, 31 Oct 2026: main 651-834s,
-# tests/zenas_regulation_alerts 6-7s (tests/tiger_g5, 11-15s, moved to tervory-tiger). On 3 Nov 2026 main reached
+# tests/tiger_g5 11-15s and tests/zenas_regulation_alerts 6-7s (both since moved with their
+# products, so main is the only run). On 3 Nov 2026 main reached
 # 1060-1065s (runs on 1ad2c794 and c5afd368) against the old 1080s budget, and a PR run
-# was stopped over budget, so main gets 1560s. Both budgets plus about 1.5 minutes
-# of job setup fit inside the tank job's 36-minute timeout.
-BUDGETS = {"main": 1560, "tests/zenas_regulation_alerts": 180}
+# was stopped over budget, so main gets 1560s. Its budget plus about 1.5 minutes
+# of job setup fits inside the tank job's 36-minute timeout.
+BUDGETS = {"main": 1560}
 OVER_BUDGET = 124  # the exit code timeout(1) uses
 KEY_HINTS = ("API_KEY", "TOKEN", "SECRET", "PASSWORD", "OPENAI", "ANTHROPIC", "OPENROUTER",
              "PERPLEXITY", "DEEPSEEK", "GROQ", "TOGETHER", "MISTRAL", "GEMINI", "XAI_", "HF_")
@@ -174,7 +176,7 @@ def split_files(counts: dict[str, int], index: int, count: int) -> list[str]:
 
 def alone_for(index: int, count: int) -> list[str]:
     """The isolated groups shard `index` runs: group i on shard (i mod count) + 1, so each runs once
-    and, with two or more shards, never two on the same shard (today one group: zenas_regulation_alerts on 1)."""
+    and, with as many shards as groups, never two on the same shard (today there are none)."""
     return [p for i, p in enumerate(ALONE) if i % count == index - 1]
 
 

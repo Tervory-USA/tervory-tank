@@ -1,5 +1,6 @@
 """Offline MOA orchestration contracts; no provider or production credentials."""
 import asyncio
+import importlib.util
 import json
 import time
 import sys
@@ -13,7 +14,14 @@ from pydantic import ValidationError
 import bench
 import graduate
 import moa
-from agents.zenas.core.engine import cite_check
+
+# The library check the engine itself loads (Skala's zenas.shared skill package in tank/skills;
+# agents/zenas/core/engine.py, now in Tervory-AI/tervory-zenas, is the same file byte for byte).
+_spec = importlib.util.spec_from_file_location(
+    "moa_zenas_shared_engine", Path(__file__).resolve().parents[1] / "tank/skills/zenas.shared/engine.py")
+_engine = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_engine)
+cite_check = _engine.cite_check
 
 
 def policy(**updates):

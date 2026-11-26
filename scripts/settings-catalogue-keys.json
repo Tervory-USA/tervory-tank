@@ -1,0 +1,11 @@
+{
+  "why": "Setting names that catalogues in product repos give tank/main.py annotate_key_set at run time (Tank reports whether each is set, never its value). scripts/settings_inventory.py reads them here because the catalogue is no longer in this repo.",
+  "catalogues": {
+    "Tervory-AI/tervory-zenas agents/zenas/pool/catalogue.py": [
+      "COURTLISTENER_API_TOKEN",
+      "GOVINFO_API_KEY",
+      "LAWS_AFRICA_API_TOKEN",
+      "NY_OPENLEG_API_KEY"
+    ]
+  }
+}

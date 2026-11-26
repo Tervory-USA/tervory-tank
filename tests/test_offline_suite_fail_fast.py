@@ -203,11 +203,15 @@ def test_ci_runs_ten_shards_and_unsharded_runs_everything(monkeypatch):
 
 
 @pytest.mark.parametrize("count", [1, 2, 3, 6, 10])
-def test_each_alone_group_runs_on_exactly_one_shard(count):
+def test_each_alone_group_runs_on_exactly_one_shard(count, monkeypatch):
     suite = _suite()
+    # tests/tiger_g5 and tests/zenas_regulation_alerts moved with Tiger and Zenas: no group is left.
+    assert suite.ALONE == []
+    # The placement rule still holds for any group listed again.
+    monkeypatch.setattr(suite, "ALONE", ["tests/group_a", "tests/group_b"])
     owners = {p: [i for i in range(1, count + 1) if p in suite.alone_for(i, count)] for p in suite.ALONE}
     assert all(len(shards) == 1 for shards in owners.values()), owners
     if count >= len(suite.ALONE):
         assert len({shards[0] for shards in owners.values()}) == len(suite.ALONE)
     if count in (6, 10):
-        assert owners == {"tests/zenas_regulation_alerts": [1]}
+        assert owners == {"tests/group_a": [1], "tests/group_b": [2]}
