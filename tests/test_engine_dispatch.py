@@ -8,12 +8,15 @@ from fastapi import HTTPException
 
 import model_admission
 import paid_steps
-from test_tank_ladder import ladder, request  # noqa: F401
-from test_tank_tenant_boundaries import boundary  # noqa: F401
+from test_tank_ladder import ladder as ladder_fixture, request
+from test_tank_tenant_boundaries import boundary as boundary_fixture
+
+boundary = boundary_fixture
+ladder = ladder_fixture
 
 
 @pytest.mark.asyncio
-async def test_concurrent_workers_and_free_calls(boundary, monkeypatch):  # noqa: F811
+async def test_concurrent_workers_and_free_calls(boundary, monkeypatch):
     a, b = boundary.tenants
     monkeypatch.setenv('TANK_PAID_MAX_CONCURRENT', '1')
     async with model_admission.slot(a):
@@ -30,7 +33,7 @@ async def test_concurrent_workers_and_free_calls(boundary, monkeypatch):  # noqa
 
 
 @pytest.mark.asyncio
-async def test_two_task_types_compete_for_one_daily_budget(boundary, monkeypatch):  # noqa: F811
+async def test_two_task_types_compete_for_one_daily_budget(boundary, monkeypatch):
     monkeypatch.setenv('ENGINE_SHADOW_COVERAGE_ENABLED', 'true')
     results = await asyncio.gather(paid_steps.reserve_shadow('fixture.a', .7, 1),
                                    paid_steps.reserve_shadow('fixture.b', .7, 1), return_exceptions=True)
@@ -51,7 +54,7 @@ async def test_two_task_types_compete_for_one_daily_budget(boundary, monkeypatch
     await paid_steps.reserve_shadow('fixture.c', .9, 1)
 
 @pytest.mark.asyncio
-async def test_replay_budget_and_busy_foreground_stop_at_gateway(ladder, monkeypatch):  # noqa: F811
+async def test_replay_budget_and_busy_foreground_stop_at_gateway(ladder, monkeypatch):
     b = ladder
     tenant = b.tenants[0]
     model = 'haiku'  # priced by the fixture gateway
