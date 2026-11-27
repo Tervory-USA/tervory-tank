@@ -275,7 +275,9 @@ async def base_route_chat(tank: Any, body: Chat, tenant: uuid.UUID, task: uuid.U
                 result.ledger_id,tenant,'base',json.dumps(receipt))
         return {'id':'chatcmpl-'+str(result.ledger_id),'object':'chat.completion','created':int(time.time()),'model':result.model,
             'choices':[{'index':0,'message':message,'finish_reason':'tool_calls' if message.get('tool_calls') else 'stop'}],
-            'usage':{'prompt_tokens':result.tokens_in,'completion_tokens':result.tokens_out,'total_tokens':result.tokens_in+result.tokens_out}}
+            'usage':{'prompt_tokens':result.tokens_in,'completion_tokens':result.tokens_out,'total_tokens':result.tokens_in+result.tokens_out},
+            # Same contract as every other room's chat: callers and the stream read the receipt.
+            'receipt':receipt}
 
     if planned is not None:
         result=await tank._record_local(req,policy,model='code:base.pipeline',rung=3,
