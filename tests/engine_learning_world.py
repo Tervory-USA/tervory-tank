@@ -3,6 +3,7 @@
 Every model answer comes from httpx.MockTransport; nothing reaches a provider.
 Memory is a small in-process stand-in for Hermes that keeps facts per tenant.
 """
+from pathlib import Path
 import json
 import uuid
 
@@ -104,8 +105,10 @@ async def route(b, tenant, text='Classify: I was charged twice.', task_type=None
 
 async def record_history(b, tenant, count, task_type=None):
     """Earlier accepted paid traffic: distinct requests through the real route, then past their window."""
-    for i in range(count):
-        await route(b, tenant, f'Classify charge event {i}: a duplicate charge.', task_type, user='ops-fixture')
+    prompts = (Path(__file__).parent / 'fixtures/engine_learning/charge_requests.txt').read_text().splitlines()
+    assert len(set(prompts)) == len(prompts) == count
+    for prompt in prompts:
+        await route(b, tenant, prompt, task_type, user='ops-fixture')
     async with b.pool.acquire() as conn:
         await conn.execute("UPDATE tank.ledger SET accept_after=now()-interval '1 second' WHERE tenant_id=$1 AND task_type=$2",
                            tenant, task_type or b.task_type)
