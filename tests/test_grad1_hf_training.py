@@ -186,7 +186,9 @@ async def test_launcher_estimates_before_any_submission_and_passes_secrets_only(
                           upload_file=lambda **kw: None, create_repo=lambda **kw: repos.append(kw), model_info=lambda repo: SimpleNamespace(private=True), run_uv_job=launch)
     monkeypatch.setitem(sys.modules, 'huggingface_hub', SimpleNamespace(HfApi=lambda **kw: api))
     import asyncpg
-    conn = SimpleNamespace(execute=AsyncMock(), fetchval=AsyncMock(return_value=False), fetch=AsyncMock(return_value=[]), close=AsyncMock())
+    conn = SimpleNamespace(execute=AsyncMock(), fetchval=AsyncMock(return_value=False),
+                           fetchrow=AsyncMock(return_value={'total': Decimal('0'), 'today': Decimal('0')}),
+                           fetch=AsyncMock(return_value=[]), close=AsyncMock())
     monkeypatch.setattr(asyncpg, 'connect', AsyncMock(return_value=conn))
     args = SimpleNamespace(receipt=None, minutes=120, submit=submit, day='2026-10-20', agent=agent)
     if cap == '1':
@@ -194,6 +196,11 @@ async def test_launcher_estimates_before_any_submission_and_passes_secrets_only(
             await load('run').run(args)
     else:
         await load('run').run(args)
+    if expected_jobs:
+        conn.fetchrow.assert_awaited_once()
+        assert conn.fetchrow.await_args.args[1] == PLATFORM_TENANT
+    else:
+        conn.fetchrow.assert_not_awaited()
     assert len(jobs) == expected_jobs
     assert len(repos) == expected_jobs
     assert all(r['private'] is True for r in repos)
