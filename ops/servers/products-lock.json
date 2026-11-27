@@ -53,12 +53,12 @@
     },
     "tisan": {
       "repo": "Tervory-AI/tervory-tisan",
-      "commit": "c887dbcb7dc8ce2c5d871767b45a1594a4a4805e",
+      "commit": "349c9ef723035e5bde76a4c4114a88a4603c8834",
       "image": "ghcr.io/tervory-ai/tisan",
-      "digest": "sha256:db6a4bfece9441c4b711b8d76d1941501fb7d2fc7773344cee35a8f6d01e4daf",
+      "digest": "sha256:733af0d978dd5f30eb3d5793fadf0cf2013c321b5b78f87f12eb10864b99140a",
       "mirror": {
         "path": "agents/tisan",
-        "tree": "b8b5941332f80819113d4b1d996efd3cde17497f"
+        "tree": "bf22401a64e6245a9b604aeb280e5f7e91e37d5f"
       }
     },
     "trigger": {
