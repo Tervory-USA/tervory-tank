@@ -20,7 +20,7 @@ export function SignInList({ regions, action, notice }: { regions: RegionSignIns
       <header className="access-heading"><div>
         <p className="access-eyebrow">YOUR WORKSPACE / CLI SIGN-INS</p>
         <h1>CLI sign-ins<span>.</span></h1>
-        <p>Every computer where <code>tervory login</code> was approved for you in this organization. Revoke any you do not recognise: it stops working at once.</p>
+        <p>Every computer where <code>tervory login</code> was approved for you in this organisation. Revoke any you do not recognise: it stops working at once.</p>
       </div></header>
       {notice && <p className="access-message" role="status">{notice}</p>}
       {regions.filter(r => !r.ok).map(r => (
