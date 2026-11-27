@@ -624,6 +624,7 @@ CREATE TABLE IF NOT EXISTS tank.shadow_spend (
     spent_usd   numeric(14,6) NOT NULL DEFAULT 0,
     PRIMARY KEY (task_type, day)
 );
+CREATE INDEX IF NOT EXISTS shadow_spend_day ON tank.shadow_spend(day);
 
 -- When this task was last searched, and why. A roster or price change starts another search.
 CREATE TABLE IF NOT EXISTS tank.search_state (
@@ -3736,6 +3737,12 @@ CREATE TABLE IF NOT EXISTS tank.paid_step_approvals (
     CHECK(state <> 'denied' OR (decided_by IS NOT NULL AND length(btrim(reason)) > 0))
 );
 CREATE INDEX IF NOT EXISTS paid_step_pending ON tank.paid_step_approvals(tenant_id,created_at) WHERE state='pending';
+CREATE TABLE IF NOT EXISTS tank.model_dispatch_leases (
+    tenant_id uuid NOT NULL,
+    id uuid NOT NULL,
+    expires_at timestamptz NOT NULL,
+    PRIMARY KEY(tenant_id,id)
+);
 CREATE TABLE IF NOT EXISTS tank.paid_step_calls (
     tenant_id uuid NOT NULL,
     run_id uuid NOT NULL,
@@ -3755,7 +3762,7 @@ BEGIN
      WHERE n.nspname='tank' AND c.relname='ledger' AND c.relrowsecurity) THEN
   RETURN;
  END IF;
- FOREACH relation IN ARRAY ARRAY['paid_step_settings','paid_step_settings_log','paid_step_approvals','paid_step_calls'] LOOP
+ FOREACH relation IN ARRAY ARRAY['paid_step_settings','paid_step_settings_log','paid_step_approvals','paid_step_calls','model_dispatch_leases'] LOOP
   EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY', relation);
   EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY', relation);
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename=relation AND policyname='tenant_access') THEN
