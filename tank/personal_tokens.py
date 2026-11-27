@@ -81,9 +81,19 @@ CLI_ROUTES = {
 }
 
 
+IMPORT_ROUTES = {
+    "GET": re.compile(rf"/v1/command/imports/(status|{_UUID}/(preview|status))\Z"),
+    "POST": re.compile(rf"/v1/command/imports/(upload|{_UUID}/(upload|confirm))\Z"),
+    "DELETE": re.compile(rf"/v1/command/imports/{_UUID}\Z"),
+}
+
+
 def cli_route(request: Request) -> bool:
     pattern = CLI_ROUTES.get(request.method)
-    return pattern is not None and pattern.fullmatch(request.url.path) is not None
+    if pattern is not None and pattern.fullmatch(request.url.path) is not None:
+        return True
+    imported = IMPORT_ROUTES.get(request.method)
+    return imported is not None and imported.fullmatch(request.url.path) is not None
 
 
 async def identity(request: Request) -> command.Actor:

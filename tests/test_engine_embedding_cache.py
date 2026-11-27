@@ -131,3 +131,14 @@ def test_legacy_hermes_encoder_also_uses_c4(shared, monkeypatch):
     assert one.embed('placeholder text') == two.embed('placeholder text')
     assert calls == ['placeholder text']
     assert 'COPY tank/embedding_cache.py /srv/hermes/embedding_cache.py' in Path('hermes/Dockerfile').read_text()
+
+
+def test_import_uses_only_preexisting_vectors(shared):
+    calls, _, _ = shared
+    encoder = semantic_encoder.LocalEncoder()
+    text = 'cached message'
+    vector = encoder.embed(text)
+    # A fresh process has access only to the regional cache.
+    cache._cache.local.clear()
+    assert cache.lookup(semantic_encoder.EMBED_MODEL_ID,[text,'uncached'],semantic_encoder.DIMENSIONS) == {text:vector}
+    assert calls == [text]
