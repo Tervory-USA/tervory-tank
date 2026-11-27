@@ -13,8 +13,8 @@ on:
   # before it lands, so branches no longer merge main to stay current.
   merge_group:
     types: [checks_requested]
-  # Full suite once (6 Nov, founder): tank, workspace, command-acceptance and savings-page
-  # run on the pull request only. The merge queue runs the fast checks (security, lint,
+  # Full suite once (6 Nov, founder): tank, command-acceptance and savings-page run on the
+  # pull request only (the Workspace's own build and checks moved to tervory-workspace). The merge queue runs the fast checks (security, lint,
   # routing, changes), so a green PR merges in minutes instead of re-running the suite.
   # No push trigger on main (3 Nov, founder): the merge queue (merge method MERGE) already
   # ran this whole workflow on the exact commit that lands, so a run on the push was a
@@ -71,8 +71,8 @@ jobs:
           retention-days: 14
 
   lint:
-    # 6 Nov: the pull request runs the scoped full suite (tank, workspace, command
-    # acceptance, savings page) once; the merge queue runs only these fast checks.
+    # 6 Nov: the pull request runs the scoped full suite (tank, command acceptance,
+    # savings page) once; the merge queue runs only these fast checks.
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -283,21 +283,12 @@ jobs:
         run: |
           npm ci --prefix tests/browser --ignore-scripts --no-audit --no-fund
           echo "WORKSPACE_BROWSER_TOOLS=$GITHUB_WORKSPACE/tests/browser/node_modules" >> "$GITHUB_ENV"
-      - name: Prepare CLI acceptance fixtures
+      - name: Prepare CLI dependencies
+        # cli/ is OPLI's mirror (MOVED-PATHS.txt): its node_modules are COMMAND_TEST_TOOLS below.
+        # The CLI acceptance sheet and its eight-platform release payloads moved to
+        # Tervory-AI/tervory-opli with OPLI, so no keyring tarballs are warmed here.
         run: |
           npm ci --prefix cli --ignore-scripts --no-audit --no-fund
-          # Setup may fetch pinned dependencies; the acceptance tests themselves stay offline.
-          node --input-type=module - <<'JS'
-          import { PLATFORMS } from './cli/scripts/build-release.mjs';
-          import { readFileSync } from 'node:fs';
-          import { execFileSync } from 'node:child_process';
-          const lock = JSON.parse(readFileSync('cli/package-lock.json'));
-          for (const platform of Object.keys(PLATFORMS)) {
-            const name = '@napi-rs/keyring-' + platform;
-            const version = lock.packages['node_modules/' + name].version;
-            execFileSync('npm', ['cache', 'add', name + '@' + version], { stdio: 'inherit' });
-          }
-          JS
           if ! command -v bwrap >/dev/null; then
             if [ "$RUNNER_ENVIRONMENT" != github-hosted ]; then
               echo "Self-hosted CLI acceptance needs preinstalled Bubblewrap."
@@ -456,27 +447,6 @@ jobs:
         run: |
           npm ci --prefix tests/browser --ignore-scripts --no-audit --no-fund
           echo "WORKSPACE_BROWSER_TOOLS=$GITHUB_WORKSPACE/tests/browser/node_modules" >> "$GITHUB_ENV"
-      - name: Prepare CLI acceptance fixtures
-        run: |
-          npm ci --prefix cli --ignore-scripts --no-audit --no-fund
-          # Build the real locked eight-platform payload once online to warm
-          # its tarballs; later acceptance repeats it with npm forced offline.
-          CLI_ACCEPTANCE_WARMUP="$RUNNER_TEMP/gates78-cli-warmup" node --input-type=module - <<'JS'
-          import { buildRelease } from './cli/scripts/build-release.mjs';
-          buildRelease({ out: process.env.CLI_ACCEPTANCE_WARMUP });
-          JS
-          if ! command -v bwrap >/dev/null; then
-            if [ "$RUNNER_ENVIRONMENT" != github-hosted ]; then
-              echo "Self-hosted CLI acceptance needs preinstalled Bubblewrap."
-              exit 1
-            fi
-            sudo apt-get update
-            sudo apt-get install -y bubblewrap
-          fi
-          # Kernel changes are restricted to disposable hosted runners.
-          if [ "$RUNNER_ENVIRONMENT" = github-hosted ] && test -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
       - name: Prepare the submitted Rig runtime SDK
         run: |
           if [ -f tests/gates78/products/rig.json ]; then
@@ -501,57 +471,6 @@ jobs:
           path: .tmp/gates78/
           if-no-files-found: error
           retention-days: 14
-
-  workspace:
-    needs: [changes, runner]
-    if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.changes.result == 'success' && needs.changes.outputs.full == 'true' }}
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.runner.outputs.runner && fromJSON(needs.runner.outputs.runner) || 'ubuntu-latest' }}
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: workspace/package-lock.json
-      - name: Install
-        working-directory: workspace
-        run: npm ci --no-audit --no-fund
-      - name: typecheck
-        working-directory: workspace
-        run: npx tsc --noEmit
-      - name: Chats contract and header
-        # Offline: the real chats contract/route and a server render of the window header.
-        run: |
-          node tests/command_1b_contract.cjs
-          node tests/command_window_header.cjs
-      - name: CLI device page error paths and timeouts under Next's render fetch
-        # Regressions from the #496 review: no hang on error answers, 10 s bound on a silent Tank.
-        run: |
-          node --expose-gc tests/device_login_next_fetch.cjs
-      - name: Chats loop (commandRequest, roster) ends at its bounds under stalls + GC
-        # Review of #506, B1 for /chats: headers, JSON body, error body, stalled stream, roster;
-        # heartbeats keep a live stream open; redirects refused; Next render fetch.
-        run: |
-          node --expose-gc tests/chats_command_stall.cjs
-      - name: CLI sign-ins list and revoke
-        # Review of #506, B3: per-region keys, active rows only, revoke scoped, bounded body, render.
-        run: |
-          node tests/cli_sign_ins.cjs
-      - name: Build
-        working-directory: workspace
-        run: npx next build
-        env:
-          NEXT_TELEMETRY_DISABLED: "1"
-      - name: Workers build, dry-run bundle and edge tests
-        # The build workspace-deploy.yml ships: OpenNext, a wrangler dry run that
-        # uploads nothing, then tests/edge/*.test.mjs against that bundle offline.
-        working-directory: workspace
-        run: npm run build:workers && npm run bundle:workers && npm run test:workers
-        env:
-          NEXT_TELEMETRY_DISABLED: "1"
-          WRANGLER_SEND_METRICS: "false"
-          XDG_CONFIG_HOME: ${{ runner.temp }}/config
 
   # Chat CLI cross-lane acceptance (#467, extended on #496). Runs the six tests in
   # tests/command_acceptance_20261031/test_cross_lane.py with COMMAND_ACCEPTANCE_CLIENTS=1:
@@ -704,7 +623,7 @@ jobs:
   # when any failed or was cancelled.
   ci-ok:
     if: always()
-    needs: [security, lint, routing, changes, tank, gates78, workspace, command-acceptance, savings-page]
+    needs: [security, lint, routing, changes, tank, gates78, command-acceptance, savings-page]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

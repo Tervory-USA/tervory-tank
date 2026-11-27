@@ -241,8 +241,12 @@ export function PluginsDialog({
   const [busy, setBusy] = useState(false);
 
   const dialogRef = useRef<HTMLDivElement>(null);
+  // onClose as of this render, refreshed after every commit before the effect below reads it.
+  const closeRef = useRef(onClose);
+  useEffect(() => { closeRef.current = onClose; });
   useEffect(() => {
     if (!open) { setNote(""); return; }
+    const onClose = closeRef.current;
     const previous = document.activeElement as HTMLElement | null;
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -258,7 +262,6 @@ export function PluginsDialog({
     document.addEventListener("keydown", key);
     return () => { document.body.style.overflow = overflow; document.removeEventListener("keydown", key); previous?.focus(); };
     // onClose is a parent inline callback; opening alone owns this focus lifecycle.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   if (!open) return null;

@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
 
 import command_repo
 import code_sessions
+from trigger_crm_schema import Resource as CRMResource
 from trigger_bot_contract import TOOLS as BOT_TOOLS  # noqa: F401 -- backwards-compatible command exports
 from base_lists import FindArgs, SaveArgs, ListArgs, SendArgs  # noqa: F401 -- backwards-compatible command exports
 from tisan_requests import TOOLS as TISAN_CLIENT_TOOLS, RequestIdArgs as TisanRequestIdArgs, FeedbackArgs as TisanFeedbackArgs  # noqa: F401 -- backwards-compatible command exports
@@ -35,7 +36,8 @@ from command_stream import AnswerText, TokenSink
 router = APIRouter(prefix="/v1/command", tags=["command"])
 logger = logging.getLogger(__name__)
 _background: set[asyncio.Task] = set()
-SQUADS = frozenset({"base", "tiger", "market_lab", "rig", "tisan", "radix", "zenas"})
+LEGACY_SQUADS = frozenset({"base", "tiger", "market_lab", "rig", "tisan", "radix", "zenas"})
+SQUADS = LEGACY_SQUADS | {"zinzan"}
 from trigger_marketing_contract import TOOLS as MARKETING_TOOLS
 
 from command_tools import build_tools, build_founder_tools, build_set, build_admin_tools, build_adapters
@@ -130,10 +132,13 @@ def allowed_tools(actor: Actor) -> list[str]:
     if actor.tenant_admin or actor.founder:
         client_tools = [*client_tools, "paid_steps.approve"]
     plugin_tools = (["plugins.list"] + (["plugins.install", "plugins.remove"] if actor.tenant_admin else [])) if not actor.founder and (actor.squads & SQUADS or actor.tenant_admin) else []
-    return sorted([tool for squad in squads for tool in TOOLS[squad]
+    tools = [tool for squad in squads for tool in TOOLS.get(squad, ())
                    if (tool not in FOUNDER_ONLY_TOOLS or actor.founder)
                    and (tool not in ADMIN_ONLY_TOOLS or actor.tenant_admin or actor.founder)]
-                  + founder_tools + voice_tools + client_tools + plugin_tools + list(actor.mcp_tools))
+    tools += founder_tools + voice_tools + client_tools + plugin_tools + list(actor.mcp_tools)
+    if not (actor.tenant_admin and os.environ.get("TRIGGER_PAYEE_DIRECTORY_TOKEN") and os.environ.get("TRIGGER_PAYEE_NOTICE_WORDING")):
+        tools = [tool for tool in tools if tool != "trigger.crm.payee.confirm"]
+    return sorted(tools)
 
 
 def require_tool(actor: Actor, name: str) -> None:
@@ -342,13 +347,14 @@ def require_founder(actor: Actor) -> None:
 
 
 @router.get("/squads")
-async def list_squads(actor: Actor = Depends(identity)) -> list[dict]:
+async def list_squads(actor: Actor = Depends(identity), catalogue: bool = False) -> list[dict]:
     require_founder(actor)
     async with db().acquire() as conn:
-        rows = await conn.fetch("SELECT agent,enabled_by,enabled_at FROM tank.tenant_squad WHERE tenant_id=$1", actor.tenant_id)
+        rows = await conn.fetch("SELECT agent,enabled_by,enabled_at FROM tank.tenant_squad WHERE tenant_id=$1 "
+                                "UNION ALL SELECT agent,enabled_by,enabled_at FROM tank.squad_product_grants WHERE tenant_id=$1", actor.tenant_id)
     enabled = {row["agent"]: dict(row) for row in rows}
     return [{"agent": agent, "enabled": agent in enabled, "enabled_by": enabled.get(agent, {}).get("enabled_by"),
-             "enabled_at": enabled.get(agent, {}).get("enabled_at")} for agent in sorted(SQUADS)]
+             "enabled_at": enabled.get(agent, {}).get("enabled_at")} for agent in sorted(SQUADS if catalogue else LEGACY_SQUADS | enabled.keys())]
 
 
 @router.put("/squads/{agent}")
@@ -356,20 +362,29 @@ async def set_squad(agent: str, body: SquadAccess, actor: Actor = Depends(identi
     require_founder(actor)
     if agent not in SQUADS:
         raise HTTPException(422, "Unknown squad member")
+    from client_signon import lock_organisation, record_founder_decision
     async with db().acquire() as conn, conn.transaction():
-        await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))", str(actor.tenant_id), agent)
+        await lock_organisation(conn, actor.tenant_id)
         require_founder(actor)
-        if body.enabled:
-            changed = await conn.fetchval(
-                "INSERT INTO tank.tenant_squad(tenant_id,agent,enabled_by) VALUES($1,$2,$3) "
-                "ON CONFLICT (tenant_id,agent) DO NOTHING RETURNING agent", actor.tenant_id, agent, actor.user_id)
-        else:
-            changed = await conn.fetchval("DELETE FROM tank.tenant_squad WHERE tenant_id=$1 AND agent=$2 RETURNING agent",
-                                           actor.tenant_id, agent)
-        if changed:
-            await conn.execute("INSERT INTO tank.tenant_squad_log(tenant_id,agent,enabled,changed_by) VALUES($1,$2,$3,$4)",
-                               actor.tenant_id, agent, body.enabled, actor.user_id)
-    return {"agent": agent, "enabled": body.enabled, "changed": bool(changed)}
+        changed = await change_squad(conn, actor, agent, body.enabled)
+        await record_founder_decision(conn, actor, agent, body.enabled)
+    return {"agent": agent, "enabled": body.enabled, "changed": changed}
+
+
+async def change_squad(conn, actor: Actor, agent: str, enabled: bool) -> bool:
+    """Caller holds the organisation lock and has authorised this change."""
+    table = "tank.tenant_squad" if agent in LEGACY_SQUADS else "tank.squad_product_grants"
+    if enabled:
+        changed = await conn.fetchval(
+            f"INSERT INTO {table}(tenant_id,agent,enabled_by) VALUES($1,$2,$3) "
+            "ON CONFLICT (tenant_id,agent) DO NOTHING RETURNING agent", actor.tenant_id, agent, actor.user_id)
+    else:
+        changed = await conn.fetchval(f"DELETE FROM {table} WHERE tenant_id=$1 AND agent=$2 RETURNING agent",
+                                      actor.tenant_id, agent)
+    if changed:
+        await conn.execute("INSERT INTO tank.tenant_squad_log(tenant_id,agent,enabled,changed_by) VALUES($1,$2,$3,$4)",
+                           actor.tenant_id, agent, enabled, actor.user_id)
+    return bool(changed)
 
 
 @router.get("/squads/log")
@@ -396,10 +411,18 @@ async def create_thread(body: NewThread, actor: Actor = Depends(identity)) -> di
 @router.get("/threads")
 async def list_threads(q: str = Query(default="", max_length=200), actor: Actor = Depends(identity)) -> list[dict]:
     async with db().acquire() as conn:
+        imported_match = ""
+        if q:
+            imported_match = """ OR EXISTS (SELECT 1 FROM tank.assistant_import_items i
+                JOIN tank.assistant_imports j ON j.tenant_id=i.tenant_id AND j.id=i.import_id
+                WHERE i.thread_id=t.thread_id AND i.tenant_id=t.tenant_id AND j.user_id=t.user_id
+                AND j.issuer=t.trigger_signin_issuer AND j.state='complete'
+                AND i.search @@ plainto_tsquery('simple',$3))"""
         rows = await conn.fetch(
-            "SELECT * FROM tank.command_threads WHERE tenant_id=$1 AND user_id=$2 AND trigger_signin_issuer=$4 "
-            "AND (strpos(lower(title),lower($3))>0 OR strpos(lower((state->'messages')::text),lower($3))>0) "
-            "ORDER BY updated_at DESC LIMIT 100", actor.tenant_id, actor.user_id, q, __import__('trigger_signin_config').issuer(),
+            "SELECT t.* FROM tank.command_threads t WHERE tenant_id=$1 AND user_id=$2 AND trigger_signin_issuer=$4 "
+            "AND (strpos(lower(title),lower($3))>0 OR strpos(lower((state->'messages')::text),lower($3))>0"
+            + imported_match + ") ORDER BY updated_at DESC LIMIT 100",
+            actor.tenant_id, actor.user_id, q, __import__('trigger_signin_config').issuer(),
         )
     result = []
     for row in rows:
@@ -415,7 +438,11 @@ async def get_thread(thread_id: uuid.UUID, actor: Actor = Depends(identity)) -> 
     await __import__("paid_steps").sync_cards(thread_id, actor)
     async with db().acquire() as conn:
         row = await owned(conn, thread_id, actor)
-    state = unpack(row["state"])
+        state = unpack(row["state"])
+        imported_messages = []
+        if state.get("import_id"):
+            from import_history import history
+            imported_messages = await history(conn, actor, thread_id, state["import_id"])
     for card in state.get("cards", {}).values():
         if (card.get("tool") in {"tisan.build", "tisan.request"} and card.get("status") == "confirmed"
                 and current_actor(actor).founder and isinstance(card.get("result"), dict)):
@@ -439,7 +466,7 @@ async def get_thread(thread_id: uuid.UUID, actor: Actor = Depends(identity)) -> 
     return {"thread": {"thread_id": str(thread_id), "title": row["title"], "updated_at": row["updated_at"],
                        "spent_usd": amounts["cost_usd"], "saved_usd": amounts["saved_usd"], "receipt_status": amounts["receipt_status"],
                        "recorded_spent_usd": amounts["recorded_spent_usd"]},
-            "messages": [public_message(m, founder) for m in state["messages"]],
+            "messages": imported_messages + [public_message(m, founder) for m in state["messages"]],
             "steps": [public_step(s, founder) for s in state["steps"].values()],
             "cards": [public_card(c) for c in state["cards"].values()],
             "receipts": [public_receipt(r, founder) for r in state["receipts"]], "seq": row["seq"]}
@@ -1364,7 +1391,7 @@ class TriggerScorecardArgs(Body):
 
 
 class TriggerCRMListArgs(Body):
-    resource: Literal["leads", "contacts", "estimates", "invoices"]
+    resource: CRMResource
     page: int = Field(default=1, ge=1, le=10000)
     name: str | None = Field(default=None, max_length=255)
     title: str | None = Field(default=None, max_length=255)
@@ -1379,19 +1406,32 @@ class TriggerCRMListArgs(Body):
 
 
 class TriggerCRMGetArgs(Body):
-    resource: Literal["leads", "contacts", "estimates", "invoices"]
+    resource: CRMResource
     record_id: uuid.UUID
 
 
 class TriggerCRMWriteArgs(Body):
-    resource: Literal["leads", "contacts", "estimates", "invoices"]
+    resource: CRMResource
     record_id: uuid.UUID | None = None
-    data: dict[str, Any] = Field(min_length=1)
+    data: dict[str, Any] | None = Field(default=None, min_length=1)
+    import_id: uuid.UUID | None = None
+    row_number: int | None = Field(default=None, gt=0)
+    undo: Literal["delete", "restore"] | None = None
 
     @model_validator(mode="after")
     def pinned_crm_contract(self):
         from trigger_crm import validate_data
-        validate_data(self.resource, self.data, self.record_id is not None)
+        if (self.import_id is None) != (self.row_number is None):
+            raise ValueError("Invalid import row")
+        if self.import_id and self.resource not in {"contacts", "companies", "opportunities", "leads"}:
+            raise ValueError("Invalid import resource")
+        if self.undo:
+            if not self.import_id or not self.record_id or self.data is not None:
+                raise ValueError("Invalid import undo")
+        else:
+            if not self.data:
+                raise ValueError("Missing CRM data")
+            validate_data(self.resource, self.data, self.record_id is not None)
         return self
 
 
@@ -1734,7 +1774,8 @@ async def authorized_actor(actor: Actor, conn: Any = None, *, include_mcp: bool 
     if home is not None and home != box_region():
         raise HTTPException(403, "This conversation must stay on its home box")
     if not actor.founder:
-        rows = await conn.fetch("SELECT agent FROM tank.tenant_squad WHERE tenant_id=$1", actor.tenant_id)
+        rows = await conn.fetch("SELECT agent FROM tank.tenant_squad WHERE tenant_id=$1 "
+                                "UNION ALL SELECT agent FROM tank.squad_product_grants WHERE tenant_id=$1", actor.tenant_id)
         actor = replace(actor, squads=frozenset(row["agent"] for row in rows) & SQUADS)
     if include_mcp:
         from mcp_connections import catalogue

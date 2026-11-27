@@ -409,3 +409,91 @@ def test_runtime_encoder_uses_pinned_files_cpu_and_never_truncates(monkeypatch, 
     (tmp_path / 'revision').write_text('changed')
     with pytest.raises(RuntimeError, match='missing'):
         encoder.LocalEncoder().embed('rain')
+
+
+@pytest.mark.asyncio
+async def test_client_calibrated_cutoff_and_receipt(semantic, monkeypatch):
+    import json
+    import engine_quality
+
+    b = semantic
+    fixture = json.loads((Path(__file__).parent / 'fixtures/semantic_calibration/session.json').read_text())
+    task = fixture['task']
+    tenant, other = b.tenants
+    revision = engine_quality.revision(task)
+    monkeypatch.setenv('ENGINE_SEMANTIC_CALIBRATION_ENABLED', 'true')
+    monkeypatch.setenv('ENGINE_SEMANTIC_LIVE_TENANT', str(tenant))
+
+    async def assess(*args):
+        return {**fixture['quality'], 'revision': revision}
+    monkeypatch.setattr(engine_quality, 'assess', assess)
+    # Enable the old SQL paraphrase path. The calibrated path must still price
+    # this miss and collect a shadow instead of serving a normalized match.
+    await b.pool.execute('UPDATE tank.policy SET semantic_cache=true WHERE tenant_id=$1', tenant)
+    first = await run(b, fixture['source'])
+    second = await run(b, fixture['source'].upper())
+    assert first.cost_usd > 0 and second.cost_usd > 0
+    scored = await observation(b, second)
+    assert scored['quality_revision'] == revision and scored['quality_passed'] is True
+    pol = await seed_evidence(b, fixture['distinct_inputs'], tenant=tenant, task=task)
+    async with b.pool.acquire() as conn:
+        await conn.execute("""UPDATE tank.semantic_observations SET quality_revision=$2,
+            quality_passed=(split_part(input_hash,'-',2)::int < $3),
+            similarity=CASE WHEN split_part(input_hash,'-',2)::int < $3 THEN $4::float8 ELSE $5::float8 END
+            WHERE tenant_id=$1 AND input_hash LIKE 'seed-%'""", tenant, revision,
+            fixture['strong_inputs'], fixture['cutoff'], fixture['below'])
+        async def cutoff(owner=tenant, task_type=task):
+            return await cache.semantic_calibration.threshold(conn, owner, b.tank.box_region(), task_type,
+                cache.policy_hash(pol), ENCODER_ID, cache.THRESHOLD)
+        result = await cutoff()
+        assert result['threshold'] == fixture['cutoff'] and result['samples'] == 201
+        assert await cutoff(other) is None and await cutoff(tenant, 'command.turn') is None
+        await conn.execute('UPDATE tank.semantic_observations SET quality_revision=NULL WHERE tenant_id=$1 AND input_hash IN (\'seed-0\',\'seed-1\')', tenant)
+        assert await cutoff() is None
+        await conn.execute('UPDATE tank.semantic_observations SET quality_revision=$2 WHERE tenant_id=$1 AND quality_revision IS NULL AND status=\'hit\'', tenant, revision)
+    low = cache.Probe(status='hit', similarity=fixture['below'], source_id=first.ledger_id)
+    assert not await cache.may_serve(b.tank, request(b, tenant), pol, low)
+    hit = await run(b, fixture['paraphrase'])
+    assert hit.rung == 4 and hit.cost_usd == 0 and len(b.sent) == 2
+    route = f'/v1/engine/live-proof/semantic-cache/{hit.ledger_id}'
+    live = await b.client.get(route)
+    assert live.status_code == 200, live.text
+    receipt = live.json()
+    assert receipt['threshold'] == fixture['cutoff'] and receipt['ledger_id'] == str(hit.ledger_id)
+    assert receipt['estimated_baseline_usd'] is None
+    assert set(receipt) == {'ledger_id', 'timestamp', 'cost_usd', 'estimated_baseline_usd',
+                            'samples', 'agreement', 'threshold', 'similarity'}
+    await b.pool.execute("""INSERT INTO tank.engine_receipts(tenant_id,region,task_type,ledger_id,detail)
+        VALUES($1,$2,$3,$4,$5::jsonb) ON CONFLICT(tenant_id,ledger_id) DO UPDATE SET detail=EXCLUDED.detail""",
+        tenant, b.tank.box_region(), task, hit.ledger_id, json.dumps(fixture['priced_receipt']))
+    assert (await b.client.get(route)).json()['estimated_baseline_usd'] == str(fixture['priced_receipt']['would_have_cost_usd'])
+    await b.pool.execute("UPDATE tank.ledger SET cost_status='not_set' WHERE tenant_id=$1 AND id=$2", tenant, hit.ledger_id)
+    assert (await b.client.get(route)).status_code == 404
+    await b.pool.execute("UPDATE tank.ledger SET cost_status='set' WHERE tenant_id=$1 AND id=$2", tenant, hit.ledger_id)
+    assert (await b.client.get(route, headers={'X-Tank-Key': ''})).status_code == 404
+    monkeypatch.setenv('ENGINE_SEMANTIC_LIVE_TENANT', str(other))
+    assert (await b.client.get(route)).status_code == 404
+    monkeypatch.setenv('ENGINE_SEMANTIC_LIVE_TENANT', str(b.tank.PLATFORM_TENANT))
+    assert (await b.client.get(route)).status_code == 503
+    approved_probe = cache.Probe(status='hit', similarity=1, source_id=first.ledger_id)
+    assert not await cache.may_serve(b.tank, request(b, tenant), {**pol, 'semantic_cache': False}, approved_probe)
+    await b.pool.execute("UPDATE tank.ledger SET feedback='rejected' WHERE tenant_id=$1 AND id=$2", tenant, hit.ledger_id)
+    source_id = hit.escalation[0]['semantic_calibration']['source_id']
+    import uuid
+    rejected = cache.Probe(status='hit', similarity=1, source_id=uuid.UUID(source_id))
+    assert not await cache.may_serve(b.tank, request(b, tenant), pol, rejected)
+    assert (await approval(b, pol, approved=False)).status_code == 200
+    assert (await run(b, fixture['after_veto'])).rung == 1
+
+
+@pytest.mark.asyncio
+async def test_calibration_unset_preserves_legacy_sql_reuse(semantic, monkeypatch):
+    import json
+    fixture = json.loads((Path(__file__).parent / 'fixtures/semantic_calibration/session.json').read_text())
+    monkeypatch.delenv('ENGINE_SEMANTIC_CALIBRATION_ENABLED', raising=False)
+    b = semantic
+    await b.pool.execute('UPDATE tank.policy SET semantic_cache=true WHERE tenant_id=$1', b.tenants[0])
+    first = await run(b, fixture['source'])
+    repeat = await run(b, fixture['source'].upper())
+    assert first.cost_usd > 0 and repeat.rung == 4 and repeat.cost_usd == 0
+    assert len(b.sent) == 1 and not repeat.escalation

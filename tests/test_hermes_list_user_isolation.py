@@ -95,7 +95,7 @@ async def test_http_list_two_users_one_tenant_never_leaks(memory, monkeypatch):
 @pytest.mark.asyncio
 async def test_fake_memory_records_matches_recall_isolation_not_tenant_dump():
     """Opli FakeMemory: recall was filtered; unscoped records() used to dump all personal rows."""
-    from agents.opli.gates_memory import FakeMemory, TENANT_WIDE_KINDS
+    from command_tools._opli.gates_memory import FakeMemory, TENANT_WIDE_KINDS
 
     assert "opli.repo_map" in TENANT_WIDE_KINDS
     mem = FakeMemory()
@@ -116,7 +116,7 @@ async def test_fake_memory_records_matches_recall_isolation_not_tenant_dump():
 
 @pytest.mark.asyncio
 async def test_require_owned_record_does_not_scan_raw_rows_for_other_users():
-    from agents.opli.gates_memory import FakeMemory, MemoryScopeError, require_owned_record
+    from command_tools._opli.gates_memory import FakeMemory, MemoryScopeError, require_owned_record
 
     mem = FakeMemory()
     a = await mem.remember("t1", "A private row", "opli.receipt", "s", user_id="user-a", meta={"user_id": "user-a"})

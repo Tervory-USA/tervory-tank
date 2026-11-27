@@ -52,7 +52,7 @@ async def product(request, memory, monkeypatch):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://placeholder-hermes',
                                      event_hooks={'request': [capture]}) as http:
             if name == 'opli':
-                from agents.opli.gates_memory import production_memory
+                from command_tools._opli.gates_memory import production_memory
                 client = production_memory(http=http)
             elif name == 'workspace':
                 from integrations.workspace.memory_client import build_workspace_memory_client
@@ -135,7 +135,7 @@ async def test_shared_wrong_keys_and_invalid_kind_are_refused(product):
 async def test_product_controls_edit_and_forget_only_owned_records(product, monkeypatch):
     from importlib import import_module
     p = product
-    module = import_module('agents.opli.gates_memory' if p.name == 'opli' else 'integrations.workspace.gates_memory')
+    module = import_module('command_tools._opli.gates_memory' if p.name == 'opli' else 'integrations.workspace.gates_memory')
     monkeypatch.setenv(p.name.upper() + '_MEMORY_ENABLED', 'true')
     a, b = 'placeholder-owner', 'placeholder-other-user'
     own = await p.client.remember(p.tenant, 'placeholder original', p.name + '.receipt', 'placeholder-source', user_id=a, meta={'reusable_result':{'answer':'placeholder stale'}})
@@ -206,8 +206,7 @@ async def test_explicit_edit_checks_sql_owner_and_preserves_create_conflicts(pro
 
 def test_shipped_clients_and_namespaces_match_product_sources():
     assert (ROOT/'tank/command_tools/_shared_memory.py').read_bytes() == (ROOT/'agents/_chassis/chassis/memory.py').read_bytes()
-    for src, dst, old, new in [('agents/opli','tank/command_tools/_opli','agents.opli','command_tools._opli'),
-                             ('integrations/workspace','tank/command_tools/_workspace','integrations.workspace','command_tools._workspace')]:
+    for src, dst, old, new in [('integrations/workspace','tank/command_tools/_workspace','integrations.workspace','command_tools._workspace')]:
         for path in (ROOT/dst).glob('*.py'):
             assert path.read_text() == (ROOT/src/path.name).read_text().replace(old,new)
 
@@ -216,7 +215,7 @@ def test_shipped_clients_and_namespaces_match_product_sources():
 async def test_default_off_keeps_plain_opli_task_without_memory(monkeypatch, command_runtime):
     from fastapi import APIRouter, FastAPI
     from unittest.mock import AsyncMock
-    from integrations.tank import opli_memory
+    from command_tools import opli_memory
     import command as types
     for name in ('OPLI_MEMORY_ENABLED', 'TRIGGER_MEMORY_ENABLED', 'WORKSPACE_MEMORY_ENABLED', 'TRIGGER_BRAIN_ENABLED'):
         monkeypatch.delenv(name, raising=False)

@@ -12,6 +12,26 @@ Run `python scripts/settings_inventory.py` from the checkout for every discovere
 
 Configure room-specific entries only for the rooms you launch. Configure the sign-in authority in Boston and the documented consumer credentials in each region. For model-backed service, choose the providers for the active routes in the feature section.
 
+### Zin.Zan edge
+
+| Name | Secret | When unset |
+| --- | --- | --- |
+| `ZINZAN_TNGO_SERVICE_TOKEN` | Yes | Tank refuses bind and unbind callbacks from the TNGO Brand Studio server. |
+| `ZINZAN_SEAL_KEY` | Yes | Per-environment Worker connection encryption and job transfer authentication are unavailable. |
+| `ZINZAN_TNGO_API_URL` | No | TNGO ownership checks require the official API origin for TNGO TV (https://tngo.tv). |
+| `ZINZAN_TANK_ANALYSIS_URL` | No | Tracking cannot reach /v1/agents/zinzan/analysis. |
+| `ZINZAN_TANK_PACKAGE_URL` | No | Package delivery cannot reach /v1/agents/zinzan/packages. |
+| `ZINZAN_LIVE_WORKER_ORIGIN` | No | The approved workflow cannot locate the installed Worker. |
+| `ZINZAN_LIVE_EMBED_URL` | No | The first production acceptance run requires the actual TNGO TV page on https://tngo.tv containing the embed. |
+| `ZINZAN_LIVE_VIDEO_ID` | No | The TNGO TV acceptance run requires the published video ID with approved tracked moments. |
+| `ZINZAN_LIVE_CHECKOUT_ORIGIN` | No | The acceptance run requires the client’s checkout origin. It ends at that origin before payment. |
+| `ZINZAN_TRACKING_GRANT` | Yes | Supplied per reservation by the Worker from the Tank grant. The job cannot start without it. |
+| `VIDEO_SHOP_MODEL_ROOT` | No | The tracking image supplies the verified weights directory. Tracking cannot start without it. |
+| `ZINZAN_RESTORE_ADMIN_KEY` | Yes | The explicitly authorized tenant restore cannot authenticate. |
+| `ZINZAN_TANK_GRANTS_URL` | No | The Worker cannot refresh the signed tenant grant snapshot from /v1/agents/zinzan/grants. |
+| `ZINZAN_TRACKING_JOB_CAP_MICROS` | No | Tracking is disabled until a positive per-job maximum in micro-USD is configured. |
+| `ZINZAN_TRACKING_DAY_CAP_MICROS` | No | Tracking is disabled until a positive account-wide UTC daily maximum in micro-USD is configured. |
+
 ### Autumbra
 
 | Name | Secret | When unset |
@@ -124,6 +144,20 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `TRIGGER_SIGNIN_BOOTSTRAP_KEY_EXPIRATION` | No | The sign-in deployment fails Compose validation. |
 | `TRIGGER_SIGNIN_CONFIG_TOKEN` | Yes | Tank and Workspace cannot retrieve the sign-in configuration. |
 | `TRIGGER_SIGNIN_DB_PASSWORD` | Yes | The sign-in deployment fails Compose validation. |
+| `CLIENT_SIGNON_REGISTRATION_ENABLED` | No | Private registration is disabled. Enable only after native invite and URL privacy checks pass. |
+| `CLIENT_SIGNON_PROVISION_TOKEN` | Yes | Private registration and team invitations cannot send native invitations. |
+| `CLIENT_SIGNON_RATE_KEY` | Yes | Registration refuses requests without the keyed rate-limit digest. Keep stable for registration retries. |
+| `CLIENT_SIGNON_ADDRESS_LIMIT` | No | Registration requires a positive attempt limit for each email and each client address. |
+| `CLIENT_SIGNON_NETWORK_LIMIT` | No | Registration requires a positive attempt limit per IPv4 /24 or IPv6 /64. |
+| `CLIENT_SIGNON_WINDOW_SECONDS` | No | Registration requires a positive rolling window in seconds. |
+| `CLIENT_SIGNON_INGRESS_KEY` | Yes | The Workspace Worker uses this binding on direct registration submissions with a Cloudflare client address. Configure the same private value at the registration handler. Other ingress deployments must replace both headers at the trusted boundary. |
+| `CLIENT_SIGNON_APPROVED_WORDING` | No | New sign-on screens stay hidden until an approved wording map is supplied. |
+| `CLIENT_SIGNON_TERMS_URL` | No | Product selection requires the HTTPS location of the published terms. |
+| `CLIENT_SIGNON_LIVE_ENABLED` | No | The standalone signed-in live check is off. It always stays off in CI. |
+| `CLIENT_SIGNON_TEST_ORGANISATION` | No | The live check requires the exact native test organisation name. |
+| `CLIENT_SIGNON_TEST_STORE` | No | The live check requires the exact store site or store hash returned by Rig. |
+| `CLIENT_SIGNON_TEST_SESSION_FILE` | Yes | The live check requires a file path to a signed-in Playwright storage state for the test admin. |
+| `CLIENT_SIGNON_TERMS_VERSION` | No | Self-serve grants remain unavailable until the published terms version is configured. |
 | `TRIGGER_SIGNIN_DIRECTORY_TOKEN` | Yes | Workspace cannot authenticate directory lookups. |
 | `TRIGGER_SIGNIN_LOGIN_CLIENT_PAT_EXPIRATION` | No | The sign-in deployment fails Compose validation. |
 | `TRIGGER_SIGNIN_MACHINE_TOKEN` | Yes | First bootstrap can use its machine key. Completed setup requires the machine credential on subsequent runs. |
@@ -153,7 +187,7 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `SERVER_GPU_AGE_RECIPIENT` | No | server-release variable: the GPU server's age public key, printed at the end of its bootstrap. With TERVOR_GPU_SERVER true, the release stops and names it. |
 | `SERVER_STEERING` | No | server-release variable. Uses off: server a while it is healthy, server b the moment it is not (failover). random spreads traffic over both. |
 | `BACKUP_AGE_KEY` | Yes | restore-to-managed secret (production environment): the age identity that decrypts the R2 backups. The restore stops before reading a backup. |
-| `TANK_LOCK_PR_TOKEN` | Yes | Secret in each product repo (tervory-tiger, -tisan, -skala, -tervor, -trigger, -zenas, -autumbra): opens Tank's products-lock pull request after an image builds. The image is built but no lock pull request opens. |
+| `TANK_LOCK_PR_TOKEN` | Yes | Secret in each product repo (tervory-tiger, -tisan, -skala, -tervor, -trigger, -zenas, -autumbra, -zinzan): opens Tank's products-lock pull request after an image builds. The image is built but no lock pull request opens. |
 
 ### Monitoring (Grafana Cloud, off the servers)
 
@@ -387,6 +421,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 
 | Name | Secret | When unset |
 | --- | --- | --- |
+| `TAX_REPORTING_ENABLED` | No | Enables the signed tax order receiver when set to true. |
 | `ACCESS_BROWSER_KEY_RIG` | Yes | Authenticated access to the matching source or room browser is unavailable. |
 | `RIG_3D_PRICE_ID` | No | The paid Rig 3D add-on is unavailable. |
 | `RIG_ADMIN_KEY` | Yes | Operations that require this credential cannot authenticate. |
@@ -470,6 +505,9 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `ENGINE_C1_ENABLED` | No | The feature stays off until explicitly enabled. |
 | `ENGINE_C4_ENABLED` | No | The feature stays off until explicitly enabled. |
 | `ENGINE_C5_ALL_PROVIDERS_ENABLED` | No | The feature stays off until explicitly enabled. |
+| `ENGINE_SEMANTIC_CALIBRATION_ENABLED` | No | Set to true for task-specific semantic cache cutoffs. Unset uses the existing cache policy. |
+| `ENGINE_SEMANTIC_LIVE_TENANT` | No | A real client tenant on Tank. Its receipt is the only one the semantic proof may verify. |
+| `ENGINE_SEMANTIC_LIVE_URL` | No | GitHub variable. HTTPS read-only endpoint on that client's site returning its real work receipt as JSON with a ledger_id. Until set, the client check is inactive. |
 | `ENGINE_CODE_ADMISSION_CONCURRENT` | No | Uses the built-in engine limit or policy. |
 | `ENGINE_CODE_ADMISSION_ENABLED` | No | The feature stays off until explicitly enabled. |
 | `ENGINE_CODE_ADMISSION_PER_MINUTE` | No | Uses the built-in engine limit or policy. |
@@ -605,6 +643,10 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `TRIGGER_CRM_PAT_CONNECTOR` | Yes | The connector cannot identify or authenticate the affected account. |
 | `TRIGGER_CRM_TENANT_BINDINGS` | No | No tenant-to-CRM organization and credential mapping is available. |
 | `TRIGGER_CRM_URL` | No | The connector cannot identify or authenticate the affected account. |
+| `TRIGGER_PAYEE_PROOF_TENANT` | No | The post-release audit checks the real store selected in the server settings and GitHub variables. |
+| `TRIGGER_PAYEE_PROOF_TOKEN` | Yes | The post-release audit requires a dedicated read-only proof credential in the server settings and GitHub secrets. |
+| `TRIGGER_PAYEE_DIRECTORY_TOKEN` | Yes | Payee changes require read-only access to active project grants and verified admin email addresses. |
+| `TRIGGER_PAYEE_NOTICE_WORDING` | No | Payee changes require approved verify and alert email subject/body templates. Each body includes {change_id} and the verify body includes {code}. |
 
 ### Workers
 
@@ -983,6 +1025,10 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `TANK_BACKGROUND_WAIT_S` | No | Uses the consumer’s built-in fallback. |
 | `TANK_BATCH_MIN` | No | Uses the consumer’s built-in fallback. |
 | `TANK_BENCH_MAX_USD` | No | The consumer tries its next configured alternative. |
+| `BENCH_CURSOR_BIN` | No | Optional path to the installed Cursor CLI for the OPLI benchmark. |
+| `BENCH_SPEND_MAX_USD_PER_RUN` | No | Maximum accepted spend for a benchmark run. A missing value prevents paid rounds. |
+| `BENCH_TASKS` | No | Optional task IDs or task count for the pinned benchmark. |
+| `CURSOR_API_KEY` | Yes | Optional Cursor benchmark credential. Omit to leave the Cursor arm inactive. |
 | `TANK_BUILD_TENANTS` | No | Only the platform tenant can use build-only models. |
 | `TANK_CACHE_TTL_S` | No | Uses the consumer’s built-in fallback. |
 | `TANK_DEEPEVAL_PYTHON` | No | Uses the consumer’s built-in fallback. |
@@ -1394,11 +1440,11 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `IMAGE_MAIN_MCP` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MAIN_SEARXNG` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MAIN_TANK` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
-| `IMAGE_MAIN_WORKSPACE` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MARKET_LAB_AGENT_MARKET_LAB` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_TIGER` | No | Set by the release: Tiger's browser image (ghcr.io/tervory-ai/tiger, built in tervory-tiger) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_TISAN` | No | Set by the release: Tisan's image from tervory-tisan, the commit and digest in ops/servers/products-lock.json; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_TRIGGER` | No | Set by the release: the Trigger (CRM) room image (ghcr.io/tervory-ai/trigger, built in tervory-trigger) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_PRODUCT_WORKSPACE` | No | Set by the release: the Workspace's image (ghcr.io/tervory-ai/workspace, built in tervory-workspace) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_ZENAS` | No | Set by the release (Zenas's image from Tervory-AI/tervory-zenas, by the commit and digest in ops/servers/products-lock.json); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_RADIX_AGENT_RADIX` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_RADIX_EGRESS_PROXY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |

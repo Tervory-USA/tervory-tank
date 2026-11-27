@@ -12,12 +12,9 @@ def test_assertion_helpers_and_deployed_adapters_match_sources():
     source = (ROOT / 'agents/_chassis/chassis/user_assertion.py').read_bytes()
     for path in ('hermes/user_assertion.py', 'tank/command_tools/_user_assertion.py'):
         assert (ROOT / path).read_bytes() == source
-    for name in ('opli_memory', 'workspace'):
-        expected = (ROOT / 'integrations/tank' / (name + '.py')).read_text()
-        expected = expected.replace('agents.opli', 'command_tools._opli').replace('integrations.workspace', 'command_tools._workspace')
-        if name == 'opli_memory':
-            expected = expected.replace('REQUEST_BODY_TOOLS =', 'TENANT_TOOLS = CLIENT_TOOLS\nREQUEST_BODY_TOOLS =')
-        assert (ROOT / 'tank/command_tools' / (name + '.py')).read_text() == expected
+    expected = (ROOT / 'integrations/tank/workspace.py').read_text()
+    expected = expected.replace('integrations.workspace', 'command_tools._workspace')
+    assert (ROOT / 'tank/command_tools/workspace.py').read_text() == expected
 
 
 def test_tank_personal_transports_work_without_repository_root():

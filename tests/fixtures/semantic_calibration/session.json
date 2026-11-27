@@ -1,0 +1,12 @@
+{
+  "task": "base.normalize",
+  "source": "Explain how rain forms.",
+  "paraphrase": "Describe how rainfall develops.",
+  "after_veto": "Describe the conditions that cause rainfall.",
+  "cutoff": 0.97,
+  "below": 0.91,
+  "distinct_inputs": 204,
+  "strong_inputs": 200,
+  "priced_receipt": {"would_have_cost_usd": 0.001},
+  "quality": {"passed": true, "scores": {"correctness": 1, "faithfulness": 1, "task": 1}, "calibration": "fixture-worker-revision"}
+}

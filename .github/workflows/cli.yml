@@ -16,7 +16,6 @@ on:
       - 'workspace/Dockerfile'
       - 'workspace/.gitignore'
       - 'docker-compose.yml'
-      - '.github/workflows/cli-release.yml'
       - '.github/workflows/cli.yml'
       - '.github/scripts/cli_version_guard.sh'
 permissions:
@@ -100,15 +99,14 @@ jobs:
               throw new Error("release offers " + latest.version + " / manifest " + m.version + ", package.json is " + want);
             console.log("release offers " + want);' "$RUNNER_TEMP/cli-a" "$want"
       - name: The Workspace image builds and serves the same release at /cli/
-        # Same command the deploy runs (docker-compose.yml additional_contexts.cli=./cli),
-        # stopped at the release stage; the build stage copies it into public/cli so Next serves it.
+        # Tank's mirror of tervory-workspace's workspace/Dockerfile with the cli/ context (that repo's
+        # image builds the same stages from its vendored cli/), stopped at the release stage; the build stage copies it into public/cli so Next serves it.
         # The image's checksums verify its own tarballs, and every tarball has the same entries
         # (names, modes, owners, sizes, mtimes) and the same file bytes as the direct build above.
         # The archive bytes themselves can differ between GNU tar versions (the image's Debian
         # tar 1.34 vs the runner's 1.35 encode ustar headers differently), so they are compared
         # by contents here and the served manifest is checked against the served files.
         run: |
-          grep -qE '^\s+cli: \./cli$' docker-compose.yml || { echo "docker-compose.yml workspace build needs additional_contexts.cli: ./cli"; exit 1; }
           grep -qxF 'COPY --from=cli-release /out/cli ./public/cli' workspace/Dockerfile || { echo "workspace/Dockerfile must copy the CLI release into public/cli"; exit 1; }
           docker buildx build --build-context cli=cli -f workspace/Dockerfile --target cli-files \
             --output "type=local,dest=$RUNNER_TEMP/cli-image" workspace
@@ -148,6 +146,9 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: cli/package-lock.json
+      - name: Prepare a standalone Python for Seatbelt benchmark scoring
+        if: hashFiles('cli/scripts/prepare-bench-macos.sh') != ''
+        run: bash cli/scripts/prepare-bench-macos.sh
       - name: Prepare the existing release tests and macOS sandbox
         run: |
           brew list gnu-tar >/dev/null 2>&1 || brew install gnu-tar
@@ -198,6 +199,19 @@ jobs:
           git checkout-index --force --all
       - run: npm ci --ignore-scripts --no-audit --no-fund
         working-directory: cli
+      # Apache-2.0, https://github.com/Vampire/setup-wsl (test setup only).
+      - name: Set up WSL2 for isolated benchmark acceptance
+        if: hashFiles('cli/scripts/prepare-bench-wsl.sh') != ''
+        uses: Vampire/setup-wsl@887f39deb6c0976365e546926fe66f41b77d65ff # v6
+        with:
+          distribution: Ubuntu-22.04
+          wsl-version: 2
+          wsl-shell-user: bench
+          additional-packages: bubblewrap ca-certificates curl git python3 xz-utils
+      - name: Install the checksum-verified Linux Node runtime in WSL
+        if: hashFiles('cli/scripts/prepare-bench-wsl.sh') != ''
+        shell: pwsh
+        run: wsl.exe --distribution Ubuntu --user root --cd "$env:GITHUB_WORKSPACE" --exec bash cli/scripts/prepare-bench-wsl.sh
       - name: Full CLI suite, including approved Windows commands
         run: npm test
         working-directory: cli

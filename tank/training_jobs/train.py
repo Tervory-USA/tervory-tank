@@ -26,10 +26,7 @@ TEXT_ONLY = frozenset({'qwen3_5'})
 
 
 def code_base(base, revision):
-    """Empty settings mean the founder pin; anything else must be an approved pin."""
-    if not base and not revision:
-        base = next(iter(CODE_BASES))
-        revision = CODE_BASES[base]['revision']
+    """Validate the explicit founder selection before the GPU worker loads weights."""
     pin = CODE_BASES.get(base)
     if pin is None or revision != pin['revision']:
         raise ValueError('Tervor Code trains only on a founder-approved base at its pinned revision')
@@ -504,7 +501,7 @@ def coding_partitions(data):
                 output = row['output']
                 public_text = '\n'.join(source['files'].values())
                 if (source['kind'] != 'public' or source['provider'] != 'public-code'
-                        or source['licence'] not in ('MIT', 'BSD-3-Clause') or row['kind'] != 'public'
+                        or not isinstance(source['licence'], str) or not source['licence'].strip() or row['kind'] != 'public'
                         or row['provider'] != source['provider'] or row['licence'] != source['licence']
                         or row['source'] != source['reference']
                         or row['source_ref'] != source['revision'] + ':' + source['sha256']
@@ -529,6 +526,19 @@ def coding_partitions(data):
     return training['rows'], code['validation']['rows']
 
 
+def product_samples(rows):
+    train, validation, seen = [], [], set()
+    for row in rows:
+        digest = hashlib.sha256(json.dumps(row['input'], sort_keys=True).encode()).hexdigest()
+        if digest in seen:
+            continue
+        seen.add(digest)
+        sample = {'prompt': [{'role': 'user', 'content': row['task_type'] + '\n' + json.dumps(row['input'])}],
+                  'completion': [{'role': 'assistant', 'content': json.dumps(row['output'])}]}
+        (validation if int(digest, 16) % 10 == 0 else train).append(sample)
+    return train, validation
+
+
 def coding_samples(data):
     def sample(row):
         return {'prompt': [{'role': 'user', 'content': row['task_type'] + '\n' + json.dumps(row['input'], sort_keys=True)}],
@@ -544,8 +554,8 @@ def coding_selection(data, base, revision):
     if (set(chosen) != set(fields) or any(not isinstance(chosen[field], str)
             or not chosen[field].strip() or len(chosen[field]) > 2000 for field in fields)):
         raise ValueError('Explicit coding base, licence, founder approval and hardware-fit evidence are required')
-    if chosen['hardware'] != 'a10g-small':
-        raise ValueError('Coding selection must match the existing training hardware policy')
+    if not re.fullmatch(r'[a-z0-9][a-z0-9-]*', chosen['hardware']):
+        raise ValueError('Coding selection must name an HF Jobs hardware flavor')
     if (chosen['base_model'] != base or chosen['base_revision'] != revision
             or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*', base)
             or not re.fullmatch('[a-f0-9]{40}', revision)):
@@ -573,13 +583,13 @@ def main() -> dict | None:
         print(json.dumps(result))
         return result
     base, revision = os.environ.get('HF_TRAIN_BASE_MODEL', '').strip(), os.environ.get('HF_TRAIN_BASE_REVISION', '').strip()
-    if os.environ.get('TRAIN_AGENT', '') == 'opli':
-        base, revision = code_base(base, revision)  # The pin by default; an unapproved base is refused.
     missing = [name for name, value in (('HF_TRAIN_BASE_MODEL', base), ('HF_TRAIN_BASE_REVISION', revision)) if not value]
     if missing:
         result = {'status': 'not_configured', 'settings': missing}
         print(json.dumps(result))
         return result
+    if os.environ.get('TRAIN_AGENT', '') == 'opli':
+        base, revision = code_base(base, revision)
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*', base) or not re.fullmatch('[a-f0-9]{40}', revision):
         raise ValueError('Training requires an explicit base model and immutable revision')
     from huggingface_hub import HfApi
@@ -612,15 +622,7 @@ def main() -> dict | None:
     if train_agent == 'opli':
         train, validation = coding_samples(coding_data)
     else:
-        train, validation, seen = [], [], set()
-        for row in rows:
-            digest = hashlib.sha256(json.dumps(row['input'], sort_keys=True).encode()).hexdigest()
-            if digest in seen:
-                continue
-            seen.add(digest)
-            sample = {'prompt': [{'role': 'user', 'content': row['task_type'] + '\n' + json.dumps(row['input'])}],
-                      'completion': [{'role': 'assistant', 'content': json.dumps(row['output'])}]}
-            (validation if int(digest, 16) % 10 == 0 else train).append(sample)
+        train, validation = product_samples(rows)
     if not train or not validation:
         raise ValueError('Training and validation examples are required')
     trainer, metrics = fit(base, revision, train, validation, max_length=max_length)

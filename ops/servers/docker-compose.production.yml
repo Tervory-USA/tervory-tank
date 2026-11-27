@@ -265,6 +265,12 @@ services:
       REDIS_URL: ${REDIS_URL:?managed or paired-server Redis}
       QDRANT_URL: ${QDRANT_URL:?managed or paired-server Qdrant}
       LANGFUSE_ENABLED: ${LANGFUSE_ENABLED:-false}
+      TAX_REPORTING_ENABLED: ${TAX_REPORTING_ENABLED:-false}
+      ACCESS_BROWSER_KEY_RIG: ${ACCESS_BROWSER_KEY_RIG:-}
+      TRIGGER_PAYEE_PROOF_TENANT: ${TRIGGER_PAYEE_PROOF_TENANT:-}
+      TRIGGER_PAYEE_PROOF_TOKEN: ${TRIGGER_PAYEE_PROOF_TOKEN:-}
+      TRIGGER_PAYEE_DIRECTORY_TOKEN: ${TRIGGER_PAYEE_DIRECTORY_TOKEN:-}
+      TRIGGER_PAYEE_NOTICE_WORDING: ${TRIGGER_PAYEE_NOTICE_WORDING:-}
       # /health reports the release this server runs; the deploy waits for it per server.
       SOURCE_COMMIT: ${RELEASE_SHA:?release sets the commit}
       # ...and the exact release (two releases of one commit differ only by their switches).
@@ -274,6 +280,8 @@ services:
       ENGINE_LEDGER_ENABLED: ${ENGINE_LEDGER_ENABLED:-false}
       ENGINE_STATUS_NUMBERS_ENABLED: ${ENGINE_STATUS_NUMBERS_ENABLED:-false}
       ENGINE_C5_ALL_PROVIDERS_ENABLED: ${ENGINE_C5_ALL_PROVIDERS_ENABLED:-false}
+      ENGINE_SEMANTIC_CALIBRATION_ENABLED: ${ENGINE_SEMANTIC_CALIBRATION_ENABLED:-false}
+      ENGINE_SEMANTIC_LIVE_TENANT: ${ENGINE_SEMANTIC_LIVE_TENANT:-}
       ENGINE_SHARED_WORK_ENABLED: ${ENGINE_SHARED_WORK_ENABLED:-false}
       ENGINE_IDEMPOTENCY_ENABLED: ${ENGINE_IDEMPOTENCY_ENABLED:-false}
       ENGINE_CODE_GATE_ENABLED: ${ENGINE_CODE_GATE_ENABLED:-false}
@@ -304,9 +312,11 @@ services:
                          tervory-gw-base, tervory-gw-rig, tervory-gw-ghost]
 
   workspace:
+    # Moved to Tervory-AI/tervory-workspace (MOVED-PATHS.txt): the image is the one
+    # ops/servers/products-lock.json pins by commit and digest, built by that repo's image.yml.
     extends: {file: ../../docker-compose.yml, service: workspace}
-    build: !reset null
-    image: ${IMAGE_MAIN_WORKSPACE:?release sets the image}
+    x-product: workspace
+    image: ${IMAGE_PRODUCT_WORKSPACE:?release sets the image}
     mem_limit: 2g
     cpus: 2
     labels: !reset {}

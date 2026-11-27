@@ -508,6 +508,13 @@ services:
         GIT_SHA: ${GIT_SHA:-}
     restart: unless-stopped
     environment:
+      CLIENT_SIGNON_REGISTRATION_ENABLED: ${CLIENT_SIGNON_REGISTRATION_ENABLED:-}
+      CLIENT_SIGNON_TERMS_VERSION: ${CLIENT_SIGNON_TERMS_VERSION:-}
+      CLIENT_SIGNON_PROVISION_TOKEN: ${CLIENT_SIGNON_PROVISION_TOKEN:-}
+      CLIENT_SIGNON_RATE_KEY: ${CLIENT_SIGNON_RATE_KEY:-}
+      CLIENT_SIGNON_ADDRESS_LIMIT: ${CLIENT_SIGNON_ADDRESS_LIMIT:-}
+      CLIENT_SIGNON_NETWORK_LIMIT: ${CLIENT_SIGNON_NETWORK_LIMIT:-}
+      CLIENT_SIGNON_WINDOW_SECONDS: ${CLIENT_SIGNON_WINDOW_SECONDS:-}
       RIG_BRAIN_ENABLED: ${RIG_BRAIN_ENABLED:-false}
       RIG_BRAIN_URL: ${RIG_BRAIN_URL:-}
       HF_JOBS_TOKEN: ${HF_JOBS_TOKEN:-}
@@ -716,14 +723,17 @@ services:
       - default
 
   workspace:
-    image: ghcr.io/tervory-ai/tervory-tank/main-workspace:live
-    build:
-      context: ./workspace
-      # The image builds the self-hosted CLI release from cli/ (served at /cli/).
-      additional_contexts:
-        cli: ./cli
+    # The Workspace is built in Tervory-AI/tervory-workspace (ghcr.io/tervory-ai/workspace, with the
+    # self-hosted CLI release at /cli/ built from its vendored cli/); the servers run the commit and
+    # digest ops/servers/products-lock.json records (x-product in production). workspace/ here is a
+    # mirror of that repo's tree (MOVED-PATHS.txt).
+    image: ghcr.io/tervory-ai/workspace
     restart: unless-stopped
     environment:
+      CLIENT_SIGNON_REGISTRATION_ENABLED: ${CLIENT_SIGNON_REGISTRATION_ENABLED:-}
+      CLIENT_SIGNON_INGRESS_KEY: ${CLIENT_SIGNON_INGRESS_KEY:-}
+      CLIENT_SIGNON_TERMS_URL: ${CLIENT_SIGNON_TERMS_URL:-}
+      CLIENT_SIGNON_APPROVED_WORDING: ${CLIENT_SIGNON_APPROVED_WORDING:-}
       TRIGGER_SIGNIN_SETUP_TOKEN: "disabled"
       TANK_URL: http://tank:8000
       NEXTAUTH_URL: https://app.tervory.com
@@ -789,44 +799,6 @@ services:
       traefik.http.routers.product-rig-app-https.tls.certresolver: "letsencrypt"
     networks: [default, product-proxy]
 
-  # Public marketing site; /internal has no public ingress.
-  site:
-    environment:
-      TRIGGER_SIGNIN_SETUP_TOKEN: "disabled"
-    image: ghcr.io/tervory-ai/tervory-tank/main-site:live
-    build: ./site
-    restart: unless-stopped
-    volumes:
-      - site_signups:/data
-    expose:
-      - "3000"
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/"]
-      interval: 15s
-      timeout: 5s
-      retries: 10
-      start_period: 15s
-
-    # Repo-owned public ingress; clear the documented Coolify UI domains at cutover.
-    labels:
-      traefik.enable: "true"
-      traefik.docker.network: "xnmc0jkz8j9i5jh1jwanbsfv"
-      traefik.http.routers.product-site-http.rule: "(Host(`tervory.com`) || Host(`www.tervory.com`)) && PathPrefix(`/`) && !PathPrefix(`/admin`) && !PathPrefix(`/internal`)"
-      traefik.http.routers.product-site-http.entrypoints: "http"
-      traefik.http.routers.product-site-http.service: "product-site"
-      traefik.http.routers.product-site-http.priority: "100"
-      traefik.http.routers.product-site-http.middlewares: "product-site-redirect"
-      traefik.http.routers.product-site-https.rule: "(Host(`tervory.com`) || Host(`www.tervory.com`)) && PathPrefix(`/`) && !PathPrefix(`/admin`) && !PathPrefix(`/internal`)"
-      traefik.http.routers.product-site-https.entrypoints: "https"
-      traefik.http.routers.product-site-https.service: "product-site"
-      traefik.http.routers.product-site-https.priority: "100"
-      traefik.http.routers.product-site-https.tls: "true"
-      traefik.http.routers.product-site-https.tls.certresolver: "letsencrypt"
-      traefik.http.middlewares.product-site-redirect.redirectscheme.scheme: "https"
-      traefik.http.middlewares.product-site-redirect.redirectscheme.permanent: "true"
-      traefik.http.services.product-site.loadbalancer.server.port: "3000"
-    networks: [default, product-proxy]
-
   # Public connector, no direct access to agent corridors.
   mcp:
     environment:
@@ -882,6 +854,7 @@ volumes:
   redisdata:
   qdrantdata:
   tiger_data:
+  # Kept after tervory.com moved to Tervory-AI/tervory-site: holds the old release-list signups.
   site_signups:
 
 # Created once on the server before this stack is deployed:

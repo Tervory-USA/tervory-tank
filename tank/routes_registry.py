@@ -43,19 +43,28 @@ ROUTES = (
     ('late', 'research', 'register', ('app', 'globals'), False),
     ('late', 'tiger_savings', 'build_router', ('tank',), True),
     ('late', 'command', 'router', None, True),
+    ('late', 'client_signon', 'router', None, True),
+    ('late', 'signon_registration', 'router', None, True),
     ('late', 'command_tools.workspace', 'build_router', (), True),
     ('late', 'command_tools.opli_memory', 'build_router', (), True),
     ('late', 'personal_tokens', 'register', ('app',), False),
     ('late', 'mcp_server', 'register', ('app',), False),
     ('late', 'trigger_routes', 'router', None, True),
     ('late', 'trigger_marketing_api', 'router', None, True),
+    ('late', 'exchange_sync', 'router', None, True),
+    ('late', 'exchange_routes', 'router', None, True),
     ('late', 'trigger_customer_widget', 'router', None, True),
+    ('late', 'trigger_statement_review', 'router', None, True),
+    ('late', 'trigger_payee', 'router', None, True),
     ('late', 'trigger_crm', 'router', None, True),
     ('late', 'trigger_bot_api', 'router', None, True),
     ('late', 'trigger_console', 'router', None, True),
     ('late', 'trigger_widget', 'router', None, True),
     ('late', 'access', 'router', None, True),
     ('late', 'jurisdiction_rules', 'router', None, True),
+    ('late', 'tax_routes', 'router', None, True),
+    ('late', 'tax_returns', 'router', None, True),
+    ('late', 'tax_provider', 'router', None, True),
     ('late', 'ffl_dealers', 'router', None, True),
     ('late', 'ffl_transfers', 'router', None, True),
     ('late', 'rig_forge_routes', 'build_router', ('tank',), True),
@@ -71,6 +80,8 @@ ROUTES = (
     ('late', 'skala_intake', 'install', ('app', 'tank'), False),
     ('late', 'vault_routes', 'build_router', ('tank',), True),
     ('late', 'mcp_client_oauth', 'router', None, True),
+    ('late', 'import_history', 'router', None, True),
+    ('late', 'import_api', 'router', None, True),
     ('late', 'memory_routes', 'router', None, True),
     ('late', 'skala_revalidation', 'install', ('app', 'tank'), False),
     ('late', 'skala_memory_wire', 'attach_skala_memory_routes', ('app',), False),
@@ -83,6 +94,7 @@ ROUTES = (
     # Empty router unless ENGINE_SHARED_WORK_ENABLED=true at start-up.
     ('early', 'shared_work', 'build_router', ('tank',), True),
     # Zin.Zan console (Figma page 20, frame E): Dot analytics, tenant-scoped.
+    ('early', 'zinzan_edge', 'build_router', ('tank',), True),
     ('early', 'zinzan_console', 'build_router', ('tank',), True),
 )
 
@@ -108,6 +120,7 @@ PRODUCT_HOOKS = (
     ProductHook("_bot_task", "trigger_bot", "refresh_loop"),
     ProductHook("_marketing_task", "trigger_publisher", "publish_loop"),
     ProductHook("_morning_report_task", "morning_report", "loop"),
+    ProductHook("_import_task", "import_jobs", "loop"),
 )
 
 

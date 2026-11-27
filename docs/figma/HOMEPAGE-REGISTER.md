@@ -8,8 +8,8 @@ Scope: `tervory.com` contains the current homepage and the public Rig page drawn
 
 | Page | Desktop | Mobile | Status | Implementation |
 | --- | --- | --- | --- | --- |
-| Homepage v6 | 59:164 | 63:197 | already on site | `site/app/page.tsx`, `home-interactions.tsx`, `homepage.css` |
-| Rig | 56:127 | 56:798 | built | `site/app/rig/page.tsx`, `rig-product-demo.tsx`, `rig.css`; `/rig` |
+| Homepage v6 | 59:164 | 63:197 | already on site | `tervory-site/site/app/page.tsx`, `home-interactions.tsx`, `homepage.css` |
+| Rig | 56:127 | 56:798 | built | `tervory-site/site/app/rig/page.tsx`, `rig-product-demo.tsx`, `rig.css`; `/rig` |
 
 The complete inventory contains **30 top-level frames on 5 Figma pages** (73 top-level nodes including components/text). The homepage already contains every current section: navigation, hero, Engine, live arbitrage tracker, manifesto, Tisan, Rig, Trigger, squad, receipt, close and footer.
 

@@ -1257,6 +1257,24 @@ CREATE TABLE IF NOT EXISTS tank.command_events (
     PRIMARY KEY (thread_id,seq),
     FOREIGN KEY (thread_id,tenant_id) REFERENCES tank.command_threads(thread_id,tenant_id)
 );
+-- Product eligibility is deployment data; tenant grants reference this catalogue.
+CREATE TABLE IF NOT EXISTS tank.squad_products (
+    agent text PRIMARY KEY,
+    self_serve boolean NOT NULL DEFAULT true
+);
+INSERT INTO tank.squad_products(agent) VALUES
+    ('base'),('tiger'),('market_lab'),('rig'),('tisan'),('radix'),('zenas'),('zinzan')
+    ON CONFLICT DO NOTHING;
+-- Existing installations constrain tenant_squad to its original seven products.
+-- Keep existing rows and constraints in place. The extended catalogue owns new grants.
+CREATE TABLE IF NOT EXISTS tank.squad_product_grants (
+    tenant_id uuid NOT NULL,
+    agent text NOT NULL REFERENCES tank.squad_products(agent)
+        CHECK (agent NOT IN ('base','tiger','market_lab','rig','tisan','radix','zenas')),
+    enabled_by text NOT NULL,
+    enabled_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id,agent)
+);
 CREATE TABLE IF NOT EXISTS tank.command_builds (
     build_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     thread_id uuid NOT NULL,
@@ -2001,6 +2019,8 @@ CREATE TABLE IF NOT EXISTS tank.semantic_observations (
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (tenant_id,ledger_id)
 );
+ALTER TABLE tank.semantic_observations ADD COLUMN IF NOT EXISTS quality_revision text;
+ALTER TABLE tank.semantic_observations ADD COLUMN IF NOT EXISTS quality_passed boolean;
 CREATE INDEX IF NOT EXISTS semantic_observations_evidence
     ON tank.semantic_observations(tenant_id,region,task_type,policy_hash,encoder_id,input_hash);
 CREATE TABLE IF NOT EXISTS tank.semantic_approvals (
@@ -3100,6 +3120,43 @@ ALTER TABLE tank.trigger_bot_config ADD COLUMN IF NOT EXISTS settings jsonb NOT 
 ALTER TABLE tank.trigger_bot_messages ADD COLUMN IF NOT EXISTS person text;
 
 -- BEGIN trigger (new blocks for trigger go here)
+CREATE TABLE IF NOT EXISTS tank.trigger_payee_changes (
+    tenant_id uuid NOT NULL,
+    id uuid NOT NULL,
+    actor_id text NOT NULL,
+    previous_id uuid,
+    details_sealed text NOT NULL,
+    last_four text NOT NULL CHECK (last_four ~ '^[0-9]{4}$'),
+    old_last_four text CHECK (old_last_four ~ '^[0-9]{4}$'),
+    cooling_hours integer NOT NULL CHECK (cooling_hours >= 24),
+    code_digest bytea,
+    address_digest bytea NOT NULL,
+    expires_at timestamptz NOT NULL,
+    verified_at timestamptz,
+    card_id uuid,
+    confirmed_at timestamptz,
+    effective_at timestamptz,
+    PRIMARY KEY (tenant_id, id),
+    FOREIGN KEY (tenant_id, previous_id) REFERENCES tank.trigger_payee_changes(tenant_id, id),
+    CHECK ((verified_at IS NULL) = (code_digest IS NOT NULL)),
+    CHECK ((confirmed_at IS NULL) = (card_id IS NULL)),
+    CHECK ((confirmed_at IS NULL) = (effective_at IS NULL)),
+    CHECK (confirmed_at IS NULL OR (verified_at IS NOT NULL AND effective_at >= confirmed_at + interval '24 hours'))
+);
+CREATE INDEX IF NOT EXISTS trigger_payee_history ON tank.trigger_payee_changes(tenant_id, confirmed_at DESC)
+    WHERE confirmed_at IS NOT NULL;
+DO $$ BEGIN
+ IF EXISTS(SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+  ALTER TABLE tank.trigger_payee_changes ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE tank.trigger_payee_changes FORCE ROW LEVEL SECURITY;
+  IF NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid='tank.trigger_payee_changes'::regclass AND polname='tenant_access') THEN
+   CREATE POLICY tenant_access ON tank.trigger_payee_changes FOR ALL TO PUBLIC USING(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid) WITH CHECK(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+  END IF;
+  IF NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid='tank.trigger_payee_changes'::regclass AND polname='tenant_boundary') THEN
+   CREATE POLICY tenant_boundary ON tank.trigger_payee_changes AS RESTRICTIVE FOR ALL TO PUBLIC USING(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid) WITH CHECK(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+  END IF;
+ END IF;
+END $$;
 -- END trigger
 -- BEGIN base (new blocks for base go here)
 -- FFL dealers: public facts derived from the platform ATF reference. No tenant data.
@@ -3758,6 +3815,75 @@ $$;
 -- END opli
 
 -- BEGIN workspace
+-- Tenant-scoped data exchange jobs, immutable preview rows and reusable column maps.
+CREATE OR REPLACE FUNCTION tank.install_exchange_tables() RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE relation text;
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_class WHERE oid=to_regclass('tank.command_threads') AND relrowsecurity) THEN
+        RETURN;
+    END IF;
+    CREATE TABLE IF NOT EXISTS tank.exchange_jobs (
+        tenant_id uuid NOT NULL, id uuid NOT NULL, owner_id text NOT NULL, kind text NOT NULL,
+        format text NOT NULL, state text NOT NULL DEFAULT 'uploading', size_bytes bigint NOT NULL,
+        received bigint NOT NULL DEFAULT 0, version uuid, meta jsonb NOT NULL DEFAULT '{}',
+        issuer text NOT NULL DEFAULT '', approved_admin boolean NOT NULL DEFAULT false, approved_founder boolean NOT NULL DEFAULT false,
+        error text, created_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (tenant_id, id)
+    );
+    CREATE TABLE IF NOT EXISTS tank.exchange_parts (
+        tenant_id uuid NOT NULL, job_id uuid NOT NULL, byte_offset bigint NOT NULL, size_bytes integer NOT NULL,
+        object_name text NOT NULL, PRIMARY KEY (tenant_id, job_id, byte_offset),
+        FOREIGN KEY (tenant_id,job_id) REFERENCES tank.exchange_jobs (tenant_id,id)
+    );
+    CREATE TABLE IF NOT EXISTS tank.exchange_rows (
+        tenant_id uuid NOT NULL, job_id uuid NOT NULL, row_number bigint NOT NULL,
+        operation text NOT NULL, record_id text, payload jsonb, reason text,
+        state text NOT NULL DEFAULT 'pending', PRIMARY KEY (tenant_id, job_id, row_number),
+        FOREIGN KEY (tenant_id,job_id) REFERENCES tank.exchange_jobs (tenant_id,id)
+    );
+    CREATE INDEX IF NOT EXISTS exchange_rows_progress ON tank.exchange_rows(tenant_id,job_id,state,operation,row_number);
+    CREATE TABLE IF NOT EXISTS tank.exchange_maps (
+        tenant_id uuid NOT NULL, owner_id text NOT NULL, kind text NOT NULL, headers text NOT NULL, mapping jsonb NOT NULL, issuer text NOT NULL,
+        PRIMARY KEY (tenant_id,owner_id,kind,headers,issuer)
+    );
+    CREATE TABLE IF NOT EXISTS tank.exchange_exports (
+        tenant_id uuid NOT NULL, id uuid NOT NULL, user_id text NOT NULL, kind text NOT NULL, format text NOT NULL,
+        filters jsonb NOT NULL, started_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz,
+        row_count bigint NOT NULL DEFAULT 0, complete boolean NOT NULL DEFAULT false, PRIMARY KEY(tenant_id,id)
+    );
+    CREATE TABLE IF NOT EXISTS tank.exchange_sources (
+        tenant_id uuid NOT NULL, job_id uuid NOT NULL, row_number bigint NOT NULL, connection uuid NOT NULL,
+        remote_id text NOT NULL, original jsonb NOT NULL, PRIMARY KEY(tenant_id, job_id, row_number),
+        UNIQUE(tenant_id,job_id,remote_id), FOREIGN KEY(tenant_id,job_id) REFERENCES tank.exchange_jobs
+    );
+    CREATE TABLE IF NOT EXISTS tank.exchange_writebacks (
+        tenant_id uuid NOT NULL, id uuid NOT NULL, job_id uuid NOT NULL, connection uuid NOT NULL,
+        PRIMARY KEY(tenant_id,id), FOREIGN KEY(tenant_id,job_id) REFERENCES tank.exchange_jobs
+    );
+    CREATE TABLE IF NOT EXISTS tank.exchange_patches (
+        tenant_id uuid NOT NULL, run uuid NOT NULL, remote_id text NOT NULL, changes jsonb NOT NULL,
+        applied boolean NOT NULL, PRIMARY KEY(tenant_id,run,remote_id),
+        FOREIGN KEY(tenant_id,run) REFERENCES tank.exchange_writebacks
+    );
+    CREATE INDEX IF NOT EXISTS exchange_local_record ON tank.exchange_rows(tenant_id,job_id,record_id);
+    FOREACH relation IN ARRAY ARRAY['exchange_jobs','exchange_parts','exchange_rows','exchange_maps','exchange_exports','exchange_sources','exchange_writebacks','exchange_patches'] LOOP
+        EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY',relation);
+        EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY',relation);
+        IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename=relation AND policyname='tenant_isolation') THEN
+            EXECUTE format('CREATE POLICY tenant_isolation ON tank.%I USING (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid) WITH CHECK (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)',relation);
+        END IF;
+    END LOOP;
+END
+$$;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_class WHERE oid=to_regclass('tank.exchange_jobs') AND relforcerowsecurity) THEN
+        PERFORM tank.install_exchange_tables();
+    END IF;
+END
+$$;
+-- End of data exchange schema.
 -- Workspace code-only comparisons keep hypothetical tokens separate from usage.
 ALTER TABLE tank.ledger ADD COLUMN IF NOT EXISTS comparison_tokens_in integer CHECK (comparison_tokens_in >= 0);
 ALTER TABLE tank.ledger ADD COLUMN IF NOT EXISTS comparison_tokens_out integer CHECK (comparison_tokens_out >= 0);
@@ -3851,6 +3977,85 @@ DO $$ BEGIN
             USING(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
             WITH CHECK(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
         END IF;
+    END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS tank.signon_organisations (
+    tenant_id uuid PRIMARY KEY,
+    suspended boolean NOT NULL DEFAULT false
+);
+CREATE TABLE IF NOT EXISTS tank.signon_revocations (
+    tenant_id uuid NOT NULL,
+    agent text NOT NULL REFERENCES tank.squad_products,
+    PRIMARY KEY (tenant_id,agent)
+);
+CREATE TABLE IF NOT EXISTS tank.signon_events (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    tenant_id uuid NOT NULL,
+    actor text NOT NULL,
+    event text NOT NULL,
+    products text[] NOT NULL,
+    terms_version text,
+    decision text NOT NULL,
+    happened_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS signon_events_org ON tank.signon_events(tenant_id,id DESC);
+-- Registration happens before a tenant exists. Only keyed digests and opaque reservations are retained.
+CREATE TABLE IF NOT EXISTS tank.signon_attempts (
+    bucket bytea NOT NULL,
+    attempted_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS signon_attempts_bucket ON tank.signon_attempts(bucket,attempted_at);
+CREATE INDEX IF NOT EXISTS signon_attempts_expiration ON tank.signon_attempts(attempted_at);
+CREATE TABLE IF NOT EXISTS tank.signon_registrations (
+    email_hash bytea PRIMARY KEY,
+    workspace_id uuid UNIQUE NOT NULL,
+    org_id text UNIQUE NOT NULL,
+    subject text UNIQUE NOT NULL,
+    sent boolean NOT NULL DEFAULT false
+);
+CREATE TABLE IF NOT EXISTS tank.signon_team (
+    tenant_id uuid NOT NULL,
+    address_hash bytea NOT NULL,
+    subject text UNIQUE NOT NULL,
+    role text NOT NULL CHECK (role IN ('org_admin','member')),
+    sent boolean NOT NULL DEFAULT false,
+    PRIMARY KEY(tenant_id,address_hash)
+);
+DO $$
+DECLARE tab text;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+        RETURN;
+    END IF;
+    FOREACH tab IN ARRAY ARRAY['squad_product_grants','signon_organisations','signon_revocations','signon_events','signon_team'] LOOP
+        EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY',tab);
+        EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY',tab);
+        IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid=format('tank.%I',tab)::regclass AND polname='tenant_access') THEN
+            EXECUTE format($policy$CREATE POLICY tenant_access ON tank.%I FOR ALL
+                USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)$policy$,tab);
+            EXECUTE format($policy$CREATE POLICY tenant_boundary ON tank.%I AS RESTRICTIVE FOR ALL
+                USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)$policy$,tab);
+        END IF;
+    END LOOP;
+    ALTER TABLE tank.signon_attempts ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE tank.signon_attempts FORCE ROW LEVEL SECURITY;
+    IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.signon_attempts'::regclass AND polname='registration_authority') THEN
+        CREATE POLICY registration_authority ON tank.signon_attempts
+            USING (current_setting('app.tenant_id',true)='00000000-0000-0000-0000-000000000001')
+            WITH CHECK (current_setting('app.tenant_id',true)='00000000-0000-0000-0000-000000000001');
+    END IF;
+    ALTER TABLE tank.signon_registrations ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE tank.signon_registrations FORCE ROW LEVEL SECURITY;
+    IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.signon_registrations'::regclass AND polname='registration_authority') THEN
+        CREATE POLICY registration_authority ON tank.signon_registrations
+            USING (current_setting('app.tenant_id',true)='00000000-0000-0000-0000-000000000001')
+            WITH CHECK (current_setting('app.tenant_id',true)='00000000-0000-0000-0000-000000000001');
+        CREATE POLICY own_registration ON tank.signon_registrations
+            USING (workspace_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+            WITH CHECK (workspace_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
     END IF;
 END $$;
 
@@ -4159,6 +4364,141 @@ CREATE TABLE IF NOT EXISTS tank.code_fix_memory (
 );
 CREATE INDEX IF NOT EXISTS code_fix_memory_recent ON tank.code_fix_memory(tenant_id, updated_at DESC);
 
+-- BEGIN tax_reporting
+CREATE TABLE IF NOT EXISTS tank.tax_store_keys (
+ tenant_id uuid NOT NULL, store_id text NOT NULL, key_id uuid NOT NULL,
+ generation bigint GENERATED ALWAYS AS IDENTITY, sealed text,
+ state text NOT NULL CHECK (state IN ('pending','active','revoked')), updated_by text NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(tenant_id,key_id),
+ CHECK ((sealed IS NULL) = (state='revoked'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS tax_store_current_key ON tank.tax_store_keys(tenant_id,store_id) WHERE state <> 'revoked';
+CREATE TABLE IF NOT EXISTS tank.tax_report_nonces (
+ tenant_id uuid NOT NULL, nonce text NOT NULL, expires_at timestamptz NOT NULL, PRIMARY KEY(tenant_id,nonce)
+);
+CREATE INDEX IF NOT EXISTS tax_nonce_expiry ON tank.tax_report_nonces(tenant_id,expires_at);
+CREATE TABLE IF NOT EXISTS tank.tax_classes (
+ code text PRIMARY KEY, name text NOT NULL, parent text REFERENCES tank.tax_classes(code), CHECK (parent IS DISTINCT FROM code)
+);
+CREATE TABLE IF NOT EXISTS tank.tax_rules (
+ id text PRIMARY KEY, country text NOT NULL, state text, county text, city text, class_code text REFERENCES tank.tax_classes(code),
+ target text NOT NULL CHECK(target IN ('product','shipping','fee')), tax_type text NOT NULL CHECK(tax_type IN ('sales','use','excise','special')),
+ basis text NOT NULL CHECK(basis IN ('net','per_item','per_round')), rate numeric, fixed_amount numeric,
+ CHECK ((basis='net' AND rate>=0 AND rate IS NOT NULL AND fixed_amount IS NULL) OR
+        (basis!='net' AND fixed_amount>=0 AND fixed_amount IS NOT NULL AND rate IS NULL)),
+ payer text NOT NULL CHECK(payer IN ('buyer','retailer','manufacturer','importer','manufacturer_or_importer')),
+ start_date date NOT NULL, end_date date, CHECK(end_date IS NULL OR end_date>=start_date), form_code text NOT NULL,
+ frequency text NOT NULL, due_day integer CHECK(due_day BETWEEN 1 AND 31), portal text NOT NULL, form_line text NOT NULL,
+ source_url text NOT NULL CHECK(source_url LIKE 'https://%'), source_date date NOT NULL
+);
+-- Public reference data. Catalogue codes map directly, independent of product descriptions.
+INSERT INTO tank.tax_classes(code,name,parent) VALUES
+ ('firearm','Firearm',NULL),('firearm_precursor_part','Firearm precursor part',NULL),
+ ('ammunition','Ammunition',NULL),('handgun','Pistol or revolver','firearm'),
+ ('long_gun','Long gun','firearm')
+ON CONFLICT(code) DO NOTHING;
+INSERT INTO tank.tax_rules(id,country,state,class_code,target,tax_type,basis,rate,payer,start_date,
+ form_code,frequency,due_day,portal,form_line,source_url,source_date)
+SELECT id,'US',state,code,'product',typ,'net',rate,payer,effective::date,form,frequency,day,portal,line,source,DATE '2026-11-26'
+FROM (VALUES
+ ('co-base-2001','CO',NULL,'sales',0.029,'buyer','2001-01-01','CO-DR0100','assigned',20,'https://www.colorado.gov/revenueonline','7','https://tax.colorado.gov/sales-tax-guide'),
+ ('ca-base-2017','CA',NULL,'sales',0.0725,'buyer','2017-01-01','CA-SUT','assigned',NULL,'https://onlineservices.cdtfa.ca.gov','statewide','https://cdtfa.ca.gov/taxes-and-fees/sales-use-tax-rates-history.htm')
+) r(id,state,code,typ,rate,payer,effective,form,frequency,day,portal,line,source)
+ON CONFLICT(id) DO NOTHING;
+INSERT INTO tank.tax_rules(id,country,state,class_code,target,tax_type,basis,rate,payer,start_date,
+ form_code,frequency,due_day,portal,form_line,source_url,source_date)
+SELECT lower(r.state)||'-excise-'||c.code,'US',r.state,c.code,'product','excise','net',r.rate,'retailer',r.start_date,r.form_code,
+ r.frequency,r.due_day,r.portal,r.form_line,r.source_url,DATE '2026-11-26'
+FROM (VALUES
+ ('CO',0.065,DATE '2025-04-01','CO-FAET','monthly',20,'https://www.colorado.gov/revenueonline','8','https://tax.colorado.gov/firearms-ammunition'),
+ ('CA',0.11,DATE '2024-07-01','CA-CFET','quarterly',NULL,'https://onlineservices.cdtfa.ca.gov','subtotal','https://cdtfa.ca.gov/lawguides/vol4/fetl/fetl-36011.html')
+) r(state,rate,start_date,form_code,frequency,due_day,portal,form_line,source_url)
+CROSS JOIN (VALUES ('firearm'),('firearm_precursor_part'),('ammunition')) c(code)
+ON CONFLICT(id) DO NOTHING;
+-- Denver's consolidated city/county. These regular retail components have separate payees and form columns.
+INSERT INTO tank.tax_rules(id,country,state,county,city,target,tax_type,basis,rate,payer,start_date,
+ form_code,frequency,due_day,portal,form_line,source_url,source_date)
+SELECT id,'US','CO','Denver','Denver','product','sales','net',rate,'buyer',DATE '2025-01-01',
+ form,'assigned',20,portal,line,
+ 'https://www.denvergov.org/files/assets/public/v/1/finance/documents/treasury/tax-guides/tax-update-2025/tax-rates-effective-1-1-2025.pdf',DATE '2026-11-26'
+FROM (VALUES
+ ('denver-regular-2025',0.0515,'CO-DENVER-SALES','https://www.denvergov.org/eBizTax','5E'),
+ ('denver-rtd-2025',0.01,'CO-DR0100','https://www.colorado.gov/revenueonline','RTD/CD:7'),
+ ('denver-cultural-2025',0.001,'CO-DR0100','https://www.colorado.gov/revenueonline','RTD/CD:7')
+) r(id,rate,form,portal,line)
+ON CONFLICT(id) DO NOTHING;
+INSERT INTO tank.tax_rules(id,country,class_code,target,tax_type,basis,rate,payer,start_date,
+ form_code,frequency,portal,form_line,source_url,source_date)
+-- Start of supported form revision (TTB F 5300.26, 09/2025); earlier periods require their historical rules and form.
+SELECT 'us-faet-'||code,'US',code,'product','excise','net',rate,'manufacturer_or_importer',DATE '2025-09-01',
+ 'TTB-5300.26','quarterly','https://www.pay.gov',category,
+ 'https://www.ttb.gov/regulated-commodities/firearms/taxes-and-tax-exemptions/',DATE '2026-11-26'
+FROM (VALUES ('handgun',0.10,'pistols_revolvers'),('long_gun',0.11,'other_firearms'),
+ ('ammunition',0.11,'shells_cartridges')) f(code,rate,category)
+ON CONFLICT(id) DO NOTHING;
+CREATE TABLE IF NOT EXISTS tank.tax_order_reports (
+ tenant_id uuid NOT NULL, idempotency_key text NOT NULL, store_id text NOT NULL, platform text NOT NULL,
+ order_id text NOT NULL, kind text NOT NULL CHECK(kind IN ('sale','refund','cancel')), paid_at timestamptz NOT NULL,
+ currency text NOT NULL, digest text NOT NULL, report jsonb NOT NULL, assessment jsonb NOT NULL,
+ PRIMARY KEY(tenant_id,idempotency_key)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS tax_original_sale ON tank.tax_order_reports(tenant_id,store_id,platform,order_id) WHERE kind='sale';
+CREATE INDEX IF NOT EXISTS tax_order_history ON tank.tax_order_reports(tenant_id,store_id,platform,order_id,paid_at);
+CREATE TABLE IF NOT EXISTS tank.tax_catalogue_units (
+ tenant_id uuid NOT NULL, store_id text NOT NULL, catalogue_id text NOT NULL,
+ units_per_item numeric NOT NULL CHECK(units_per_item>0), PRIMARY KEY(tenant_id,store_id,catalogue_id)
+);
+CREATE TABLE IF NOT EXISTS tank.tax_registrations (
+ tenant_id uuid NOT NULL, form_code text NOT NULL, roles text[] NOT NULL DEFAULT '{}',
+ PRIMARY KEY(tenant_id,form_code)
+);
+CREATE TABLE IF NOT EXISTS tank.tax_provider_receipts (
+ tenant_id uuid NOT NULL, form_code text NOT NULL, period_start date NOT NULL, currency text NOT NULL,
+ version integer NOT NULL, provider_id text NOT NULL, filed_at timestamptz NOT NULL,
+ observed_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(tenant_id,form_code,period_start,currency,version)
+);
+CREATE TABLE IF NOT EXISTS tank.tax_periods (
+ tenant_id uuid NOT NULL, form_code text NOT NULL, period_start date NOT NULL, period_end date NOT NULL,
+ due_date date NOT NULL, remind_on date NOT NULL, provider jsonb, PRIMARY KEY(tenant_id,form_code,period_start),
+ CHECK(period_end>=period_start AND due_date>period_end AND remind_on<due_date)
+);
+CREATE TABLE IF NOT EXISTS tank.tax_pack_confirmations (
+ tenant_id uuid NOT NULL, form_code text NOT NULL, period_start date NOT NULL, currency text NOT NULL,
+ version integer NOT NULL, actor text NOT NULL, confirmed_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(tenant_id,form_code,period_start,currency,version)
+);
+CREATE TABLE IF NOT EXISTS tank.tax_returns (
+ tenant_id uuid NOT NULL, form_code text NOT NULL, period_start date NOT NULL, period_end date NOT NULL,
+ currency text NOT NULL, version integer NOT NULL, due_date date NOT NULL, draft jsonb NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(tenant_id,form_code,period_start,currency,version)
+);
+DO $$
+DECLARE relation text;
+BEGIN
+ -- Legacy databases stage tenant RLS separately. The application refuses tax access until enforcement.
+ IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+  RETURN;
+ END IF;
+ FOREACH relation IN ARRAY ARRAY['tax_store_keys','tax_report_nonces','tax_order_reports','tax_registrations','tax_returns','tax_periods','tax_pack_confirmations','tax_provider_receipts','tax_catalogue_units'] LOOP
+  EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY',relation);
+  EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY',relation);
+  IF NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename=relation AND policyname='tenant_access') THEN
+   EXECUTE format('CREATE POLICY tenant_access ON tank.%I USING(tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid) WITH CHECK(tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)',relation);
+  END IF;
+  IF NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename=relation AND policyname='tenant_boundary') THEN
+   EXECUTE format('CREATE POLICY tenant_boundary ON tank.%I AS RESTRICTIVE USING(tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid) WITH CHECK(tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)',relation);
+  END IF;
+ END LOOP;
+ FOREACH relation IN ARRAY ARRAY['tax_classes','tax_rules'] LOOP
+  EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY',relation);
+  EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY',relation);
+  IF NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename=relation AND policyname='reference_read') THEN
+   EXECUTE format('CREATE POLICY reference_read ON tank.%I FOR SELECT USING(true)',relation);
+  END IF;
+ END LOOP;
+END $$;
+-- END tax_reporting
+
 -- BEGIN engine_idempotency
 -- idempotency.py: one row per tenant + user + route + Idempotency-Key, written only
 -- when ENGINE_IDEMPOTENCY_ENABLED=true. The raw key is never stored, only its hash.
@@ -4282,7 +4622,113 @@ BEGIN
     END IF;
 END;
 $$;
+CREATE TABLE IF NOT EXISTS tank.zinzan_channels (
+    tenant_id uuid PRIMARY KEY, binding_id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+    channel_id text NOT NULL UNIQUE, slug text NOT NULL UNIQUE, approved_by text NOT NULL, approved_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tank.zinzan_link_codes (
+    tenant_id uuid PRIMARY KEY, code_hash bytea NOT NULL, expires timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tank.zinzan_channel_notices (
+    sequence bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, tenant_id uuid NOT NULL, event text NOT NULL, slug text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS zinzan_channel_notices_tenant ON tank.zinzan_channel_notices(tenant_id,sequence);
+CREATE TABLE IF NOT EXISTS tank.zinzan_grants (
+    tenant_id uuid PRIMARY KEY, enabled boolean NOT NULL, addons text[] NOT NULL,
+    revision bigint NOT NULL, changed_by text NOT NULL, changed_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS tank.zinzan_deliveries (
+    tenant_id uuid NOT NULL, id uuid NOT NULL, request_hash text NOT NULL,
+    operation text NOT NULL, result jsonb NOT NULL, PRIMARY KEY(tenant_id,id)
+);
+CREATE TABLE IF NOT EXISTS tank.zinzan_tracking_jobs (
+    tenant_id uuid NOT NULL, id uuid NOT NULL, request_hash text NOT NULL,
+    reserved_on date NOT NULL DEFAULT ((now() AT TIME ZONE 'UTC')::date),
+    cost bigint NOT NULL CHECK(cost>0), grant_payload jsonb NOT NULL, receipt jsonb,
+    PRIMARY KEY(tenant_id,id)
+);
+CREATE TABLE IF NOT EXISTS tank.zinzan_tracking_days (
+    day date PRIMARY KEY, cost bigint NOT NULL CHECK(cost>=0)
+);
+DO $$
+DECLARE relation text;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid=to_regclass('tank.command_threads') AND relrowsecurity) THEN
+        RETURN;
+    END IF;
+    FOREACH relation IN ARRAY ARRAY['zinzan_grants','zinzan_deliveries','zinzan_tracking_jobs','zinzan_channels','zinzan_link_codes','zinzan_channel_notices'] LOOP
+        EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY',relation);
+        EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY',relation);
+        IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename=relation AND policyname='tenant_access') THEN
+            EXECUTE format($policy$CREATE POLICY tenant_access ON tank.%I
+                USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)$policy$,relation);
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename=relation AND policyname='tenant_boundary') THEN
+            EXECUTE format($policy$CREATE POLICY tenant_boundary ON tank.%I AS RESTRICTIVE
+                USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)$policy$,relation);
+        END IF;
+    END LOOP;
+END $$;
 -- END zinzan
+
+-- BEGIN assistant_import
+CREATE TABLE IF NOT EXISTS tank.assistant_imports (
+    tenant_id uuid NOT NULL, id uuid NOT NULL DEFAULT gen_random_uuid(),
+    user_id text NOT NULL, issuer text NOT NULL, source text NOT NULL,
+    sha256 text NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+    bytes bigint NOT NULL CHECK (bytes > 0), received bigint NOT NULL DEFAULT 0,
+    state text NOT NULL DEFAULT 'uploading', created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id, id), UNIQUE (tenant_id, user_id, issuer, sha256),
+    CHECK (received BETWEEN 0 AND bytes)
+);
+CREATE TABLE IF NOT EXISTS tank.assistant_import_parts (
+    tenant_id uuid NOT NULL, import_id uuid NOT NULL, position bigint NOT NULL,
+    sha256 text NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+    PRIMARY KEY (tenant_id, import_id, position),
+    FOREIGN KEY (tenant_id, import_id) REFERENCES tank.assistant_imports (tenant_id, id) ON DELETE CASCADE
+);
+ALTER TABLE tank.assistant_imports ADD COLUMN IF NOT EXISTS preview jsonb;
+ALTER TABLE tank.assistant_imports ADD COLUMN IF NOT EXISTS selection jsonb;
+ALTER TABLE tank.assistant_imports ADD COLUMN IF NOT EXISTS processed bigint NOT NULL DEFAULT 0;
+ALTER TABLE tank.assistant_imports ADD COLUMN IF NOT EXISTS reason text;
+CREATE INDEX IF NOT EXISTS assistant_import_work ON tank.assistant_imports(state,created_at)
+    WHERE state IN ('uploaded','confirmed','deleting');
+
+CREATE TABLE IF NOT EXISTS tank.assistant_import_items (
+    tenant_id uuid NOT NULL, import_id uuid NOT NULL, kind text NOT NULL,
+    scope text NOT NULL, source_id text NOT NULL, thread_id uuid, position bigint,
+    text_value text NOT NULL, data jsonb NOT NULL,
+    search tsvector GENERATED ALWAYS AS (to_tsvector('simple',text_value)) STORED,
+    PRIMARY KEY (tenant_id,import_id,kind,scope,source_id),
+    FOREIGN KEY (tenant_id,import_id) REFERENCES tank.assistant_imports(tenant_id,id) ON DELETE CASCADE
+);
+ALTER TABLE tank.assistant_import_items ADD COLUMN IF NOT EXISTS embedding real[];
+CREATE INDEX IF NOT EXISTS assistant_import_item_search ON tank.assistant_import_items USING gin(search);
+CREATE INDEX IF NOT EXISTS assistant_import_thread_items ON tank.assistant_import_items(tenant_id,thread_id,kind,position);
+DO $$
+DECLARE relation text;
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_class WHERE oid=to_regclass('tank.command_threads') AND relrowsecurity) THEN
+        RETURN;
+    END IF;
+    FOREACH relation IN ARRAY ARRAY['assistant_imports','assistant_import_parts','assistant_import_items'] LOOP
+        EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY', relation);
+        EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY', relation);
+        IF NOT EXISTS (SELECT FROM pg_policy WHERE polrelid=format('tank.%I', relation)::regclass AND polname='tenant_access') THEN
+            EXECUTE format('CREATE POLICY tenant_access ON tank.%I FOR ALL USING
+                (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)', relation);
+        END IF;
+        IF NOT EXISTS (SELECT FROM pg_policy WHERE polrelid=format('tank.%I', relation)::regclass AND polname='tenant_boundary') THEN
+            EXECUTE format('CREATE POLICY tenant_boundary ON tank.%I AS RESTRICTIVE FOR ALL USING
+                (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)', relation);
+        END IF;
+    END LOOP;
+END $$;
+-- END assistant_import
 
 -- BEGIN GENERATED AGENT MEMORY (hermes/record_schema.py)
 CREATE SCHEMA IF NOT EXISTS agent_tank;

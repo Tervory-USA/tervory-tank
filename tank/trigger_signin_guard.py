@@ -131,6 +131,7 @@ class TriggerSigninMiddleware:
             return await JSONResponse({'detail': 'Trigger sign-in context refused'}, status_code=403,
                                       headers={'Cache-Control': 'no-store'})(scope, receive, send)
         scope.setdefault('state', {})['trigger_signin'] = {'tenant_id': tenant, 'user_id': subject, 'tenant_admin': administrator, 'credential_type': 'native'}
+        scope['state']['signin_email_verified'] = claims.get('email_verified') is True
         sanitized = [(name, value) for name, value in scope['headers'] if name.lower() != b'x-tervory-role']
         sanitized.append((b'x-tervory-role', b'org:admin' if administrator else role.encode()))
         scope['headers'] = sanitized
