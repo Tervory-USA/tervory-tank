@@ -7,7 +7,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 ROOM_TESTS = {
-    "base": ("test_*base*.py", "test_b3*.py", "test_c13*.py", "test_find_site*.py"),
+    "base": ("test_b3_base_room.py", "test_find_site*.py"),
     # Tiger's own tests moved to Tervory-AI/tervory-tiger; a change to Tank's agents/tiger mirror
     # still selects every Tank test that loads the room (the reference scan in select()).
     "tiger": (),

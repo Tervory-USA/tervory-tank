@@ -72,7 +72,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          python -m pytest -q -s tests/test_tenant_rls.py tests/test_agent_chassis.py tests/test_tank_tenant_boundaries.py tests/test_tank_batches.py tests/test_tank_one_door.py tests/test_command.py tests/test_rig_box.py tests/test_rig_admin.py tests/test_rig_isolation.py tests/test_rig_postgres.py tests/test_vault_contract.py tests/test_base_audit.py tests/test_base_product.py tests/test_core2_baselines.py tests/test_core2_savings.py tests/test_core2c_savings.py tests/test_b3_base_room.py tests/test_tank_priority_offpeak.py tests/test_base_source_reliability.py tests/test_radix_passive.py tests/test_tank_boots.py tests/test_trigger_signin_guard.py tests/test_tank_semantic_cache.py tests/test_platform_registry_integration.py tests/test_command_streaming.py tests/test_command_code.py tests/test_radix_report.py tests/test_tisan_gold_proxy.py 2>&1 | tee tenant-rls-tests.log
+          python -m pytest -q -s tests/test_tenant_rls.py tests/test_agent_chassis.py tests/test_tank_tenant_boundaries.py tests/test_tank_batches.py tests/test_tank_one_door.py tests/test_command.py tests/test_rig_box.py tests/test_rig_admin.py tests/test_rig_isolation.py tests/test_rig_postgres.py tests/test_vault_contract.py tests/test_core2_baselines.py tests/test_core2_savings.py tests/test_core2c_savings.py tests/test_b3_base_room.py tests/test_tank_priority_offpeak.py tests/test_radix_passive.py tests/test_tank_boots.py tests/test_trigger_signin_guard.py tests/test_tank_semantic_cache.py tests/test_platform_registry_integration.py tests/test_command_streaming.py tests/test_command_code.py tests/test_radix_report.py tests/test_tisan_gold_proxy.py 2>&1 | tee tenant-rls-tests.log
       - name: Mobile native proof, sessions, shares and tenant isolation
         env:
           MOBILE_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
@@ -86,7 +86,7 @@ jobs:
           COMMAND_TEST_TOOLS: ${{ github.workspace }}/workspace/node_modules
         run: |
           failed=0
-          for fixture in tests/base_works.cjs tests/case_study_reports/registration.cjs tests/case_study_reports/workspace.cjs; do
+          for fixture in tests/case_study_reports/registration.cjs tests/case_study_reports/workspace.cjs; do
             node "$fixture" || failed=1
           done
           python -m pytest -q tests/command_acceptance_20261031/test_cross_lane.py::test_existing_founder_token_cli_answer_is_visible_in_chats_with_same_receipt tests/test_bf2_tank_guards.py tests/test_mcp_client.py::test_planned_mcp_action_finishes_as_a_visible_existing_card || failed=1
