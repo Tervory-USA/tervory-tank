@@ -5,12 +5,16 @@ from datetime import timedelta
 from decimal import Decimal
 import hashlib
 import json
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import asyncpg
 import pytest
 
+# Standalone collection: do not depend on another module having added Rig's path.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'agents/rig'))
 from chassis.tenant_db import TenantPool, administrative, tenant_scope
 from rigbox import cart_runtime, price_events
 from rigbox.commerce import CommerceError
