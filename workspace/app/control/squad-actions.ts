@@ -33,7 +33,7 @@ export async function squadState(orgId: string): Promise<SquadState> {
 export async function changeSquad(orgId: string, agent: string, enabled: boolean): Promise<SquadState> {
   const userId = await founder();
   try {
-    if (typeof enabled !== "boolean" || !["base", "tiger", "market_lab", "rig", "tisan", "radix", "zenas"].includes(agent)) throw Error("Invalid change");
+    if (typeof enabled !== "boolean" || !["base", "tiger", "market_lab", "rig", "tisan", "radix", "zenas", "zinzan"].includes(agent)) throw Error("Invalid change");
     const directory = await signinDirectory();
     const org = await directory.organizations.getOrganization({ organizationId: orgId });
     const tenantId = tenantIdFor(org.id);

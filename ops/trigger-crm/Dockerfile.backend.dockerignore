@@ -1,3 +1,5 @@
 *
 !tervory_crm_middleware.py
 !tervory_connector_wsgi.py
+!tervory_exchange/
+!tervory_exchange/**
