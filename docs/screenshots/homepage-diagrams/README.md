@@ -43,7 +43,7 @@ The browser check covers 320, 375, 390, 430, 768 and 1440px; diagram text bounds
 
 Homepage regression tests run with the existing Python test environment:
 ```sh
-/workspace/codex-radix-r4-py312/bin/python -m pytest tests/test_site_homepage.py -q
+/workspace/codex-radix-r4-py312/bin/python -m pytest tervory-site/tests/test_site_homepage.py -q
 ```
 
 System Python has no pytest; the existing environment passes the three regression tests. An initial build exposed a missing comma in the copy ledger; that was corrected. Browser checks exposed a 320px market-label overflow, and visual review exposed overlapping seller labels; both were corrected before the final evidence run.

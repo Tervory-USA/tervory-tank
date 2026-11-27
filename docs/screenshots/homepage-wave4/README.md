@@ -6,12 +6,12 @@ Source: [homepage register](../../figma/HOMEPAGE-REGISTER.md). Current homepage 
 
 The `homepage-*.png` and `rig-product-*.png` files show the two public pages at each saved width. Widths 390 and 1440 match the source frames; 320/375/430 and the tablet/breakpoint widths document responsive adaptation. Screenshots are actual HTML/CSS, with no image scaling of the page.
 
-From `site/`, using the isolated preview on port 8947:
+From `tervory-site/site/`, using the isolated preview on port 8947:
 
 ```sh
 npm run build
 TMPDIR=/dev/shm npm run check
-/home/ammosync/trigger-crm-venv312/bin/python -m pytest ../tests/test_site_homepage.py -q
+/home/ammosync/trigger-crm-venv312/bin/python -m pytest tervory-site/tests/test_site_homepage.py -q
 TMPDIR=/dev/shm PLAYWRIGHT_MODULE=/home/ammosync/tngo-review-20261027/node_modules/playwright/index.mjs BROWSER_EXECUTABLE=/opt/google/chrome/chrome node check-website-browser.mjs
 TMPDIR=/dev/shm PLAYWRIGHT_MODULE=/home/ammosync/tngo-review-20261027/node_modules/playwright/index.mjs BROWSER_EXECUTABLE=/opt/google/chrome/chrome HOMEPAGE_URL=http://127.0.0.1:8947 SCREENSHOT_DIR=/dev/shm/wave4-homepage-interactions node check-homepage-browser.mjs
 ```
