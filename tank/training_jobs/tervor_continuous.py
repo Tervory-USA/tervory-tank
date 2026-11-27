@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 import json
 import logging
 import os
@@ -36,6 +36,7 @@ from types import SimpleNamespace
 from uuid import UUID
 
 import graduate
+from training_jobs.budget import PER_DAY, PER_RUN, money, spent
 from training_jobs import tervor_dataset
 from training_jobs import tervor_eval
 from training_jobs import tervor_gold
@@ -45,8 +46,6 @@ import tervor_registry
 log = logging.getLogger('tank.tervor_continuous')
 
 SETTING = 'TERVOR_CONTINUOUS_ENABLED'
-PER_DAY = 'TERVOR_SPEND_MAX_USD_PER_DAY'
-PER_RUN = 'TERVOR_SPEND_MAX_USD_PER_RUN'
 TOTAL = 'HF_TRAIN_MAX_USD'
 JUDGES = 'TERVOR_GOLD_JUDGES'
 REQUIRED = ('HF_TRAIN_BASE_MODEL', 'HF_TRAIN_BASE_REVISION', TOTAL, PER_DAY, PER_RUN,
@@ -71,16 +70,6 @@ def enabled() -> bool:
 def products(region: str) -> tuple[str, ...]:
     # Shared training runs on the US box; Zenas stays with its sources on ZA.
     return ('base', 'tiger') if region == 'us-east' else ('zenas',) if region == 'za' else ()
-
-
-def money(name: str) -> Decimal:
-    try:
-        value = Decimal(os.environ[name])
-    except (KeyError, InvalidOperation):
-        raise ValueError(f'{name} must be a positive USD amount') from None
-    if not value.is_finite() or value <= 0:
-        raise ValueError(f'{name} must be a positive USD amount')
-    return value
 
 
 def _json(value):
@@ -147,15 +136,6 @@ def due(evidence: dict, trained_on: str | None, now: datetime, threshold: int) -
     if now.date() - last >= WEEK:
         return True, 'weekly retrain'
     return False, f'{fresh} new rows of {threshold}; next weekly run on {last + WEEK}'
-
-
-async def spent(conn, tenant) -> tuple[Decimal, Decimal]:
-    """All-time and today's (UTC, database clock) training spend, billed or reserved."""
-    row = await conn.fetchrow('''SELECT coalesce(sum(coalesce(actual_usd,estimated_usd)),0) AS total,
-        coalesce(sum(coalesce(actual_usd,estimated_usd)) FILTER (WHERE
-            (created_at AT TIME ZONE 'UTC')::date=(now() AT TIME ZONE 'UTC')::date),0) AS today
-        FROM tank.training_jobs WHERE tenant_id=$1''', tenant)
-    return Decimal(row['total']), Decimal(row['today'])
 
 
 async def invoke(arguments):
