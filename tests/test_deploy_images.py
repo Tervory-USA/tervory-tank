@@ -334,8 +334,9 @@ def test_build_command_matches_the_compose_build(tmp_path: Path) -> None:
     assert {s.service for s in di.built_services("agents/rig/docker-compose.yml")}.isdisjoint(
         {"agent-rig", "rig-forge", "rig-forge-egress"})
     # A compose build target reaches the build command (the Forge service's runtime stage).
-    (tmp_path / "forge.yml").write_text((ROOT / "agents/rig/docker-compose.yml").read_text())
-    forge = next(s for s in di.built_services("forge.yml", tmp_path) if s.service == "rig-forge")
+    (tmp_path / "agents/rig").mkdir(parents=True)
+    (tmp_path / "agents/rig/docker-compose.forge.yml").write_text((ROOT / "agents/rig/docker-compose.yml").read_text())
+    forge = next(s for s in di.built_services("agents/rig/docker-compose.forge.yml", tmp_path) if s.service == "rig-forge")
     assert di.build_command(forge, B)[-3:-1] == ["--target", "runtime"]
 
 
