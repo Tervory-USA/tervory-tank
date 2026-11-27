@@ -318,7 +318,7 @@ def test_compose_for_coolify_app_records() -> None:
         di.compose_for_app({"base_directory": "/agents/../..", "docker_compose_location": "/x.yml"})
 
 
-def test_build_command_matches_the_compose_build() -> None:
+def test_build_command_matches_the_compose_build(tmp_path: Path) -> None:
     tank = next(s for s in di.built_services("docker-compose.yml", sha=B) if s.service == "tank")
     command = di.build_command(tank, B)
     assert command[-1] == "tank" and f"GIT_SHA={B}" in command
@@ -329,7 +329,13 @@ def test_build_command_matches_the_compose_build() -> None:
     assert "workspace" not in {s.service for s in di.built_services("docker-compose.yml", sha=B)}
     tiger = next(s for s in di.built_services("agents/tiger/docker-compose.yml") if s.service == "agent-tiger")
     assert (tiger.context, tiger.dockerfile) == ("agents", "agents/tiger/Dockerfile")
-    forge = next(s for s in di.built_services("agents/rig/docker-compose.yml") if s.service == "rig-forge")
+    # Rig's room and Forge images are built in Tervory-AI/tervory-rig and taken from the lock; Tank's
+    # planner builds only the Base-built services of its agents/rig mirror.
+    assert {s.service for s in di.built_services("agents/rig/docker-compose.yml")}.isdisjoint(
+        {"agent-rig", "rig-forge", "rig-forge-egress"})
+    # A compose build target reaches the build command (the Forge service's runtime stage).
+    (tmp_path / "forge.yml").write_text((ROOT / "agents/rig/docker-compose.yml").read_text())
+    forge = next(s for s in di.built_services("forge.yml", tmp_path) if s.service == "rig-forge")
     assert di.build_command(forge, B)[-3:-1] == ["--target", "runtime"]
 
 

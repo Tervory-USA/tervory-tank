@@ -1432,6 +1432,8 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `IMAGE_MAIN_TANK` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MARKET_LAB_AGENT_MARKET_LAB` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_TIGER` | No | Set by the release: Tiger's browser image (ghcr.io/tervory-ai/tiger, built in tervory-tiger) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_PRODUCT_RIG` | No | Set by the release: Rig's room image (ghcr.io/tervory-ai/rig, built in tervory-rig) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_PRODUCT_RIG_FORGE` | No | Set by the release: Rig's Forge image (ghcr.io/tervory-ai/rig-forge, built in tervory-rig; rig-forge and rig-forge-egress run it) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_TISAN` | No | Set by the release: Tisan's image from tervory-tisan, the commit and digest in ops/servers/products-lock.json; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_TRIGGER` | No | Set by the release: the Trigger (CRM) room image (ghcr.io/tervory-ai/trigger, built in tervory-trigger) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_WORKSPACE` | No | Set by the release: the Workspace's image (ghcr.io/tervory-ai/workspace, built in tervory-workspace) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
@@ -1439,11 +1441,8 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `IMAGE_RADIX_AGENT_RADIX` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_RADIX_EGRESS_PROXY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_RADIX_PASSIVE_EGRESS` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
-| `IMAGE_RIG_AGENT_RIG` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_RIG_RIG_BROWSER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_RIG_RIG_BROWSER_GATEWAY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
-| `IMAGE_RIG_RIG_FORGE` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
-| `IMAGE_RIG_RIG_FORGE_EGRESS` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_SERVERS_EDGE` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_TIGER_AGENT_TIGER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_TIGER_TIGER_BROWSER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
