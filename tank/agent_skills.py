@@ -248,8 +248,6 @@ async def base_route_chat(tank: Any, body: Chat, tenant: uuid.UUID, task: uuid.U
     """The Base SDK is a protocol adapter; Tank remains the only model router."""
     if task is None: raise HTTPException(422,"A Base run is required.")
     planned=base_chat_plan(body)
-    packed=compact_base_chat(body)
-    envelope=json.dumps(packed,ensure_ascii=False,separators=(',',':'))
     req=tank.RouteRequest(tenant_id=tenant,agent='base',task_type='agent.base.think',
         home_region=region,region=region,interactive=True,
         messages=[tank.Message(**message) for message in base_route_messages(body)],
