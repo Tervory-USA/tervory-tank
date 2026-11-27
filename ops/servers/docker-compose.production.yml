@@ -445,10 +445,15 @@ services:
       DATABASE_URL: postgresql://agent_radix:${AGENT_DB_PASSWORD_RADIX}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
     networks: !override [tervory-gw-radix, radix-proxy-link, radix-egress]
 
+  # Rig moved to Tervory-AI/tervory-rig (MOVED-PATHS.txt): the room and its Forge run the images
+  # that repo's image.yml builds, at the commit and digest ops/servers/products-lock.json records
+  # (release.py). The services are the ones Tank's mirror of agents/rig/docker-compose.yml
+  # declares; the browser and its gateway are Base's shared images, which Tank still builds.
   agent-rig:
     extends: {file: ../../agents/rig/docker-compose.yml, service: agent-rig}
     build: !reset null
-    image: ${IMAGE_RIG_AGENT_RIG:?release sets the image}
+    x-product: rig
+    image: ${IMAGE_PRODUCT_RIG:?release sets the image}
     labels: !reset []
     environment:
       DATABASE_URL: postgresql://agent_rig:${AGENT_DB_PASSWORD_RIG}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
@@ -467,12 +472,14 @@ services:
   rig-forge:
     extends: {file: ../../agents/rig/docker-compose.yml, service: rig-forge}
     build: !reset null
-    image: ${IMAGE_RIG_RIG_FORGE:?release sets the image}
+    x-product: rig-forge
+    image: ${IMAGE_PRODUCT_RIG_FORGE:?release sets the image}
     networks: !override [rig-forge-control, rig-forge-egress]
   rig-forge-egress:
     extends: {file: ../../agents/rig/docker-compose.yml, service: rig-forge-egress}
     build: !reset null
-    image: ${IMAGE_RIG_RIG_FORGE_EGRESS:?release sets the image}
+    x-product: rig-forge
+    image: ${IMAGE_PRODUCT_RIG_FORGE:?release sets the image}
     networks: !override [rig-forge-egress, rig-forge-outbound]
 
   agent-tiger:

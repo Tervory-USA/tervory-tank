@@ -690,3 +690,80 @@ site Tervory-AI/tervory-site tests/test_site_homepage.py
 site Tervory-AI/tervory-site tests/test_site_canonical.py
 site Tervory-AI/tervory-site tests/test_site_canonical.mjs
 site Tervory-AI/tervory-site tests/site_fonts/
+
+# Rig (founder, 25-27 Nov 2026: every product leaves Tank; Tank keeps only the engine). The room,
+# its live parts configurator, its dealer-quote release path, Forge, tests, fixtures, acceptance
+# sheet, Figma evidence and its own workflows live in Tervory-AI/tervory-rig. agents/rig stays as
+# a mirror: the production compose extends agents/rig/docker-compose.yml (its browser and gateway
+# run Base's shared images, which Tank still builds), Autumbra, Market Lab, Tiger and Tisan bake
+# agents/rig/rigbox/reserve.py, Autumbra bakes agents/rig/docker-compose.room.yml, Trigger's
+# compose builds agents/rig/Dockerfile.brain, and engine tests load the room. The servers run
+# ghcr.io/tervory-ai/rig (agent-rig) and ghcr.io/tervory-ai/rig-forge (rig-forge, rig-forge-egress)
+# at the commit and digest products-lock.json records. Stay in Tank as engine or shared:
+# tank/rig_*.py, tank/command_tools/rig.py, tank/ffl_dealers.py and tank/ffl_transfers.py
+# (routes two or more products call), tank/skills/rig.* (Skala's
+# mirror), workspace/app/rig (Workspace's mirror), db/migrations/tenant_rls/agent_rig.sql (tenant
+# RLS, restore drills), agents/ghost/rig_lifecycle.py (Autumbra), agents/tiger/rig_watch.py
+# (Tiger) and tests/rig_tiger_prices/ (the cross-product price feed).
+rig Tervory-AI/tervory-rig .github/scripts/install-rig-sdk.sh
+rig Tervory-AI/tervory-rig .github/scripts/install-rig-traefik.sh
+rig Tervory-AI/tervory-rig .github/workflows/rig-admin-review.yml
+rig Tervory-AI/tervory-rig .github/workflows/rig-forge.yml
+rig Tervory-AI/tervory-rig .github/workflows/rig-overflow-proof.yml
+rig Tervory-AI/tervory-rig docs/acceptance/rig.md
+rig Tervory-AI/tervory-rig docs/figma/RIG-3D-FRAMES.md
+rig Tervory-AI/tervory-rig docs/figma/RIG-CART-FRAMES.md
+rig Tervory-AI/tervory-rig docs/figma/rig-3d/
+rig Tervory-AI/tervory-rig docs/ops/RIG-STORE-ROOMS.md
+rig Tervory-AI/tervory-rig docs/ops/RIG-US-CART-DEV-STORES.md
+rig Tervory-AI/tervory-rig docs/rig/
+rig Tervory-AI/tervory-rig scripts/build-terminal.mjs
+rig Tervory-AI/tervory-rig scripts/rig-dry-run.sh
+rig Tervory-AI/tervory-rig scripts/rig-forge.sh
+rig Tervory-AI/tervory-rig tank-patches/rig/
+rig Tervory-AI/tervory-rig tests/acceptance/rig_workspace.cjs
+rig Tervory-AI/tervory-rig tests/acceptance/test_rig.py
+rig Tervory-AI/tervory-rig tests/fixtures/rig-exchange/
+rig Tervory-AI/tervory-rig tests/fixtures/rig/
+rig Tervory-AI/tervory-rig tests/fixtures/rig_catalogues/
+rig Tervory-AI/tervory-rig tests/fixtures/rig_feed_formats/
+rig Tervory-AI/tervory-rig tests/fixtures/rig_forge_models/
+rig Tervory-AI/tervory-rig tests/fixtures/rig_offline_box/
+rig Tervory-AI/tervory-rig tests/fixtures/rig_quote_sample.py
+rig Tervory-AI/tervory-rig tests/fixtures/rig_r3d/
+rig Tervory-AI/tervory-rig tests/fixtures/rig_sample_suppliers.json
+rig Tervory-AI/tervory-rig tests/fixtures/rig_savings/
+rig Tervory-AI/tervory-rig tests/fixtures/rig_tax_orders/
+rig Tervory-AI/tervory-rig tests/fixtures/rig_three_d/
+rig Tervory-AI/tervory-rig tests/gates78/products/rig.json
+rig Tervory-AI/tervory-rig tests/gates78/products/rig_fixture.py
+rig Tervory-AI/tervory-rig tests/gates78/products/rig_provider_fixture.py
+rig Tervory-AI/tervory-rig tests/gates78/products/test_rig.py
+rig Tervory-AI/tervory-rig tests/load/rig_rooms.js
+rig Tervory-AI/tervory-rig tests/load/rig_rooms_load.py
+rig Tervory-AI/tervory-rig tests/load/rig_rooms_replay.cjs
+rig Tervory-AI/tervory-rig tests/rig-overflow-requirements.lock
+rig Tervory-AI/tervory-rig tests/rig_cart_gate1/
+rig Tervory-AI/tervory-rig tests/rig_cart_ui/
+rig Tervory-AI/tervory-rig tests/rig_delete_products/
+rig Tervory-AI/tervory-rig tests/rig_feeds_admin_browser.mjs
+rig Tervory-AI/tervory-rig tests/rig_feeds_admin_route.test.cjs
+rig Tervory-AI/tervory-rig tests/rig_fixture_loader.py
+rig Tervory-AI/tervory-rig tests/rig_gate4_browser.mjs
+rig Tervory-AI/tervory-rig tests/rig_gate5_browser.mjs
+rig Tervory-AI/tervory-rig tests/rig_gate6_browser.mjs
+rig Tervory-AI/tervory-rig tests/rig_host_routing/
+rig Tervory-AI/tervory-rig tests/rig_l1/
+rig Tervory-AI/tervory-rig tests/rig_memory_fakes.py
+rig Tervory-AI/tervory-rig tests/rig_no_live_demo/
+rig Tervory-AI/tervory-rig tests/rig_offline_box_fixture.py
+rig Tervory-AI/tervory-rig tests/rig_overview_states/
+rig Tervory-AI/tervory-rig tests/rig_overview_states_browser.mjs
+rig Tervory-AI/tervory-rig tests/rig_r3d_browser.mjs
+rig Tervory-AI/tervory-rig tests/rig_sdk/
+rig Tervory-AI/tervory-rig tests/rig_store_job/
+rig Tervory-AI/tervory-rig tests/rig_stress/
+rig Tervory-AI/tervory-rig tests/test_custom_nation_rig.py
+rig Tervory-AI/tervory-rig tests/test_rig.py
+rig Tervory-AI/tervory-rig tests/test_rig_*
+rig Tervory-AI/tervory-rig agents/rig/ mirror

@@ -72,7 +72,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          python -m pytest -q -s tests/test_tenant_rls.py tests/test_agent_chassis.py tests/test_tank_tenant_boundaries.py tests/test_tank_batches.py tests/test_tank_one_door.py tests/test_command.py tests/test_rig_box.py tests/test_rig_admin.py tests/test_rig_isolation.py tests/test_rig_postgres.py tests/test_vault_contract.py tests/test_base_audit.py tests/test_base_product.py tests/test_core2_baselines.py tests/test_core2_savings.py tests/test_core2c_savings.py tests/test_b3_base_room.py tests/test_tank_priority_offpeak.py tests/test_base_source_reliability.py tests/test_radix_passive.py tests/test_tank_boots.py tests/test_trigger_signin_guard.py tests/test_tank_semantic_cache.py tests/test_platform_registry_integration.py tests/test_command_streaming.py tests/test_command_code.py tests/test_radix_report.py tests/test_tisan_gold_proxy.py 2>&1 | tee tenant-rls-tests.log
+          python -m pytest -q -s tests/test_tenant_rls.py tests/test_agent_chassis.py tests/test_tank_tenant_boundaries.py tests/test_tank_batches.py tests/test_tank_one_door.py tests/test_command.py tests/test_vault_contract.py tests/test_base_audit.py tests/test_base_product.py tests/test_core2_baselines.py tests/test_core2_savings.py tests/test_core2c_savings.py tests/test_b3_base_room.py tests/test_tank_priority_offpeak.py tests/test_base_source_reliability.py tests/test_radix_passive.py tests/test_tank_boots.py tests/test_trigger_signin_guard.py tests/test_tank_semantic_cache.py tests/test_platform_registry_integration.py tests/test_command_streaming.py tests/test_command_code.py tests/test_radix_report.py tests/test_tisan_gold_proxy.py 2>&1 | tee tenant-rls-tests.log
       - name: Mobile native proof, sessions, shares and tenant isolation
         env:
           MOBILE_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
@@ -130,7 +130,7 @@ jobs:
       - name: Paid protocol, private chats, settings browser and receipt regressions
         run: |
           python -m playwright install --with-deps chromium
-          python -m pytest -q tests/test_paid_steps.py tests/test_platform_routellm_serving.py tests/test_tank_routing_data.py tests/test_paid_steps_chats.py tests/test_tank_semantic_cache.py tests/test_rig_landing_overflow.py tests/test_market_lab_h7_browser.py tests/test_rig_pr90_independent.py::test_accessories_requested_while_product_loads_render_after_data_arrives tests/test_rig_pr90_independent.py::test_browser_search_accessories_compare_admin
+          python -m pytest -q tests/test_paid_steps.py tests/test_platform_routellm_serving.py tests/test_tank_routing_data.py tests/test_paid_steps_chats.py tests/test_tank_semantic_cache.py tests/test_market_lab_h7_browser.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

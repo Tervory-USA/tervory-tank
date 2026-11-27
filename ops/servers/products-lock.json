@@ -86,6 +86,22 @@
       "commit": "9893bffe82019a8ca57671680c4ff01c3459c53c",
       "image": "ghcr.io/tervory-ai/zenas",
       "digest": "sha256:e57bf87c8eb5ef3e2f0bbbffed73dc3ae29f9036178842f093c8b7e7fc1d826d"
+    },
+    "rig": {
+      "repo": "Tervory-AI/tervory-rig",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/rig",
+      "digest": null,
+      "mirror": {
+        "path": "agents/rig",
+        "tree": "542e0bdb56c5f67231f99dc98476c27c615dfc43"
+      }
+    },
+    "rig-forge": {
+      "repo": "Tervory-AI/tervory-rig",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/rig-forge",
+      "digest": null
     }
   }
 }
