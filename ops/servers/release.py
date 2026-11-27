@@ -10,7 +10,7 @@ Each server's updater (updater.py) pulls the tag server-<role> and applies a sig
   names    --out names.env             every setting name with a placeholder (CI renders the composes)
   plan     --sha S --out plan.json   the image of every production service at commit S: for each
                                      app, the newest commit at or before S whose images exist in
-                                     GHCR (deploy-on-merge builds only changed apps, #822); for a
+                                     GHCR (deploy-on-merge publishes the server engine matrix); for a
                                      product moved to its own repo (x-product: <name>), the commit
                                      and digest reviewed in ops/servers/products-lock.json
   build-edge --sha S                 build and push servers-edge:S in CI if it is not there yet
@@ -38,7 +38,6 @@ Reuses deploy_images.py (#822): image names, the registry wrapper and tag compen
 from __future__ import annotations
 
 import argparse
-from functools import cache
 import hashlib
 import importlib.util
 import json
@@ -52,6 +51,7 @@ import tempfile
 import time
 import urllib.request
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path, PurePosixPath
 from typing import Callable, Iterable
 
@@ -166,6 +166,15 @@ def needs(root: Path = ROOT, compose: str = PRODUCTION) -> list[Need]:
         image = str(service.get("image", ""))
         match = re.fullmatch(r"\$\{(IMAGE_[A-Z0-9_]+):\?[^}]*\}", image)
         if not match:
+            # LanguageTool inherits a third-party digest from its source compose.
+            ext = service.get("extends") or {}
+            inherited = ""
+            if ext.get("file") and not image:
+                source = load_yaml((root / base / ext["file"]).read_text())["services"][ext["service"]]
+                inherited = str(source.get("image", ""))
+            if (not re.fullmatch(r"[^@$]+@sha256:[0-9a-f]{64}", inherited)
+                    or inherited.startswith("ghcr.io/tervory-ai/") or service.get("x-product")):
+                raise ValueError(f"{name}: expected a release image setting or an inherited upstream digest")
             continue
         var = match[1]
         if var == "IMAGE_SERVERS_EDGE":
@@ -197,6 +206,17 @@ def needs(root: Path = ROOT, compose: str = PRODUCTION) -> list[Need]:
                 raise ValueError(f"{name}: image setting {var} should be {expected} ({repo})")
             out.append(Need(var, name, "app", repo, compose, source))
     return out
+
+
+def engine_matrix(root: Path = ROOT) -> list[dict[str, str]]:
+    """Build only Tank services selected by the server composes. Room builds belong to the product owners."""
+    sources = {(n.compose, n.source) for compose in (PRODUCTION, GPU)
+               for n in needs(root, compose) if n.kind == "app"}
+    engines = {s.service for s in deploy_images.built_services("docker-compose.yml", root)}
+    for compose, service in sorted(sources):
+        if compose != "docker-compose.yml" or service not in engines:
+            raise ValueError(f"{compose} {service}: expected a Tank engine build or an x-product lock")
+    return [{"compose": compose, "service": service} for compose, service in sorted(sources)]
 
 
 def _host_files(compose: str, volumes) -> set[str]:
@@ -504,14 +524,16 @@ def check_mirrors(sha: str, lock: dict[str, dict], digest: Callable[[str], str],
                 f"{product}: the locked image was not built from {entry['commit'][:8]} with this {mirror['path']}")
 
 
-def verify_products(sha: str, root: Path, lock: dict, digest: Callable[[str], str]) -> None:
+def verify_products(sha: str, root: Path, lock: dict[str, dict], digest: Callable[[str], str]) -> None:
     """Check every published lock entry, including products only used as mirrors."""
+    if not lock:
+        raise deploy_images.MissingImage(f"{LOCK} contains no products")
     errors = []
     for name, entry in sorted(lock.items()):
         try:
-            if entry.get("commit"):
-                print(f"{name}: {product_ref(name, entry, digest)}", flush=True)
-            check_mirrors(sha, {name: entry}, digest, tree=lambda commit, path: git_tree(commit, path, root))
+            print(f"{name}: {product_ref(name, entry, digest)}", flush=True)
+            check_mirrors(sha, {name: entry}, digest, tree=lambda commit, path: git_tree(commit, path, root),
+                          labels=image_labels)
         except (deploy_images.MissingImage, deploy_images.RegistryError) as exc:
             errors.append(str(exc))
     if errors:
@@ -811,6 +833,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     p.add_argument("--sha", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--root", default=str(ROOT), help="a checkout of the release commit (default: this one)")
+    sub.add_parser("engine-matrix", help="GitHub Actions matrix for the server engine builds")
     sub.add_parser("verify-products", help="read-only check of every published product at HEAD")
     p = sub.add_parser("names")
     p.add_argument("--out", required=True)
@@ -843,6 +866,9 @@ def main(argv: Iterable[str] | None = None) -> int:
     timeout_s = int(os.environ.get("SERVER_WAIT_S") or 1500)
 
     digest = cache(registry.digest)
+    if args.command == "engine-matrix":
+        _output("images", json.dumps(engine_matrix()))
+        return 0
     if args.command == "verify-products":
         verify_products("HEAD", ROOT, load_lock(), digest)
         return 0
@@ -968,4 +994,7 @@ def main(argv: Iterable[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except (deploy_images.MissingImage, deploy_images.RegistryError) as exc:
+        sys.exit(str(exc))

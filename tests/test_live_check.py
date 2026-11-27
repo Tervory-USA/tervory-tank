@@ -203,15 +203,16 @@ def group_for(expression, op):
 
 
 class WorkflowTests(unittest.TestCase):
-    def test_deploy_on_merge_queues_one_deploy_and_live_check_at_a_time(self):
-        flow = workflow('deploy-on-merge.yml')
-        self.assertEqual(flow['concurrency'], {'group': 'coolify-deploy', 'cancel-in-progress': False,
-                                               'queue': 'max'})
+    def test_server_release_holds_the_deploy_group_through_the_live_check(self):
+        flow = workflow('server-release.yml')
+        self.assertEqual(flow['concurrency']['group'], 'server-release')
+        self.assertFalse(flow['concurrency']['cancel-in-progress'])
         check = flow['jobs']['live-check']
-        # The live check is a job of the same run, so the group is held until it finishes.
-        self.assertEqual(check['needs'], 'deploy')
+        self.assertEqual(check['needs'], 'release')
         self.assertEqual(check['uses'], './.github/workflows/live-check.yml')
-        self.assertNotIn('concurrency', flow['jobs']['deploy'])
+        self.assertIn("needs.release.outputs.op == 'deploy'", check['if'])
+        self.assertIn("needs.release.outputs.op == 'rollback'", check['if'])
+        self.assertNotIn('concurrency', flow['jobs']['release'])
 
     def test_every_workflow_that_redeploys_coolify_shares_the_group(self):
         deployers = {}
@@ -219,7 +220,7 @@ class WorkflowTests(unittest.TestCase):
             text = path.read_text()
             if any(marker in text for marker in ['/deploy?', 'deploy_changed.py', 'room_setup.py']):
                 deployers[path.name] = yaml_load(path)
-        self.assertEqual(set(deployers), {'deploy-on-merge.yml', 'coolify-ops.yml'})
+        self.assertEqual(set(deployers), {'coolify-ops.yml'})
         ops = deployers['coolify-ops.yml']['concurrency']
         self.assertFalse(ops['cancel-in-progress'])
         self.assertEqual(ops['queue'], 'max')
