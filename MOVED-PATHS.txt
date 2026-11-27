@@ -691,6 +691,107 @@ site Tervory-AI/tervory-site tests/test_site_canonical.py
 site Tervory-AI/tervory-site tests/test_site_canonical.mjs
 site Tervory-AI/tervory-site tests/site_fonts/
 
+# Base product tests, acceptance evidence and design sources. The engine and the
+# tenant bus still share the room, the reference fixture and the B3 worker harness.
+base Tervory-AI/tervory-base docs/BASE-B2-SITE-SIGNALS-REVIEW.md
+base Tervory-AI/tervory-base docs/acceptance/base.md
+base Tervory-AI/tervory-base docs/base/
+base Tervory-AI/tervory-base docs/cursor/B3-base-own-room.md
+base Tervory-AI/tervory-base docs/cursor/B3b-base-wiring.md
+base Tervory-AI/tervory-base docs/cursor/BASE-CTX-3-context-dev-learns.md
+base Tervory-AI/tervory-base docs/cursor/C13-base-no-model.md
+base Tervory-AI/tervory-base docs/cursor/prompts/B3.md
+base Tervory-AI/tervory-base docs/cursor/prompts/B3b.md
+base Tervory-AI/tervory-base docs/cursor/prompts/C13.md
+base Tervory-AI/tervory-base docs/figma/base-audit/
+base Tervory-AI/tervory-base scripts/train-base.sh
+base Tervory-AI/tervory-base tank-patches/base/
+base Tervory-AI/tervory-base tests/acceptance/base_ui.cjs
+base Tervory-AI/tervory-base tests/acceptance/test_base.py
+base Tervory-AI/tervory-base tests/base_audit/
+base Tervory-AI/tervory-base tests/base_audit_download.cjs
+base Tervory-AI/tervory-base tests/base_campaign_download.cjs
+base Tervory-AI/tervory-base tests/base_compare_apollo.cjs
+base Tervory-AI/tervory-base tests/base_contact_quality_pages.cjs
+base Tervory-AI/tervory-base tests/base_context_preview.cjs
+base Tervory-AI/tervory-base tests/base_gate4_dry_run.py
+base Tervory-AI/tervory-base tests/base_gate4_view.cjs
+base Tervory-AI/tervory-base tests/base_gate5_journeys.cjs
+base Tervory-AI/tervory-base tests/base_gate5_sources.cjs
+base Tervory-AI/tervory-base tests/base_list_costs.cjs
+base Tervory-AI/tervory-base tests/base_list_products.cjs
+base Tervory-AI/tervory-base tests/base_lists_download.cjs
+base Tervory-AI/tervory-base tests/base_lists_scale.py
+base Tervory-AI/tervory-base tests/base_memory_fixtures.py
+base Tervory-AI/tervory-base tests/base_product_fixtures.py
+base Tervory-AI/tervory-base tests/base_proof/
+base Tervory-AI/tervory-base tests/base_proxy_boundary.cjs
+base Tervory-AI/tervory-base tests/base_reference_file/
+base Tervory-AI/tervory-base tests/base_source_reliability/
+base Tervory-AI/tervory-base tests/base_trial_route.cjs
+base Tervory-AI/tervory-base tests/base_works.cjs
+base Tervory-AI/tervory-base tests/fixtures/base-context-1440.png
+base Tervory-AI/tervory-base tests/fixtures/base-context-375.png
+base Tervory-AI/tervory-base tests/fixtures/base-gold-synthetic.jsonl
+base Tervory-AI/tervory-base tests/fixtures/base-trial-no-batch-1440.png
+base Tervory-AI/tervory-base tests/fixtures/base-trial-no-batch-375.png
+base Tervory-AI/tervory-base tests/fixtures/base-trial-running-1440.png
+base Tervory-AI/tervory-base tests/fixtures/base-trial-running-375.png
+base Tervory-AI/tervory-base tests/gates78/products/base.json
+base Tervory-AI/tervory-base tests/gates78/products/base_fixture.py
+base Tervory-AI/tervory-base tests/gates78/products/test_base.py
+base Tervory-AI/tervory-base tests/test_b3b_base_wiring.py
+base Tervory-AI/tervory-base tests/test_base_atf_download.py
+base Tervory-AI/tervory-base tests/test_base_audit.py
+base Tervory-AI/tervory-base tests/test_base_audit_commands.py
+base Tervory-AI/tervory-base tests/test_base_contact_quality.py
+base Tervory-AI/tervory-base tests/test_base_context_dev.py
+base Tervory-AI/tervory-base tests/test_base_context_trial.py
+base Tervory-AI/tervory-base tests/test_base_database.py
+base Tervory-AI/tervory-base tests/test_base_engine_terms_approved.py
+base Tervory-AI/tervory-base tests/test_base_finish_learning.py
+base Tervory-AI/tervory-base tests/test_base_finish_recovery.py
+base Tervory-AI/tervory-base tests/test_base_finish_training.py
+base Tervory-AI/tervory-base tests/test_base_gate4.py
+base Tervory-AI/tervory-base tests/test_base_gate5.py
+base Tervory-AI/tervory-base tests/test_base_gates_7_8.py
+base Tervory-AI/tervory-base tests/test_base_gates_7_8_controls.py
+base Tervory-AI/tervory-base tests/test_base_gates_7_8_drive_batch.py
+base Tervory-AI/tervory-base tests/test_base_gates_7_8_entry.py
+base Tervory-AI/tervory-base tests/test_base_gold_nightly.py
+base Tervory-AI/tervory-base tests/test_base_gold_sources.py
+base Tervory-AI/tervory-base tests/test_base_list_costs.py
+base Tervory-AI/tervory-base tests/test_base_list_products.py
+base Tervory-AI/tervory-base tests/test_base_lists.py
+base Tervory-AI/tervory-base tests/test_base_page.py
+base Tervory-AI/tervory-base tests/test_base_product.py
+base Tervory-AI/tervory-base tests/test_base_product_origin.py
+base Tervory-AI/tervory-base tests/test_base_products.py
+base Tervory-AI/tervory-base tests/test_base_proxy_boundary.py
+base Tervory-AI/tervory-base tests/test_base_public_http.py
+base Tervory-AI/tervory-base tests/test_base_readiness.py
+base Tervory-AI/tervory-base tests/test_base_reference_adopt.py
+base Tervory-AI/tervory-base tests/test_base_reference_file.py
+base Tervory-AI/tervory-base tests/test_base_scrape_limits.py
+base Tervory-AI/tervory-base tests/test_base_site_signals.py
+base Tervory-AI/tervory-base tests/test_base_source_reliability.py
+base Tervory-AI/tervory-base tests/test_base_trial_launch.py
+base Tervory-AI/tervory-base tests/test_base_unknown_cost.py
+base Tervory-AI/tervory-base tests/test_base_vendor_meter.py
+base Tervory-AI/tervory-base tests/test_base_verified_owner.py
+base Tervory-AI/tervory-base tests/test_base_wave4.py
+base Tervory-AI/tervory-base tests/test_base_worker_wakeup.py
+base Tervory-AI/tervory-base tests/test_base_workflow.py
+base Tervory-AI/tervory-base tests/test_c13_base_code.py
+base Tervory-AI/tervory-base tests/test_case_study_apollo_scoreboard.py
+# The primary Base room (agents/base, including the FFL reference engine and its dealer-transfer
+# licence check in agents/base/engines/ffl) moved too. It stays here only as a mirror: Tank's
+# engine reaches it (tank/ffl_dealers.py posts to the room's /reference/ffl/transfer;
+# tank/paid_steps.py and the Tervor training jobs read its sources), the tenant-bus and FFL engine
+# tests load it, and other rooms (Ghost, Market Lab, Radix, Rig) build from its sandbox, browser
+# and gateway Dockerfiles. It changes only through Base's reviewed lock bump (product "base"),
+# which replaces this copy with tervory-base's agents/base tree; until then it is Tank's last copy.
+base Tervory-AI/tervory-base agents/base/ mirror
 # Market Lab: shared engine tests and the nightly supply-chain watch load the room.
 market-lab Tervory-AI/tervory-market-lab docs/acceptance/market_lab.md
 market-lab Tervory-AI/tervory-market-lab docs/figma/market-lab/
@@ -763,7 +864,6 @@ market-lab Tervory-AI/tervory-market-lab tests/test_market_lab_wave4.py
 market-lab Tervory-AI/tervory-market-lab tests/test_market_quarantine_proxy.py
 market-lab Tervory-AI/tervory-market-lab tests/test_market_research_code.py
 market-lab Tervory-AI/tervory-market-lab agents/market_lab/ mirror
-
 # Rig (founder, 25-27 Nov 2026: every product leaves Tank; Tank keeps only the engine). The room,
 # its live parts configurator, its dealer-quote release path, Forge, tests, fixtures, acceptance
 # sheet, Figma evidence and its own workflows live in Tervory-AI/tervory-rig. agents/rig stays as
