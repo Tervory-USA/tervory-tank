@@ -508,7 +508,8 @@ async def planned_call(state, route, actor, messages, model, task_id, **options)
         return await route(actor, messages, model, task_id, **options)
     import paid_steps
     run = paid_steps.Run(actor.tenant_id, uuid.UUID(active['run_id']), active['request_hash'],
-                         active['user_id'], uuid.UUID(active['thread_id']))
+                         active['user_id'], uuid.UUID(active['thread_id']),
+                         code_turns=tuple(plan['tasks'][plan['current']]['turns']))
     with paid_steps.run_scope(run):
         answer = await route(actor, messages, model, task_id, **options)
     task = plan['tasks'][plan['current']]
@@ -520,3 +521,70 @@ async def planned_call(state, route, actor, messages, model, task_id, **options)
     shaped = copy.copy(answer)
     shaped.content = content
     return shaped
+
+
+class DispatchHold(HTTPException):
+    """This attempt stopped between local reuse and the gateway."""
+    _paid_unspent = True
+
+    def __init__(self, message):
+        super().__init__(409, message)
+
+
+async def check_dispatch(rt, req, turn_id, model, messages, max_tokens):
+    """Price the assembled prompt at the selected seat inside the signed turn.
+
+    Command serializes active turns per thread. The engine reads receipts for
+    this subtask only, including any earlier attempt on the current turn.
+    """
+    import paid_steps
+    import code_caps
+
+    run = paid_steps.current.get()
+    if not (run and run.tenant_id == req.tenant_id and run.code_turns
+            and str(turn_id) == run.code_turns[-1]):
+        roster = await rt._roster_models()
+        matching = [row['model_info'] for row in roster if row['model_name'] == model]
+        if matching and all(paid_steps.free_model(info) for info in matching):
+            return
+        raise DispatchHold('Paid coding requires a scoped Command code turn.')
+    try:
+        caps = budget()
+    except SettingError as exc:
+        raise DispatchHold(f'Invalid coding budget setting {exc}.') from None
+    if not caps and not code_caps.enabled():
+        return
+    async with rt.pool().acquire() as conn:
+        caps = await code_caps.effective(conn, req.tenant_id, caps)
+        if not caps:
+            return
+        used = await spent(conn, req.tenant_id, run.code_turns)
+        # A timeout or process loss may leave a failed or unreceipted turn.
+        # A zero in the storage column does not establish zero spend.
+        uncertain = await conn.fetchval("""SELECT EXISTS (
+            SELECT 1 FROM tank.tasks t WHERE t.tenant_id=$1 AND t.id=ANY($2::uuid[])
+            AND t.status='failed') OR EXISTS (
+            SELECT 1 FROM tank.ledger WHERE tenant_id=$1 AND task_id=ANY($2::uuid[]) AND outcome='failed')""",
+            req.tenant_id, [uuid.UUID(turn) for turn in run.code_turns])
+    if uncertain or used['unknown']:
+        raise DispatchHold('A previous attempt has unsettled usage. The task budget is on hold.')
+    # Match the conservative UTF-8 and framing allowance used by Tank batch.
+    inputs = len(json.dumps(messages, ensure_ascii=False).encode()) + 1024
+    if 'tokens' in caps and used['tokens_in'] + used['tokens_out'] + inputs + max_tokens > caps['tokens']:
+        raise DispatchHold('The assembled coding request exceeds the remaining task token budget.')
+    if 'usd' in caps:
+        import routing_data
+        catalog = await routing_data.catalog(rt)
+        if len(catalog['groups'].get(model, [])) != 1:
+            raise DispatchHold('The selected coding route has no unique deployment price.')
+        try:
+            prices = await rt._batch_price(model)
+        except HTTPException:
+            raise DispatchHold('The selected coding route has no dispatch price.') from None
+        rates = {key: Decimal(str(prices[key])) for key in ('input', 'output', 'cache_write', 'cache_read') if key in prices}
+        if not all(rate.is_finite() and rate >= 0 for rate in rates.values()):
+            raise DispatchHold('The selected coding route has an invalid dispatch price.')
+        input_rate = max(rate for key, rate in rates.items() if key != 'output')
+        upper = inputs * input_rate + max_tokens * rates['output']
+        if used['cost_usd'] + upper > caps['usd']:
+            raise DispatchHold('The assembled coding request exceeds the remaining task dollar budget.')

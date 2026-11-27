@@ -437,3 +437,35 @@ async def test_replayed_request_id_is_refused_without_changing_the_task(api, mon
     assert (await client.post(f'/v1/command/threads/{thread}/code-turn', json=body)).status_code == 409
     assert (await thread_state(pool, thread))['code_preflight'] == before
     assert len(before['tasks'][0]['turns']) == 2 and len(seen) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('measure', ['tokens', 'usd'])
+async def test_final_assembled_turn_can_hold_after_initial_quote(api, runtime, monkeypatch, measure):
+    client, pool = api
+    await routed(pool)
+    if measure == 'usd':
+        monkeypatch.setenv(code_preflight.BUDGET_USD, '0.02')
+    else:
+        monkeypatch.setenv(code_preflight.BUDGET_TOKENS, '10000')
+    import routing_data
+    monkeypatch.setattr(routing_data, 'catalog', AsyncMock(return_value={'groups': {MODEL: [{}]}}))
+    runtime._batch_price = AsyncMock(return_value={'input': .000001, 'output': .000002})
+    checks = []
+
+    async def dispatch(actor, messages, model, task_id, **options):
+        checks.append(task_id)
+        # The real gate receives the catalogue, history, and instructions after shaping.
+        await code_preflight.check_dispatch(runtime, actor, task_id, MODEL, messages, 1000)
+        pytest.fail('budget allowed the provider call')
+
+    monkeypatch.setattr(command, 'route_code', dispatch)
+    thread = await new_thread(client)
+    body = {'text': 'Fix the bug in tank/a.py', 'prompt_id': str(uuid.uuid4())}
+    for continuation in (False, True):
+        response = await client.post(f'/v1/command/threads/{thread}/code-turn', json={**body, 'continuation': continuation})
+        assert response.status_code == 200
+        result = response.json()
+        assert result['preflight']['status'] == 'budget' and result['turn']['cost_usd'] == 0
+        assert 'assembled coding request' in result['answer']
+    assert len(checks) == 1

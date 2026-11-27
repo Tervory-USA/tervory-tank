@@ -2684,6 +2684,10 @@ async def code_turn(thread_id: uuid.UUID, body: CodeTurn, actor: Actor = Depends
                 'turn': {'model': actual if actual in permitted else 'Auto', 'cost_usd': totals(receipts)['cost_usd'] if receipts else None}}
     except (Exception, asyncio.CancelledError) as error:
         async with editing(thread_id, actor) as (conn, row, state):
+            if isinstance(error, code_preflight.DispatchHold):
+                state['code_preflight']['stopped'] = {'status': 'budget', 'message': error.detail}
+                return await code_preflight.hold(__import__(__name__), conn, row, state, actor,
+                                                 turn_id, 'budget', error.detail)
             ledger_id = getattr(answer, 'ledger_id', None)
             if ledger_id is None and isinstance(error, HTTPException) and isinstance(error.detail, dict):
                 try:
