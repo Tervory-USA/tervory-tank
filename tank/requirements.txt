@@ -56,6 +56,7 @@ phonenumbers==9.0.42
 # Exchange file formats. Sources and licences are recorded for review.
 # MIT https://openpyxl.readthedocs.io/ ; BSD-3-Clause AND ISC https://github.com/ICRAR/ijson
 openpyxl==3.1.5
+# Incremental parsing of assistant export JSON. BSD-3-Clause AND ISC, https://github.com/ICRAR/ijson
 ijson==3.6.0
 # Apache-2.0 https://github.com/eventable/vobject ; PSF-2.0 https://github.com/tiran/defusedxml
 vobject==0.9.9

@@ -78,6 +78,8 @@ ROUTES = (
     ('late', 'skala_intake', 'install', ('app', 'tank'), False),
     ('late', 'vault_routes', 'build_router', ('tank',), True),
     ('late', 'mcp_client_oauth', 'router', None, True),
+    ('late', 'import_history', 'router', None, True),
+    ('late', 'import_api', 'router', None, True),
     ('late', 'memory_routes', 'router', None, True),
     ('late', 'skala_revalidation', 'install', ('app', 'tank'), False),
     ('late', 'skala_memory_wire', 'attach_skala_memory_routes', ('app',), False),
@@ -115,6 +117,7 @@ PRODUCT_HOOKS = (
     ProductHook("_bot_task", "trigger_bot", "refresh_loop"),
     ProductHook("_marketing_task", "trigger_publisher", "publish_loop"),
     ProductHook("_morning_report_task", "morning_report", "loop"),
+    ProductHook("_import_task", "import_jobs", "loop"),
 )
 
 
