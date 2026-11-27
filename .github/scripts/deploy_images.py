@@ -680,6 +680,8 @@ def main(argv: list[str] | None = None) -> int:
                                                      for i in result["images"]]) + "\n")
         return 0
     if args.command == "build":
+        if args.compose != "docker-compose.yml":
+            raise SystemExit("Tank only builds server engines from docker-compose.yml. Product images use the owner lock.")
         if not SHA.fullmatch(args.sha):
             raise SystemExit("--sha must be a full commit")
         specs = [s for s in built_services(args.compose, sha=args.sha) if s.service == args.service]

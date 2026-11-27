@@ -884,3 +884,8 @@ def test_registry_only_returns_empty_for_missing_manifests(monkeypatch):
     assert reg.digest("ref") == digest
     with pytest.raises(di.RegistryError, match="no manifest digest"):
         reg.digest("ref")
+
+
+def test_build_entry_point_refuses_the_moved_base_brain():
+    with pytest.raises(SystemExit, match="Product images use the owner lock"):
+        di.main(["build", "--compose", "agents/base/docker-compose.yml", "--service", "base-brain", "--sha", B])
