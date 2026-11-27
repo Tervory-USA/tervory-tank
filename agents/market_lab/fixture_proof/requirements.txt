@@ -1,4 +1,3 @@
-# Complete local review dependencies, including tests that import Tank.
--r ../../../tank/requirements.txt
--r ../../../tank/requirements-dev.txt
--r ../feeds/requirements.txt
+# Install the complete fixture environment with verified distribution hashes.
+--require-hashes
+-r requirements.lock

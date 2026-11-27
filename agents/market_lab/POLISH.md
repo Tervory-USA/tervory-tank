@@ -24,7 +24,7 @@ Use Python 3.12, Node 24, Docker and Chromium. From the repo root:
 python3 -m venv .venv
 .venv/bin/pip install -r agents/market_lab/fixture_proof/requirements.txt
 npm --prefix workspace install --no-package-lock --no-audit --no-fund
-npm --prefix agents/market_lab/fixture_proof install --no-package-lock --no-audit --no-fund
+npm --prefix agents/market_lab/fixture_proof ci --no-audit --no-fund
 ```
 
 Start a new disposable database on this cloud machine. Use a fresh database for
