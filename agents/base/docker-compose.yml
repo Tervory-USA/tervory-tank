@@ -59,7 +59,10 @@ services:
       - "8000"
 
   base-brain:
-    image: ${IMAGE_PRODUCT_BASE_BRAIN:?release sets the image}
+    image: ghcr.io/tervory-ai/tervory-tank/base-base-brain:live
+    build:
+      context: ../..
+      dockerfile: agents/base/Dockerfile.brain
     restart: unless-stopped
     mem_limit: 2g
     cpus: 1
@@ -90,7 +93,10 @@ services:
   # An unprivileged sibling exec service, with only per-run tmpfs workspaces.
   # No Docker daemon/socket, brain volume, provider key or host path is mounted.
   base-sandbox:
-    image: ${IMAGE_PRODUCT_BASE_SANDBOX:?release sets the image}
+    image: ghcr.io/tervory-ai/tervory-tank/base-base-sandbox:live
+    build:
+      context: ../..
+      dockerfile: agents/base/Dockerfile.sandbox
     restart: unless-stopped
     mem_limit: 512m
     cpus: 0.5
@@ -111,7 +117,10 @@ services:
       retries: 10
 
   base-browser:
-    image: ${IMAGE_PRODUCT_BASE_BROWSER:?release sets the image}
+    image: ghcr.io/tervory-ai/tervory-tank/base-base-browser:live
+    build:
+      context: ../..
+      dockerfile: agents/base/Dockerfile.browser
     restart: unless-stopped
     mem_limit: 2g
     cpus: 0.5
@@ -132,7 +141,10 @@ services:
     cap_drop: [ALL]
 
   base-browser-gateway:
-    image: ${IMAGE_PRODUCT_BASE_BROWSER_GATEWAY:?release sets the image}
+    image: ghcr.io/tervory-ai/tervory-tank/base-base-browser-gateway:live
+    build:
+      context: ../..
+      dockerfile: agents/base/Dockerfile.gateway
     restart: unless-stopped
     mem_limit: 128m
     cpus: 0.25
