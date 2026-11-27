@@ -211,7 +211,7 @@ jobs:
       - name: Install the checksum-verified Linux Node runtime in WSL
         if: hashFiles('cli/scripts/prepare-bench-wsl.sh') != ''
         shell: pwsh
-        run: wsl.exe --distribution Ubuntu-22.04 --user root --cd "$env:GITHUB_WORKSPACE" --exec bash cli/scripts/prepare-bench-wsl.sh
+        run: wsl.exe --distribution Ubuntu --user root --cd "$env:GITHUB_WORKSPACE" --exec bash cli/scripts/prepare-bench-wsl.sh
       - name: Full CLI suite, including approved Windows commands
         run: npm test
         working-directory: cli
