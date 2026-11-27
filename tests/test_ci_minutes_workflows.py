@@ -226,7 +226,6 @@ def test_room_changes_keep_safety_without_unrelated_room_tests(room):
     assert scope["tisan"] == (room == "tisan")
     for required in ("test_secrets.py", "test_agent_roles.py", "test_c10_rooms.py",
                      "test_tenant_scoping.py", "test_za_region.py", "test_zenas_schema_apply.py",
-                     "test_radix_business_schema.py",
                      "test_deploy_changed.py", "test_train1.py"):
         assert f"tests/{required}" in scope["tests"]
     assert any(room in path for path in scope["tests"])

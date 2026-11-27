@@ -21,6 +21,16 @@
         "tree": "9cf0ea0a1bd4c87d3298ff5bffeea2ffdeade951"
       }
     },
+    "radix": {
+      "repo": "Tervory-AI/tervory-radix",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/radix",
+      "digest": null,
+      "mirror": {
+        "path": "agents/radix",
+        "tree": "f3b1bbbd76e429d9f63a0291aecc1380487d4f4d"
+      }
+    },
     "skala": {
       "repo": "Tervory-AI/tervory-skala",
       "commit": "33fd7e92ce3640820cda403dfc3e6b5e6ac3c487",

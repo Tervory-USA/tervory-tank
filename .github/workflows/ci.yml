@@ -237,13 +237,6 @@ jobs:
         run: bash .github/scripts/install-video-test-tools.sh
       - name: Prepare pinned real Rig SDK for offline worker acceptance
         run: bash .github/scripts/install-rig-sdk.sh
-      - name: Prepare real Radix advisory database for offline proofs
-        run: |
-          mkdir -p "$RUNNER_TEMP/radix-osv"
-          curl --fail --silent --show-error --location --retry 3 https://osv-vulnerabilities.storage.googleapis.com/PyPI/all.zip --output "$RUNNER_TEMP/radix-osv/PyPI.zip"
-          curl --fail --silent --show-error --location --retry 3 https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip --output "$RUNNER_TEMP/radix-osv/npm.zip"
-          python agents/radix/osv_bake.py "$RUNNER_TEMP/radix-osv/osv.sqlite" "PyPI=$RUNNER_TEMP/radix-osv/PyPI.zip" "npm=$RUNNER_TEMP/radix-osv/npm.zip"
-          echo "RADIX_OSV_REAL=$RUNNER_TEMP/radix-osv/osv.sqlite" >> "$GITHUB_ENV"
       - name: Prepare Chromium for required READ-1 browser tests
         run: |
           browser=$(command -v chromium || command -v chromium-browser || command -v google-chrome || command -v google-chrome-stable || true)
@@ -306,7 +299,6 @@ jobs:
         # This lane cannot edit an approved skill in place.
         run: ruff check tank tests --select E9,F --per-file-ignores "tank/skills/base.socials/1.0.0/run.py:F401"
       - name: Prepare test databases
-        # tests/test_radix_passive.py insists on a database named radix_passive_test.
         # The Market Lab real-Postgres proofs insist on a loopback database ending in
         # _test (DATABASE_URL below); tests/conftest.py gives each worker market_gwN_test.
         run: |
@@ -314,7 +306,6 @@ jobs:
           import asyncio, asyncpg
           async def main():
               conn = await asyncpg.connect("postgresql://postgres@127.0.0.1:5432/pooltest")
-              await conn.execute("CREATE DATABASE radix_passive_test")
               await conn.execute("CREATE DATABASE market_test")
               await conn.close()
           asyncio.run(main())
@@ -345,7 +336,6 @@ jobs:
           MEMORY_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/pooltest
           BASE_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/pooltest
           RLS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/pooltest
-          RADIX_PASSIVE_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/radix_passive_test
           SKALA_B3_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/pooltest
           SKALA_INTAKE_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/pooltest
           TIGER_MAIL_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/pooltest

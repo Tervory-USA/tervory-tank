@@ -544,12 +544,14 @@ def test_the_repository_lock_is_valid_and_its_mirrors_match_this_tree():
     assert "skala" in lock
     head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     release.check_mirrors(head, {k: v for k, v in lock.items() if not v.get("commit")}, lambda ref: "")
-    # Tiger's browser, Tisan, the Trigger (CRM) room, the Workspace and Zenas are the production services
-    # that take a moved product's image; every other service keeps today's path (built from this repository). Until
-    # a product's line has a built commit and digest, the release refuses to plan and names it.
+    # Radix's three services (one image), Tiger's browser, Tisan, the Trigger (CRM) room, the Workspace and Zenas
+    # are the production services that take a moved product's image; every other service keeps today's path (built
+    # from this repository). Until a product's line has a built commit and digest, the release refuses to plan and
+    # names it.
     assert sorted((n.service, n.source) for n in release.needs() if n.kind == "product") == [
-        ("agent-tisan", "tisan"), ("agent-trigger", "trigger"), ("agent-zenas", "zenas"), ("tiger", "tiger"),
-        ("workspace", "workspace")]
+        ("agent-radix", "radix"), ("agent-tisan", "tisan"), ("agent-trigger", "trigger"), ("agent-zenas", "zenas"),
+        ("passive-egress", "radix"), ("radix-egress-proxy", "radix"), ("tiger", "tiger"), ("workspace", "workspace")]
+    assert {n.var for n in release.needs() if n.source == "radix"} == {"IMAGE_PRODUCT_RADIX"}
     unbuilt = [p for p in PRODUCTS if not (lock[p].get("commit") and lock[p].get("digest"))]
     if unbuilt:
         with pytest.raises(deploy_images.MissingImage,
