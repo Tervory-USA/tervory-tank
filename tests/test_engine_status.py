@@ -6,11 +6,13 @@ from pathlib import Path
 import pytest
 
 from test_engine_ladder import setup_engine
-from test_tank_tenant_boundaries import boundary  # noqa: F401
+from test_tank_tenant_boundaries import boundary as boundary_fixture
+
+boundary = boundary_fixture
 
 
 @pytest.mark.asyncio
-async def test_engine_status_day_zero_costs_and_tenant_scope(boundary, monkeypatch):  # noqa: F811
+async def test_engine_status_day_zero_costs_and_tenant_scope(boundary, monkeypatch):
     b = boundary
     req = await setup_engine(b, monkeypatch)
     async with b.pool.acquire() as conn:
@@ -52,7 +54,7 @@ async def test_engine_status_day_zero_costs_and_tenant_scope(boundary, monkeypat
 
 
 @pytest.mark.asyncio
-async def test_new_engine_tables_inherit_an_existing_rls_rollout(boundary):  # noqa: F811
+async def test_new_engine_tables_inherit_an_existing_rls_rollout(boundary):
     async with boundary.pool.acquire() as conn:
         await conn.execute('ALTER TABLE tank.command_threads ENABLE ROW LEVEL SECURITY')
         await conn.execute(Path('tank/schema.sql').read_text())
