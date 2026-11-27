@@ -7,6 +7,7 @@ a fake age), and promote/rollback with a fake registry, health probe and clock.
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 import subprocess
 import sys
@@ -58,7 +59,9 @@ def with_built_products(digest):
 
 
 def test_each_app_takes_the_newest_commit_that_has_all_its_images():
-    wanted = release.needs()
+    other_app = release.Need("IMAGE_EXAMPLE", "example", "app", deploy_images.REGISTRY + "/example",
+                             "agents/example/docker-compose.yml", "example")
+    wanted = [*release.needs(), other_app]
     main = [n for n in wanted if n.compose == "docker-compose.yml"]
     rooms = [n for n in wanted if n.kind == "app" and n.compose != "docker-compose.yml"]
     present = {f"{n.repo}:{C[2]}" for n in main} | {f"{n.repo}:{C[0]}" for n in main[:-1]}  # C0 is incomplete
@@ -73,6 +76,7 @@ def test_each_app_takes_the_newest_commit_that_has_all_its_images():
             assert refs[n.var] == f"{n.repo}:{entry['commit']}@{entry['digest']}"
     for n in main:
         assert refs[n.var] == f"{n.repo}:{C[2]}@{DIGEST}", "a half-built commit is skipped for the whole app"
+    assert rooms == [other_app]
     for n in rooms:
         assert refs[n.var].startswith(f"{n.repo}:{C[4]}@")
     assert refs["IMAGE_SERVERS_EDGE"] == f"{release.EDGE_REPO}:{C[0]}@{DIGEST}"
@@ -549,13 +553,15 @@ def test_the_repository_lock_is_valid_and_its_mirrors_match_this_tree():
     # that take a moved product's image; every other service keeps today's path (built from this repository). Until a
     # product's line has a built commit and digest, the release refuses to plan and names it.
     assert sorted((n.service, n.source) for n in release.needs() if n.kind == "product") == [
-        ("agent-base", "base"), ("agent-market-lab", "market-lab"), ("agent-radix", "radix"),
-        ("agent-rig", "rig"), ("agent-tisan", "tisan"), ("agent-trigger", "trigger"),
+        ("agent-base", "base"), ("agent-ghost", "autumbra-room"), ("agent-market-lab", "market-lab"), ("agent-radix", "radix"),
+        ("agent-rig", "rig"), ("agent-tiger", "tiger-room"), ("agent-tisan", "tisan"), ("agent-trigger", "trigger"),
         ("agent-zenas", "zenas"), ("base-brain", "base-brain"), ("base-browser", "base-browser"),
         ("base-browser-gateway", "base-browser-gateway"), ("base-sandbox", "base-sandbox"),
-        ("market-research", "market-lab-researcher"),
-        ("passive-egress", "radix"), ("radix-egress-proxy", "radix"), ("rig-forge", "rig-forge"),
-        ("rig-forge-egress", "rig-forge"), ("tiger", "tiger"), ("workspace", "workspace")]
+        ("figma-egress-proxy", "radix"), ("ghost-browser", "autumbra-browser"), ("market-research", "market-lab-researcher"),
+        ("passive-egress", "radix"), ("radix-egress-proxy", "radix"), ("rig-browser", "base-browser"),
+        ("rig-browser-gateway", "base-browser-gateway"), ("rig-forge", "rig-forge"),
+        ("rig-forge-egress", "rig-forge"), ("tiger", "tiger"), ("tiger-browser", "base-browser"),
+        ("tiger-browser-gateway", "base-browser-gateway"), ("workspace", "workspace")]
     assert {n.var for n in release.needs() if n.source == "radix"} == {"IMAGE_PRODUCT_RADIX"}
     unbuilt = [p for p in PRODUCTS if not (lock[p].get("commit") and lock[p].get("digest"))]
     if unbuilt:
@@ -630,3 +636,74 @@ def test_market_lab_services_use_the_two_product_images():
         assert need.var == "IMAGE_PRODUCT_" + product.upper().replace("-", "_")
     assert not deploy_images.built_services("agents/market_lab/docker-compose.yml")
     assert "market-research" not in {spec.service for spec in deploy_images.built_services("docker-compose.yml")}
+
+
+def test_server_matrix_accounts_for_every_service_and_builds_no_room():
+    matrix = {(row["compose"], row["service"]) for row in release.engine_matrix()}
+    engines = {"Ferry", "agent-roles", "hermes", "litellm", "mcp", "searxng", "tank"}
+    assert matrix == {("docker-compose.yml", service) for service in engines}
+    lock = release.load_lock()
+    for compose in (release.PRODUCTION, release.GPU):
+        wanted = release.needs(compose=compose)
+        upstream = {"trigger-languagetool"} if compose == release.PRODUCTION else set()
+        services = release.load_yaml((ROOT / compose).read_text())["services"]
+        assert {n.service for n in wanted} == services.keys() - upstream
+        for n in wanted:
+            if n.kind == "app":
+                assert (n.compose, n.source) in matrix
+            elif n.kind == "product":
+                assert n.repo == lock[n.source]["image"] and n.compose == ""
+            else:
+                assert n.kind in {"edge", "alloy", "cloudflared", "vllm"}
+    specs = deploy_images.built_services("docker-compose.yml")
+    assert all((ROOT / s.dockerfile).is_file() for s in specs if s.service in engines)
+
+
+def test_missing_product_and_denied_read_are_both_reported_with_full_tag(tmp_path):
+    entry = _product_lock()["tiger"]
+    lock = {"tiger": entry, "opli": {**entry, "image": "ghcr.io/tervory-ai/opli"}}
+    tried = []
+
+    def digest(ref):
+        tried.append(ref)
+        if "/opli:" in ref:
+            raise deploy_images.PullDenied(f"{ref}: registry pull authorization failed (HTTP 403)")
+        return ""
+
+    with pytest.raises(deploy_images.MissingImage) as caught:
+        release.verify_products(C[0], tmp_path, lock, digest)
+    assert tried == [f"ghcr.io/tervory-ai/{name}:{entry['commit']}" for name in ("opli", "tiger")]
+    assert "HTTP 403" in str(caught.value)
+    assert "Manage Actions access on package opli" in str(caught.value)
+    assert "Tervory-AI/tervory-tank Read" in str(caught.value)
+    assert f"{tried[1]} was not found" in str(caught.value)
+
+
+def test_cli_plan_verifies_all_owner_packages_once_and_emits_only_runtime_images(tmp_path, monkeypatch):
+    lock = {name: _built(entry) for name, entry in release.load_lock().items()}
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    tags = {f"{entry['image']}:{entry['commit']}": entry["digest"] for entry in lock.values()}
+    mirror_labels = {f"{entry['image']}@{entry['digest']}": {
+        "org.opencontainers.image.revision": entry["commit"], release.MIRROR_TREE_LABEL: entry["mirror"]["tree"]}
+        for entry in lock.values() if "mirror" in entry}
+    inspected = []
+
+    def inspect(ref):
+        inspected.append(ref)
+        return tags.get(ref, DIGEST)
+
+    monkeypatch.setattr(release, "image_labels", mirror_labels.__getitem__)
+    monkeypatch.setattr(release, "load_lock", lambda *a: lock)
+    monkeypatch.setattr(deploy_images.Registry, "digest", lambda self, ref: inspect(ref))
+    monkeypatch.setenv("TERVOR_GPU_SERVER", "true")
+    monkeypatch.setenv("VLLM_VERSION", "v0.11.0")
+    path = tmp_path / "plan.json"
+    assert release.main(["plan", "--sha", head, "--out", str(path)]) == 0
+    images = json.loads(path.read_text())["images"]
+    wanted = [*release.needs(), *release.needs(compose=release.GPU)]
+    assert images.keys() == {n.var for n in wanted}
+    assert all(inspected.count(ref) == 1 for ref in tags)
+    for n in wanted:
+        if n.kind == "product":
+            entry = lock[n.source]
+            assert images[n.var] == f"{entry['image']}:{entry['commit']}@{entry['digest']}"
