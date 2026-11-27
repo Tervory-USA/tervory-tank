@@ -145,9 +145,19 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `TRIGGER_SIGNIN_CONFIG_TOKEN` | Yes | Tank and Workspace cannot retrieve the sign-in configuration. |
 | `TRIGGER_SIGNIN_DB_PASSWORD` | Yes | The sign-in deployment fails Compose validation. |
 | `CLIENT_SIGNON_REGISTRATION_ENABLED` | No | Private registration is disabled. Enable only after native invite and URL privacy checks pass. |
+| `CLIENT_SIGNON_PROVISION_TOKEN` | Yes | Private registration and team invitations cannot send native invitations. |
+| `CLIENT_SIGNON_RATE_KEY` | Yes | Registration refuses requests without the keyed rate-limit digest. Keep stable for registration retries. |
+| `CLIENT_SIGNON_ADDRESS_LIMIT` | No | Registration requires a positive attempt limit for each email and each client address. |
+| `CLIENT_SIGNON_NETWORK_LIMIT` | No | Registration requires a positive attempt limit per IPv4 /24 or IPv6 /64. |
+| `CLIENT_SIGNON_WINDOW_SECONDS` | No | Registration requires a positive rolling window in seconds. |
 | `CLIENT_SIGNON_INGRESS_KEY` | Yes | The Workspace Worker uses this binding on direct registration submissions with a Cloudflare client address. Configure the same private value at the registration handler. Other ingress deployments must replace both headers at the trusted boundary. |
 | `CLIENT_SIGNON_APPROVED_WORDING` | No | New sign-on screens stay hidden until an approved wording map is supplied. |
 | `CLIENT_SIGNON_TERMS_URL` | No | Product selection requires the HTTPS location of the published terms. |
+| `CLIENT_SIGNON_LIVE_ENABLED` | No | The standalone signed-in live check is off. It always stays off in CI. |
+| `CLIENT_SIGNON_TEST_ORGANISATION` | No | The live check requires the exact native test organisation name. |
+| `CLIENT_SIGNON_TEST_STORE` | No | The live check requires the exact store site or store hash returned by Rig. |
+| `CLIENT_SIGNON_TEST_SESSION_FILE` | Yes | The live check requires a file path to a signed-in Playwright storage state for the test admin. |
+| `CLIENT_SIGNON_TERMS_VERSION` | No | Self-serve grants remain unavailable until the published terms version is configured. |
 | `TRIGGER_SIGNIN_DIRECTORY_TOKEN` | Yes | Workspace cannot authenticate directory lookups. |
 | `TRIGGER_SIGNIN_LOGIN_CLIENT_PAT_EXPIRATION` | No | The sign-in deployment fails Compose validation. |
 | `TRIGGER_SIGNIN_MACHINE_TOKEN` | Yes | First bootstrap can use its machine key. Completed setup requires the machine credential on subsequent runs. |
@@ -636,6 +646,11 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `TRIGGER_PAYEE_PROOF_TENANT` | No | The post-release audit checks the real store selected in the server settings and GitHub variables. |
 | `TRIGGER_PAYEE_PROOF_TOKEN` | Yes | The post-release audit requires a dedicated read-only proof credential in the server settings and GitHub secrets. |
 | `TRIGGER_PAYEE_DIRECTORY_TOKEN` | Yes | Payee changes require read-only access to active project grants and verified admin email addresses. |
+| `TRIGGER_BANK_TRANSFER_SENDERS` | No | Bank-transfer invoices need the store's own sender address (JSON, tenant to address); the option stays unavailable without it. |
+| `TRIGGER_BANK_TRANSFER_WORDING` | No | Bank-transfer invoice and reminder emails need approved subject/body templates and a line template; the option stays unavailable without them. |
+| `TRIGGER_BANK_FEED_PROVIDERS` | No | No read-only bank feed provider can be connected; statement import still posts payments. |
+| `TRIGGER_BANK_TRANSFER_PROOF_TENANT` | No | The post-release bank-transfer check reads the real store selected in the server settings and GitHub variables. |
+| `TRIGGER_BANK_TRANSFER_PROOF_TOKEN` | Yes | The post-release bank-transfer check requires a dedicated read-only proof credential in the server settings and GitHub secrets. |
 | `TRIGGER_PAYEE_NOTICE_WORDING` | No | Payee changes require approved verify and alert email subject/body templates. Each body includes {change_id} and the verify body includes {code}. |
 
 ### Workers
