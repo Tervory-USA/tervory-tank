@@ -2,7 +2,7 @@
 import { useRef, useState, useTransition } from "react";
 import { squadClients, squadState, changeSquad } from "./squad-actions";
 import type { SquadClients, SquadState } from "./squad-actions";
-const labels: Record<string, string> = { base: "Base", tiger: "Tiger", market_lab: "Market Lab", rig: "Rig", tisan: "Tisan", radix: "Radix", zenas: "Zenas", zinzan: "Zin.Zan" };
+const labels: Record<string, string> = { base: "Base", tiger: "Tiger", market_lab: "Market Lab", rig: "Rig", tisan: "Tisan", radix: "Radix", zenas: "Zenas" };
 
 export function ClientSquads({ initial, selectedClient = "", initialState = null }: { initial: SquadClients; selectedClient?: string; initialState?: SquadState | null }) {
   const [clients, setClients] = useState(initial);

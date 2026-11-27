@@ -3,10 +3,9 @@ import { mobileIdentity } from "./mobile";
 import { auth } from "./trigger-signin";
 import { tenantBindings } from "./trigger-signin-principal";
 import { createHash } from "node:crypto";
-import type { Catalogue } from "../app/onboarding/client/model";
-import { ensureCaseStudyReports, workspaceRequest } from "./tank";
+import { ensureCaseStudyReports } from "./tank";
 
-export type Tenant = { tenantId: string; orgId: string; orgName: string; userId: string; resumeClientSignon?: boolean };
+export type Tenant = { tenantId: string; orgId: string; orgName: string; userId: string };
 
 export function uuidFrom(input: string): string {
   const namespace = Buffer.from("7f3b1c2e9a4d4c1e8f2a5b6d7e8f9a0b", "hex");
@@ -23,7 +22,7 @@ export function tenantIdFor(orgId: string): string {
   return tenantId;
 }
 
-export async function activeTenant(options: { checkClientSignon?: boolean } = {}): Promise<Tenant | null> {
+export async function activeTenant(): Promise<Tenant | null> {
   const mobile = await mobileIdentity();
   if (mobile) {
     await ensureCaseStudyReports(mobile);
@@ -31,12 +30,7 @@ export async function activeTenant(options: { checkClientSignon?: boolean } = {}
   }
   const identity = await auth();
   if (!identity.userId || !identity.orgId || !identity.tenantId) return null;
-  const tenant: Tenant = { tenantId: identity.tenantId, orgId: identity.orgId, orgName: "Your organisation", userId: identity.userId };
-  if (options.checkClientSignon && identity.orgRole === "org:admin" && process.env.CLIENT_SIGNON_REGISTRATION_ENABLED === "true" &&
-      process.env.CLIENT_SIGNON_APPROVED_WORDING && process.env.CLIENT_SIGNON_TERMS_URL) {
-    const setup = await workspaceRequest<Catalogue>(tenant, "/signon/products");
-    tenant.resumeClientSignon = setup.managed && setup.current !== "store";
-  }
+  const tenant = { tenantId: identity.tenantId, orgId: identity.orgId, orgName: "Your organisation", userId: identity.userId };
   await ensureCaseStudyReports(tenant);
   return tenant;
 }

@@ -13,8 +13,7 @@ export async function signinRuntime(): Promise<Runtime> {
   // Workers must be able to resolve an existing OIDC session on a cold isolate
   // even while Tank is down. These are deployment settings, not request input.
   // Do not mutate process.env with tenant-specific or stale network responses.
-  const edge = edgeContext();
-  if (edge && process.env.CLIENT_SIGNON_REGISTRATION_ENABLED !== "true") {
+  if (edgeContext()) {
     const record: Runtime = {
       issuer: process.env.TRIGGER_SIGNIN_ISSUER ?? "",
       client_id: process.env.TRIGGER_SIGNIN_CLIENT_ID ?? "",
@@ -37,7 +36,6 @@ export async function signinRuntime(): Promise<Runtime> {
   const record = (await response.json() as { regions?: Record<string, Runtime> }).regions?.["us-east"];
   if (!record || record.issuer !== "https://auth.tervory.com" || !record.workspace_client_id || !record.project_id
     || !record.organisations || !Array.isArray(record.founders)) throw new Error("Trigger sign-in setup refused");
-  if (edge) return record;
   process.env.TRIGGER_SIGNIN_ISSUER = record.issuer;
   process.env.TRIGGER_SIGNIN_CLIENT_ID = record.client_id;
   process.env.TRIGGER_SIGNIN_WORKSPACE_CLIENT_ID = record.workspace_client_id;

@@ -9,9 +9,7 @@ import { WORKSPACE_SESSION_COOKIE } from "./signin-cookies";
 export async function signinOptions(): Promise<NextAuthOptions> {
   const problem = workspaceSetupMessage();
   if (problem) throw new Error(problem);
-  const runtime = await signinRuntime();
-  const { issuer } = runtime;
-  const bindings = process.env.CLIENT_SIGNON_REGISTRATION_ENABLED === "true" ? runtime.organisations : undefined;
+  const { issuer } = await signinRuntime();
   return {
   secret: process.env.TRIGGER_SIGNIN_WORKSPACE_SECRET,
   useSecureCookies: true,
@@ -33,7 +31,7 @@ export async function signinOptions(): Promise<NextAuthOptions> {
     checks: ["pkce", "state", "nonce"],
     authorization: { params: { scope: "openid profile email urn:zitadel:iam:user:resourceowner urn:zitadel:iam:org:project:role:org_admin urn:zitadel:iam:org:project:role:member urn:zitadel:iam:org:project:role:reviewer", prompt: "select_account" } },
     profile(profile) {
-      const principal = signinPrincipal(profile, Date.now(), undefined, bindings);
+      const principal = signinPrincipal(profile);
       return { id: principal.userId, name: typeof profile.name === "string" ? profile.name : null };
     },
   })],
@@ -42,17 +40,17 @@ export async function signinOptions(): Promise<NextAuthOptions> {
       if (account && profile) {
         const claims = profile as unknown as Record<string, unknown>;
         token.signinClaims = { sub: claims.sub, exp: claims.exp, [ORG_CLAIM]: claims[ORG_CLAIM], [ROLES_CLAIM]: claims[ROLES_CLAIM] };
-        token.principal = signinPrincipal(claims, Date.now(), undefined, bindings);
+        token.principal = signinPrincipal(claims);
         token.idToken = account.id_token;
       }
-      if (trigger === "update") token.principal = signinPrincipal(token.signinClaims as Record<string, unknown>, Date.now(), session?.orgId, bindings);
+      if (trigger === "update") token.principal = signinPrincipal(token.signinClaims as Record<string, unknown>, Date.now(), session?.orgId);
       return token;
     },
     async session({ session, token }) {
       const principal = token.principal;
       if (principal && typeof principal === "object" && "expiresAt" in principal && Number(principal.expiresAt) > Date.now()) {
         Object.assign(session, { principal });
-        Object.assign(session, { organisations: signinOrganisations(token.signinClaims as Record<string, unknown>, bindings) });
+        Object.assign(session, { organisations: signinOrganisations(token.signinClaims as Record<string, unknown>) });
       }
       return session;
     },

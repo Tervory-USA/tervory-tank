@@ -11,9 +11,10 @@ export function tenantBindings(raw = process.env.TRIGGER_SIGNIN_ORG_TENANTS ?? "
   return bindings as Record<string, string>;
 }
 
-export function signinOrganisations(claims: Record<string, unknown>, bindings = tenantBindings()): string[] {
+export function signinOrganisations(claims: Record<string, unknown>): string[] {
   const roles = claims[ROLES_CLAIM];
   if (!roles || typeof roles !== "object" || Array.isArray(roles)) return [];
+  const bindings = tenantBindings();
   const organisations = new Set<string>();
   for (const grants of Object.values(roles)) {
     if (!grants || typeof grants !== "object" || Array.isArray(grants)) continue;
@@ -22,15 +23,15 @@ export function signinOrganisations(claims: Record<string, unknown>, bindings = 
   return [...organisations].sort();
 }
 
-export function signinPrincipal(claims: Record<string, unknown>, now = Date.now(), selectedOrg?: unknown, bindings = tenantBindings()): SigninPrincipal {
+export function signinPrincipal(claims: Record<string, unknown>, now = Date.now(), selectedOrg?: unknown): SigninPrincipal {
   const subject = claims.sub;
-  const organisations = signinOrganisations(claims, bindings);
+  const organisations = signinOrganisations(claims);
   const home = claims[ORG_CLAIM];
   const org = selectedOrg ?? (typeof home === "string" && organisations.includes(home) ? home : organisations[0]);
   const expires = claims.exp;
   if (typeof subject !== "string" || !/^[A-Za-z0-9_-]{1,200}$/.test(subject) || typeof org !== "string" || !/^\d{1,30}$/.test(org)
     || typeof expires !== "number" || !Number.isSafeInteger(expires) || expires * 1000 <= now) throw new Error("Trigger sign-in identity refused");
-  const tenantId = organisations.includes(org) ? bindings[org] : undefined;
+  const tenantId = organisations.includes(org) ? tenantBindings()[org] : undefined;
   if (!tenantId) throw new Error("Trigger sign-in organisation is not linked to a workspace");
   const roles = claims[ROLES_CLAIM] as Record<string, unknown> | undefined;
   const admins = roles?.org_admin;
