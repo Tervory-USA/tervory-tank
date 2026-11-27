@@ -109,13 +109,21 @@
       "repo": "Tervory-AI/tervory-rig",
       "commit": "a5058f2a31d24d56e497bb3ecd3a209e786967ed",
       "image": "ghcr.io/tervory-ai/rig",
-      "digest": "sha256:eabcc7e5818fbaba8d048e348971f0d1c2f9ffffdb12368c6e5f3d6c1e92687c"
+      "digest": "sha256:eabcc7e5818fbaba8d048e348971f0d1c2f9ffffdb12368c6e5f3d6c1e92687c",
+      "mirror": {
+        "path": "agents/rig",
+        "tree": "542e0bdb56c5f67231f99dc98476c27c615dfc43"
+      }
     },
     "market-lab": {
       "repo": "Tervory-AI/tervory-market-lab",
       "commit": "ab92ccc1386f8a3626e743170ba4f104aa434bed",
       "image": "ghcr.io/tervory-ai/market-lab",
-      "digest": "sha256:fe072d0bc77571e6cdb2f5486c7017e29719b47078716bf0baabfc8245febbd2"
+      "digest": "sha256:fe072d0bc77571e6cdb2f5486c7017e29719b47078716bf0baabfc8245febbd2",
+      "mirror": {
+        "path": "agents/market_lab",
+        "tree": "b985b6baab21f79b35b4ad142939dc9461f39106"
+      }
     },
     "base-browser-gateway": {
       "repo": "Tervory-AI/tervory-base",
@@ -137,9 +145,9 @@
     },
     "base": {
       "repo": "Tervory-AI/tervory-base",
-      "commit": null,
+      "commit": "fdaffbed033b521ed6bf6f26b4744178b4575d56",
       "image": "ghcr.io/tervory-ai/base",
-      "digest": null,
+      "digest": "sha256:d2d627f2294f1b4d29fa30438f2910d3bf60e27564f989bdd8fb3458b0a77eb5",
       "mirror": {
         "path": "agents/base",
         "tree": "c730376ab4694b25bd97fa9269a6e797c0a689a5"

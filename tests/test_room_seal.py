@@ -35,6 +35,7 @@ FIXTURES = ROOT / "tests" / "fixtures" / "seal_check"
 
 
 def test_only_tank_receives_the_provider_job_credential():
+    # Kept from Rig's Forge seal test, which moved to Tervory-AI/tervory-rig with the room.
     services = yaml.safe_load((ROOT / "docker-compose.yml").read_text())["services"]
     assert {name for name, spec in services.items()
             if "HF_JOBS_TOKEN" in spec.get("environment", {})} == {"tank"}
