@@ -14,16 +14,30 @@ from pathlib import Path
 import re
 import uuid
 
+if __package__:
+    from .budget import PER_DAY, PER_RUN, money, spent
+else:
+    # The isolated HF client is launched as training_jobs/run.py.
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from budget import PER_DAY, PER_RUN, money, spent
+
+
 PLATFORM = uuid.UUID('00000000-0000-0000-0000-000000000001')
-HARDWARE = frozenset({'a10g-small', 'a10g-large'})
+HARDWARE = frozenset({'a10g-small', 'a10g-large'})  # Legacy, unbundled jobs
 
 
-def training_hardware(agent: str) -> str:
+def training_hardware(agent: str, prepared: dict | None = None, requested: str | None = None) -> str:
+    if agent == 'opli' and prepared is not None:
+        approved = prepared['coding']['selection']['hardware']
+        if requested and requested != approved:
+            raise ValueError('Hardware differs from the coding bundle fit evidence')
+        return approved
     if agent not in ('', 'zenas', 'base', 'tiger', 'opli'):
         raise ValueError('Unsupported training agent')
-    # Legacy job flavor. A real run still needs the founder's explicit base;
-    # fitting a different base on this GPU must be verified before submission.
-    return 'a10g-small'
+    if not prepared and requested and requested not in HARDWARE:
+        raise ValueError('Unsupported hardware for an unbundled training job')
+    return requested or 'a10g-small'
 
 
 def estimate(rate: Decimal, minutes: int, cap: Decimal) -> Decimal:
@@ -33,6 +47,22 @@ def estimate(rate: Decimal, minutes: int, cap: Decimal) -> Decimal:
     if amount > cap:
         raise ValueError('Estimated training cost exceeds HF_TRAIN_MAX_USD')
     return amount
+
+
+def public_quote(flavor: str, minutes: int) -> dict:
+    """Read the public HF Jobs price book. A quote never creates a repo or job."""
+    from huggingface_hub import HfApi
+    hardware = next((h for h in HfApi(token=False).list_jobs_hardware(token=False) if h.name == flavor), None)
+    if hardware is None or hardware.unit_label != 'minute' or minutes <= 0:
+        raise ValueError('Unknown hardware or invalid quote duration')
+    rate = Decimal(hardware.unit_cost_micro_usd) / 1_000_000
+    accelerator = hardware.accelerator
+    return dict(hardware=flavor, cpu=hardware.cpu, ram=hardware.ram,
+                gpu=accelerator.model if accelerator else None,
+                gpu_count=int(accelerator.quantity) if accelerator else 0,
+                total_vram=accelerator.vram if accelerator else None,
+                usd_per_minute=str(rate), minutes=minutes, compute_ceiling_usd=str(rate * minutes),
+                source='https://huggingface.co/api/jobs/hardware', submitted=False)
 
 
 def validate_name(value: str) -> str:
@@ -122,14 +152,15 @@ async def record_receipt(conn, job_id: str, actual: Decimal, evaluation: dict | 
 
 
 def configured_base(agent):
-    """Tervor Code: the founder pin unless an approved override is set; others: the settings."""
-    if agent == 'opli':
+    base = os.environ.get('HF_TRAIN_BASE_MODEL', '').strip()
+    revision = os.environ.get('HF_TRAIN_BASE_REVISION', '').strip()
+    if agent == 'opli' and base and revision:
         import sys
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         import tervor_base
         chosen = tervor_base.code_base()
         return chosen.model, chosen.revision
-    return os.environ.get('HF_TRAIN_BASE_MODEL', '').strip(), os.environ.get('HF_TRAIN_BASE_REVISION', '').strip()
+    return base, revision
 
 
 def prepare_bundle(args, agent):
@@ -258,10 +289,20 @@ async def run(args):
         from train import tiger_data
         tiger_revision = api.dataset_info(f'{org}/tervory-public-tiger').sha
         tiger_rows, tiger_held = tiger_data(api, org, args.day, revision=tiger_revision)
-    flavor = training_hardware(agent)
-    if flavor not in HARDWARE:
-        raise ValueError('Training hardware is not allowed')
-    hardware = next(h for h in api.list_jobs_hardware() if h.name == flavor)
+    flavor = training_hardware(agent, prepared, getattr(args, 'hardware', None))
+    hardware = next((h for h in api.list_jobs_hardware() if h.name == flavor), None)
+    if hardware is None:
+        raise ValueError('Training hardware is absent from the HF Jobs catalog')
+    if getattr(args, 'hardware', None) and not getattr(hardware, 'accelerator', None):
+        raise ValueError('Training requires a GPU hardware flavor')
+    if agent == 'opli':
+        import tervor_base
+        accelerator = hardware.accelerator
+        memory = re.fullmatch(r'(\d+(?:\.\d+)?) GB', accelerator.vram) if accelerator else None
+        base = tervor_base.by_model(metadata['model_card']['base'])
+        if (not memory or accelerator.type != 'gpu'
+                or Decimal(memory[1]) * 10**9 <= 2 * base.parameters * int(accelerator.quantity)):
+            raise ValueError('A single GPU must fit the BF16 checkpoint plus training overhead')
     if hardware.unit_label != 'minute':
         raise ValueError('Unknown billing unit')
     amount = estimate(Decimal(hardware.unit_cost_micro_usd) / 1_000_000, args.minutes,
@@ -301,12 +342,6 @@ async def run(args):
             await check_database_holdouts(conn, prepared, agent, region)
             if await conn.fetchval('SELECT EXISTS (SELECT 1 FROM tank.training_jobs WHERE tenant_id=$1 AND ledger_id IS NULL)', PLATFORM):
                 raise ValueError('Reconcile the previous training job before submitting another')
-            if getattr(args, 'total_cap', None) is not None:
-                total = Decimal(str(args.total_cap))
-                spent = await conn.fetchval('''SELECT coalesce(sum(coalesce(actual_usd,estimated_usd)),0)
-                    FROM tank.training_jobs WHERE tenant_id=$1''', PLATFORM)
-                if not total.is_finite() or total <= 0 or spent + amount > total:
-                    raise ValueError('Cumulative training cost exceeds the explicit total cap')
             repo = f'{org}/tervory-own-zenas-za' if agent == 'zenas' else f'{org}/tervory-squad-{uuid.uuid4().hex}'
             if agent == 'tiger':
                 repo = f'{org}/tervory-own-tiger-{uuid.uuid4().hex}'
@@ -315,6 +350,22 @@ async def run(args):
                 repo = f"{org}/{metadata['id']}"
                 if await conn.fetchval('SELECT 1 FROM tank.training_jobs WHERE tenant_id=$1 AND model_repo=$2', PLATFORM, repo):
                     raise ValueError('This model version already has a job; use a new version')
+            # Recheck the current quote and all reservations under the submit lock. A
+            # scheduler preview can be stale by the time the HF Jobs flavor is reserved.
+            total_spent, today_spent = await spent(conn, PLATFORM)
+            total_cap = Decimal(os.environ['HF_TRAIN_MAX_USD'])
+            supplied = getattr(args, 'total_cap', None)
+            if supplied is not None:
+                if not supplied.is_finite() or supplied <= 0:
+                    raise ValueError('Invalid cumulative training cap')
+                total_cap = min(total_cap, supplied)
+            if total_spent + amount > total_cap:
+                raise ValueError('Cumulative training cost exceeds the explicit total cap')
+            if os.environ.get(PER_RUN) and amount > money(PER_RUN):
+                raise ValueError('Training quote exceeds ' + PER_RUN)
+            if os.environ.get(PER_DAY) and today_spent + amount > money(PER_DAY):
+                raise ValueError('Training quote exceeds ' + PER_DAY)
+            if prepared is not None:
                 await tervor_registry.register(conn, PLATFORM, metadata)
             pending = f'pending-{uuid.uuid4().hex}'
             # Autocommit the reservation before contacting HF. An uncertain submit
@@ -352,7 +403,9 @@ def cli(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('--minutes', type=int, default=120)
     parser.add_argument('--total-cap', type=Decimal, help='Optional cumulative platform training cap, including all prior bills')
+    parser.add_argument('--hardware', help='HF Jobs flavor quoted before submission')
     parser.add_argument('--day', default='')
+    parser.add_argument('--quote', action='store_true', help='Anonymous hardware quote only')
     parser.add_argument('--submit', action='store_true')
     parser.add_argument('--dry-run', action='store_true')
     parser.add_argument('--agent', choices=['zenas', 'base', 'tiger', 'opli'], default='')
@@ -363,6 +416,12 @@ def cli(argv=None):
     parser.add_argument('--billed-usd', default='0')
     parser.add_argument('--json', action='store_true')
     args = parser.parse_args(argv)
+    if args.quote:
+        if not args.hardware or args.submit or args.receipt or args.job_id or args.bundle:
+            parser.error('--quote requires --hardware and cannot be combined with a job operation')
+        result = public_quote(args.hardware, args.minutes)
+        print(json.dumps(result))
+        return result
     if args.submit and args.dry_run:
         if args.agent == 'tiger':
             raise SystemExit('Training operation failed; dry-run cannot submit.')
