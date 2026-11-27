@@ -609,6 +609,10 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `TRIGGER_CRM_PAT_CONNECTOR` | Yes | The connector cannot identify or authenticate the affected account. |
 | `TRIGGER_CRM_TENANT_BINDINGS` | No | No tenant-to-CRM organization and credential mapping is available. |
 | `TRIGGER_CRM_URL` | No | The connector cannot identify or authenticate the affected account. |
+| `TRIGGER_PAYEE_PROOF_TENANT` | No | The post-release audit checks the real store selected in the server settings and GitHub variables. |
+| `TRIGGER_PAYEE_PROOF_TOKEN` | Yes | The post-release audit requires a dedicated read-only proof credential in the server settings and GitHub secrets. |
+| `TRIGGER_PAYEE_DIRECTORY_TOKEN` | Yes | Payee changes require read-only access to active project grants and verified admin email addresses. |
+| `TRIGGER_PAYEE_NOTICE_WORDING` | No | Payee changes require approved verify and alert email subject/body templates. Each body includes {change_id} and the verify body includes {code}. |
 
 ### Workers
 
