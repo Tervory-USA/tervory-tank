@@ -1257,6 +1257,24 @@ CREATE TABLE IF NOT EXISTS tank.command_events (
     PRIMARY KEY (thread_id,seq),
     FOREIGN KEY (thread_id,tenant_id) REFERENCES tank.command_threads(thread_id,tenant_id)
 );
+-- Product eligibility is deployment data; tenant grants reference this catalogue.
+CREATE TABLE IF NOT EXISTS tank.squad_products (
+    agent text PRIMARY KEY,
+    self_serve boolean NOT NULL DEFAULT true
+);
+INSERT INTO tank.squad_products(agent) VALUES
+    ('base'),('tiger'),('market_lab'),('rig'),('tisan'),('radix'),('zenas'),('zinzan')
+    ON CONFLICT DO NOTHING;
+-- Existing installations constrain tenant_squad to its original seven products.
+-- Keep existing rows and constraints in place. The extended catalogue owns new grants.
+CREATE TABLE IF NOT EXISTS tank.squad_product_grants (
+    tenant_id uuid NOT NULL,
+    agent text NOT NULL REFERENCES tank.squad_products(agent)
+        CHECK (agent NOT IN ('base','tiger','market_lab','rig','tisan','radix','zenas')),
+    enabled_by text NOT NULL,
+    enabled_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id,agent)
+);
 CREATE TABLE IF NOT EXISTS tank.command_builds (
     build_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     thread_id uuid NOT NULL,
@@ -3959,6 +3977,85 @@ DO $$ BEGIN
             USING(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
             WITH CHECK(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
         END IF;
+    END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS tank.signon_organisations (
+    tenant_id uuid PRIMARY KEY,
+    suspended boolean NOT NULL DEFAULT false
+);
+CREATE TABLE IF NOT EXISTS tank.signon_revocations (
+    tenant_id uuid NOT NULL,
+    agent text NOT NULL REFERENCES tank.squad_products,
+    PRIMARY KEY (tenant_id,agent)
+);
+CREATE TABLE IF NOT EXISTS tank.signon_events (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    tenant_id uuid NOT NULL,
+    actor text NOT NULL,
+    event text NOT NULL,
+    products text[] NOT NULL,
+    terms_version text,
+    decision text NOT NULL,
+    happened_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS signon_events_org ON tank.signon_events(tenant_id,id DESC);
+-- Registration happens before a tenant exists. Only keyed digests and opaque reservations are retained.
+CREATE TABLE IF NOT EXISTS tank.signon_attempts (
+    bucket bytea NOT NULL,
+    attempted_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS signon_attempts_bucket ON tank.signon_attempts(bucket,attempted_at);
+CREATE INDEX IF NOT EXISTS signon_attempts_expiration ON tank.signon_attempts(attempted_at);
+CREATE TABLE IF NOT EXISTS tank.signon_registrations (
+    email_hash bytea PRIMARY KEY,
+    workspace_id uuid UNIQUE NOT NULL,
+    org_id text UNIQUE NOT NULL,
+    subject text UNIQUE NOT NULL,
+    sent boolean NOT NULL DEFAULT false
+);
+CREATE TABLE IF NOT EXISTS tank.signon_team (
+    tenant_id uuid NOT NULL,
+    address_hash bytea NOT NULL,
+    subject text UNIQUE NOT NULL,
+    role text NOT NULL CHECK (role IN ('org_admin','member')),
+    sent boolean NOT NULL DEFAULT false,
+    PRIMARY KEY(tenant_id,address_hash)
+);
+DO $$
+DECLARE tab text;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+        RETURN;
+    END IF;
+    FOREACH tab IN ARRAY ARRAY['squad_product_grants','signon_organisations','signon_revocations','signon_events','signon_team'] LOOP
+        EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY',tab);
+        EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY',tab);
+        IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid=format('tank.%I',tab)::regclass AND polname='tenant_access') THEN
+            EXECUTE format($policy$CREATE POLICY tenant_access ON tank.%I FOR ALL
+                USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)$policy$,tab);
+            EXECUTE format($policy$CREATE POLICY tenant_boundary ON tank.%I AS RESTRICTIVE FOR ALL
+                USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)$policy$,tab);
+        END IF;
+    END LOOP;
+    ALTER TABLE tank.signon_attempts ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE tank.signon_attempts FORCE ROW LEVEL SECURITY;
+    IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.signon_attempts'::regclass AND polname='registration_authority') THEN
+        CREATE POLICY registration_authority ON tank.signon_attempts
+            USING (current_setting('app.tenant_id',true)='00000000-0000-0000-0000-000000000001')
+            WITH CHECK (current_setting('app.tenant_id',true)='00000000-0000-0000-0000-000000000001');
+    END IF;
+    ALTER TABLE tank.signon_registrations ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE tank.signon_registrations FORCE ROW LEVEL SECURITY;
+    IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.signon_registrations'::regclass AND polname='registration_authority') THEN
+        CREATE POLICY registration_authority ON tank.signon_registrations
+            USING (current_setting('app.tenant_id',true)='00000000-0000-0000-0000-000000000001')
+            WITH CHECK (current_setting('app.tenant_id',true)='00000000-0000-0000-0000-000000000001');
+        CREATE POLICY own_registration ON tank.signon_registrations
+            USING (workspace_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+            WITH CHECK (workspace_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
     END IF;
 END $$;
 

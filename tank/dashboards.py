@@ -61,7 +61,8 @@ async def client_dashboard(tenant_id: uuid.UUID) -> dict[str, Any]:
             ORDER BY created_at DESC LIMIT 6""", tenant_id,
         )
         grants = await conn.fetch(
-            'SELECT agent FROM tank.tenant_squad WHERE tenant_id=$1 ORDER BY agent', tenant_id,
+            'SELECT agent FROM tank.tenant_squad WHERE tenant_id=$1 '
+            'UNION ALL SELECT agent FROM tank.squad_product_grants WHERE tenant_id=$1 ORDER BY agent', tenant_id,
         )
     result['granted_squads'] = [row['agent'] for row in grants]
     # Explicit projection: model names, call IDs and failures never reach this view.
