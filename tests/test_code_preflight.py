@@ -469,3 +469,22 @@ async def test_final_assembled_turn_can_hold_after_initial_quote(api, runtime, m
         assert result['preflight']['status'] == 'budget' and result['turn']['cost_usd'] == 0
         assert 'assembled coding request' in result['answer']
     assert len(checks) == 1
+
+
+@pytest.mark.asyncio
+async def test_hold_reports_cost_of_already_completed_gold_evaluation(api, monkeypatch):
+    client, pool = api
+    await routed(pool)
+
+    async def evaluated(actor, messages, model, task_id, **options):
+        await pool.execute("""INSERT INTO tank.ledger(tenant_id,agent,task_type,model,cost_usd,task_id)
+            VALUES($1,'orchestrator','command.code#engine-eval','fixture',0.002,$2)""", actor.tenant_id, task_id)
+        raise code_preflight.DispatchHold('The remaining budget cannot cover the answer.')
+
+    monkeypatch.setattr(command, 'route_code', evaluated)
+    thread = await new_thread(client)
+    response = await client.post(f'/v1/command/threads/{thread}/code-turn', json={'text': 'Fix the bug in tank/a.py'})
+    assert response.status_code == 200
+    result = response.json()
+    assert result['preflight']['status'] == 'budget' and result['turn']['cost_usd'] == .002
+    assert sorted(row['cost_usd'] for row in result['receipt']['rows']) == [0, .002]
