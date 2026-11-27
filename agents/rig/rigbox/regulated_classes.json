@@ -1,0 +1,12 @@
+{
+  "classes": [
+    {"code": "firearm", "name": "Firearm", "parent": null},
+    {"code": "firearm_precursor_part", "name": "Firearm precursor part", "parent": "firearm"},
+    {"code": "ammunition", "name": "Ammunition", "parent": null},
+    {"code": "alcohol", "name": "Alcohol", "parent": null},
+    {"code": "tobacco", "name": "Tobacco", "parent": null},
+    {"code": "vape", "name": "Vape", "parent": "tobacco"},
+    {"code": "hemp_thc", "name": "Hemp THC", "parent": null},
+    {"code": "cannabis", "name": "Cannabis", "parent": null}
+  ]
+}
