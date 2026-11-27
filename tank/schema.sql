@@ -624,7 +624,6 @@ CREATE TABLE IF NOT EXISTS tank.shadow_spend (
     spent_usd   numeric(14,6) NOT NULL DEFAULT 0,
     PRIMARY KEY (task_type, day)
 );
-CREATE INDEX IF NOT EXISTS shadow_spend_day ON tank.shadow_spend(day);
 
 -- When this task was last searched, and why. A roster or price change starts another search.
 CREATE TABLE IF NOT EXISTS tank.search_state (
@@ -3737,6 +3736,7 @@ CREATE TABLE IF NOT EXISTS tank.paid_step_approvals (
     CHECK(state <> 'denied' OR (decided_by IS NOT NULL AND length(btrim(reason)) > 0))
 );
 CREATE INDEX IF NOT EXISTS paid_step_pending ON tank.paid_step_approvals(tenant_id,created_at) WHERE state='pending';
+CREATE INDEX IF NOT EXISTS shadow_spend_day ON tank.shadow_spend(day);
 CREATE TABLE IF NOT EXISTS tank.model_dispatch_leases (
     tenant_id uuid NOT NULL,
     id uuid NOT NULL,

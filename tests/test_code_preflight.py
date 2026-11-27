@@ -488,3 +488,22 @@ async def test_hold_reports_cost_of_already_completed_gold_evaluation(api, monke
     result = response.json()
     assert result['preflight']['status'] == 'budget' and result['turn']['cost_usd'] == .002
     assert sorted(row['cost_usd'] for row in result['receipt']['rows']) == [0, .002]
+
+
+
+@pytest.mark.asyncio
+async def test_unscoped_coding_checks_every_deployment_and_charge(monkeypatch):
+    from types import SimpleNamespace
+    import routing_data
+    import code_preflight
+    free = {'input_cost_per_token': 0, 'output_cost_per_token': 0}
+    async def check(infos):
+        data = routing_data._catalog([{'model_name': 'fixture', 'model_info': info} for info in infos], [])
+        async def catalog(rt):
+            return data
+        monkeypatch.setattr(routing_data, 'catalog', catalog)
+        await code_preflight.check_dispatch(None, SimpleNamespace(tenant_id=None), None, 'fixture', [], 1)
+    await check([free, free])
+    for values in ([free, {**free, 'input_cost_per_token': .01}], [{**free, 'search_fee_per_request': .01}], []):
+        with pytest.raises(code_preflight.DispatchHold):
+            await check(values)

@@ -1677,7 +1677,7 @@ async def _run_route(
             reservation = None
             if (paid_authorization and req.task_type.endswith(('#engine-shadow', '#engine-eval'))
                     and __import__('engine_coverage').enabled()):
-                ceiling = _call_upper(messages, max_tokens, await _batch_price(model))
+                ceiling = await _shadow_ceiling(model, messages, max_tokens)
                 reservation = await __import__('paid_steps').reserve_shadow(
                     req.task_type.partition('#')[0], ceiling, _shadow_budget())
             if _receipt_id is not None:
@@ -1883,7 +1883,7 @@ async def _llm(model: str, messages: list[dict[str, str]], max_tokens: int, *, r
             budgeted = approval and paid_steps.background_budget.get() is not None
             if budgeted:
                 try:
-                    ceiling = _call_upper(cleaned, max_tokens, await _batch_price(model))
+                    ceiling = await _shadow_ceiling(model, cleaned, max_tokens)
                 except HTTPException as exc:
                     exc._paid_unspent = True
                     raise
@@ -1951,12 +1951,36 @@ async def _llm_work(model: str, messages: list[dict[str, str]], max_tokens: int,
     return content, float(r.headers.get("x-litellm-response-cost") or 0.0)
 
 
+async def _shadow_ceiling(model, messages, max_tokens):
+    from paid_steps import ShadowHold
+    try:
+        prices = await _batch_price(model)
+    except HTTPException as exc:
+        exc._paid_unspent = True
+        raise
+    if __import__('engine_coverage').enabled():
+        import math
+        import routing_data
+        catalog = await routing_data.catalog(__import__('sys').modules[__name__])
+        deployments = catalog.get('charges', {}).get(model, [])
+        if len(deployments) != 1 or deployments[0]['extra']:
+            raise ShadowHold(409, 'Paid evaluation requires a bounded deployment quote')
+        rates = [prices[k] for k in ('input', 'output', 'cache_write', 'cache_read') if k in prices]
+        if not all(math.isfinite(rate) and rate >= 0 for rate in rates):
+            raise ShadowHold(409, 'Invalid paid evaluation price')
+        prices = {**prices, 'input': max(prices[k] for k in ('input', 'cache_write', 'cache_read') if k in prices)}
+    return _call_upper(messages, max_tokens, prices)
+
+
 def _shadow_budget() -> float:
     raw = os.environ.get("TANK_SHADOW_BUDGET_USD", "1")
     try:
         value = float(raw)
     except ValueError:
-        return 1.0
+        value = -1
+    if __import__('engine_coverage').enabled():
+        import math
+        return value if math.isfinite(value) and value >= 0 else 0.
     return value if value >= 0 else 1.0
 
 
