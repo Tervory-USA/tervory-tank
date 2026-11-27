@@ -4440,15 +4440,22 @@ CREATE TABLE IF NOT EXISTS tank.savings_meter_events (
     sent_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (tenant_id,period)
 );
-ALTER TABLE tank.savings_meter_events ADD COLUMN IF NOT EXISTS dispatch_status text NOT NULL DEFAULT 'sent'
-    CHECK (dispatch_status IN ('reserved','sent'));
-ALTER TABLE tank.savings_meter_events ALTER COLUMN sent_at DROP NOT NULL;
+-- Reserve the closed statement before submitting it. Confirmation remains a separate fact.
+CREATE TABLE IF NOT EXISTS tank.savings_meter_intents (
+    tenant_id uuid NOT NULL,
+    period text NOT NULL CHECK (period ~ '^[0-9]{4}-[0-9]{2}$'),
+    identifier text NOT NULL UNIQUE,
+    value_cents bigint NOT NULL CHECK (value_cents>=0),
+    rows_digest text NOT NULL,
+    reserved_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id,period)
+);
 -- Follow an existing RLS rollout exactly like personal_tokens; never switch it on alone.
 DO $$
 DECLARE tab text;
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
-        FOREACH tab IN ARRAY ARRAY['savings_ledger','savings_meter_events'] LOOP
+        FOREACH tab IN ARRAY ARRAY['savings_ledger','savings_meter_events','savings_meter_intents'] LOOP
             EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY',tab);
             EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY',tab);
             IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid=format('tank.%I',tab)::regclass AND polname='tenant_access') THEN

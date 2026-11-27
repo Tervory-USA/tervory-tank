@@ -105,7 +105,7 @@ async def test_unset_or_non_literal_setting_keeps_main_http_behaviour(ladder, mo
     baseline = await route(b, tenant)
     monkeypatch.setattr(savings_ledger, "record", real_record)
     assert stable(actual) == stable(baseline) and actual["cost_usd"] == .001
-    for table in ("savings_ledger", "savings_baselines", "savings_meter_events"):
+    for table in ("savings_ledger", "savings_baselines", "savings_meter_events", "savings_meter_intents"):
         assert await count(b, table) == 0
     seen = set()
     for sent in ({}, headers(tenant, FOUNDER), headers(tenant, "placeholder-owner", "org:admin")):
@@ -352,12 +352,12 @@ async def test_tenant_isolation_in_code_http_and_row_level_security(ladder, monk
     assert (await savings_ledger.verify(b.pool, first))["rows"] == 1
     # Row-level security follows the existing rollout and then holds for a non-bypass role.
     assert not await b.pool.fetchval("""SELECT bool_or(relrowsecurity) FROM pg_class
-        WHERE relnamespace='tank'::regnamespace AND relname IN ('savings_ledger','savings_meter_events')""")
+        WHERE relnamespace='tank'::regnamespace AND relname IN ('savings_ledger','savings_meter_events','savings_meter_intents')""")
     await b.pool.execute("ALTER TABLE tank.command_threads ENABLE ROW LEVEL SECURITY")
     await b.pool.execute(engine_ledger_ddl())
     await b.pool.execute(engine_ledger_ddl())
     assert await b.pool.fetchval("""SELECT bool_and(relrowsecurity AND relforcerowsecurity) FROM pg_class
-        WHERE relnamespace='tank'::regnamespace AND relname IN ('savings_ledger','savings_meter_events')""")
+        WHERE relnamespace='tank'::regnamespace AND relname IN ('savings_ledger','savings_meter_events','savings_meter_intents')""")
     role = "placeholder_ledger_rls_" + uuid.uuid4().hex[:8]
     await b.pool.execute(f"CREATE ROLE {role} NOLOGIN NOBYPASSRLS")
     try:
@@ -522,4 +522,5 @@ async def test_uncertain_stripe_delivery_holds_retries(ladder, monkeypatch):
             await savings_ledger.meter(b.pool, tenant, month())
         assert held.value.status_code == code
     assert posts == [f"tervory-savings-{tenant}-{month()}"]
-    assert await b.pool.fetchval("SELECT dispatch_status FROM tank.savings_meter_events WHERE tenant_id=$1", tenant) == "reserved"
+    assert await b.pool.fetchval("SELECT count(*) FROM tank.savings_meter_intents WHERE tenant_id=$1", tenant) == 1
+    assert await b.pool.fetchval("SELECT count(*) FROM tank.savings_meter_events WHERE tenant_id=$1", tenant) == 0

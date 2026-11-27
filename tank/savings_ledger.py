@@ -362,10 +362,12 @@ async def meter(pool, tenant_id, month: str) -> dict[str, Any]:
         await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", identifier)
         sent = await conn.fetchrow("SELECT * FROM tank.savings_meter_events WHERE tenant_id=$1 AND period=$2", tenant_id, month)
         if sent is not None:
-            if sent["dispatch_status"] != "sent":
-                raise HTTPException(409, "A meter attempt is awaiting reconciliation")
             return {"sent": False, "already_sent": True, "identifier": sent["identifier"],
                     "value_cents": sent["value_cents"], "rows_digest": sent["rows_digest"]}
+        pending = await conn.fetchval("SELECT 1 FROM tank.savings_meter_intents WHERE tenant_id=$1 AND period=$2",
+                                      tenant_id, month)
+        if pending:
+            raise HTTPException(409, "A meter attempt is awaiting reconciliation")
         current, _ = await _period_statement(conn, tenant_id, month)
         fee = current["fee"]["amount_usd"]
         if fee is None:
@@ -383,9 +385,8 @@ async def meter(pool, tenant_id, month: str) -> dict[str, Any]:
                 raise HTTPException(409, "No Stripe customer is linked to this workspace")
         # Commit the intent before the irreversible POST. A crash or ambiguous reply
         # holds further sends until an operator reconciles the identifier with Stripe.
-        await conn.execute("""INSERT INTO tank.savings_meter_events
-            (tenant_id,period,identifier,value_cents,rows_digest,dispatch_status,sent_at)
-            VALUES($1,$2,$3,$4,$5,'reserved',NULL)""", tenant_id, month, identifier, cents, current["rows_digest"])
+        await conn.execute("""INSERT INTO tank.savings_meter_intents
+            (tenant_id,period,identifier,value_cents,rows_digest) VALUES($1,$2,$3,$4,$5)""", tenant_id, month, identifier, cents, current["rows_digest"])
     try:
         async with stripe_client() as client:
             response = await client.post("/billing/meter_events",
@@ -398,8 +399,9 @@ async def meter(pool, tenant_id, month: str) -> dict[str, Any]:
         raise HTTPException(502, "Stripe meter attempt requires reconciliation")
     async with tenant_transaction(pool) as conn:
         await _scoped(conn, tenant_id)
-        await conn.execute("""UPDATE tank.savings_meter_events SET dispatch_status='sent',sent_at=now()
-            WHERE tenant_id=$1 AND period=$2 AND dispatch_status='reserved'""", tenant_id, month)
+        await conn.execute("""INSERT INTO tank.savings_meter_events(tenant_id,period,identifier,value_cents,rows_digest)
+            SELECT tenant_id,period,identifier,value_cents,rows_digest FROM tank.savings_meter_intents
+            WHERE tenant_id=$1 AND period=$2""", tenant_id, month)
     return {"sent": True, "already_sent": False, "identifier": identifier, "value_cents": cents,
             "rows_digest": current["rows_digest"]}
 
