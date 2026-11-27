@@ -65,13 +65,19 @@ def browser_key(room: str) -> str:
     return f"ACCESS_BROWSER_KEY_{room.upper()}"
 
 
+def envelope_key(room: str, direction: str) -> str:
+    if room == "rig" and direction == "tax-order-report":
+        return "ACCESS_BROWSER_KEY_RIG"
+    return browser_key(room)
+
+
 def envelope(room: str, direction: str, data: dict) -> dict:
     return {"sealed": seal({**data, "at": int(time.time()), "nonce": str(uuid.uuid4())},
-                            f"access:browser:{room}:{direction}", key_name=browser_key(room))}
+                            f"access:browser:{room}:{direction}", key_name=envelope_key(room, direction))}
 
 
 def open_envelope(room: str, direction: str, body: dict) -> dict:
-    data = open_seal(body.get("sealed", ""), f"access:browser:{room}:{direction}", key_name=browser_key(room))
+    data = open_seal(body.get("sealed", ""), f"access:browser:{room}:{direction}", key_name=envelope_key(room, direction))
     try:
         uuid.UUID(data["nonce"])
         if abs(time.time() - data["at"]) > 60:

@@ -187,8 +187,8 @@ export async function personalCommandRequest(request: Request, path: string[],
   const id = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
   const target = path.join("/");
   const routes: Record<string, RegExp> = {
-    GET: new RegExp(`^(exchange/imports/${id}(/rejected)?|tools|code-mcp-policy|code-models|code-sessions|code-sessions/${id}|threads|threads/${id}(/events)?|tasks/${id}/receipts)$`),
-    POST: new RegExp(`^(exchange/(imports|imports/${id}/(chunks|preview|confirm|undo)|exports/[a-z][a-z0-9-]*)|code-attachments|complete|threads|threads/${id}/(turn|actions|code-turn|code-stream)|cards/${id}|build)$`),
+    GET: new RegExp(`^(tools|code-mcp-policy|code-models|code-sessions|code-sessions/${id}|threads|threads/${id}(/events)?|tasks/${id}/receipts)$`),
+    POST: new RegExp(`^(code-attachments|complete|threads|threads/${id}/(turn|actions|code-turn|code-stream)|cards/${id}|build)$`),
     PATCH: new RegExp(`^threads/${id}$`),
     PUT: /^code-mcp-policy$/,
   };
@@ -239,13 +239,11 @@ export async function personalCommandRequest(request: Request, path: string[],
     }, limits.headersMs, async response => response);
     if (!response.ok) { stop.abort(); await response.body?.cancel().catch(() => undefined); return refused(response.status); }
     const type = response.headers.get("content-type") ?? "";
-    const exportFile = request.method === "POST" && target.startsWith("exchange/exports/") &&
-      ["text/csv", "text/vcard", "application/json", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"].includes(type.split(";")[0]);
-    if (!exportFile && !type.startsWith("application/json") && !type.startsWith("text/event-stream")) {
+    if (!type.startsWith("application/json") && !type.startsWith("text/event-stream")) {
       stop.abort(); await response.body?.cancel().catch(() => undefined); return refused(502);
     }
     // Event streams: idle bound (Tank heartbeats). JSON: idle bound and a total deadline.
-    const bodyLimits = (exportFile || type.startsWith("text/event-stream")) ? { idleMs: limits.idleMs }
+    const bodyLimits = type.startsWith("text/event-stream") ? { idleMs: limits.idleMs }
       : { idleMs: limits.idleMs, totalMs: limits.bodyMs ?? COMMAND_BODY_TIMEOUT_MS };
     return new Response(response.body && boundedBody(response.body, bodyLimits, () => stop.abort()), { status: response.status, headers: {
       ...headers, "Content-Type": type, "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff",
@@ -1467,7 +1465,7 @@ export async function commandRequest(identity: { tenantId: string; userId: strin
     if (error instanceof DeadlineError) throw new CommandRequestError(504, "timeout", "The conversation service did not answer in time. Reload the chat before trying again.");
     throw new CommandRequestError(502, "request_failed", "This request could not be completed. Reload the chat before trying again.");
   }
-  const stream = upstream.ok && (path.startsWith("exchange/exports/") || (upstream.headers.get("content-type") ?? "").includes("text/event-stream"));
+  const stream = upstream.ok && (upstream.headers.get("content-type") ?? "").includes("text/event-stream");
   const limits = stream ? { idleMs: COMMAND_LIMITS.idleMs } : { idleMs: COMMAND_LIMITS.bodyMs, totalMs: COMMAND_LIMITS.bodyMs };
   const empty = [204, 205, 304].includes(upstream.status);
   if (empty) upstream.body?.cancel().catch(() => undefined);

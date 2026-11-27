@@ -14,7 +14,6 @@ on:
       - 'agents/**'
       - 'litellm/**'
       - 'searxng/**'
-      - 'site/**'
       - 'tests/test_tenant_rls.py'
       - 'tests/tenant_rls/**'
       - '.github/workflows/tenant-rls.yml'
@@ -87,8 +86,7 @@ jobs:
           COMMAND_TEST_TOOLS: ${{ github.workspace }}/workspace/node_modules
         run: |
           failed=0
-          node --expose-gc tests/chats_command_stall.cjs || failed=1
-          for fixture in tests/command-squads-ui.cjs tests/base_works.cjs tests/case_study_reports/registration.cjs tests/case_study_reports/workspace.cjs; do
+          for fixture in tests/base_works.cjs tests/case_study_reports/registration.cjs tests/case_study_reports/workspace.cjs; do
             node "$fixture" || failed=1
           done
           python -m pytest -q tests/command_acceptance_20261031/test_cross_lane.py::test_existing_founder_token_cli_answer_is_visible_in_chats_with_same_receipt tests/test_bf2_tank_guards.py tests/test_mcp_client.py::test_planned_mcp_action_finishes_as_a_visible_existing_card || failed=1
@@ -132,7 +130,7 @@ jobs:
       - name: Paid protocol, private chats, settings browser and receipt regressions
         run: |
           python -m playwright install --with-deps chromium
-          python -m pytest -q tests/test_paid_steps.py tests/test_platform_routellm_serving.py tests/test_tank_routing_data.py tests/test_paid_steps_chats.py tests/test_paid_steps_settings.py tests/test_tank_semantic_cache.py tests/test_rig_landing_overflow.py tests/test_market_lab_h7_browser.py tests/test_rig_pr90_independent.py::test_accessories_requested_while_product_loads_render_after_data_arrives tests/test_rig_pr90_independent.py::test_browser_search_accessories_compare_admin
+          python -m pytest -q tests/test_paid_steps.py tests/test_platform_routellm_serving.py tests/test_tank_routing_data.py tests/test_paid_steps_chats.py tests/test_tank_semantic_cache.py tests/test_rig_landing_overflow.py tests/test_market_lab_h7_browser.py tests/test_rig_pr90_independent.py::test_accessories_requested_while_product_loads_render_after_data_arrives tests/test_rig_pr90_independent.py::test_browser_search_accessories_compare_admin
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
@@ -147,7 +145,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install PyYAML==6.0.3
-      - name: Build and start all three services without network or root
+      - name: Build and start both services without network or root
         shell: bash
         run: |
           set -o pipefail

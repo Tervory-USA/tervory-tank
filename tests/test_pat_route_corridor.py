@@ -112,8 +112,8 @@ def lookups(monkeypatch):
 
 def test_corridor_list_matches_the_workspace_proxy_plus_founder_roster():
     source = open("workspace/lib/tank.ts").read()
-    assert "GET: new RegExp(`^(exchange/imports/${id}(/rejected)?|tools|code-mcp-policy|code-models|code-sessions|code-sessions/${id}|threads|threads/${id}(/events)?|tasks/${id}/receipts)$`)" in source
-    assert "POST: new RegExp(`^(exchange/(imports|imports/${id}/(chunks|preview|confirm|undo)|exports/[a-z][a-z0-9-]*)|code-attachments|complete|threads|threads/${id}/(turn|actions|code-turn|code-stream)|cards/${id}|build)$`)" in source
+    assert "GET: new RegExp(`^(tools|code-mcp-policy|code-models|code-sessions|code-sessions/${id}|threads|threads/${id}(/events)?|tasks/${id}/receipts)$`)" in source
+    assert "POST: new RegExp(`^(code-attachments|complete|threads|threads/${id}/(turn|actions|code-turn|code-stream)|cards/${id}|build)$`)" in source
     assert "PATCH: new RegExp(`^threads/${id}$`)" in source
     assert "PUT: /^code-mcp-policy$/" in source
     routes = set(endpoints())
