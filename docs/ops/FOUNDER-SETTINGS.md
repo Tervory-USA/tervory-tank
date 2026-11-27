@@ -124,6 +124,10 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `TRIGGER_SIGNIN_BOOTSTRAP_KEY_EXPIRATION` | No | The sign-in deployment fails Compose validation. |
 | `TRIGGER_SIGNIN_CONFIG_TOKEN` | Yes | Tank and Workspace cannot retrieve the sign-in configuration. |
 | `TRIGGER_SIGNIN_DB_PASSWORD` | Yes | The sign-in deployment fails Compose validation. |
+| `CLIENT_SIGNON_REGISTRATION_ENABLED` | No | Private registration is disabled. Enable only after native invite and URL privacy checks pass. |
+| `CLIENT_SIGNON_INGRESS_KEY` | Yes | The Workspace Worker uses this binding on direct registration submissions with a Cloudflare client address. Configure the same private value at the registration handler. Other ingress deployments must replace both headers at the trusted boundary. |
+| `CLIENT_SIGNON_APPROVED_WORDING` | No | New sign-on screens stay hidden until an approved wording map is supplied. |
+| `CLIENT_SIGNON_TERMS_URL` | No | Product selection requires the HTTPS location of the published terms. |
 | `TRIGGER_SIGNIN_DIRECTORY_TOKEN` | Yes | Workspace cannot authenticate directory lookups. |
 | `TRIGGER_SIGNIN_LOGIN_CLIENT_PAT_EXPIRATION` | No | The sign-in deployment fails Compose validation. |
 | `TRIGGER_SIGNIN_MACHINE_TOKEN` | Yes | First bootstrap can use its machine key. Completed setup requires the machine credential on subsequent runs. |
