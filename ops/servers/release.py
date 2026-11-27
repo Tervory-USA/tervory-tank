@@ -38,6 +38,7 @@ Reuses deploy_images.py (#822): image names, the registry wrapper and tag compen
 from __future__ import annotations
 
 import argparse
+from functools import cache
 import hashlib
 import importlib.util
 import json
@@ -446,12 +447,20 @@ def product_ref(product: str, entry: dict | None, digest: Callable[[str], str]) 
     image, commit, locked = entry["image"], entry["commit"], entry["digest"]
     if not PRODUCT_IMAGE.fullmatch(image):
         raise ValueError(f"{product}: {image} is not a ghcr.io/tervory-ai product image")
-    found = digest(f"{image}:{commit}")
+    tag = f"{image}:{commit}"
+    try:
+        found = digest(tag)
+    except deploy_images.PullDenied as exc:
+        raise deploy_images.MissingImage(
+            f"{exc}. Grant Tervory-AI/tervory-tank Read under Manage Actions access on package {product}."
+        ) from None
     if not found:
-        raise deploy_images.MissingImage(f"{product}: {image}:{commit[:8]} was not found")
+        raise deploy_images.MissingImage(
+            f"{product}: {tag} was not found. Verify the tag in {entry['repo']} and package Read access for "
+            "Tervory-AI/tervory-tank (a private package can be hidden).")
     if found != locked:
         raise deploy_images.MissingImage(
-            f"{product}: {image}:{commit[:8]} is {found[:19]}, not the digest in {LOCK} ({locked[:19]})")
+            f"{product}: {tag} is {found}, not the digest in {LOCK} ({locked})")
     return f"{image}:{commit}@{locked}"
 
 
@@ -493,6 +502,20 @@ def check_mirrors(sha: str, lock: dict[str, dict], digest: Callable[[str], str],
         if found.get("org.opencontainers.image.revision") != entry["commit"] or found.get(MIRROR_TREE_LABEL) != here:
             raise deploy_images.MissingImage(
                 f"{product}: the locked image was not built from {entry['commit'][:8]} with this {mirror['path']}")
+
+
+def verify_products(sha: str, root: Path, lock: dict, digest: Callable[[str], str]) -> None:
+    """Check every published lock entry, including products only used as mirrors."""
+    errors = []
+    for name, entry in sorted(lock.items()):
+        try:
+            if entry.get("commit"):
+                print(f"{name}: {product_ref(name, entry, digest)}", flush=True)
+            check_mirrors(sha, {name: entry}, digest, tree=lambda commit, path: git_tree(commit, path, root))
+        except (deploy_images.MissingImage, deploy_images.RegistryError) as exc:
+            errors.append(str(exc))
+    if errors:
+        raise deploy_images.MissingImage("\n".join(errors))
 
 
 def cloudflared_version(root: Path = ROOT) -> str:
@@ -788,6 +811,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     p.add_argument("--sha", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--root", default=str(ROOT), help="a checkout of the release commit (default: this one)")
+    sub.add_parser("verify-products", help="read-only check of every published product at HEAD")
     p = sub.add_parser("names")
     p.add_argument("--out", required=True)
     p = sub.add_parser("build-edge")
@@ -818,15 +842,19 @@ def main(argv: Iterable[str] | None = None) -> int:
     domain = os.environ.get("SERVER_DOMAIN") or "tervory.com"
     timeout_s = int(os.environ.get("SERVER_WAIT_S") or 1500)
 
+    digest = cache(registry.digest)
+    if args.command == "verify-products":
+        verify_products("HEAD", ROOT, load_lock(), digest)
+        return 0
     if args.command == "plan":
         root = Path(args.root).resolve()
         lock = load_lock(root)
-        check_mirrors(args.sha, lock, registry.digest)
+        verify_products(args.sha, root, lock, digest)
         wanted = needs(root)
         if os.environ.get("TERVOR_GPU_SERVER") == "true":
             have = {n.var for n in wanted}
             wanted += [n for n in needs(root, compose=GPU) if n.var not in have]
-        images = resolve(args.sha, wanted, registry.digest, ancestors(args.sha, root),
+        images = resolve(args.sha, wanted, digest, ancestors(args.sha, root),
                          cloudflared_version=cloudflared_version(root),
                          vllm_version=os.environ.get("VLLM_VERSION", ""), lock=lock)
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)

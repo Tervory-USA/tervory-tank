@@ -1,6 +1,6 @@
 # Proofs for the new servers (founder, 25 Nov 2026): the bootstrap, the production compose, the
 # updater, the release logic, the Cloudflare plan and the edge helpers. Nothing here touches a
-# server, Cloudflare or GHCR: every external system is a fake, and the bootstrap runs in a
+# server or Cloudflare. The offline checks use fakes: every external system is a fake, and the bootstrap runs in a
 # throwaway Ubuntu 24.04 container with the commands that need a network or a booted system
 # replaced by recorders (tests/servers/bootstrap_check.sh).
 name: servers
@@ -28,6 +28,25 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  product-access:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Verify every locked commit tag, digest and mirror with Tank package access
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          python3 ops/servers/release.py verify-products
+
   checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
