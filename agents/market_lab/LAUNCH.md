@@ -191,7 +191,7 @@ cd tervory-tank-review
 python3 -m venv .venv
 .venv/bin/python -m pip install -r agents/market_lab/fixture_proof/requirements.txt
 npm_config_cache=/tmp/market-lab-review-npm npm --prefix workspace install --no-package-lock --no-audit --no-fund
-npm_config_cache=/tmp/market-lab-review-npm npm --prefix agents/market_lab/fixture_proof install --no-package-lock --no-audit --no-fund
+npm_config_cache=/tmp/market-lab-review-npm npm --prefix agents/market_lab/fixture_proof ci --no-audit --no-fund
 ```
 
 The validation checkout was cloned locally from the same Git commit before it was pushed. Both dependency installations started empty. The explicit npm cache keeps writes within the cloud workspace's permitted temporary directory.

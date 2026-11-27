@@ -147,7 +147,8 @@ class Configure:
         return {**clients, 'project_id': project_id, 'owner_org_id': org}
 
     def configure_login(self):
-        for name, desired in [('login', LOGIN), ('lockout', LOCKOUT)]:
+        login = {**LOGIN, 'allowRegister': os.getenv('CLIENT_SIGNON_REGISTRATION_ENABLED') != 'true'}
+        for name, desired in [('login', login), ('lockout', LOCKOUT)]:
             path = '/admin/v1/policies/' + name
             current = self.request('GET', path).get('policy', {})
             # Protobuf JSON may omit false/default values. Preserve every

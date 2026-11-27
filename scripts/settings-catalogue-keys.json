@@ -7,5 +7,27 @@
       "LAWS_AFRICA_API_TOKEN",
       "NY_OPENLEG_API_KEY"
     ]
+  },
+  "edge_manifests": {
+    "tervory-zinzan/edge/settings.json": [
+      "CLOUDFLARE_ACCOUNT_ID",
+      "CLOUDFLARE_API_TOKEN",
+      "TANK_KEY",
+      "ZINZAN_SEAL_KEY",
+      "ZINZAN_TNGO_API_URL",
+      "ZINZAN_TANK_ANALYSIS_URL",
+      "ZINZAN_TANK_PACKAGE_URL",
+      "ZINZAN_LIVE_WORKER_ORIGIN",
+      "ZINZAN_LIVE_EMBED_URL",
+      "ZINZAN_LIVE_VIDEO_ID",
+      "ZINZAN_LIVE_CHECKOUT_ORIGIN",
+      "ZINZAN_TRACKING_GRANT",
+      "VIDEO_SHOP_MODEL_ROOT",
+      "ZINZAN_RESTORE_ADMIN_KEY",
+      "HF_JOBS_TOKEN",
+      "HF_JOBS_NAMESPACE",
+      "ZINZAN_TANK_GRANTS_URL",
+      "TANK_LOCK_PR_TOKEN"
+    ]
   }
 }
