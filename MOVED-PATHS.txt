@@ -767,3 +767,7 @@ rig Tervory-AI/tervory-rig tests/test_custom_nation_rig.py
 rig Tervory-AI/tervory-rig tests/test_rig.py
 rig Tervory-AI/tervory-rig tests/test_rig_*
 rig Tervory-AI/tervory-rig agents/rig/ mirror
+# Rig owns the Forge isolation and schema lock tests. The main stack's
+# provider credential boundary is still checked in tests/test_room_seal.py.
+rig Tervory-AI/tervory-rig tests/test_rig_forge_seal.py
+rig Tervory-AI/tervory-rig tests/test_rig_schema_lock_timeout.py
