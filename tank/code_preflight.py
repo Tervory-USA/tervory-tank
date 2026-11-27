@@ -551,9 +551,9 @@ async def check_dispatch(rt, req, turn_id, model, messages, max_tokens):
     run = paid_steps.current.get()
     if not (run and run.tenant_id == req.tenant_id and run.code_turns
             and str(turn_id) == run.code_turns[-1]):
-        roster = await rt._roster_models()
-        matching = [row['model_info'] for row in roster if row['model_name'] == model]
-        if matching and all(paid_steps.free_model(info) for info in matching):
+        import routing_data
+        deployments = (await routing_data.catalog(rt)).get('charges', {}).get(model, [])
+        if deployments and all(item['free'] for item in deployments):
             return
         raise DispatchHold('Paid coding requires a scoped Command code turn.')
     try:
@@ -585,6 +585,8 @@ async def check_dispatch(rt, req, turn_id, model, messages, max_tokens):
         catalog = await routing_data.catalog(rt)
         if len(catalog['groups'].get(model, [])) != 1:
             raise DispatchHold('The selected coding route has no unique deployment price.')
+        if any(item['extra'] for item in catalog.get('charges', {}).get(model, [])):
+            raise DispatchHold('The selected coding route has charges outside the task quote.')
         try:
             prices = await rt._batch_price(model)
         except HTTPException:
