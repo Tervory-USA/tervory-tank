@@ -7,6 +7,7 @@ admission, including a previously approved run.
 from __future__ import annotations
 
 import hashlib
+import os
 import json
 import re
 import uuid
@@ -383,6 +384,11 @@ async def model_admission(tenant_id: uuid.UUID, task: str, model: str, *, agent:
         roster = await main._roster_models()
     info = next((r.get("model_info", {}) for r in roster if r.get("model_name") == model), {})
     free = free_model(info)
+    if free and (os.environ.get('TANK_PAID_MAX_CONCURRENT') or __import__('engine_coverage').enabled()):
+        import main
+        import routing_data
+        charges = (await routing_data.catalog(main)).get('charges', {}).get(model, [])
+        free = bool(charges) and all(item['free'] for item in charges)
     return await admit(model_step(task, model, agent=agent), tenant_id=tenant_id,
                        owner=product(task, agent), kind="model", source="tank.policy", task=task, paid=not free, model=model)
 
@@ -834,10 +840,12 @@ async def reserve_shadow(task, ceiling, cap):
     return ShadowReservation(task, day, amount)
 
 
+class ShadowHold(HTTPException):
+    _paid_unspent = True
+
+
 def shadow_exhausted():
-    error = HTTPException(409, "Paid evaluation budget is exhausted")
-    error._paid_unspent = True
-    return error
+    return ShadowHold(409, "Paid evaluation budget is exhausted")
 
 
 async def settle_shadow(reservation, cost):

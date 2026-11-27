@@ -14,13 +14,24 @@ _CACHE: tuple[tuple, float, dict] | None = None
 
 def _catalog(rows: list, fallbacks: list) -> dict:
     groups: dict[str, list[dict]] = {}
+    # Preserve deployment-level charge evidence; the public roster lists each group once.
+    charges = {}
+    quoted = {'input_cost_per_token', 'output_cost_per_token', 'cache_creation_input_token_cost',
+              'cache_read_input_token_cost'}
     for row in rows:
         name = row.get("model_name")
         info = row.get("model_info") or {}
         if isinstance(name, str):
+            sources = (info, row.get("litellm_params") or {})
+            charged = {k for source in sources for k, v in source.items()
+                       if ("cost_per_" in k or "fee_per_" in k or k.endswith("_token_cost")) and v not in (None, 0)}
+            zero_rates = all(any(source.get(k) == 0 for source in sources)
+                             for k in ('input_cost_per_token', 'output_cost_per_token'))
+            charges.setdefault(name, []).append({"free": zero_rates and not charged and not info.get("research_only"),
+                                                  "extra": bool(charged - quoted)})
             groups.setdefault(name, []).append({"id": info.get("id"), "host": info.get("host")})
     chains = {name: chain for entry in fallbacks for name, chain in entry.items()}
-    return {"groups": groups, "chains": chains}
+    return {"groups": groups, "chains": chains, "charges": charges}
 
 
 async def catalog(tank: Any) -> dict:
