@@ -10,6 +10,7 @@ import csv
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 import hashlib
+import httpx
 import hmac
 import io
 import json
@@ -140,6 +141,95 @@ def build_router(rt: Any, store: BaseStore | None = None, *, background: bool = 
         reference = [row for row in await store.reference() if selected(row, regions, kinds, include_collectors)]
         records = [row for row in await store.results(tenant) if selected(row, regions, kinds, include_collectors)]
         return reference, records
+
+
+
+    @router.post('/context-dev/lookup',dependencies=[Depends(room)])
+    async def context_lookup(payload: dict[str,Any],authorization: str=Header(default=''),
+        x_context_run: uuid.UUID=Header(),x_context_record: uuid.UUID=Header(),x_context_call: uuid.UUID=Header()):
+        from base_recovery import lookup_body
+        from vendor_meter import PLATFORM
+        if not authorization.startswith('Bearer ') or not authorization.removeprefix('Bearer ').strip():
+            raise HTTPException(503,'Missing setting: CONTEXT_DEV_API_KEY')
+        try:
+            if payload.get('type')=='by_domain': checked=lookup_body(domain=payload.get('domain',''))
+            elif payload.get('type')=='by_name': checked=lookup_body(name=payload.get('name',''))
+            else: raise ValueError()
+            if checked!=payload: raise ValueError()
+        except (ValueError,TypeError,AttributeError):
+            raise HTTPException(422,'A public business identity is required.') from None
+        async with rt.pool().acquire() as conn,conn.transaction():
+            row=await conn.fetchrow('SELECT proxy_started,proxy_result,paid_step_approval_id FROM agent_base.context_dev_calls '
+                'WHERE tenant_id=$1 AND run_id=$2 AND record_id=$3 AND call_id=$4 FOR UPDATE',
+                PLATFORM,x_context_run,x_context_record,x_context_call)
+            if row is None: raise HTTPException(404,'No reserved Base lookup.')
+            if not await conn.fetchval("SELECT 1 FROM agent_base.tasks t JOIN agent_base.records r ON r.tenant_id=t.tenant_id AND r.task_id=t.id "
+                "WHERE t.tenant_id=$1 AND t.id=$2 AND r.id=$3 AND t.status='done' AND r.status='done'",PLATFORM,x_context_run,x_context_record):
+                raise HTTPException(404,'No completed Base record for this lookup.')
+            if row['proxy_result'] is not None:
+                saved=json.loads(row['proxy_result']) if isinstance(row['proxy_result'],str) else row['proxy_result']
+                return Response(content=json.dumps(saved['body']),status_code=saved['status'],headers=saved['headers'],media_type='application/json')
+            if row['proxy_started']: raise HTTPException(409,'Lookup not confirmed; check its receipt before retrying.')
+            approved=await conn.fetchval("SELECT 1 FROM tank.paid_step_approvals WHERE tenant_id=$1 AND id=$2 AND step_id='base.context_dev.credit' AND state='approved'",
+                PLATFORM,row['paid_step_approval_id'])
+            if approved!=1: raise HTTPException(409,'A reserved paid-step approval is required.')
+            # Commit intent before the external write. A crash cannot cause a second purchase.
+            await conn.execute('UPDATE agent_base.context_dev_calls SET proxy_started=true WHERE tenant_id=$1 AND call_id=$2',PLATFORM,x_context_call)
+        saved={'status':503,'body':{'status':'unknown'},'headers':{}}
+        try:
+            async with asyncio.timeout(70):
+                response=await rt._http.post('https://api.context.dev/v1/brand/retrieve',json=checked,
+                    headers={'Authorization':authorization},timeout=70,follow_redirects=False)
+                data=response.json()
+                if not isinstance(data,dict): raise ValueError()
+                brand=data.get('brand') or {}
+                body={'status':data.get('status'),'partial':data.get('partial') is True,
+                      'brand':{key:brand[key] for key in ('title','description','colors','logos','industries','domain','socials') if key in brand}}
+                credits=response.headers.get('X-Credits-Used')
+                if credits is None and isinstance(data.get('key_metadata'),dict):
+                    credits=data['key_metadata'].get('credits_consumed')
+                try:
+                    units=Decimal(str(credits))
+                    credits=str(units) if units.is_finite() and 0<=units<=1000 else None
+                except Exception:
+                    credits=None
+                saved={'status':response.status_code,'body':body,'headers':{'X-Credits-Used':credits} if credits is not None else {}}
+        except (httpx.HTTPError,TimeoutError,ValueError,TypeError):
+            pass
+        async with rt.pool().acquire() as conn:
+            await conn.execute('UPDATE agent_base.context_dev_calls SET proxy_result=$3::jsonb WHERE tenant_id=$1 AND call_id=$2',
+                PLATFORM,x_context_call,json.dumps(saved))
+        return Response(content=json.dumps(saved['body']),status_code=saved['status'],headers=saved['headers'],media_type='application/json')
+
+    @router.get('/run-pricing/room',dependencies=[Depends(room)])
+    async def run_pricing(tenant_id: uuid.UUID,run_id: uuid.UUID):
+        async with rt.pool().acquire() as conn:
+            if not await conn.fetchval('SELECT 1 FROM agent_base.tasks WHERE tenant_id=$1 AND id=$2',tenant_id,run_id):
+                raise HTTPException(404,'No Base run in this workspace.')
+            rows=await conn.fetch("""SELECT DISTINCT l.id,l.cost_usd,l.cost_status,l.research_cost_status,l.tokens_in,l.tokens_out
+                FROM tank.ledger l WHERE l.tenant_id=$1 AND l.agent='base' AND (l.task_id=$2 OR EXISTS
+                  (SELECT 1 FROM tank.base_ledger_links b JOIN agent_base.records r ON r.tenant_id=$1 AND r.id=b.record_id
+                   WHERE b.tenant_id=$1 AND b.ledger_id=l.id AND r.task_id=$2))""",tenant_id,run_id)
+            price=await conn.fetchrow("SELECT model,input_usd,output_usd FROM tank.proof_prices WHERE model=tank.standard_model_for('openai')")
+        known=bool(rows) and all(row['cost_usd'] is not None and row['cost_status']=='set' and row['research_cost_status']!='unknown' for row in rows)
+        return clean({'tenant_id':tenant_id,'run_id':run_id,
+            'cost':sum(Decimal(str(row['cost_usd'])) for row in rows) if known else None,
+            'tokens_in':sum(row['tokens_in'] or 0 for row in rows),
+            'tokens_out':sum(row['tokens_out'] or 0 for row in rows),'ledger_ids':[str(row['id']) for row in rows],'price':dict(price) if price else None})
+
+    @router.get('/receipts',dependencies=[Depends(workspace)])
+    async def run_receipts(tenant_id: uuid.UUID,limit: int=Query(100,ge=1,le=500),offset: int=Query(0,ge=0)):
+        key=os.environ.get('TANK_KEY_BASE','')
+        if not key or rt._http is None:
+            raise HTTPException(503,'Missing setting: TANK_KEY_BASE')
+        try:
+            async with asyncio.timeout(30):
+                response=await rt._http.get(rt.BASE_AGENT_URL.rstrip('/')+'/v1/base/receipts',
+                    params={'tenant_id':str(tenant_id),'limit':limit,'offset':offset},headers={'X-Tank-Key':key},timeout=30)
+                response.raise_for_status()
+                return response.json()
+        except (httpx.HTTPError,TimeoutError,ValueError):
+            raise HTTPException(503,'Base is unavailable. Your existing work has not changed.') from None
 
     @router.get("/reference", dependencies=[Depends(workspace)])
     async def reference(tenant_id: uuid.UUID, states: str = "", types: str = "", include_collectors: bool = False,
