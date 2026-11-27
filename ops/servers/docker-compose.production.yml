@@ -267,6 +267,10 @@ services:
       LANGFUSE_ENABLED: ${LANGFUSE_ENABLED:-false}
       TAX_REPORTING_ENABLED: ${TAX_REPORTING_ENABLED:-false}
       ACCESS_BROWSER_KEY_RIG: ${ACCESS_BROWSER_KEY_RIG:-}
+      TRIGGER_PAYEE_PROOF_TENANT: ${TRIGGER_PAYEE_PROOF_TENANT:-}
+      TRIGGER_PAYEE_PROOF_TOKEN: ${TRIGGER_PAYEE_PROOF_TOKEN:-}
+      TRIGGER_PAYEE_DIRECTORY_TOKEN: ${TRIGGER_PAYEE_DIRECTORY_TOKEN:-}
+      TRIGGER_PAYEE_NOTICE_WORDING: ${TRIGGER_PAYEE_NOTICE_WORDING:-}
       # /health reports the release this server runs; the deploy waits for it per server.
       SOURCE_COMMIT: ${RELEASE_SHA:?release sets the commit}
       # ...and the exact release (two releases of one commit differ only by their switches).
