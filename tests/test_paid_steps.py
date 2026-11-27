@@ -909,7 +909,8 @@ async def test_sdk_request_without_task_uses_opaque_resume_and_keeps_new_calls_d
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
     pool,_=router_database
-    monkeypatch.setenv('TANK_KEY_BASE','placeholder-base-key')
+    # Base now routes through Tank's own router and needs a run; rig keeps the SDK gateway path.
+    monkeypatch.setenv('TANK_KEY_RIG','placeholder-base-key')
     policy={'model':'placeholder-sdk-model','rung':1,'priority':'standard','max_tokens_out':256}
     rt=SimpleNamespace(pool=lambda:pool,load_policy=AsyncMock(return_value=policy),
         _roster_models=AsyncMock(return_value=[{'model_name':'placeholder-sdk-model','model_info':{
@@ -931,7 +932,7 @@ async def test_sdk_request_without_task_uses_opaque_resume_and_keeps_new_calls_d
     headers={'X-Tank-Key':'placeholder-base-key','X-Tenant-ID':str(A),'X-Home-Region':'us-east'}
     body={'messages':[{'role':'user','content':'placeholder SDK request'}]}
     async with original(transport=httpx.ASGITransport(app),base_url='http://placeholder') as client:
-        path='/v1/agents/base/chat/completions'
+        path=app.url_path_for('chat',room='rig')
         waiting=await client.post(path,headers=headers,json=body)
         assert waiting.status_code==409 and not calls
         detail=waiting.json()['detail']
