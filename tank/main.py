@@ -1398,7 +1398,8 @@ async def _paid_route(req: RouteRequest,task_id=None,caller=None,**kwargs):
             attempted.add(policy["escalation_model"])
         # The gateway cannot spend on a different paid seat invisibly. Preserve
         # the configured order, but admit each fallback only when reached.
-        if (kwargs.get("model_override") is not None or kwargs.get("_offpeak_dispatch")
+        if (req.task_type == "command.code" and __import__("code_preflight").enabled()
+                or kwargs.get("model_override") is not None or kwargs.get("_offpeak_dispatch")
                 or kwargs.get("_paid_limit") is not None or value["status"] != 502):
             raise HTTPException(value["status"], value["error"])
         names = original.get("fallbacks")
@@ -1627,6 +1628,9 @@ async def _run_route(
             __import__('sys').modules[__name__], req, policy, messages, generation)
         if scheduled is not req:
             req, priority = scheduled, 'offpeak'
+    if req.task_type.partition("#")[0] == "command.code" and __import__("code_preflight").enabled():
+        await __import__("code_preflight").check_dispatch(
+            __import__("sys").modules[__name__], req, task_id, model, messages, max_tokens)
     paid_authorization = await __import__("paid_steps").model_admission(req.tenant_id, req.task_type, model, agent=req.agent)
     if priority == "offpeak" and not _offpeak_dispatch:
         item = _DeferredRoute(req, policy, messages, max_tokens, generation, escalation,

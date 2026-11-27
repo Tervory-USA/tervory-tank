@@ -60,6 +60,7 @@ class Run:
     admissions: dict = field(default_factory=dict, compare=False)
     paid_calls: set = field(default_factory=set, compare=False)
     root_run_id: uuid.UUID | None = None
+    code_turns: tuple[str, ...] = ()
 
 
 current: ContextVar[Run | None] = ContextVar("paid_step_run", default=None)

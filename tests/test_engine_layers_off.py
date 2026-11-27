@@ -151,3 +151,21 @@ async def test_i8_off_never_queries_prices_or_changes_the_request(ladder, monkey
     result = await priority_queue.automatic_request(b.tank, req, {'batch_eligible': True, 'priority': 'standard'}, [], {})
     assert result is req and result.deadline is None
     prices.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_raw_coding_route_needs_preflight_before_paid_gateway(ladder, monkeypatch):
+    from code_preflight import DispatchHold, SETTING
+
+    b = ladder
+    tenant = b.tenants[0]
+    req = request(b, tenant, task='command.code', text='Repair a spelling error.')
+    selected = await b.tank.load_policy(req.task_type, tenant)
+    selected.update(cache_scope='none', shadow_rate=0, model='haiku', rung=1)
+    monkeypatch.setenv(SETTING, 'true')
+    with pytest.raises(DispatchHold, match='scoped Command code turn'):
+        await b.tank.run_route(req, _paid_policy=selected)
+    assert not b.sent
+    monkeypatch.delenv(SETTING)
+    answer = await b.tank.run_route(req, _paid_policy=selected)
+    assert len(b.sent) == 1 and answer.cost_usd > 0

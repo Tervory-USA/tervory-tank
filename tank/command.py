@@ -2667,6 +2667,7 @@ async def code_turn(thread_id: uuid.UUID, body: CodeTurn, actor: Actor = Depends
                 if request.name == 'tervory':
                     cards.append(public_card(await propose_action(conn, row, state, PlannedAction(**request.arguments), planner_actor, origin="code")))
             await record_receipts(conn, row, state, turn_id, [answer.ledger_id])
+            await code_preflight.evaluation_receipts(__import__(__name__), conn, row, state, turn_id)
             state['messages'].append({'message_id': turn_id, 'role': 'assistant', 'content': 'Answer ready',
                                       'repeatable': False})
             await step(conn, row, state, {**state['steps'][turn_id], 'status': 'done', 'label': 'Answer ready',
@@ -2677,13 +2678,18 @@ async def code_turn(thread_id: uuid.UUID, body: CodeTurn, actor: Actor = Depends
                                "WHERE id=$1 AND tenant_id=$2", uuid.UUID(turn_id), actor.tenant_id, answer.ledger_id)
             receipts = [public_receipt(r, current_actor(actor).founder) for r in state['receipts'] if r['step_id'] == turn_id]
         # The private response is transient: it is not a Command event or message.
-        actual = next((r.get('model') for r in reversed(state['receipts']) if r.get('step_id') == turn_id), None)
+        actual = next((r.get('model') for r in reversed(state['receipts']) if r.get('ledger_id') == str(answer.ledger_id)), None)
         return {**plan.model_dump(), 'cards': cards, 'receipt': {'rows': receipts, 'totals': totals(receipts)},
                 **({'context':context} if context is not None else {}),
                 **(getattr(answer, 'spin_response', {}) if code_burn.enabled() else {}),  # GATE BEFORE (spin) hook: burn meter
                 'turn': {'model': actual if actual in permitted else 'Auto', 'cost_usd': totals(receipts)['cost_usd'] if receipts else None}}
     except (Exception, asyncio.CancelledError) as error:
         async with editing(thread_id, actor) as (conn, row, state):
+            await code_preflight.evaluation_receipts(__import__(__name__), conn, row, state, turn_id)
+            if isinstance(error, code_preflight.DispatchHold):
+                state['code_preflight']['stopped'] = {'status': 'budget', 'message': error.detail}
+                return await code_preflight.hold(__import__(__name__), conn, row, state, actor,
+                                                 turn_id, 'budget', error.detail)
             ledger_id = getattr(answer, 'ledger_id', None)
             if ledger_id is None and isinstance(error, HTTPException) and isinstance(error.detail, dict):
                 try:
