@@ -98,6 +98,12 @@
       "commit": "68697ccce52e09a7c7fccfb02b23d91232c9c936",
       "image": "ghcr.io/tervory-ai/base-brain",
       "digest": "sha256:8e4957243b6e33a9e5cf39f7642361ba7391dc6e3b0978753070097a458aadca"
+    },
+    "rig": {
+      "repo": "Tervory-AI/tervory-rig",
+      "commit": "a5058f2a31d24d56e497bb3ecd3a209e786967ed",
+      "image": "ghcr.io/tervory-ai/rig",
+      "digest": "sha256:eabcc7e5818fbaba8d048e348971f0d1c2f9ffffdb12368c6e5f3d6c1e92687c"
     }
   }
 }
