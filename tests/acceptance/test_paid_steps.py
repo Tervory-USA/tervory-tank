@@ -28,7 +28,8 @@ def test_every_paid_sheet_row_has_one_offline_case():
         sheet_owner = 'tank' if owner == 'model' else owner
         sheet = f'docs/acceptance/{sheet_owner}.md'
         if sheet in MOVED:
-            assert not (ROOT/sheet).exists() and MOVED[sheet] == f'Tervory-AI/tervory-{sheet_owner}'
+            product_repo = sheet_owner.replace('_', '-')
+            assert not (ROOT/sheet).exists() and MOVED[sheet] == f'Tervory-AI/tervory-{product_repo}'
             continue
         text = (ROOT/sheet).read_text()
         found = re.findall(r'^\| (PAID-[A-Z_]+) \|',text,flags=re.M)
