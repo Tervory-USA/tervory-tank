@@ -7,7 +7,7 @@ Start one by opening the issue and commenting `@cursor` (or paste the brief into
 
 | ID | Task | Lane (files) | Depends on |
 | --- | --- | --- | --- |
-| C1 | tervory.com marketing site from the approved Figma | `site/` (new) | Founder approves the Figma page |
+| C1 | tervory.com marketing site from the approved Figma | `tervory-site/site/` (new) | Founder approves the Figma page |
 | C2 | Brand the Workspace (logo, colours, type) | `workspace/app/layout.tsx`, `workspace/app/globals.css`, `workspace/app/icon.png` | — |
 | C3 | Data page: filters, search, record drawer | `workspace/app/data/*`, `workspace/app/api/base/route.ts`, `workspace/lib/tank.ts`, `base_records` in `tank/main.py` | — |
 | C4 | Tests + CI on every PR | `tests/`, `.github/workflows/`, `tank/requirements-dev.txt` | — |

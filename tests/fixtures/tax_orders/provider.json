@@ -1,0 +1,38 @@
+{
+  "lookup": {
+    "connection_name": "fixture-returns",
+    "company_id": 421,
+    "provider_form_code": "CO-FIXTURE",
+    "filing_return_id": 123
+  },
+  "reply": {
+    "data": {
+      "filings": {
+        "value": [
+          {
+            "companyId": 421,
+            "filingRegions": [
+              {
+                "country": "US",
+                "region": "CO",
+                "returns": [
+                  {
+                    "id": "123",
+                    "taxFormCode": "CO-FIXTURE",
+                    "startPeriod": "2026-11-01",
+                    "endPeriod": "2026-11-30",
+                    "status": "FILED",
+                    "filedDate": "2026-12-18T15:05:00Z",
+                    "returnTaxSummary": {
+                      "remittanceAmount": "9.75"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

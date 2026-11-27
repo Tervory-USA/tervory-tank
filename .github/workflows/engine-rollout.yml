@@ -2,7 +2,7 @@
 # Runs in the production environment, so the founder approves every run before any step.
 # One step at a time in the agreed order: LEDGER, STATUS_NUMBERS; C1, C4, C5_ALL_PROVIDERS,
 # SHARED_WORK; IDEMPOTENCY; CODE_GATE ... CODE_ADMISSION; ROUTER_LATENCY then ROUTER;
-# SHADOW_COVERAGE, LEARNING_REPLAY, ROLLBACK; I8; STRIPE_METERING last and only by explicit input.
+# SHADOW_COVERAGE, LEARNING_REPLAY, ROLLBACK; I8; SEMANTIC_CALIBRATION; STRIPE_METERING last and only by explicit input.
 # Each step: a signed release of the commit both servers already run, with that one switch more
 # (ops/servers/release.py bundle --rollout), promoted to server a, health (that exact release),
 # then server b, health, then the live proof against production. Any failure rolls both servers
@@ -44,6 +44,7 @@ on:
           - LEARNING_REPLAY
           - ROLLBACK
           - I8
+          - SEMANTIC_CALIBRATION
           - STRIPE_METERING
       stripe_metering:
         description: "Also switch on STRIPE_METERING (only together with through=STRIPE_METERING)"

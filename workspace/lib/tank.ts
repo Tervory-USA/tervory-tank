@@ -192,29 +192,20 @@ export async function personalCommandRequest(request: Request, path: string[],
     PATCH: new RegExp(`^threads/${id}$`),
     PUT: /^code-mcp-policy$/,
   };
-  const importRoutes: Record<string, RegExp> = {
-    GET: new RegExp(`^imports/(status|${id}/(preview|status))$`),
-    POST: new RegExp(`^imports/(upload|${id}/(upload|confirm))$`),
-    DELETE: new RegExp(`^imports/${id}$`),
-  };
   const agentRoutes: Record<string, RegExp[]> = {
     GET: [/^window-agents\/jobs$/, new RegExp(`^window-agents/jobs/${id}/receipt$`), /^window-agents\/vault\/github$/],
     POST: [/^window-agents\/jobs$/, new RegExp(`^window-agents/jobs/${id}/cancel$`),
       /^window-agents\/reviews$/, /^window-agents\/webhooks$/, /^window-agents\/vault\/github$/],
   };
   if (path.some(segment => !/^[a-z0-9-]+$/.test(segment)) ||
-      !(routes[request.method]?.test(target) || importRoutes[request.method]?.test(target) || agentRoutes[request.method]?.some(route => route.test(target)))) return refused(404);
+      !(routes[request.method]?.test(target) || agentRoutes[request.method]?.some(route => route.test(target)))) return refused(404);
   const query = new URL(request.url).searchParams;
-  const isPreview = request.method === "GET" && path[0] === "imports" && path[2] === "preview";
-  for (const [key,value] of query) {
-    if (query.getAll(key).length !== 1) return refused(400);
-    if (key === "after" && target.endsWith("/events") && /^\d{1,15}$/.test(value)) continue;
-    if (isPreview && key === "offset" && /^\d{1,15}$/.test(value)) continue;
-    if (isPreview && key === "category" && ["conversations","files","projects","instructions","memories"].includes(value)) continue;
-    return refused(400);
-  }
+  for (const key of query.keys()) if (key !== "after" || !target.endsWith("/events")) return refused(400);
+  const after = query.getAll("after");
+  if (after.length > 1 || (after.length && !/^\d{1,15}$/.test(after[0]))) return refused(400);
+  // Never select TANK_URL_ZA or a caller URL; this Workspace talks to its own box.
   const url = new URL(target.startsWith("window-agents/") ? `/v1/${target}` : `/v1/command/${target}`, TANK_URL);
-  url.search = query.toString();
+  if (after.length) url.searchParams.set("after", after[0]);
   let body: Uint8Array | undefined;
   if (request.method !== "GET") {
     if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) return refused(415);

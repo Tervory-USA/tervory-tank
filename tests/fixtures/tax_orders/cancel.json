@@ -1,0 +1,23 @@
+{
+  "kind": "cancel",
+  "order_id": "order-1",
+  "store_platform": "woocommerce",
+  "paid_at": "2026-12-01T00:00:00Z",
+  "currency": "USD",
+  "ship_to": {
+    "country": "US",
+    "state": "CO",
+    "county": "Denver",
+    "city": "Denver",
+    "postal_code": "80202"
+  },
+  "lines": [],
+  "shipping": {
+    "net_amount": "0.00",
+    "tax_charged": "0.00"
+  },
+  "fees": [],
+  "tax_total": "0.00",
+  "order_total": "0.00",
+  "idempotency_key": "event-3"
+}
