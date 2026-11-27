@@ -153,7 +153,7 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `SERVER_GPU_AGE_RECIPIENT` | No | server-release variable: the GPU server's age public key, printed at the end of its bootstrap. With TERVOR_GPU_SERVER true, the release stops and names it. |
 | `SERVER_STEERING` | No | server-release variable. Uses off: server a while it is healthy, server b the moment it is not (failover). random spreads traffic over both. |
 | `BACKUP_AGE_KEY` | Yes | restore-to-managed secret (production environment): the age identity that decrypts the R2 backups. The restore stops before reading a backup. |
-| `TANK_LOCK_PR_TOKEN` | Yes | Secret in each product repo (tervory-tiger, -tisan, -skala, -tervor, -trigger, -zenas, -autumbra): opens Tank's products-lock pull request after an image builds. The image is built but no lock pull request opens. |
+| `TANK_LOCK_PR_TOKEN` | Yes | Secret in each product repo (tervory-tiger, -tisan, -skala, -tervor, -trigger, -zenas, -autumbra, -market-lab): opens Tank's products-lock pull request after an image builds. The image is built but no lock pull request opens. |
 
 ### Monitoring (Grafana Cloud, off the servers)
 
@@ -1398,11 +1398,11 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `IMAGE_MAIN_FERRY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MAIN_HERMES` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MAIN_LITELLM` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
-| `IMAGE_MAIN_MARKET_RESEARCH` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_PRODUCT_MARKET_LAB_RESEARCHER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MAIN_MCP` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MAIN_SEARXNG` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MAIN_TANK` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
-| `IMAGE_MARKET_LAB_AGENT_MARKET_LAB` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_PRODUCT_MARKET_LAB` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_TIGER` | No | Set by the release: Tiger's browser image (ghcr.io/tervory-ai/tiger, built in tervory-tiger) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_TISAN` | No | Set by the release: Tisan's image from tervory-tisan, the commit and digest in ops/servers/products-lock.json; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_TRIGGER` | No | Set by the release: the Trigger (CRM) room image (ghcr.io/tervory-ai/trigger, built in tervory-trigger) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |

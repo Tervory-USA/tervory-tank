@@ -409,13 +409,10 @@ jobs:
           cache-dependency-path: |
             tank/requirements.txt
             tank/requirements-dev.txt
-            researcher/requirements.txt
-      - name: Install shared and isolated researcher test dependencies
+      - name: Install shared gate test dependencies
         timeout-minutes: 10
         run: |
           python -m pip install --require-hashes -r .github/requirements-gates78.lock
-          target=".tmp/researcher-test-deps/$(sha256sum researcher/requirements.txt | cut -d' ' -f1)"
-          python -m pip install --require-hashes --no-deps --target "$target" -r researcher/requirements.lock
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: "22"

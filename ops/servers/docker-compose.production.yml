@@ -347,8 +347,8 @@ services:
 
   market-research:
     extends: {file: ../../docker-compose.yml, service: market-research}
-    build: !reset null
-    image: ${IMAGE_MAIN_MARKET_RESEARCH:?release sets the image}
+    x-product: market-lab-researcher
+    image: ${IMAGE_PRODUCT_MARKET_LAB_RESEARCHER:?release sets the image}
     mem_limit: 1g
     cpus: 1
     environment: *crawler-proxy
@@ -415,7 +415,8 @@ services:
   agent-market-lab:
     extends: {file: ../../agents/market_lab/docker-compose.yml, service: agent-market-lab}
     build: !reset null
-    image: ${IMAGE_MARKET_LAB_AGENT_MARKET_LAB:?release sets the image}
+    x-product: market-lab
+    image: ${IMAGE_PRODUCT_MARKET_LAB:?release sets the image}
     environment:
       DATABASE_URL: postgresql://agent_market_lab:${AGENT_DB_PASSWORD_MARKET_LAB}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
     networks: !override [tervory-gw-market_lab]

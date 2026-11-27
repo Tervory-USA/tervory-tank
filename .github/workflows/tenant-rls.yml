@@ -112,25 +112,10 @@ jobs:
             registry-review.json
             registry-review-commit.txt
           if-no-files-found: error
-      - name: Real Market Lab fixture with inherited listener sockets
-        env:
-          DATABASE_URL: postgresql://postgres@127.0.0.1:5432/market_fixture_test
-        run: |
-          python - <<'PYDB'
-          import asyncio, asyncpg, os
-          async def create():
-              conn = await asyncpg.connect(os.environ["POOL_SCHEMA_DATABASE_URL"])
-              try:
-                  await conn.execute("CREATE DATABASE market_fixture_test")
-              finally:
-                  await conn.close()
-          asyncio.run(create())
-          PYDB
-          python -m pytest -q tests/test_market_lab_real_tank.py
       - name: Paid protocol, private chats, settings browser and receipt regressions
         run: |
           python -m playwright install --with-deps chromium
-          python -m pytest -q tests/test_paid_steps.py tests/test_platform_routellm_serving.py tests/test_tank_routing_data.py tests/test_paid_steps_chats.py tests/test_tank_semantic_cache.py tests/test_rig_landing_overflow.py tests/test_market_lab_h7_browser.py tests/test_rig_pr90_independent.py::test_accessories_requested_while_product_loads_render_after_data_arrives tests/test_rig_pr90_independent.py::test_browser_search_accessories_compare_admin
+          python -m pytest -q tests/test_paid_steps.py tests/test_platform_routellm_serving.py tests/test_tank_routing_data.py tests/test_paid_steps_chats.py tests/test_tank_semantic_cache.py tests/test_rig_landing_overflow.py tests/test_rig_pr90_independent.py::test_accessories_requested_while_product_loads_render_after_data_arrives tests/test_rig_pr90_independent.py::test_browser_search_accessories_compare_admin
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
