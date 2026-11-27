@@ -92,6 +92,12 @@
       "commit": "48f8b5428d20ede90dd603b2d1dc710f8511d1a6",
       "image": "ghcr.io/tervory-ai/market-lab-researcher",
       "digest": "sha256:48a6811993df030470dbcc624805da0055cc49dd7616989634e289ebfb75d559"
+    },
+    "base-browser": {
+      "repo": "Tervory-AI/tervory-base",
+      "commit": "68697ccce52e09a7c7fccfb02b23d91232c9c936",
+      "image": "ghcr.io/tervory-ai/base-browser",
+      "digest": "sha256:b2efca3b21d04e237dc7fb60b5c533b23993567e00908183f7503751eed7e976"
     }
   }
 }
