@@ -504,7 +504,8 @@ async def test_uncertain_stripe_delivery_holds_retries(ladder, monkeypatch):
     tenant = b.tenants[0]
     await route(b, tenant)
     monkeypatch.setenv(savings_ledger.METERING_SETTING, "true")
-    monkeypatch.setenv(savings_ledger.STRIPE_KEY_SETTING, "placeholder")
+    monkeypatch.delenv(savings_ledger.STRIPE_KEY_SETTING, raising=False)
+    monkeypatch.setenv("ENGINE_STRIPE_METER_KEY", "placeholder")
     monkeypatch.setenv(savings_ledger.METER_EVENT_SETTING, "fixture")
     _, end = savings_ledger.period(month())
     monkeypatch.setattr(savings_ledger, "_now", lambda: end+timedelta(seconds=1))

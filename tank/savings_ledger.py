@@ -352,7 +352,7 @@ async def meter(pool, tenant_id, month: str) -> dict[str, Any]:
         raise HTTPException(404, "Not Found")
     if period(month)[1] > _now():
         raise HTTPException(409, "Only a closed period is metered")
-    key = (os.environ.get(STRIPE_KEY_SETTING) or "").strip()
+    key = (os.environ.get("ENGINE_STRIPE_METER_KEY") or os.environ.get(STRIPE_KEY_SETTING) or "").strip()
     event = (os.environ.get(METER_EVENT_SETTING) or "").strip()
     if not key or not event:
         raise HTTPException(503, "Stripe metering is not configured")
