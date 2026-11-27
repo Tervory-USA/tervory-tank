@@ -337,6 +337,14 @@ async def make_quote(conn, actor, body, files):
     return quote, cost, (model, roster)
 
 
+async def evaluation_receipts(command, conn, row, state, turn_id):
+    if not enabled():
+        return
+    ids = await conn.fetch("""SELECT id FROM tank.ledger WHERE tenant_id=$1 AND task_id=$2
+        AND task_type='command.code#engine-eval'""", row['tenant_id'], uuid.UUID(turn_id))
+    await command.record_receipts(conn, row, state, turn_id, [item['id'] for item in ids])
+
+
 async def hold(command, conn, row, state, actor, turn_id, status, message, info=None, *, requests=(), remember=False):
     """A $0 code-rung receipt through Command's existing task/receipt/event path."""
     from trigger_routes import code_receipt
@@ -355,7 +363,7 @@ async def hold(command, conn, row, state, actor, turn_id, status, message, info=
     await command.event(conn, row, 'done', {'message_id': turn_id})
     rows = [command.public_receipt(r, command.current_actor(actor).founder) for r in state['receipts'] if r['step_id'] == turn_id]
     return {'answer': message, 'requests': list(requests), 'cards': [], 'preflight': preflight,
-            'receipt': {'rows': rows, 'totals': command.totals(rows)}, 'turn': {'model': 'Auto', 'cost_usd': 0.0}}
+            'receipt': {'rows': rows, 'totals': command.totals(rows)}, 'turn': {'model': 'Auto', 'cost_usd': command.totals(rows)['cost_usd']}}
 
 
 async def before_paid_call(command, conn, row, state, actor, turn_id, body, *, paid=True):
