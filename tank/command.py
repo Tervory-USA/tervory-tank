@@ -131,10 +131,13 @@ def allowed_tools(actor: Actor) -> list[str]:
     if actor.tenant_admin or actor.founder:
         client_tools = [*client_tools, "paid_steps.approve"]
     plugin_tools = (["plugins.list"] + (["plugins.install", "plugins.remove"] if actor.tenant_admin else [])) if not actor.founder and (actor.squads & SQUADS or actor.tenant_admin) else []
-    return sorted([tool for squad in squads for tool in TOOLS.get(squad, ())
+    tools = [tool for squad in squads for tool in TOOLS.get(squad, ())
                    if (tool not in FOUNDER_ONLY_TOOLS or actor.founder)
                    and (tool not in ADMIN_ONLY_TOOLS or actor.tenant_admin or actor.founder)]
-                  + founder_tools + voice_tools + client_tools + plugin_tools + list(actor.mcp_tools))
+    tools += founder_tools + voice_tools + client_tools + plugin_tools + list(actor.mcp_tools)
+    if not (actor.tenant_admin and os.environ.get("TRIGGER_PAYEE_DIRECTORY_TOKEN") and os.environ.get("TRIGGER_PAYEE_NOTICE_WORDING")):
+        tools = [tool for tool in tools if tool != "trigger.crm.payee.confirm"]
+    return sorted(tools)
 
 
 def require_tool(actor: Actor, name: str) -> None:
