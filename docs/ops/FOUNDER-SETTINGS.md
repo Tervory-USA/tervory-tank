@@ -1033,6 +1033,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `BENCH_CURSOR_BIN` | No | Optional path to the installed Cursor CLI for the OPLI benchmark. |
 | `BENCH_SPEND_MAX_USD_PER_RUN` | No | Maximum accepted spend for a benchmark run. A missing value prevents paid rounds. |
 | `BENCH_TASKS` | No | Optional task IDs or task count for the pinned benchmark. |
+| `OPLI_BENCH_TEST_PYTHON_BIN` | No | Set by OPLI's macOS benchmark setup in CI; the folder of the prepared Python the benchmark tests score with. Leave unset. |
 | `CURSOR_API_KEY` | Yes | Optional Cursor benchmark credential. Omit to leave the Cursor arm inactive. |
 | `TANK_BUILD_TENANTS` | No | Only the platform tenant can use build-only models. |
 | `TANK_CACHE_TTL_S` | No | Uses the consumer’s built-in fallback. |
