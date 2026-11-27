@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import uuid
 import asyncio
 from typing import Any
 
@@ -100,7 +101,12 @@ async def evaluate(rt, req, policy, model, samples, revision, caller) -> float |
                 scores.append(0.0)
                 continue
         else:
-            answer = await rt._run_route(evaluation, caller=caller, _paid_policy=selected)
+            options = {}
+            if req.task_type == 'command.code' and __import__('code_preflight').enabled():
+                run = __import__('paid_steps').current.get()
+                if run and run.tenant_id == req.tenant_id and run.code_turns:
+                    options['task_id'] = uuid.UUID(run.code_turns[-1])
+            answer = await rt._run_route(evaluation, caller=caller, _paid_policy=selected, **options)
         if answer.model != model:
             raise HTTPException(503, 'Engine evaluation did not run its requested model')
         scores.append(score(sample['expected'], answer.content, sample['tolerance']))
