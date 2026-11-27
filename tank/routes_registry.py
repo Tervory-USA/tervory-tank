@@ -52,6 +52,7 @@ ROUTES = (
     ('late', 'trigger_customer_widget', 'router', None, True),
     ('late', 'trigger_statement_review', 'router', None, True),
     ('late', 'trigger_payee', 'router', None, True),
+    ('late', 'trigger_bank_transfer', 'router', None, True),
     ('late', 'trigger_crm', 'router', None, True),
     ('late', 'trigger_bot_api', 'router', None, True),
     ('late', 'trigger_console', 'router', None, True),
@@ -113,6 +114,7 @@ PRODUCT_HOOKS = (
     ProductHook("_bot_task", "trigger_bot", "refresh_loop"),
     ProductHook("_marketing_task", "trigger_publisher", "publish_loop"),
     ProductHook("_morning_report_task", "morning_report", "loop"),
+    ProductHook("_bank_transfer_task", "trigger_bank_transfer", "bank_loop"),
 )
 
 

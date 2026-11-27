@@ -612,6 +612,11 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `TRIGGER_PAYEE_PROOF_TENANT` | No | The post-release audit checks the real store selected in the server settings and GitHub variables. |
 | `TRIGGER_PAYEE_PROOF_TOKEN` | Yes | The post-release audit requires a dedicated read-only proof credential in the server settings and GitHub secrets. |
 | `TRIGGER_PAYEE_DIRECTORY_TOKEN` | Yes | Payee changes require read-only access to active project grants and verified admin email addresses. |
+| `TRIGGER_BANK_TRANSFER_SENDERS` | No | Bank-transfer invoices need the store's own sender address (JSON, tenant to address); the option stays unavailable without it. |
+| `TRIGGER_BANK_TRANSFER_WORDING` | No | Bank-transfer invoice and reminder emails need approved subject/body templates and a line template; the option stays unavailable without them. |
+| `TRIGGER_BANK_FEED_PROVIDERS` | No | No read-only bank feed provider can be connected; statement import still posts payments. |
+| `TRIGGER_BANK_TRANSFER_PROOF_TENANT` | No | The post-release bank-transfer check reads the real store selected in the server settings and GitHub variables. |
+| `TRIGGER_BANK_TRANSFER_PROOF_TOKEN` | Yes | The post-release bank-transfer check requires a dedicated read-only proof credential in the server settings and GitHub secrets. |
 | `TRIGGER_PAYEE_NOTICE_WORDING` | No | Payee changes require approved verify and alert email subject/body templates. Each body includes {change_id} and the verify body includes {code}. |
 
 ### Workers
