@@ -192,20 +192,33 @@ export async function personalCommandRequest(request: Request, path: string[],
     PATCH: new RegExp(`^threads/${id}$`),
     PUT: /^code-mcp-policy$/,
   };
+  const exchangeRoutes: Record<string, RegExp> = {
+    GET: new RegExp(`^exchange/imports/${id}(/rejected)?$`),
+    POST: new RegExp(`^exchange/(imports|imports/${id}/(chunks|preview|confirm|undo)|exports/[a-z][a-z0-9-]*)$`),
+  };
+  const importRoutes: Record<string, RegExp> = {
+    GET: new RegExp(`^imports/(status|${id}/(preview|status))$`),
+    POST: new RegExp(`^imports/(upload|${id}/(upload|confirm))$`),
+    DELETE: new RegExp(`^imports/${id}$`),
+  };
   const agentRoutes: Record<string, RegExp[]> = {
     GET: [/^window-agents\/jobs$/, new RegExp(`^window-agents/jobs/${id}/receipt$`), /^window-agents\/vault\/github$/],
     POST: [/^window-agents\/jobs$/, new RegExp(`^window-agents/jobs/${id}/cancel$`),
       /^window-agents\/reviews$/, /^window-agents\/webhooks$/, /^window-agents\/vault\/github$/],
   };
   if (path.some(segment => !/^[a-z0-9-]+$/.test(segment)) ||
-      !(routes[request.method]?.test(target) || agentRoutes[request.method]?.some(route => route.test(target)))) return refused(404);
+      !(routes[request.method]?.test(target) || exchangeRoutes[request.method]?.test(target) || importRoutes[request.method]?.test(target) || agentRoutes[request.method]?.some(route => route.test(target)))) return refused(404);
   const query = new URL(request.url).searchParams;
-  for (const key of query.keys()) if (key !== "after" || !target.endsWith("/events")) return refused(400);
-  const after = query.getAll("after");
-  if (after.length > 1 || (after.length && !/^\d{1,15}$/.test(after[0]))) return refused(400);
-  // Never select TANK_URL_ZA or a caller URL; this Workspace talks to its own box.
+  const isPreview = request.method === "GET" && path[0] === "imports" && path[2] === "preview";
+  for (const [key,value] of query) {
+    if (query.getAll(key).length !== 1) return refused(400);
+    if (key === "after" && target.endsWith("/events") && /^\d{1,15}$/.test(value)) continue;
+    if (isPreview && key === "offset" && /^\d{1,15}$/.test(value)) continue;
+    if (isPreview && key === "category" && ["conversations","files","projects","instructions","memories"].includes(value)) continue;
+    return refused(400);
+  }
   const url = new URL(target.startsWith("window-agents/") ? `/v1/${target}` : `/v1/command/${target}`, TANK_URL);
-  if (after.length) url.searchParams.set("after", after[0]);
+  url.search = query.toString();
   let body: Uint8Array | undefined;
   if (request.method !== "GET") {
     if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) return refused(415);
@@ -239,11 +252,13 @@ export async function personalCommandRequest(request: Request, path: string[],
     }, limits.headersMs, async response => response);
     if (!response.ok) { stop.abort(); await response.body?.cancel().catch(() => undefined); return refused(response.status); }
     const type = response.headers.get("content-type") ?? "";
-    if (!type.startsWith("application/json") && !type.startsWith("text/event-stream")) {
+    const exportFile = request.method === "POST" && target.startsWith("exchange/exports/") &&
+      ["text/csv", "text/vcard", "application/json", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"].includes(type.split(";")[0]);
+    if (!exportFile && !type.startsWith("application/json") && !type.startsWith("text/event-stream")) {
       stop.abort(); await response.body?.cancel().catch(() => undefined); return refused(502);
     }
     // Event streams: idle bound (Tank heartbeats). JSON: idle bound and a total deadline.
-    const bodyLimits = type.startsWith("text/event-stream") ? { idleMs: limits.idleMs }
+    const bodyLimits = (exportFile || type.startsWith("text/event-stream")) ? { idleMs: limits.idleMs }
       : { idleMs: limits.idleMs, totalMs: limits.bodyMs ?? COMMAND_BODY_TIMEOUT_MS };
     return new Response(response.body && boundedBody(response.body, bodyLimits, () => stop.abort()), { status: response.status, headers: {
       ...headers, "Content-Type": type, "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff",
@@ -1465,7 +1480,7 @@ export async function commandRequest(identity: { tenantId: string; userId: strin
     if (error instanceof DeadlineError) throw new CommandRequestError(504, "timeout", "The conversation service did not answer in time. Reload the chat before trying again.");
     throw new CommandRequestError(502, "request_failed", "This request could not be completed. Reload the chat before trying again.");
   }
-  const stream = upstream.ok && (upstream.headers.get("content-type") ?? "").includes("text/event-stream");
+  const stream = upstream.ok && (path.startsWith("exchange/exports/") || (upstream.headers.get("content-type") ?? "").includes("text/event-stream"));
   const limits = stream ? { idleMs: COMMAND_LIMITS.idleMs } : { idleMs: COMMAND_LIMITS.bodyMs, totalMs: COMMAND_LIMITS.bodyMs };
   const empty = [204, 205, 304].includes(upstream.status);
   if (empty) upstream.body?.cancel().catch(() => undefined);
