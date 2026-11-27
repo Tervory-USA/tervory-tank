@@ -74,3 +74,26 @@ async def test_replay_budget_and_busy_foreground_stop_at_gateway(ladder, monkeyp
     assert not b.sent
     answer = await b.tank.run_route(foreground, _paid_policy=policy)
     assert len(b.sent) == 1 and answer.cost_usd > 0
+
+
+
+@pytest.mark.asyncio
+async def test_shadow_quote_reserves_cache_writes_and_holds_unbounded_prices(monkeypatch):
+    import main
+    import routing_data
+    async def price(model):
+        return {'input': 1., 'output': 2., 'cache_write': 4.}
+    charges = [{'extra': False}]
+    async def catalog(rt):
+        return {'charges': {'fixture': charges}}
+    monkeypatch.setattr(main, '_batch_price', price)
+    monkeypatch.setattr(routing_data, 'catalog', catalog)
+    monkeypatch.setenv('ENGINE_SHADOW_COVERAGE_ENABLED', 'true')
+    assert await main._shadow_ceiling('fixture', [], 3) == (1024 + 2) * 4 + 6
+    for deployments in ([{'extra': True}], [{'extra': False}, {'extra': False}], []):
+        charges[:] = deployments
+        with pytest.raises(paid_steps.ShadowHold) as held:
+            await main._shadow_ceiling('fixture', [], 3)
+        assert held.value._paid_unspent
+    monkeypatch.setenv('TANK_SHADOW_BUDGET_USD', 'invalid')
+    assert main._shadow_budget() == 0
