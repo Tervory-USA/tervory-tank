@@ -186,6 +186,10 @@ PRODUCT_BUILT = {
 
 
 def built_services(compose: str, root: Path = ROOT, sha: str = "") -> list[BuildSpec]:
+    # This room is mirrored for engine imports. Its CI image and its research
+    # companion are published by tervory-market-lab and selected by release.py.
+    if compose == "agents/market_lab/docker-compose.yml":
+        return []
     data = _yaml((root / compose).read_text(encoding="utf-8"))
     base = PurePosixPath(compose).parent
     specs = []

@@ -119,7 +119,11 @@
       "repo": "Tervory-AI/tervory-market-lab",
       "commit": "ab92ccc1386f8a3626e743170ba4f104aa434bed",
       "image": "ghcr.io/tervory-ai/market-lab",
-      "digest": "sha256:fe072d0bc77571e6cdb2f5486c7017e29719b47078716bf0baabfc8245febbd2"
+      "digest": "sha256:fe072d0bc77571e6cdb2f5486c7017e29719b47078716bf0baabfc8245febbd2",
+      "mirror": {
+        "path": "agents/market_lab",
+        "tree": "b985b6baab21f79b35b4ad142939dc9461f39106"
+      }
     },
     "base-browser-gateway": {
       "repo": "Tervory-AI/tervory-base",
@@ -132,6 +136,12 @@
       "commit": "fdaffbed033b521ed6bf6f26b4744178b4575d56",
       "image": "ghcr.io/tervory-ai/base-sandbox",
       "digest": "sha256:aed652bf069c7910b7c4cd885f2ad3e2360c5705f9f9ffc4fdd94ede55bcad50"
+    },
+    "base-browser": {
+      "repo": "Tervory-AI/tervory-base",
+      "commit": "fdaffbed033b521ed6bf6f26b4744178b4575d56",
+      "image": "ghcr.io/tervory-ai/base-browser",
+      "digest": "sha256:e7cdd18c968987139c6dc622e965ef5c903aee00a7d6bee728821d832a95ee8e"
     }
   }
 }

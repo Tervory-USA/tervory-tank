@@ -42,8 +42,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 ALONE = []  # isolated groups, each its own pytest run (see the docstring); none today
 # Run by their own workflows: security job (pinned gitleaks), live-check.yml (Node Playwright).
-ELSEWHERE = ["tests/ci_security", "tests/test_live_check.py", "tests/test_signed_in_runner.py",
-             "tests/gates78/products/test_market_lab.py"]  # required gates78 job, isolated researcher pins
+ELSEWHERE = ["tests/ci_security", "tests/test_live_check.py", "tests/test_signed_in_runner.py"]
 # Test files a side workflow already runs, by name, mapped to "workflow file: job". The main
 # suite leaves them out so they no longer run twice (3 Nov, founder). A file is listed only
 # when the side workflow runs on every pull request that could change it: the file and every

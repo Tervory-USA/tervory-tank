@@ -452,8 +452,7 @@ services:
   # No host port, provider key, shared history, or connection to LiteLLM/stores.
   # The public network is only for reading search-result pages.
   market-research:
-    image: ghcr.io/tervory-ai/tervory-tank/main-market-research:live
-    build: ./researcher
+    image: ghcr.io/tervory-ai/market-lab-researcher
     restart: unless-stopped
     environment:
       TRIGGER_SIGNIN_SETUP_TOKEN: "disabled"
