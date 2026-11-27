@@ -9,6 +9,31 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr
 
 from command import Actor, identity
+from command_tools._user_assertion import HEADER, PostgresNonces, signed_user
+from tenant_db import tenant_scope
+
+
+async def console_actor(request: Request):
+    if not request.headers.get(HEADER):
+        return await identity(request)
+    from main import pool
+
+    try:
+        tenant = UUID(request.headers.get("x-tervory-tenant", ""))
+    except ValueError:
+        raise HTTPException(403, "tenant admin required") from None
+    with tenant_scope(tenant):
+        user = await signed_user(
+            request,
+            tenant_id=str(tenant),
+            product="zinzan-edge",
+            required=True,
+            key=os.environ.get("TANK_KEY_RIG", ""),
+            nonces=PostgresNonces(pool(), "tank"),
+        )
+    if user.role not in ("admin", "owner"):
+        raise HTTPException(403, "tenant admin required")
+    return Actor(tenant, user.user_id, False, tenant_admin=True)
 
 
 class ChannelAction(BaseModel):
@@ -68,7 +93,7 @@ def build_router(tank):
     router = APIRouter()
 
     @router.post("/v1/access/zinzan/channel/link")
-    async def issue(response: Response, actor: Actor = Depends(identity)):
+    async def issue(response: Response, actor: Actor = Depends(console_actor)):
         tenant_admin(actor)
         code = str(actor.tenant_id) + "." + secrets.token_urlsafe(18)
         async with tank.pool().acquire() as conn:
@@ -83,7 +108,7 @@ def build_router(tank):
         return {"state_key": "tngo.code", "link_code": code, "expires_at": expires}
 
     @router.get("/v1/access/zinzan/channel")
-    async def status(actor: Actor = Depends(identity), after: int = 0):
+    async def status(actor: Actor = Depends(console_actor), after: int = 0):
         tenant_admin(actor)
         async with tank.pool().acquire() as conn:
             binding = await current(conn, actor.tenant_id)
@@ -100,7 +125,7 @@ def build_router(tank):
         }
 
     @router.delete("/v1/access/zinzan/channel")
-    async def disconnect(actor: Actor = Depends(identity)):
+    async def disconnect(actor: Actor = Depends(console_actor)):
         tenant_admin(actor)
         async with tank.pool().acquire() as conn, conn.transaction():
             await lock_changes(conn)

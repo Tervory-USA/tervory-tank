@@ -4477,6 +4477,7 @@ CREATE TABLE IF NOT EXISTS tank.zinzan_deliveries (
 );
 CREATE TABLE IF NOT EXISTS tank.zinzan_tracking_jobs (
     tenant_id uuid NOT NULL, id uuid NOT NULL, request_hash text NOT NULL,
+    reserved_on date NOT NULL DEFAULT ((now() AT TIME ZONE 'UTC')::date),
     cost bigint NOT NULL CHECK(cost>0), grant_payload jsonb NOT NULL, receipt jsonb,
     PRIMARY KEY(tenant_id,id)
 );

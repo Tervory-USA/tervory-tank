@@ -158,7 +158,9 @@ def build_router(tank):
             raise HTTPException(403, "service assertion required")
 
     @router.put("/v1/access/zinzan/packages")
-    async def choose(body: Selection, actor: Actor = Depends(identity)):
+    async def choose(
+        body: Selection, actor: Actor = Depends(zinzan_channels.console_actor)
+    ):
         if not actor.tenant_admin:
             raise HTTPException(403, "tenant admin required")
         addons = sorted(set(body.addons)) if body.enabled else []

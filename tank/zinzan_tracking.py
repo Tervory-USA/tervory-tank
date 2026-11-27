@@ -4,6 +4,7 @@ import json
 import os
 import re
 import time
+from datetime import datetime, time as day_time, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -100,10 +101,17 @@ async def provider_completed(tenant, job_id, provider_id, image):
         raise HTTPException(409, "receipt pending")
 
 
+def deadline():
+    now = datetime.now(timezone.utc)
+    midnight = datetime.combine(
+        now.date() + timedelta(days=1), day_time.min, timezone.utc
+    )
+    return min(int(now.timestamp()) + 60, int(midnight.timestamp()))
+
+
 async def reserve(conn, body, request_hash):
     import paid_steps
     import controls
-    from datetime import datetime, timezone
 
     tenant, job = body.tenant_id, body.job_id
     # Shared across tenants: the founder's day cap applies to the whole HF account.
@@ -146,7 +154,7 @@ async def reserve(conn, body, request_hash):
             )
             return receipt
         if body.provider_job_id:
-            raise HTTPException(409, "receipt pending")
+            return {"tenant_id": str(tenant), "job_id": str(job), "state": "pending"}
         lock, job_cap, day_cap = configured()
         used = await conn.fetchval(
             "SELECT cost FROM tank.zinzan_tracking_days WHERE day=(now() AT TIME ZONE 'UTC')::date"
@@ -155,10 +163,21 @@ async def reserve(conn, body, request_hash):
         if (
             grant["image"] != IMAGE + "@" + lock["digest"]
             or row["cost"] > job_cap
-            or grant["expires"] <= time.time()
+            or row["reserved_on"] != datetime.now(timezone.utc).date()
         ):
             raise HTTPException(409, "reservation expired")
         await controls.refuse_paid(task="zinzan.tracking", path="zinzan.tracking.retry")
+        if grant["expires"] <= time.time():
+            _, amount, _, seconds = await quote()
+            if amount != row["cost"] or grant["timeout_seconds"] != seconds:
+                raise HTTPException(409, "quote or image changed")
+            grant["expires"] = deadline()
+            await conn.execute(
+                "UPDATE tank.zinzan_tracking_jobs SET grant_payload=$3 WHERE tenant_id=$1 AND id=$2",
+                tenant,
+                job,
+                json.dumps(grant),
+            )
         return grant
     if body.provider_job_id or body.result_sha256 or not body.moments:
         raise HTTPException(409, "tracking input unavailable")
@@ -189,17 +208,6 @@ async def reserve(conn, body, request_hash):
         ON CONFLICT(day) DO UPDATE SET cost=tank.zinzan_tracking_days.cost+excluded.cost""",
         amount,
     )
-    midnight = datetime.now(timezone.utc).date().toordinal() + 1
-    from datetime import date
-
-    expiry = min(
-        int(time.time()) + 60,
-        int(
-            datetime.combine(
-                date.fromordinal(midnight), datetime.min.time(), timezone.utc
-            ).timestamp()
-        ),
-    )
     grant = {
         "tenant_id": str(tenant),
         "job_id": str(job),
@@ -208,7 +216,7 @@ async def reserve(conn, body, request_hash):
         "flavor": "cpu-basic",
         "timeout_seconds": seconds,
         "cost_cap_micros": amount,
-        "expires": expiry,
+        "expires": deadline(),
         "runner_sha256": lock["runner_sha256"],
         "tracker_sha256": lock["tracker_sha256"],
         "moments": body.moments,

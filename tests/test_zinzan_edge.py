@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -14,6 +15,7 @@ import command
 import controls
 import paid_steps
 import test_idempotency_replay as pg
+import test_zinzan_console as console_test
 import zinzan_edge as edge
 import zinzan_tracking as tracking
 from command_tools._user_assertion import HEADER, SignedUser, sign_assertion
@@ -21,6 +23,7 @@ from tenant_db import bind_tenant_endpoints
 
 server_url = pg.server_url
 database = pg.database
+room = console_test.room
 
 
 def lockfile(tmp_path, monkeypatch):
@@ -47,6 +50,7 @@ def test_requires_reviewed_digest_and_both_caps(tmp_path, monkeypatch):
         with pytest.raises(HTTPException, match="not configured"):
             tracking.configured()
     path.write_text(json.dumps(lock))
+    assert tracking.deadline() > time.time()
     for name in ["ZINZAN_TRACKING_JOB_CAP_MICROS", "ZINZAN_TRACKING_DAY_CAP_MICROS"]:
         with monkeypatch.context() as scope:
             scope.delenv(name)
@@ -75,6 +79,7 @@ async def test_signed_delivery_grants_replay_and_atomic_daily_cap(
     app = FastAPI()
     app.include_router(edge.build_router(SimpleNamespace(pool=lambda: database.pool)))
     app.dependency_overrides[command.identity] = lambda: actor
+    app.dependency_overrides[edge.zinzan_channels.console_actor] = lambda: actor
     bind_tenant_endpoints(app)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://tank"
@@ -193,6 +198,7 @@ async def test_brand_control_rebinding_and_admin_notifications(database, monkeyp
     app = FastAPI()
     app.include_router(edge.build_router(SimpleNamespace(pool=lambda: database.pool)))
     app.dependency_overrides[command.identity] = lambda: actor
+    app.dependency_overrides[edge.zinzan_channels.console_actor] = lambda: actor
     bind_tenant_endpoints(app)
     base = "/v1/access/zinzan/channel"
     bind = "/v1/services/tngo/zinzan/bind"
@@ -280,3 +286,87 @@ async def test_brand_control_rebinding_and_admin_notifications(database, monkeyp
         await paid_steps.register(
             database.raw, "zinzan.tracking", "rig", "gpu", "tank/zinzan_tracking.py"
         )
+
+
+@pytest.mark.asyncio
+async def test_forwarded_console_uses_admin_identity_and_rejects_replay(
+    database, monkeypatch
+):
+    import main
+
+    monkeypatch.setattr(main, "pool", lambda: database.pool)
+    monkeypatch.setenv("TANK_KEY_RIG", "offline-only")
+    tenant = uuid.uuid4()
+    app = FastAPI()
+    app.include_router(edge.build_router(SimpleNamespace(pool=lambda: database.pool)))
+    bind_tenant_endpoints(app)
+    path = "/v1/access/zinzan/channel/link"
+
+    def headers(role):
+        return {
+            HEADER: sign_assertion(
+                "zinzan-edge",
+                SignedUser(str(tenant), "console-user", role),
+                "POST",
+                path,
+                b"",
+                key="offline-only",
+            ),
+            "X-Tervory-Tenant": str(tenant),
+        }
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://tank"
+    ) as client:
+        assert (await client.post(path, headers=headers("service"))).status_code == 403
+        signed = headers("admin")
+        assert (await client.post(path, headers=signed)).status_code == 200
+        assert (await client.post(path, headers=signed)).status_code == 401
+        wrong = {**headers("admin"), "X-Tervory-Tenant": str(uuid.uuid4())}
+        assert (await client.post(path, headers=wrong)).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_channel_tables_enforce_rls_for_non_owner(room):
+    from pathlib import Path
+    from tenant_db import tenant_scope
+
+    a, b = uuid.uuid4(), uuid.uuid4()
+    await room.owner.execute(
+        (Path(__file__).resolve().parents[1] / "tank/schema.sql").read_text()
+    )
+    await room.owner.execute(f'GRANT USAGE ON SCHEMA tank TO "{room.role}"')
+    await room.owner.execute(
+        f'GRANT SELECT,UPDATE ON tank.zinzan_channels,tank.zinzan_channel_notices,tank.zinzan_link_codes TO "{room.role}"'
+    )
+    await room.owner.execute(
+        "INSERT INTO tank.zinzan_channels(tenant_id,channel_id,slug,approved_by,approved_at) VALUES($1,'id','channel','owner',now())",
+        a,
+    )
+    await room.owner.execute(
+        "INSERT INTO tank.zinzan_channel_notices(tenant_id,event,slug) VALUES($1,'tngo.connected','channel')",
+        a,
+    )
+    await room.owner.execute(
+        "INSERT INTO tank.zinzan_link_codes VALUES($1,$2,now())", a, b"offline"
+    )
+    for tenant, expected in [(a, 1), (b, 0), (None, 0)]:
+        with tenant_scope(tenant):
+            async with room.pool.acquire() as conn:
+                for table in (
+                    "zinzan_channels",
+                    "zinzan_channel_notices",
+                    "zinzan_link_codes",
+                ):
+                    assert (
+                        await conn.fetchval("SELECT count(*) FROM tank." + table)
+                        == expected
+                    )
+                if expected == 0:
+                    assert (
+                        await conn.execute(
+                            "UPDATE tank.zinzan_channels SET approved_by='other' WHERE tenant_id=$1",
+                            a,
+                        )
+                        == "UPDATE 0"
+                    )
