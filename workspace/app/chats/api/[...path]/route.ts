@@ -52,6 +52,10 @@ async function handle(request: Request, context: Context): Promise<Response> {
       const snapshot: Snapshot = await (await commandRequest(identity, `threads/${path[1]}`, { signal: request.signal })).json();
       const file = snapshot.messages.find(message => message.message_id === path[3])?.attachments?.[Number(path[4])];
       if (!file) return json({ error: "This file is unavailable." }, 404);
+      if ("import_id" in file && attachmentId(file.import_id) && attachmentId(file.attachment_id)) {
+        const object = `import-library/${file.import_id}/files/${file.attachment_id}`;
+        return download(await commandRequest(identity, object, { signal: request.signal }), file.name);
+      }
       if (file.attachment_id && attachmentId(file.attachment_id)) return download(await commandRequest(identity, `attachments/${file.attachment_id}`, { signal: request.signal }), file.name);
       if (typeof file.text !== "string") return json({ error: "This file is unavailable." }, 404);
       return new Response(file.text, { headers: { "Content-Type": "text/plain; charset=utf-8", "Content-Disposition": disposition(file.name), "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
