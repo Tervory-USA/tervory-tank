@@ -17,15 +17,20 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
+from functools import partial
 from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import urlparse
+from uuid import UUID
 
 import asyncpg
 import httpx
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field, ValidationError
 
 from alert_email import letter_for
 from change_alert import price_moved, record_stock, stock_reading, stock_statements
+from chassis.app import register_exchange_router
 from chassis.cron import is_due
 from chassis.db import schema_for
 from chassis.public_urls import check_url as public_check_url, is_public_url as is_public_url
@@ -679,6 +684,15 @@ class PgStore(PgPlaybooks, PgAlerts):
                 raise DuplicateWatch(row["url"]) from exc
             await conn.execute(self._sql(SQL_ENSURE_DISPATCH), uuid.UUID(str(row["tenant_id"])))
         return _watch_out(saved)
+
+    async def exchange_page(self, tenant_id, after):
+        async with self.pool.acquire() as conn:
+            rows = await conn.fetch(self._sql("""
+                SELECT * FROM {schema}.watchlist
+                WHERE tenant_id=$1 AND ($2::uuid IS NULL OR id>$2)
+                ORDER BY id LIMIT 200
+            """), tenant_id, after)
+        return [_watch_out(row) for row in rows]
 
     async def list_watches(self, tenant_id: str) -> list[dict[str, Any]]:
         async with self.pool.acquire() as conn:
@@ -1345,3 +1359,125 @@ async def dispatch_tenant(store: Any, tenant_id: str, now: datetime, *, dry_run:
     if dry_run:
         return {'dry_run': True, 'would_queue': queued, 'queued': []}
     return {"queued": queued}
+
+
+async def exchange_watch(pool, schema, body, validate):
+    """Run the ordinary watch mutation and its replay receipt on one connection."""
+    from execution import ConnectionPool
+
+    if schema != SCHEMA:
+        raise ValueError("Watch exchange requires the Tiger schema")
+
+    tenant, import_id, number = body.tenant_id, body.import_id, body.row_number
+    digest = hashlib.sha256(json.dumps(body.model_dump(mode="json", exclude={"undo"}), sort_keys=True).encode()).hexdigest()
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.execute("SELECT set_config('app.tenant_id',$1,true)", str(tenant))
+        await ensure_tables(conn, SCHEMA)
+        store = PgStore(ConnectionPool(conn))
+        if not await conn.fetchval("SELECT to_regclass($1) IS NOT NULL", "agent_tiger.watch_exchange"):
+            raise HTTPException(503, "Watch import requires tenant isolation")
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended('watch-exchange:' || $1::text || ':' || $2::text || ':' || $3::text, 0))",
+            str(tenant), str(import_id), str(number),
+        )
+        receipt = await conn.fetchrow("SELECT * FROM agent_tiger.watch_exchange WHERE tenant_id=$1 AND import_id=$2 AND row_number=$3",
+                                      tenant, import_id, number)
+        if body.undo:
+            if not receipt or receipt["watch_id"] != body.record_id:
+                raise HTTPException(409, "Watch import receipt unavailable")
+            if receipt["undone"]:
+                return {"id": str(receipt["watch_id"])}
+            ident = str(receipt["watch_id"])
+            before = json.loads(receipt["before_value"]) if receipt["before_value"] else None
+            after = json.loads(receipt["after_value"])
+            await conn.fetchval("SELECT id FROM agent_tiger.watchlist WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
+                                tenant, receipt["watch_id"])
+            if await store.get_watch_by_id(str(tenant), ident) != after:
+                raise HTTPException(409, "Watch changed since import")
+            if before is None:
+                await store.delete_watch(str(tenant), ident)
+            else:
+                fields = await validate({k:v for k,v in before.items() if k not in {"id","tenant_id"}}, True)
+                await store.update_watch(str(tenant), ident, fields)
+            await conn.execute("UPDATE agent_tiger.watch_exchange SET undone=true WHERE tenant_id=$1 AND import_id=$2 AND row_number=$3",
+                               tenant, import_id, number)
+            return {"id": ident}
+        if receipt:
+            if receipt["digest"] != digest or receipt["undone"]:
+                raise HTTPException(409, "Watch import row changed")
+            return {"id": str(receipt["watch_id"])}
+        fields = await validate(body.values, body.record_id is not None)
+        before = None
+        if body.record_id:
+            await conn.fetchval("SELECT id FROM agent_tiger.watchlist WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
+                                tenant, body.record_id)
+            before = await store.get_watch_by_id(str(tenant), str(body.record_id))
+            if not before:
+                raise HTTPException(409, "Watch unavailable")
+            after = await store.update_watch(str(tenant), str(body.record_id), fields)
+        else:
+            try:
+                after = await store.create_watch({**fields, "tenant_id": str(tenant)})
+            except DuplicateWatch as exc:
+                raise HTTPException(409, "Watch already exists") from exc
+        await conn.execute("INSERT INTO agent_tiger.watch_exchange(tenant_id,import_id,row_number,watch_id,digest,before_value,after_value) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb)",
+                           tenant, import_id, number, uuid.UUID(after["id"]), digest, json.dumps(before) if before else None,
+                           json.dumps(after))
+        return {"id": after["id"]}
+
+
+exchange_router = APIRouter(prefix="/exchange/watchlist")
+
+
+class WatchExchange(BaseModel):
+    tenant_id: UUID
+    import_id: UUID
+    row_number: int = Field(gt=0)
+    record_id: UUID | None = None
+    values: dict[str, Any] | None = None
+    undo: bool = False
+
+
+async def validate_exchange(tenant, values, partial):
+    from app import WatchIn, WatchPatch, _fields, _validate
+
+    model = WatchPatch if partial else WatchIn
+    if not isinstance(values, dict) or set(values) - (model.model_fields.keys() - {"tenant_id"}):
+        raise HTTPException(422, "Invalid watch fields")
+    try:
+        parsed = model(tenant_id=tenant, **values)
+    except ValidationError:
+        raise HTTPException(422, "Invalid watch fields") from None
+    fields = await _validate(_fields, parsed, partial)
+    fields.pop("tenant_id")
+    return fields
+
+
+class WatchPage(BaseModel):
+    tenant_id: UUID
+    after: UUID | None = None
+
+
+@exchange_router.post("/page")
+async def exchange_page(request: Request, body: WatchPage):
+    return {"watches": await PgStore(request.app.state.pool).exchange_page(body.tenant_id, body.after)}
+
+
+class WatchPreview(BaseModel):
+    tenant_id: UUID
+    values: dict[str, Any]
+
+
+@exchange_router.post("/validate")
+async def preview_exchange_target(body: WatchPreview):
+    await validate_exchange(body.tenant_id, body.values, False)
+    return {"valid": True}
+
+
+@exchange_router.post("")
+async def exchange_target(request: Request, body: WatchExchange):
+    validate = partial(validate_exchange, body.tenant_id)
+    return await exchange_watch(request.app.state.pool, SCHEMA, body, validate)
+
+
+register_exchange_router("tiger", exchange_router)
