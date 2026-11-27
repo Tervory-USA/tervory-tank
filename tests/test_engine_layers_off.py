@@ -169,3 +169,23 @@ async def test_raw_coding_route_needs_preflight_before_paid_gateway(ladder, monk
     monkeypatch.delenv(SETTING)
     answer = await b.tank.run_route(req, _paid_policy=selected)
     assert len(b.sent) == 1 and answer.cost_usd > 0
+
+
+@pytest.mark.parametrize('file', ['config.yaml', 'config.za.yaml'])
+def test_native_latency_routing_uses_equal_priced_replicas_and_passive_health(file, monkeypatch):
+    raw = yaml.safe_load((ROOT / 'litellm' / file).read_text())
+    monkeypatch.delenv('ENGINE_ROUTER_LATENCY_ENABLED', raising=False)
+    before = gateway_config(monkeypatch, file)
+    monkeypatch.setenv('ENGINE_ROUTER_LATENCY_ENABLED', 'true')
+    after = gateway_config(monkeypatch, file)
+    groups = after['router_settings'].pop('routing_groups')
+    assert after == before
+    assert groups and after['router_settings']['routing_strategy'] == 'cost-based-routing'
+    assert after['router_settings']['cooldown_time'] == raw['router_settings']['cooldown_time']
+    for group in groups:
+        name = group['group_name']
+        replicas = [r['model_info'] for r in raw['model_list'] if r['model_name'] == name]
+        assert group == {'group_name': name, 'models': [name], 'routing_strategy': 'latency-based-routing'}
+        assert len(replicas) > 1
+        assert len({(r['input_cost_per_token'], r['output_cost_per_token']) for r in replicas}) == 1
+    assert not after['general_settings'].get('background_health_checks')

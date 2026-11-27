@@ -58,6 +58,27 @@ def tervor_rows():
         return []
 
 
+def latency_groups(rows):
+    """Use passive gateway timings only between equally priced replicas."""
+    by_name = {}
+    for row in rows:
+        info = row.get('model_info', {})
+        params = row.get('litellm_params', {})
+        # Include cache, long-context, and other advertised charge dimensions.
+        rates = {key: value for source in (params, info) for key, value in source.items()
+                 if 'cost' in key or 'fee' in key or key == 'offpeak'}
+        # An optional cache-read discount cannot exceed the quoted input ceiling.
+        cached = rates.get('cache_read_input_token_cost')
+        if isinstance(cached, (int, float)) and 0 <= cached <= (rates.get('input_cost_per_token') or 0):
+            rates.pop('cache_read_input_token_cost')
+        by_name.setdefault(row['model_name'], []).append(rates)
+    return [{'group_name': name, 'models': [name], 'routing_strategy': 'latency-based-routing'}
+            for name, rates in by_name.items()
+            if len(rates) > 1 and all(rate == rates[0] for rate in rates)
+            and all(isinstance(rates[0].get(key), (int, float)) and rates[0][key] >= 0
+                    for key in ('input_cost_per_token', 'output_cost_per_token'))]
+
+
 def configure(config):
     config = deepcopy(config)
     # Non-serving catalogue metadata never reaches the provider router.
@@ -79,6 +100,10 @@ def configure(config):
     names = {row['model_name'] for row in rows}
     rows += [row for row in tervor_rows() if row['model_name'] not in names]
     config['model_list'] = rows
+    if os.environ.get('ENGINE_ROUTER_LATENCY_ENABLED') == 'true':
+        groups = latency_groups(rows)
+        if groups:
+            config.setdefault('router_settings', {}).setdefault('routing_groups', []).extend(groups)
     # Retain the disabled model's fallback key so an older caller falls through
     # to an existing hosted seat. No attempt ever reaches an offline local host.
     for section in ('litellm_settings', 'router_settings'):
