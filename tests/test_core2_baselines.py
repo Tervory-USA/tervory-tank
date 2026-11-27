@@ -287,7 +287,8 @@ async def test_base_receipt_uses_answered_provider_standard_and_task_override(da
     tenant=uuid.uuid4()
     body=agent_skills.Chat(messages=[{'role':'user','content':'fixture'}])
     for expected,price in [('sol',.045),('astra',.15),('sonnet',.045),('astra',None)]:
-        result=await agent_skills.complete(tank,body,tenant,None,'us-east')
+        # Base routes through Tank's own router now; rig keeps the shared gateway receipt path.
+        result=await agent_skills.complete(tank,body,tenant,None,'us-east',room='rig')
         receipt=result['receipt']
         assert receipt['baseline_model']==expected
         if price is None:
@@ -299,12 +300,12 @@ async def test_base_receipt_uses_answered_provider_standard_and_task_override(da
         import json
         assert json.loads(stored)==receipt
         if expected=='sol':
-            await pool.execute("INSERT INTO tank.baseline_settings(task_type,override_model) VALUES('agent.base.think','astra') ON CONFLICT(task_type) DO UPDATE SET override_model='astra'")
+            await pool.execute("INSERT INTO tank.baseline_settings(task_type,override_model) VALUES('agent.rig.think','astra') ON CONFLICT(task_type) DO UPDATE SET override_model='astra'")
         elif expected=='astra' and price is not None:
-            await pool.execute("UPDATE tank.baseline_settings SET override_model=NULL WHERE task_type='agent.base.think'")
+            await pool.execute("UPDATE tank.baseline_settings SET override_model=NULL WHERE task_type='agent.rig.think'")
             answered='haiku'
         elif expected=='sonnet':
-            await pool.execute("UPDATE tank.baseline_settings SET override_model='astra' WHERE task_type='agent.base.think'")
+            await pool.execute("UPDATE tank.baseline_settings SET override_model='astra' WHERE task_type='agent.rig.think'")
 
 
 @pytest.mark.asyncio
