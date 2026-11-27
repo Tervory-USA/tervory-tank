@@ -53,13 +53,16 @@ export function SearchView({ query, onQuery, hasCatalogue, unanswered = false }:
   const searchVersion = useRef(0), graphVersion = useRef(0);
   useEffect(() => () => { searchVersion.current++; graphVersion.current++; }, []);
 
+  // This render's text and run, refreshed after every commit before the effect below reads them.
+  const latest = useRef({ text, run });
+  useEffect(() => { latest.current = { text, run }; });
   useEffect(() => {
+    const { text, run } = latest.current;
     if (query && query !== text) {
       setText(query);
       void run(query, false);
     }
     // The parent sets query when another tab submits a search.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query]);
 
   useEffect(() => {

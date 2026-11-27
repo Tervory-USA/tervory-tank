@@ -20,7 +20,7 @@ else:
     import tervor_code as baseline
     from tervor_registry import digest, identity, manifest
 import tervor_base
-from training_jobs import tervor_dataset
+from training_jobs import tervor_dataset, tervor_gold
 from . import train
 
 SELECTION_FIELDS = ('base_model', 'base_revision', 'licence', 'licence_evidence',
@@ -134,8 +134,12 @@ def prepare(args) -> tuple[dict, dict]:
     if not args.bundle or not args.model_version.startswith('tervor-code-'):
         raise ValueError('Opli requires a coding bundle and Tervor Code version')
     data = train.load_coding_bundle(args.bundle)
-    base = tervor_base.code_base()  # The founder pin by default; an unapproved override is refused.
-    chosen = train.coding_selection(data, base.model, base.revision)
+    tervor_gold.verified(data['gold'], baseline.PLATFORM, 'opli')
+    from .run import configured_base
+    base, revision = configured_base('opli')
+    if not base or not revision:
+        raise ValueError('Coding training requires HF_TRAIN_BASE_MODEL and HF_TRAIN_BASE_REVISION')
+    chosen = train.coding_selection(data, base, revision)
     cap = Decimal(os.environ['HF_TRAIN_MAX_USD'])
     if not cap.is_finite() or not 0 < cap <= 100:
         raise ValueError('Coding training must stay within the founder USD 100 ceiling')
