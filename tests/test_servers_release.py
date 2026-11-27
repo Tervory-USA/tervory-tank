@@ -555,7 +555,8 @@ def test_the_repository_lock_is_valid_and_its_mirrors_match_this_tree():
     if unbuilt:
         with pytest.raises(deploy_images.MissingImage,
                            match=f"^({'|'.join(unbuilt)}): ops/servers/products-lock.json has no built commit"):
-            release.resolve(C[0], release.needs(), lambda ref: DIGEST, C, cloudflared_version="2026.11.0")
+            release.resolve(C[0], release.needs(), with_built_products(lambda ref: DIGEST), C,
+                            cloudflared_version="2026.11.0", lock=lock)
 
 
 AGE = "age1" + "q" * 58

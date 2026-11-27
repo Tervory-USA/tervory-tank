@@ -146,6 +146,9 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: cli/package-lock.json
+      - name: Prepare a standalone Python for Seatbelt benchmark scoring
+        if: hashFiles('cli/scripts/prepare-bench-macos.sh') != ''
+        run: bash cli/scripts/prepare-bench-macos.sh
       - name: Prepare the existing release tests and macOS sandbox
         run: |
           brew list gnu-tar >/dev/null 2>&1 || brew install gnu-tar
@@ -196,6 +199,19 @@ jobs:
           git checkout-index --force --all
       - run: npm ci --ignore-scripts --no-audit --no-fund
         working-directory: cli
+      # Apache-2.0, https://github.com/Vampire/setup-wsl (test setup only).
+      - name: Set up WSL2 for isolated benchmark acceptance
+        if: hashFiles('cli/scripts/prepare-bench-wsl.sh') != ''
+        uses: Vampire/setup-wsl@887f39deb6c0976365e546926fe66f41b77d65ff # v6
+        with:
+          distribution: Ubuntu-22.04
+          wsl-version: 2
+          wsl-shell-user: bench
+          additional-packages: bubblewrap ca-certificates curl git python3 xz-utils
+      - name: Install the checksum-verified Linux Node runtime in WSL
+        if: hashFiles('cli/scripts/prepare-bench-wsl.sh') != ''
+        shell: pwsh
+        run: wsl.exe --distribution Ubuntu --user root --cd "$env:GITHUB_WORKSPACE" --exec bash cli/scripts/prepare-bench-wsl.sh
       - name: Full CLI suite, including approved Windows commands
         run: npm test
         working-directory: cli
