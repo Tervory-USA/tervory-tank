@@ -548,7 +548,8 @@ def test_the_repository_lock_is_valid_and_its_mirrors_match_this_tree():
     # that take a moved product's image; every other service keeps today's path (built from this repository). Until
     # a product's line has a built commit and digest, the release refuses to plan and names it.
     assert sorted((n.service, n.source) for n in release.needs() if n.kind == "product") == [
-        ("agent-tisan", "tisan"), ("agent-trigger", "trigger"), ("agent-zenas", "zenas"), ("tiger", "tiger"),
+        ("agent-market-lab", "market-lab"), ("agent-tisan", "tisan"), ("agent-trigger", "trigger"),
+        ("agent-zenas", "zenas"), ("market-research", "market-lab-researcher"), ("tiger", "tiger"),
         ("workspace", "workspace")]
     unbuilt = [p for p in PRODUCTS if not (lock[p].get("commit") and lock[p].get("digest"))]
     if unbuilt:
@@ -612,3 +613,14 @@ def test_release_plan_op_resolves_and_checks_but_never_publishes_or_promotes():
     for name, step in by_name.items():
         if any(word in name for word in ("Bundle", "Publish", "Roll out", "Roll back", "Cloudflare")):
             assert "release-plan" not in str(step.get("if", "")), name
+
+
+def test_market_lab_services_use_the_two_product_images():
+    services = {need.service: need for need in release.needs()}
+    for service, product in (("agent-market-lab", "market-lab"), ("market-research", "market-lab-researcher")):
+        need = services[service]
+        assert need.kind == "product" and need.source == product
+        assert need.repo == f"ghcr.io/tervory-ai/{product}"
+        assert need.var == "IMAGE_PRODUCT_" + product.upper().replace("-", "_")
+    assert not deploy_images.built_services("agents/market_lab/docker-compose.yml")
+    assert "market-research" not in {spec.service for spec in deploy_images.built_services("docker-compose.yml")}

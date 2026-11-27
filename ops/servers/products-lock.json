@@ -115,7 +115,11 @@
       "repo": "Tervory-AI/tervory-market-lab",
       "commit": "ab92ccc1386f8a3626e743170ba4f104aa434bed",
       "image": "ghcr.io/tervory-ai/market-lab",
-      "digest": "sha256:fe072d0bc77571e6cdb2f5486c7017e29719b47078716bf0baabfc8245febbd2"
+      "digest": "sha256:fe072d0bc77571e6cdb2f5486c7017e29719b47078716bf0baabfc8245febbd2",
+      "mirror": {
+        "path": "agents/market_lab",
+        "tree": "b985b6baab21f79b35b4ad142939dc9461f39106"
+      }
     },
     "base-browser-gateway": {
       "repo": "Tervory-AI/tervory-base",
