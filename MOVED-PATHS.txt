@@ -681,3 +681,12 @@ opli Tervory-AI/tervory-opli docs/acceptance/cli.md
 opli Tervory-AI/tervory-opli docs/cursor/CLI-1-tervory-cli.md
 opli Tervory-AI/tervory-opli tank-patches/opli-agent.patch
 opli Tervory-AI/tervory-opli .github/workflows/cli-release.yml
+
+# tervory.com (founder, 25 Nov 2026 18:22 PT). The site, its Cloudflare deploy and its tests now live in
+# Tervory-AI/tervory-site; nothing in Tank loads them, so there is no mirror.
+site Tervory-AI/tervory-site site/
+site Tervory-AI/tervory-site .github/workflows/site-deploy.yml
+site Tervory-AI/tervory-site tests/test_site_homepage.py
+site Tervory-AI/tervory-site tests/test_site_canonical.py
+site Tervory-AI/tervory-site tests/test_site_canonical.mjs
+site Tervory-AI/tervory-site tests/site_fonts/

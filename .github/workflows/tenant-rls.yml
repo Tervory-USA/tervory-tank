@@ -14,7 +14,6 @@ on:
       - 'agents/**'
       - 'litellm/**'
       - 'searxng/**'
-      - 'site/**'
       - 'tests/test_tenant_rls.py'
       - 'tests/tenant_rls/**'
       - '.github/workflows/tenant-rls.yml'
@@ -146,7 +145,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install PyYAML==6.0.3
-      - name: Build and start all three services without network or root
+      - name: Build and start both services without network or root
         shell: bash
         run: |
           set -o pipefail
