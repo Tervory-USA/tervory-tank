@@ -397,6 +397,8 @@ async def create_transfer(request: Request) -> dict[str, Any]:
         async with dealers.db().acquire() as conn:
             if room:
                 await dealers.limit(conn, actor.tenant_id, "transfers")
+            from trigger_bank_transfer import transfer_gate
+            await transfer_gate(conn, actor.tenant_id, body.order_reference)
             check = await dealers.state_check(conn, body.buyer.state, classes)
             if check["banned"]:
                 raise HTTPException(409, "item_banned_in_state")
