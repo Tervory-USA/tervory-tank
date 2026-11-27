@@ -544,12 +544,13 @@ def test_the_repository_lock_is_valid_and_its_mirrors_match_this_tree():
     assert "skala" in lock
     head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     release.check_mirrors(head, {k: v for k, v in lock.items() if not v.get("commit")}, lambda ref: "")
-    # Tiger's browser, Tisan, the Trigger (CRM) room, the Workspace and Zenas are the production services
-    # that take a moved product's image; every other service keeps today's path (built from this repository). Until
-    # a product's line has a built commit and digest, the release refuses to plan and names it.
+    # These production services take reviewed product images. The release refuses
+    # to plan until every selected package has a built commit and digest.
     assert sorted((n.service, n.source) for n in release.needs() if n.kind == "product") == [
-        ("agent-tisan", "tisan"), ("agent-trigger", "trigger"), ("agent-zenas", "zenas"), ("tiger", "tiger"),
-        ("workspace", "workspace")]
+        ("agent-tisan", "tisan"), ("agent-trigger", "trigger"), ("agent-zenas", "zenas"),
+        ("base-brain", "base-brain"), ("base-browser", "base-browser"),
+        ("base-browser-gateway", "base-browser-gateway"), ("base-sandbox", "base-sandbox"),
+        ("tiger", "tiger"), ("workspace", "workspace")]
     unbuilt = [p for p in PRODUCTS if not (lock[p].get("commit") and lock[p].get("digest"))]
     if unbuilt:
         with pytest.raises(deploy_images.MissingImage,
