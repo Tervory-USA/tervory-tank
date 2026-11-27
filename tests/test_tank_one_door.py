@@ -278,7 +278,6 @@ EXCEPTIONS: dict[tuple[str, str, str], tuple[int, str]] = {
     ('tests/test_paid_steps.py', 'model/paid endpoint', '6e731d686cb06811'): (2, 'Offline paid-boundary fixtures: ASGI/MockTransport only, including refused foreign/default-port URLs; no provider traffic.'),
     ('tests/test_paid_steps.py', 'model/paid endpoint', '7b7967ff1233927e'): (2, 'Offline paid-boundary fixtures: ASGI/MockTransport only, including refused foreign/default-port URLs; no provider traffic.'),
     ('tests/test_paid_steps.py', 'model/paid endpoint', '7c773e03813fb599'): (1, 'Offline paid-boundary fixtures: ASGI/MockTransport only, including refused foreign/default-port URLs; no provider traffic.'),
-    ('tests/test_paid_steps.py', 'model/paid endpoint', '73e132bd91c9775c'): (1, "Offline SDK admission/resume proof using ASGI and MockTransport; no provider traffic."),
 }
 
 
