@@ -142,3 +142,22 @@ def test_job_actor_clears_unsigned_context_and_rejects_other_tenant(monkeypatch)
     with pytest.raises(HTTPException, match='Deferred actor'):
         with queue.job_actor({'actor': vars(actor)}, 'placeholder-tenant-b'):
             pytest.fail('foreign actor entered')
+
+
+@pytest.mark.asyncio
+async def test_scheduled_request_alias_uses_existing_offpeak_queue(ladder, monkeypatch):
+    from pydantic import ValidationError
+
+    b = ladder
+    clock, _ = await prepare(b, monkeypatch, window=True)
+    await eligible(b, True)
+    data = request(b, b.tenants[0], text='scheduled alias').model_dump()
+    data.update(priority='scheduled', deadline=clock[0] + timedelta(hours=3))
+    monkeypatch.delenv('ENGINE_I8_ENABLED')
+    with pytest.raises(ValidationError):
+        b.tank.RouteRequest.model_validate(data)
+    monkeypatch.setenv('ENGINE_I8_ENABLED', '1')
+    job = await b.tank.run_route(b.tank.RouteRequest.model_validate(data))
+    view = await queue.status(b.tank, job.id, b.tenants[0])
+    assert not b.sent and view['schedule']['mode'] == 'foreground'
+    assert view['schedule']['dispatch_at'] == (clock[0] + timedelta(hours=2)).isoformat()

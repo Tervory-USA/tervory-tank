@@ -64,7 +64,7 @@ from command_stream import StreamFailure, TokenSink, completion as stream_comple
 import redis.asyncio as aioredis
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import Response
-from pydantic import AwareDatetime, BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field, field_validator
 
 import batch_providers
 import prompt_cache
@@ -709,6 +709,15 @@ class RouteRequest(BaseModel):
     case_ref: str | None = None          # isolates internal bench samples in the cache
     messages: list[Message] = Field(min_length=1)
     max_tokens: int | None = Field(default=None, ge=1)          # a skill may ask for fewer than the policy's cap
+
+
+    @field_validator('priority', mode='before')
+    @classmethod
+    def scheduled_priority(cls, value):
+        # Product-facing spelling for the existing durable batch/off-peak queue.
+        if value == 'scheduled' and os.environ.get('ENGINE_I8_ENABLED') == '1':
+            return 'offpeak'
+        return value
 
 
 class RouteResponse(BaseModel):
