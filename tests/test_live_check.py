@@ -233,16 +233,41 @@ class WorkflowTests(unittest.TestCase):
         for op in ['zenas-renormalise', 'zenas-renormalise-report']:
             self.assertEqual(group_for(ops['group'], op), 'coolify-zenas-renormalise')
 
+    def test_server_release_browser_probe_runs_without_a_coolify_credential(self):
+        steps = workflow('live-check.yml')['jobs']['check']['steps']
+        script = next(step['run'] for step in steps if step.get('id') == 'live')
+        # Run the workflow shell with a recording browser. Its failure must reach Actions.
+        with tempfile.TemporaryDirectory() as folder:
+            node = Path(folder) / 'node'
+            node.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$LIVE_CHECK_OUTPUT"\nexit 23\n')
+            node.chmod(0o755)
+            output = Path(folder) / 'args'
+            env = {**os.environ, 'PATH': folder + ':' + os.environ['PATH'], 'LIVE_CHECK_OUTPUT': str(output),
+                   'SERVER_RELEASE_HEALTHY': 'true', 'COOLIFY_TOKEN': ''}
+            probe = subprocess.run(['bash', '-e', '-c', script], env=env, capture_output=True)
+            self.assertEqual(probe.returncode, 23)
+            self.assertEqual(output.read_text().splitlines(), ['ops/live_check.mjs', '--output', str(output)])
+            legacy = subprocess.run(['bash', '-e', '-c', script], env={**env, 'SERVER_RELEASE_HEALTHY': 'false'},
+                                    capture_output=True)
+            self.assertEqual(legacy.returncode, 1)
+            self.assertIn(b'COOLIFY_TOKEN secret is missing', legacy.stdout)
+
     def test_live_check_probes_through_the_coolify_gate(self):
         flow = workflow('live-check.yml')
-        self.assertNotIn('inputs', flow[True]['workflow_call'])
+        call = flow[True]['workflow_call']
+        self.assertEqual(call['inputs']['server_release_healthy']['type'], 'boolean')
+        self.assertIs(call['inputs']['server_release_healthy']['default'], False)
+        server_check = workflow('server-release.yml')['jobs']['live-check']
+        self.assertEqual(server_check['with'], {'server_release_healthy': True})
+        self.assertNotIn('secrets', server_check)
         job = flow['jobs']['check']
         self.assertEqual(job['concurrency']['queue'], 'max')
         self.assertFalse(job['concurrency']['cancel-in-progress'])
         steps = {step.get('name'): step for step in job['steps']}
         live = steps['Open every live host signed out']
         self.assertIn('python3 .github/scripts/live_check_gate.py --output "$LIVE_CHECK_OUTPUT"', live['run'])
-        self.assertNotIn('node ops/live_check.mjs', live['run'])
+        self.assertIn('exec node ops/live_check.mjs --output "$LIVE_CHECK_OUTPUT"', live['run'])
+        self.assertEqual(live['env']['SERVER_RELEASE_HEALTHY'], '${{ inputs.server_release_healthy }}')
         self.assertEqual(live['env']['COOLIFY_TOKEN'], '${{ secrets.COOLIFY_TOKEN }}')
         self.assertNotIn('Wait for Coolify to report the public apps healthy', steps)
         self.assertIn('.github/scripts/live_check_gate.py', flow[True]['pull_request']['paths'])

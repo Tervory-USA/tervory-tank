@@ -5,6 +5,11 @@ on:
     - cron: "*/30 * * * *"
   workflow_dispatch:
   workflow_call:
+    inputs:
+      server_release_healthy:
+        description: The server-release rollout or rollback already verified the selected servers healthy.
+        type: boolean
+        default: false
     secrets:
       COOLIFY_TOKEN:
         required: false
@@ -37,7 +42,7 @@ jobs:
       cancel-in-progress: false
       queue: max
     # The runner context is not allowed in job-level env (GitHub rejects the whole
-    # workflow file, and deploy-on-merge, which calls it, with it). Set the paths in a step.
+    # workflow file, and server-release, which calls it, with it). Set the paths in a step.
     steps:
       - name: Set working paths
         run: |
@@ -68,7 +73,7 @@ jobs:
           fi
       - name: Offline checker regression tests
         run: python3 tests/test_live_check.py
-      # Not one probe on a timer: live_check_gate.py waits until Coolify reports main,
+      # The server updater has its own rollout health gate. For legacy callers, live_check_gate.py waits until Coolify reports main,
       # agent-rig and the Boston rooms healthy with no deploy queued or running (two reads
       # in a row), probes, and if a Coolify deploy started during the probe it waits for
       # that deploy to settle and probes again. A failure while Coolify stayed quiet is real.
@@ -76,9 +81,13 @@ jobs:
         id: live
         if: ${{ github.event_name != 'pull_request' }}
         env:
+          SERVER_RELEASE_HEALTHY: ${{ inputs.server_release_healthy }}
           COOLIFY_URL: ${{ vars.COOLIFY_URL || 'https://coolify.tervory.com' }}
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
         run: |
+          if [ "$SERVER_RELEASE_HEALTHY" = true ]; then
+            exec node ops/live_check.mjs --output "$LIVE_CHECK_OUTPUT"
+          fi
           test -n "$COOLIFY_TOKEN" || { echo "::error::COOLIFY_TOKEN secret is missing"; exit 1; }
           python3 .github/scripts/live_check_gate.py --output "$LIVE_CHECK_OUTPUT"
       - name: Save every screenshot and result

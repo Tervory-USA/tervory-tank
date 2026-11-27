@@ -191,6 +191,8 @@ jobs:
       contents: read
       issues: write
     uses: ./.github/workflows/live-check.yml
+    with:
+      server_release_healthy: true
 
   # The engine's live 20-run proof (engine-live-proof.yml), once both servers run the new release.
   # A failure opens the "Engine live proof failed" incident; a later pass closes it.
