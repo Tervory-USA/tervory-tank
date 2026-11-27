@@ -673,6 +673,45 @@ def register(router, rt) -> None:
             raise HTTPException(404, 'Not Found')
         return row
 
+    @router.get('/live-proof/semantic-cache/{ledger_id}', dependencies=[Depends(service)])
+    async def semantic_receipt(ledger_id: uuid.UUID):
+        import engine_quality
+        import semantic_cache
+        from tenant_db import tenant_scope
+
+        if not semantic_cache.semantic_calibration.enabled():
+            raise HTTPException(503, 'Semantic calibration is disabled')
+        try:
+            tenant = _uuid('ENGINE_SEMANTIC_LIVE_TENANT')
+            if tenant == rt.PLATFORM_TENANT or any(
+                os.environ.get(name) and tenant == _uuid(name) for name in (PROOF_TENANT, OTHER_TENANT)
+            ):
+                raise NotConfigured('A client tenant is required')
+        except NotConfigured as exc:
+            raise HTTPException(503, str(exc)) from None
+        with tenant_scope(tenant):
+            async with _scoped(rt.pool(), tenant, readonly=True) as conn:
+                row = await conn.fetchrow("""SELECT l.task_type, l.ts, l.escalation->0->'semantic_calibration' AS proof,
+                        r.detail->>'would_have_cost_usd' AS baseline_estimate
+                    FROM tank.ledger l LEFT JOIN tank.engine_receipts r
+                        ON r.ledger_id=l.id AND r.tenant_id=l.tenant_id AND r.region=l.region
+                    WHERE l.tenant_id=$1 AND l.region=$2 AND l.id=$3 AND l.model=$4
+                    AND l.rung=4 AND l.cache_hit AND l.cost_usd=0 AND l.cost_status='set'
+                    AND l.outcome='delivered' AND l.feedback IS DISTINCT FROM 'rejected'
+                    AND l.agent NOT IN ($5,$6)""",
+                    tenant, rt.box_region(), ledger_id, semantic_cache.CANDIDATE, PROOF_AGENT, SIDE_AGENT)
+        if not row or not row['proof']:
+            raise HTTPException(404, 'No calibrated receipt')
+        proof = row['proof'] if isinstance(row['proof'], dict) else json.loads(row['proof'])
+        if (proof['quality_revision'] != engine_quality.revision(row['task_type'])
+                or proof['encoder'] != semantic_cache.ENCODER_ID or proof['samples'] < 200
+                or not .99 <= proof['agreement'] <= 1
+                or not semantic_cache.THRESHOLD <= proof['threshold'] <= proof['similarity'] <= 1):
+            raise HTTPException(409, 'Receipt lacks current calibration evidence')
+        return {'ledger_id': ledger_id, 'timestamp': row['ts'], 'cost_usd': 0,
+                'estimated_baseline_usd': row['baseline_estimate'],
+                **{k: proof[k] for k in ('threshold', 'similarity', 'samples', 'agreement')}}
+
     @router.post('/live-proof/runs', dependencies=[Depends(service)])
     async def start_proof(body: Start):
         return await begin('proof', body.trigger, body.commit, lambda cfg, run_id: prove(rt, cfg, run_id))

@@ -119,3 +119,25 @@ async def test_two_hundred_recorded_requests_step_down_two_rungs_then_roll_back(
     assert theirs['model'] == 'local' and theirs['engine']['memory_hits'] == 0
     foreign = (await status(b, other))['learning']
     assert foreign['graduations'] == foreign['rollbacks'] == 0 and foreign['proof'] is None
+
+
+@pytest.mark.asyncio
+async def test_twenty_runs_with_one_paid_receipt_after_history_graduates(boundary, monkeypatch):
+    switch_on(monkeypatch, 'ENGINE_LEARNING_REPLAY_ENABLED', 'ENGINE_SEMANTIC_CALIBRATION_ENABLED')
+    b = await world.build(boundary, monkeypatch)
+    tenant, other = b.tenants
+    await world.record_history(b, tenant, 200)
+    registered = await b.client.post('/v1/engine/candidates', headers=b.founder, json={
+        'tenant_id': str(tenant), 'task_type': b.task_type, 'model': world.TRAINED, 'checkpoint': 'a' * 64})
+    assert registered.status_code == 200
+    runs = [await world.route(b, tenant)]
+    assert runs[0]['cost_usd'] > 0 and runs[0]['engine']['memory_hits'] == 0
+    learned = await b.client.post('/v1/engine/learn', headers=b.founder,
+        json={'tenant_id': str(tenant), 'task_type': b.task_type, 'limit': 200})
+    assert learned.json()['state'] == 'graduated' and learned.json()['samples'] == 200
+    for _ in range(19):
+        runs.append(await world.route(b, tenant))
+    assert runs[1]['engine']['memory_hits'] > 0 and any(r['rung'] == 4 for r in runs[1:])
+    assert all(r['cost_usd'] == 0 for r in runs[1:]) and len(runs) == 20
+    foreign = await world.route(b, other)
+    assert foreign['cost_usd'] > 0 and foreign['engine']['memory_hits'] == 0 and foreign['rung'] != 4

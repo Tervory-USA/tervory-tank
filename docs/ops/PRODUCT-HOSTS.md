@@ -181,28 +181,6 @@ The JSON table below is the single machine-readable ingress authority. `paths` i
     "priority": 100
   },
   {
-    "host": "tervory.com",
-    "paths": "PathPrefix(`/`) && !PathPrefix(`/admin`) && !PathPrefix(`/internal`)",
-    "service": "site",
-    "port": 3000,
-    "network": "xnmc0jkz8j9i5jh1jwanbsfv",
-    "access": "public",
-    "compose": "docker-compose.yml",
-    "router": "product-site-https",
-    "priority": 100
-  },
-  {
-    "host": "www.tervory.com",
-    "paths": "PathPrefix(`/`) && !PathPrefix(`/admin`) && !PathPrefix(`/internal`)",
-    "service": "site",
-    "port": 3000,
-    "network": "xnmc0jkz8j9i5jh1jwanbsfv",
-    "access": "public",
-    "compose": "docker-compose.yml",
-    "router": "product-site-https",
-    "priority": 100
-  },
-  {
     "host": "mcp.tervory.com",
     "paths": "PathPrefix(`/`) && !PathPrefix(`/admin`) && !PathPrefix(`/internal`)",
     "service": "mcp",
@@ -294,7 +272,6 @@ Do not clear live domains before the reviewed labels are available. This PR chan
 
 - Application 15 `tervory-tank-za`, service `tank`: `https://za.tervory.com`.
 - Application 1 `tervory-tank:main-xnmc0jkz8j9i5jh1jwanbsfv`, service `workspace`: `http://rf7e2jfdkabsno5nuaxwdpkk.2.25.250.28.sslip.io,https://app.tervory.com,https://protect.tervory.com,https://autumbra.tervory.com,https://zenas.tervory.com,https://base.tervory.com,https://tiger.tervory.com,https://market-lab.tervory.com,https://tisan.tervory.com,https://radix.tervory.com,https://skala.tervory.com,https://tank.tervory.com,https://rig.tervory.com`.
-- Application 1 `tervory-tank:main-xnmc0jkz8j9i5jh1jwanbsfv`, service `site`: `https://tervory.com`.
 - Application 1 `tervory-tank:main-xnmc0jkz8j9i5jh1jwanbsfv`, service `mcp`: `https://mcp.tervory.com,https://www.mcp.tervory.com`.
 - Application 12 `agent-rig`, service `agent-rig`: `https://rig.tervory.com`.
 - Application 20 `trigger-crm`, service `frontend`: `https://crm.tervory.com`.
