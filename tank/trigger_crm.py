@@ -4,20 +4,26 @@ from __future__ import annotations
 import json
 import os
 import re
-from typing import Annotated, Literal
+from typing import Annotated
 from urllib.parse import urlsplit
 from uuid import UUID
 
 import httpx
-from command import Actor, authorized_actor, identity, require_tool
+from command import Actor, TriggerCRMWriteArgs as CRMWriteArgs, authorized_actor, identity, require_tool
 from fastapi import APIRouter, Depends, HTTPException, Request
 from jsonschema import Draft4Validator, FormatChecker
-from pydantic import BaseModel, ConfigDict, Field, model_validator
-from trigger_crm_schema import ROOTS, SCHEMAS
+from trigger_crm_schema import ROOTS, SCHEMAS, Resource
 
 router = APIRouter(prefix="/v1/trigger/crm", tags=["trigger-crm"])
-Resource = Literal["leads", "contacts", "estimates", "invoices"]
-PATHS = {"leads": "/api/leads/", "contacts": "/api/contacts/", "estimates": "/api/invoices/estimates/", "invoices": "/api/invoices/"}
+PATHS = {
+    "leads": "/api/leads/", "contacts": "/api/contacts/",
+    "estimates": "/api/invoices/estimates/", "invoices": "/api/invoices/",
+    "companies": "/api/accounts/", "opportunities": "/api/opportunities/",
+}
+DETAIL_KEYS = {
+    "leads": "lead_obj", "contacts": "contact_obj", "estimates": "estimate",
+    "invoices": "invoice", "companies": "account_obj", "opportunities": "opportunity_obj",
+}
 FIELDS = frozenset({"id", "title", "first_name", "last_name", "email", "phone", "status", "source",
                     "organization", "company_name", "city", "state", "country", "description", "created_at",
                     "estimate_number", "client_name", "account_name", "contact_name", "issue_date", "expiry_date",
@@ -36,18 +42,6 @@ def validate_data(resource: str, data: dict, update: bool = False) -> dict:
     if not data or list(Draft4Validator(schema, format_checker=FormatChecker()).iter_errors(data)):
         raise ValueError("Invalid CRM data")
     return data
-
-
-class CRMWriteArgs(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    resource: Resource
-    record_id: UUID | None = None
-    data: dict = Field(min_length=1)
-
-    @model_validator(mode="after")
-    def pinned_contract(self):
-        validate_data(self.resource, self.data, self.record_id is not None)
-        return self
 
 
 async def authority(actor: Actor, tool: str = "trigger.crm.write") -> Actor:
@@ -107,20 +101,23 @@ def binding(actor: Actor) -> tuple[str, str, str]:
 
 async def upstream(actor: Actor, resource: Resource, *, record_id: UUID | None = None,
                    method: str = "GET", data: dict | None = None, params: dict | None = None,
-                   _authorize=None) -> dict:
+                   _authorize=None, import_headers=None, require_import_protocol=False) -> dict:
     url, token, organization = binding(actor)
     if method != "GET":
         # An old/unmodified CRM must fail before any write, not after a side effect.
-        await upstream(actor, resource, params={"offset": 0, "limit": 1})
+        await upstream(actor, resource, params={"offset": 0, "limit": 1},
+                       require_import_protocol=bool(import_headers))
         actor = await (_authorize or authority)(actor)
     path = PATHS[resource] + (f"{record_id}/" if record_id else "")
     try:
         async with (
             httpx.AsyncClient(timeout=httpx.Timeout(20), follow_redirects=False, trust_env=False) as client,
             client.stream(method, url + path, headers={"Authorization": "Bearer " + token,
-                                                             "X-Tervory-CRM-Organization": organization},
+                                                             "X-Tervory-CRM-Organization": organization, **(import_headers or {})},
                           params=params, json=data) as response,
         ):
+            if import_headers and response.status_code == 409:
+                raise HTTPException(409, "Import record conflict")
             if response.status_code == 404:
                 raise HTTPException(404, "CRM record unavailable")
             if response.status_code in {401, 403}:
@@ -133,6 +130,8 @@ async def upstream(actor: Actor, resource: Resource, *, record_id: UUID | None =
                 raise HTTPException(502, "CRM organization binding is unavailable") from None
             if attested != organization:
                 raise HTTPException(502, "CRM organization binding refused")
+            if (require_import_protocol or import_headers) and response.headers.get("X-Tervory-Import-Protocol") != "1":
+                raise HTTPException(503, "CRM import protocol is unavailable")
             content = bytearray()
             async for chunk in response.aiter_bytes():
                 content.extend(chunk)
@@ -146,16 +145,19 @@ async def upstream(actor: Actor, resource: Resource, *, record_id: UUID | None =
         raise HTTPException(503, "CRM is unavailable") from None
 
 
-def project(item: dict) -> dict:
+def project(item: dict, resource: Resource | None = None) -> dict:
     if not isinstance(item, dict) or not isinstance(item.get("id"), str):
         raise HTTPException(502, "Invalid CRM response")
     try:
         UUID(item["id"])
     except ValueError:
         raise HTTPException(502, "Invalid CRM response") from None
+    fields = FIELDS
+    if resource in {"companies", "opportunities"}:
+        fields = fields | SCHEMAS[ROOTS[resource]]["properties"].keys()
     return {key: projected({k: v for k, v in value.items() if k in {'id', 'name', 'first_name', 'last_name'}}
                            if key in {'created_by', 'updated_by', 'first_response_by', 'first_response_by_details'} and isinstance(value, dict)
-                           else value) for key, value in item.items() if key in FIELDS}
+                           else value) for key, value in item.items() if key in fields}
 
 
 def projected(value, depth=0):
@@ -192,26 +194,38 @@ async def listing(resource: Resource, request: Request, actor: Annotated[Actor, 
         raise HTTPException(422, "Invalid CRM query") from None
     # Pinned BottleCRM views use DRF LimitOffsetPagination, not a page parameter.
     params = {key: value for key, value in query.items() if key != "page"}
-    raw = await upstream(actor, resource, params={**params, "offset": (page - 1) * 10, "limit": 10})
-    if resource == "leads":
-        groups = [raw.get("open_leads"), raw.get("close_leads")]
-        if not all(isinstance(group, dict) for group in groups):
-            raise HTTPException(502, "Invalid CRM response")
-        opened, closed = groups[0].get("open_leads"), groups[1].get("close_leads")
-        if not isinstance(opened, list) or not isinstance(closed, list):
-            raise HTTPException(502, "Invalid CRM response")
-        rows = opened + closed
-        counts = [group.get("leads_count") for group in groups]
+    rows, count = await list_page(actor, resource, {**params, "offset": (page - 1) * 10, "limit": 10})
+    return {"resource": resource, "items": [project(item, resource) for item in rows], "page": page,
+            "count": count if type(count) is int and count >= 0 else None,
+            "model_calls": 0, "cost_usd": 0,
+            "ledger_id": str(await code_receipt(actor.tenant_id, "trigger.crm.list"))}
+
+
+async def list_page(actor, resource, params):
+    raw = await upstream(actor, resource, params=params)
+    if resource in {"leads", "companies"}:
+        if resource == "leads":
+            parts = (("open_leads", "open_leads", "leads_count"),
+                     ("close_leads", "close_leads", "leads_count"))
+        else:
+            parts = (("active_accounts", "open_accounts", "open_accounts_count"),
+                     ("closed_accounts", "close_accounts", "close_accounts_count"))
+        rows, counts = [], []
+        for group_key, items_key, count_key in parts:
+            group = raw.get(group_key)
+            if not isinstance(group, dict) or not isinstance(group.get(items_key), list):
+                raise HTTPException(502, "Invalid CRM response")
+            rows.extend(group[items_key])
+            counts.append(group.get(count_key))
         count = sum(counts) if all(type(n) is int and n >= 0 for n in counts) else None
+    elif resource == "opportunities":
+        rows, count = raw.get("opportunities"), raw.get("opportunities_count")
     else:
         rows = raw.get("results", raw.get("contact_obj_list"))
         count = raw.get("count")
     if not isinstance(rows, list) or len(rows) > 1000:
         raise HTTPException(502, "Invalid CRM response")
-    return {"resource": resource, "items": [project(item) for item in rows], "page": page,
-            "count": count if type(count) is int and count >= 0 else None,
-            "model_calls": 0, "cost_usd": 0,
-            "ledger_id": str(await code_receipt(actor.tenant_id, "trigger.crm.list"))}
+    return rows, count
 
 
 @router.get("/{resource}/{record_id}")
@@ -219,8 +233,8 @@ async def detail(resource: Resource, record_id: UUID, actor: Annotated[Actor, De
     from trigger_routes import code_receipt
     actor = await authority(actor, "trigger.crm.get")
     raw = await upstream(actor, resource, record_id=record_id)
-    key = {"leads": "lead_obj", "contacts": "contact_obj", "estimates": "estimate", "invoices": "invoice"}[resource]
-    item = project(raw.get(key))
+    key = DETAIL_KEYS[resource]
+    item = project(raw.get(key), resource)
     return {"resource": resource, "record_id": str(record_id), "item": item,
             "model_calls": 0, "cost_usd": 0,
             "ledger_id": str(await code_receipt(actor.tenant_id, "trigger.crm.get"))}
@@ -229,7 +243,6 @@ async def detail(resource: Resource, record_id: UUID, actor: Annotated[Actor, De
 @router.post("/write")
 async def write(request: Request, actor: Annotated[Actor, Depends(identity)]):
     from trigger_commands import confirmation
-    from trigger_routes import code_receipt
     actor = await authority(actor)
     raw = await request.body()
     if len(raw) > 32000:
@@ -243,13 +256,28 @@ async def write(request: Request, actor: Annotated[Actor, Depends(identity)]):
         raise HTTPException(422, "Invalid CRM request") from None
     canonical = args.model_dump(mode="json", exclude_none=True)
     confirmation(actor, "trigger.crm.write", canonical)
-    result = await upstream(actor, args.resource, record_id=args.record_id,
-                            method="PUT" if args.record_id else "POST", data=args.data)
-    key = {"leads": "lead_obj", "contacts": "contact_obj", "estimates": "estimate", "invoices": "invoice"}[args.resource]
-    item = result.get(key, result.get({"leads": "lead", "contacts": "contact", "estimates": "estimate", "invoices": "invoice"}[args.resource]))
+    return await apply_write(actor, args)
+
+
+async def apply_write(actor: Actor, args: CRMWriteArgs) -> dict:
+    """Execute a validated mutation after its route or durable job obtained Confirm."""
+    from trigger_routes import code_receipt
+    method = "PUT" if args.record_id else "POST"
+    options = {}
+    if args.import_id is not None:
+        options["import_headers"] = {
+            "X-Tervory-Import": str(args.import_id), "X-Tervory-Import-Row": str(args.row_number),
+            "X-Tervory-Import-Tenant": str(actor.tenant_id),
+            "X-Tervory-Import-Action": "undo" if args.undo else "apply",
+        }
+        if args.record_id:
+            method = "DELETE" if args.undo == "delete" else "PATCH"
+    result = await upstream(actor, args.resource, record_id=args.record_id, method=method, data=args.data, **options)
+    key = DETAIL_KEYS[args.resource]
+    item = result.get(key, result.get(key.removesuffix("_obj")))
     if item is None:
         item = {"id": result.get("id", str(args.record_id) if args.record_id else None)}
-    return {"resource": args.resource, "item": project(item), "model_calls": 0, "cost_usd": 0,
+    return {"resource": args.resource, "item": project(item, args.resource), "model_calls": 0, "cost_usd": 0,
             "ledger_id": str(await code_receipt(actor.tenant_id, "trigger.crm.write"))}
 
 

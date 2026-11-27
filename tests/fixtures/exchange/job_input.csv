@@ -1,0 +1,6 @@
+Email address,Given name,Surname,Memo
+one@example.invalid,First,Existing,update
+two@example.invalid,Second,New,create
+three@example.invalid,Third,Same,same
+two@example.invalid,Repeated,Key,duplicate
+bad,Invalid,Address,reject
