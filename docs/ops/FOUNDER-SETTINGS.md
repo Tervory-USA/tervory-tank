@@ -546,6 +546,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `ENGINE_STATUS_NUMBERS_ENABLED` | No | The feature stays off until explicitly enabled. |
 | `ENGINE_STRIPE_METERING_ENABLED` | No | The feature stays off until explicitly enabled. |
 | `ENGINE_STRIPE_METER_EVENT` | No | No configured Stripe meter event is available. |
+| `ENGINE_STRIPE_METER_KEY` | Yes | Dedicated restricted Stripe credential for customer lookup and meter submission on the owned server. |
 | `LANGFUSE_CLICKHOUSE_PASSWORD` | Yes | The tracing stack lacks this service credential or bootstrap setting. |
 | `LANGFUSE_ENCRYPTION_KEY` | Yes | The tracing stack lacks this service credential or bootstrap setting. |
 | `LANGFUSE_HOST` | No | Tracing cannot deliver or attribute observations for the affected tenant. |

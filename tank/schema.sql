@@ -4365,6 +4365,7 @@ CREATE TABLE IF NOT EXISTS tank.savings_ledger (
     UNIQUE (tenant_id,ledger_id)
 );
 CREATE INDEX IF NOT EXISTS savings_ledger_period ON tank.savings_ledger(tenant_id,created_at);
+CREATE INDEX IF NOT EXISTS savings_ledger_receipt_period ON tank.savings_ledger(tenant_id,receipt_at);
 CREATE OR REPLACE FUNCTION tank.savings_ledger_digest(r tank.savings_ledger) RETURNS text
 LANGUAGE sql STABLE AS $$
     SELECT encode(sha256(convert_to(concat_ws('|', r.prev_hash, r.tenant_id::text, r.seq::text,
@@ -4385,7 +4386,7 @@ BEGIN
       WHERE tenant_id=NEW.tenant_id ORDER BY seq DESC LIMIT 1;
     NEW.seq := coalesce(last_seq,0)+1;
     NEW.prev_hash := coalesce(last_hash,repeat('0',64));
-    NEW.created_at := now(); -- never back-dated into a period already billed
+    NEW.created_at := now(); -- append timestamp, independent of the receipt period
     NEW.row_hash := tank.savings_ledger_digest(NEW);
     RETURN NEW;
 END $$;
@@ -4439,12 +4440,22 @@ CREATE TABLE IF NOT EXISTS tank.savings_meter_events (
     sent_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (tenant_id,period)
 );
+-- Reserve the closed statement before submitting it. Confirmation remains a separate fact.
+CREATE TABLE IF NOT EXISTS tank.savings_meter_intents (
+    tenant_id uuid NOT NULL,
+    period text NOT NULL CHECK (period ~ '^[0-9]{4}-[0-9]{2}$'),
+    identifier text NOT NULL UNIQUE,
+    value_cents bigint NOT NULL CHECK (value_cents>=0),
+    rows_digest text NOT NULL,
+    reserved_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id,period)
+);
 -- Follow an existing RLS rollout exactly like personal_tokens; never switch it on alone.
 DO $$
 DECLARE tab text;
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
-        FOREACH tab IN ARRAY ARRAY['savings_ledger','savings_meter_events'] LOOP
+        FOREACH tab IN ARRAY ARRAY['savings_ledger','savings_meter_events','savings_meter_intents'] LOOP
             EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY',tab);
             EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY',tab);
             IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid=format('tank.%I',tab)::regclass AND polname='tenant_access') THEN

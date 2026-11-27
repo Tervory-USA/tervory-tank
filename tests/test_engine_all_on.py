@@ -40,7 +40,7 @@ async def test_shared_hit_has_its_own_savings_row(postgres, monkeypatch):
         assert hit['served_from_store'] and hit['content'] == first['content'] and hit['cost_usd'] == 0
         assert len(b.sent) == sent and hit['ledger_id'] != first['ledger_id']
         await reconcile(b, left, [first['ledger_id']])
-        await reconcile(b, right, [hit['ledger_id']])
+        await reconcile(b, right, [hit['ledger_id']], expected_unpriced_only=True)
         for tenant, other, marker in ((left, right, 'private invoice cedar'), (right, left, 'private invoice juniper')):
             mixed = await shared(b, tenant, private=marker)
             assert mixed.status_code == 200, mixed.text
