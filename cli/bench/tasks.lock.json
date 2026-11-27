@@ -1,0 +1,1349 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "id": "aider-polyglot",
+      "repo": "https://github.com/Aider-AI/polyglot-benchmark.git",
+      "commit": "7e0611e77b54e2dea774cdc0aa00cf9f7ed6144f",
+      "url": "https://github.com/Aider-AI/polyglot-benchmark",
+      "licence": "not stated in the repository; its README credits the Exercism language tracks and defers to their licences",
+      "licence_url": "https://github.com/Aider-AI/polyglot-benchmark/blob/7e0611e77b54e2dea774cdc0aa00cf9f7ed6144f/README.md"
+    }
+  ],
+  "cursor": {
+    "cli": "cursor-agent",
+    "version": "2026.11.22-e9042b2",
+    "platform": "linux/x64",
+    "url": "https://downloads.cursor.com/lab/2026.11.22-e9042b2/linux/x64/agent-cli-package.tar.gz",
+    "sha256_url": "https://downloads.cursor.com/lab/2026.11.22-e9042b2/linux/x64/agent-cli-package.tar.gz.sha256",
+    "docs": "https://cursor.com/docs/cli/headless",
+    "licence": "proprietary (Cursor terms of service)",
+    "licence_url": "https://cursor.com/terms-of-service"
+  },
+  "tasks": [
+    {
+      "id": "python/affine-cipher",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/affine-cipher",
+      "instructions": [
+        ".docs/instructions.md",
+        ".docs/instructions.append.md"
+      ],
+      "files": [
+        "affine_cipher.py"
+      ],
+      "solution": [
+        "affine_cipher.py"
+      ],
+      "tests": [
+        "affine_cipher_test.py"
+      ],
+      "test_command": "python3 -m unittest affine_cipher_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "8ca08c38274662d67f1bd6482242161a36a6268851ad1e61acf1bb327b20c729"
+        },
+        {
+          "path": ".docs/instructions.append.md",
+          "sha256": "e5dc5300128239b38b82ecfa24ed5e64df264b4a99e3ae8e23f10ab6a5253f1b"
+        },
+        {
+          "path": "affine_cipher.py",
+          "sha256": "d3164dc77d13a429fb14899cd5e74a81d848ed0c7b95b02db3247a75e0bbd72b"
+        },
+        {
+          "path": "affine_cipher_test.py",
+          "sha256": "4d9dac99b726068707a37e36145d73f74a52704145fb95bb4acaccdd7cd3ef54"
+        }
+      ]
+    },
+    {
+      "id": "python/beer-song",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/beer-song",
+      "instructions": [
+        ".docs/instructions.md"
+      ],
+      "files": [
+        "beer_song.py"
+      ],
+      "solution": [
+        "beer_song.py"
+      ],
+      "tests": [
+        "beer_song_test.py"
+      ],
+      "test_command": "python3 -m unittest beer_song_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "74f85047feabcf41b1846d5c58ad0133a51e0963567d0afbc5e21541beb37e4f"
+        },
+        {
+          "path": "beer_song.py",
+          "sha256": "942234e1d907d3867f9eee8102573a8c398520a28ad1ca10cd23a0d9247134bc"
+        },
+        {
+          "path": "beer_song_test.py",
+          "sha256": "91c87daae769e12821ba3526858ca3fd45c3501033669edb6101e486d74eff1f"
+        }
+      ]
+    },
+    {
+      "id": "python/book-store",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/book-store",
+      "instructions": [
+        ".docs/instructions.md"
+      ],
+      "files": [
+        "book_store.py"
+      ],
+      "solution": [
+        "book_store.py"
+      ],
+      "tests": [
+        "book_store_test.py"
+      ],
+      "test_command": "python3 -m unittest book_store_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "025999b58db674568be4d2239fc577b749ec40e98593fc3638e21e72915ad4c5"
+        },
+        {
+          "path": "book_store.py",
+          "sha256": "5c22fe209f90b16dbbacff457199d0b14152b48616c875085c8ff1f6f7188ec2"
+        },
+        {
+          "path": "book_store_test.py",
+          "sha256": "fa4109f3378cceaff8bdc389b333bc23c65f8b1345bc907be5c09593be0ee1eb"
+        }
+      ]
+    },
+    {
+      "id": "python/bottle-song",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/bottle-song",
+      "instructions": [
+        ".docs/instructions.md"
+      ],
+      "files": [
+        "bottle_song.py"
+      ],
+      "solution": [
+        "bottle_song.py"
+      ],
+      "tests": [
+        "bottle_song_test.py"
+      ],
+      "test_command": "python3 -m unittest bottle_song_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "0e4fd6e0e83949fe62ef118036e7b28fb597666ed19a478eca3d3d9018614b11"
+        },
+        {
+          "path": "bottle_song.py",
+          "sha256": "942234e1d907d3867f9eee8102573a8c398520a28ad1ca10cd23a0d9247134bc"
+        },
+        {
+          "path": "bottle_song_test.py",
+          "sha256": "c27aadffe3a14df3f04dfa65de1798d1ab7b4bf07126f8978808fbd25302b700"
+        }
+      ]
+    },
+    {
+      "id": "python/bowling",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/bowling",
+      "instructions": [
+        ".docs/instructions.md",
+        ".docs/instructions.append.md"
+      ],
+      "files": [
+        "bowling.py"
+      ],
+      "solution": [
+        "bowling.py"
+      ],
+      "tests": [
+        "bowling_test.py"
+      ],
+      "test_command": "python3 -m unittest bowling_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "38a7d249928abfaac3e24d47222283a9bc3a6c5c599d9cea1d43bbe55eb8de1c"
+        },
+        {
+          "path": ".docs/instructions.append.md",
+          "sha256": "51b23a84cccf816778935b8dce09c0f88fc0deda3bdc896152a2c65ec9d341fc"
+        },
+        {
+          "path": "bowling.py",
+          "sha256": "a356c0682b6c0c04e9e30a7da603b2014c227426b43bbe37f34cd99913d368b6"
+        },
+        {
+          "path": "bowling_test.py",
+          "sha256": "6b9a80b6835828f575ce0aba66876850f75c59f764014ac509fe1df7e3a9ee20"
+        }
+      ]
+    },
+    {
+      "id": "python/connect",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/connect",
+      "instructions": [
+        ".docs/instructions.md"
+      ],
+      "files": [
+        "connect.py"
+      ],
+      "solution": [
+        "connect.py"
+      ],
+      "tests": [
+        "connect_test.py"
+      ],
+      "test_command": "python3 -m unittest connect_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "3c717817dc88865be3fd9ad5b084d0244602e8bd416a59eca9c3cbea546b70aa"
+        },
+        {
+          "path": "connect.py",
+          "sha256": "2e5d51380a8160d906d2eacc8655eceea5ce87abb7f0783a010a1521cf608216"
+        },
+        {
+          "path": "connect_test.py",
+          "sha256": "4de5c414b9a5023754ebdbb9a192b72ad19fdf402179a3020d87727e9946ce2b"
+        }
+      ]
+    },
+    {
+      "id": "python/dominoes",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/dominoes",
+      "instructions": [
+        ".docs/instructions.md"
+      ],
+      "files": [
+        "dominoes.py"
+      ],
+      "solution": [
+        "dominoes.py"
+      ],
+      "tests": [
+        "dominoes_test.py"
+      ],
+      "test_command": "python3 -m unittest dominoes_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "4d0e12e178b83a18ea3e4cdc2b108e0a2ae01ae7e66625887d2895672db7fece"
+        },
+        {
+          "path": "dominoes.py",
+          "sha256": "89f1fede34db8dbd73fb7103476080307e769425049014bf60b7d5e632f9743b"
+        },
+        {
+          "path": "dominoes_test.py",
+          "sha256": "9645efc873738b9247ced09ccdce782fe2124646d24588d52c23df59e23ab140"
+        }
+      ]
+    },
+    {
+      "id": "python/dot-dsl",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/dot-dsl",
+      "instructions": [
+        ".docs/instructions.md",
+        ".docs/instructions.append.md"
+      ],
+      "files": [
+        "dot_dsl.py"
+      ],
+      "solution": [
+        "dot_dsl.py"
+      ],
+      "tests": [
+        "dot_dsl_test.py"
+      ],
+      "test_command": "python3 -m unittest dot_dsl_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "3abc3569b7d33fec5ccfe4bdd38ab43bb82926faaf40656d74a4f9a6d3b520a0"
+        },
+        {
+          "path": ".docs/instructions.append.md",
+          "sha256": "b2d4f955bf69cdf98949fc50138c961b51cf3616e617c98a55f146b824742f1d"
+        },
+        {
+          "path": "dot_dsl.py",
+          "sha256": "e13b484dcf24ab01d5d8c2f9ee259bc725069c69d80a1b9855d81cfd742b386a"
+        },
+        {
+          "path": "dot_dsl_test.py",
+          "sha256": "02f801ecff9b041978af4ea77b127bb74dc419edd0e0e420c912bb421db92627"
+        }
+      ]
+    },
+    {
+      "id": "python/food-chain",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/food-chain",
+      "instructions": [
+        ".docs/instructions.md"
+      ],
+      "files": [
+        "food_chain.py"
+      ],
+      "solution": [
+        "food_chain.py"
+      ],
+      "tests": [
+        "food_chain_test.py"
+      ],
+      "test_command": "python3 -m unittest food_chain_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "282ba689e0653e74892e2104962c2ed4ef79fd307a182c343cd72ae807e466f3"
+        },
+        {
+          "path": "food_chain.py",
+          "sha256": "d7c1f854251ec4677ff36fdabbc87ef0ebcff8e8559fdee91b52fdeb8c3dc6b5"
+        },
+        {
+          "path": "food_chain_test.py",
+          "sha256": "8ff5c6c45bbcdee64f0e3c9d879d2a08e97c90594d00d15ee0f228b4e7eac548"
+        }
+      ]
+    },
+    {
+      "id": "python/forth",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/forth",
+      "instructions": [
+        ".docs/instructions.md",
+        ".docs/instructions.append.md"
+      ],
+      "files": [
+        "forth.py"
+      ],
+      "solution": [
+        "forth.py"
+      ],
+      "tests": [
+        "forth_test.py"
+      ],
+      "test_command": "python3 -m unittest forth_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "06875da79159e3783cde3d006e405f8329e16837b09b0b4b8225efc3d27a6d9c"
+        },
+        {
+          "path": ".docs/instructions.append.md",
+          "sha256": "ec3a69fad548faa5f17b2ef73cebfdd06759225c1b0f4ed805c7e0a630cdcd77"
+        },
+        {
+          "path": "forth.py",
+          "sha256": "9acd281e02feff4fc5ae766063a1ce1290b625bb930cc8f54c15a0109610e562"
+        },
+        {
+          "path": "forth_test.py",
+          "sha256": "05f78a51ce5b3e18439088442925c7cea5b1fb1703bc10832dd048c057b7639c"
+        }
+      ]
+    },
+    {
+      "id": "python/go-counting",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/go-counting",
+      "instructions": [
+        ".docs/instructions.md",
+        ".docs/instructions.append.md"
+      ],
+      "files": [
+        "go_counting.py"
+      ],
+      "solution": [
+        "go_counting.py"
+      ],
+      "tests": [
+        "go_counting_test.py"
+      ],
+      "test_command": "python3 -m unittest go_counting_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "f774382c9c34518f382d9ccbdcc3be778037fa44b5eaac4b0caf0d990fcc109b"
+        },
+        {
+          "path": ".docs/instructions.append.md",
+          "sha256": "c59b9fc9456cc13a6115badad795891a711d44c825d5ac9ce42f1b58a9913f36"
+        },
+        {
+          "path": "go_counting.py",
+          "sha256": "93533b48aa59c4b85a8ddd8a6f212f28491dfe6c016a660d0ef7c97192ee18d3"
+        },
+        {
+          "path": "go_counting_test.py",
+          "sha256": "66b355989d67c4120e49bf5e7e1d224f0af21dd1eeb30b884c204640e73fe358"
+        }
+      ]
+    },
+    {
+      "id": "python/grade-school",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/grade-school",
+      "instructions": [
+        ".docs/instructions.md",
+        ".docs/instructions.append.md"
+      ],
+      "files": [
+        "grade_school.py"
+      ],
+      "solution": [
+        "grade_school.py"
+      ],
+      "tests": [
+        "grade_school_test.py"
+      ],
+      "test_command": "python3 -m unittest grade_school_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "8dc7133cd5f0564717108757c27ad96ebadf44f03b5fde5c35b826aaeb0b4e0f"
+        },
+        {
+          "path": ".docs/instructions.append.md",
+          "sha256": "ccc8c763419ac8712f4e9971b5e70e3ab795f1cfe8aa86ff8da0ce1f2e32dabb"
+        },
+        {
+          "path": "grade_school.py",
+          "sha256": "d2af6e7a288b738c4d98ec1989f5a604809a07abe42d76a7aebe223d7460d53d"
+        },
+        {
+          "path": "grade_school_test.py",
+          "sha256": "72827c03772b6cf4256fd2f378ae6ddff2703ccacb6053ba647e973b415e27b9"
+        }
+      ]
+    },
+    {
+      "id": "python/grep",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/grep",
+      "instructions": [
+        ".docs/instructions.md"
+      ],
+      "files": [
+        "grep.py"
+      ],
+      "solution": [
+        "grep.py"
+      ],
+      "tests": [
+        "grep_test.py"
+      ],
+      "test_command": "python3 -m unittest grep_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "c68254de5f7f8eb68527d638595ce53dedfec499cd52cca0ad5bff8b3065e980"
+        },
+        {
+          "path": "grep.py",
+          "sha256": "00350df01f0993f6268ba128c4d05a693a7188573fb9fca5275be53738fe829a"
+        },
+        {
+          "path": "grep_test.py",
+          "sha256": "30721903a1dea840b7ab33374bb08cb0db84f63f4c80fc0a5515cff3071c0506"
+        }
+      ]
+    },
+    {
+      "id": "python/hangman",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/hangman",
+      "instructions": [
+        ".docs/instructions.md",
+        ".docs/instructions.append.md"
+      ],
+      "files": [
+        "hangman.py"
+      ],
+      "solution": [
+        "hangman.py"
+      ],
+      "tests": [
+        "hangman_test.py"
+      ],
+      "test_command": "python3 -m unittest hangman_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "ed73c7cbfd96365f12988af95c5369c3e244bb874d3209018e03c42a8b5d5ac0"
+        },
+        {
+          "path": ".docs/instructions.append.md",
+          "sha256": "a96e81af1a831a656cbd48705d0a5d5eb0b90b62a783825c04e2bf58b1b40b70"
+        },
+        {
+          "path": "hangman.py",
+          "sha256": "9ed6db0932276c19a9aaac728211c1bda0d8a143c4ac4c6a3c5c23b941137562"
+        },
+        {
+          "path": "hangman_test.py",
+          "sha256": "0eece50307284a914eca79d25ea623d023029f1b173bfbc60293578d3570a11a"
+        }
+      ]
+    },
+    {
+      "id": "python/list-ops",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/list-ops",
+      "instructions": [
+        ".docs/instructions.md"
+      ],
+      "files": [
+        "list_ops.py"
+      ],
+      "solution": [
+        "list_ops.py"
+      ],
+      "tests": [
+        "list_ops_test.py"
+      ],
+      "test_command": "python3 -m unittest list_ops_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "99b119333c4f19ab2563d6205781813f165bcef909c227a206305543d739e74b"
+        },
+        {
+          "path": "list_ops.py",
+          "sha256": "a3ff5742b7a38f4f35d7a9cb0d86f10fa6b7ac31777e9adf3fc06099978e38c8"
+        },
+        {
+          "path": "list_ops_test.py",
+          "sha256": "373082dc316d8c4cb1f1c40d9b238e7312d41dcd507aa0d745880670089cde9a"
+        }
+      ]
+    },
+    {
+      "id": "python/paasio",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/paasio",
+      "instructions": [
+        ".docs/instructions.md"
+      ],
+      "files": [
+        "paasio.py"
+      ],
+      "solution": [
+        "paasio.py"
+      ],
+      "tests": [
+        "paasio_test.py",
+        "test_utils.py"
+      ],
+      "test_command": "python3 -m unittest paasio_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "4f389a21f0b352607babb959e45bb449ab5d9b9970d1e3aaf5c2423b2ffc0c33"
+        },
+        {
+          "path": "paasio.py",
+          "sha256": "9a6238e652c6289fee1211c8a530563c091b7d386dbe5347a999b28d2a7211e8"
+        },
+        {
+          "path": "paasio_test.py",
+          "sha256": "4c9aa14b0fdfea01221d5bdff32b9a5569bbfaf412e0985d82502776c41eb569"
+        },
+        {
+          "path": "test_utils.py",
+          "sha256": "9c890fda159fa05e00ee30903d9beb226e0e76eb583d505cd46783bc63546194"
+        }
+      ]
+    },
+    {
+      "id": "python/phone-number",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/phone-number",
+      "instructions": [
+        ".docs/instructions.md",
+        ".docs/instructions.append.md"
+      ],
+      "files": [
+        "phone_number.py"
+      ],
+      "solution": [
+        "phone_number.py"
+      ],
+      "tests": [
+        "phone_number_test.py"
+      ],
+      "test_command": "python3 -m unittest phone_number_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "ca1e2c1c43454c151e519a2f784439621c243bb2824715c69a8e0904abc473a5"
+        },
+        {
+          "path": ".docs/instructions.append.md",
+          "sha256": "c093e2195d15a182ea018a10043a58945b5238d8f1d9a8d10dade09a7c70e5de"
+        },
+        {
+          "path": "phone_number.py",
+          "sha256": "be4018194beaf2c67df5d95e277d5cf7a7344c03a3c64d283aabcf0a2a0480d7"
+        },
+        {
+          "path": "phone_number_test.py",
+          "sha256": "68c6fc5c281f12eb0a0d5f4e9c963e33b5f1a69576cccce2c712bec9788b6c8e"
+        }
+      ]
+    },
+    {
+      "id": "python/pig-latin",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/pig-latin",
+      "instructions": [
+        ".docs/introduction.md",
+        ".docs/instructions.md"
+      ],
+      "files": [
+        "pig_latin.py"
+      ],
+      "solution": [
+        "pig_latin.py"
+      ],
+      "tests": [
+        "pig_latin_test.py"
+      ],
+      "test_command": "python3 -m unittest pig_latin_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/introduction.md",
+          "sha256": "215d592a2a5bb66bf521678d712e71e395e9f3375219bf59d69dfe0ba524698a"
+        },
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "549115cb33a5a91e8e5c4aeea68cf6e672c84fd8d77669d2eeb2518a2d4d6aa5"
+        },
+        {
+          "path": "pig_latin.py",
+          "sha256": "fbef923db1bc51436424e83ca92e8d5d4f2505c5796fee8daf3fe276b2259e63"
+        },
+        {
+          "path": "pig_latin_test.py",
+          "sha256": "2a2bec06a0389dad5636c83cc604a418e6f0ed79fbf8768f620c7d1101ec65c2"
+        }
+      ]
+    },
+    {
+      "id": "python/poker",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/poker",
+      "instructions": [
+        ".docs/instructions.md"
+      ],
+      "files": [
+        "poker.py"
+      ],
+      "solution": [
+        "poker.py"
+      ],
+      "tests": [
+        "poker_test.py"
+      ],
+      "test_command": "python3 -m unittest poker_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "62427ba25c07f8c57519f93cbfc293dd3eb9e8b74a33aae3645281433b8941ea"
+        },
+        {
+          "path": "poker.py",
+          "sha256": "6a4b5adab3ba9261fb4f9e2b09abc549b9ea37bf0774edc3c7759cec9a8b41fe"
+        },
+        {
+          "path": "poker_test.py",
+          "sha256": "b39f023208318973e18a341449aa076f7595ff98f07174082a2a1b05c84ad8fd"
+        }
+      ]
+    },
+    {
+      "id": "python/pov",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/pov",
+      "instructions": [
+        ".docs/instructions.md",
+        ".docs/instructions.append.md"
+      ],
+      "files": [
+        "pov.py"
+      ],
+      "solution": [
+        "pov.py"
+      ],
+      "tests": [
+        "pov_test.py"
+      ],
+      "test_command": "python3 -m unittest pov_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "3276ced63a920fb572cdacbd412ca98c8ab70c2e21c5ef2e22a86a9707d15a9e"
+        },
+        {
+          "path": ".docs/instructions.append.md",
+          "sha256": "d33a5d90425010c100c4b798ce1484cb822c6c86787e84bda6e0725126e525ea"
+        },
+        {
+          "path": "pov.py",
+          "sha256": "ed7eba5f0b64b69a0a1904dc338ce39039b5de3ea2aa74019d8d494ca46b11ba"
+        },
+        {
+          "path": "pov_test.py",
+          "sha256": "a5127ac17db6ad1563a08ba8ee2bbfc25ed8ab81ee56b92a355eb4a4dc2559fe"
+        }
+      ]
+    },
+    {
+      "id": "python/proverb",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/proverb",
+      "instructions": [
+        ".docs/instructions.md",
+        ".docs/instructions.append.md"
+      ],
+      "files": [
+        "proverb.py"
+      ],
+      "solution": [
+        "proverb.py"
+      ],
+      "tests": [
+        "proverb_test.py"
+      ],
+      "test_command": "python3 -m unittest proverb_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "db74a89ac1c983d3cd5c8ade251df98fa4748baa60a6967e323ed42b5ff547f7"
+        },
+        {
+          "path": ".docs/instructions.append.md",
+          "sha256": "00a1545be09e9047cdfa45487e0075db4effa19f6143d7939336f2e3c7fa4172"
+        },
+        {
+          "path": "proverb.py",
+          "sha256": "6ffde7190552cc3a19fdabc7d0624359302e3663a06671b28e1c65b13af61a42"
+        },
+        {
+          "path": "proverb_test.py",
+          "sha256": "6792db661176bc5dfd4447b8f68209d441797631a3896b880421ceba98895682"
+        }
+      ]
+    },
+    {
+      "id": "python/react",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/react",
+      "instructions": [
+        ".docs/instructions.md"
+      ],
+      "files": [
+        "react.py"
+      ],
+      "solution": [
+        "react.py"
+      ],
+      "tests": [
+        "react_test.py"
+      ],
+      "test_command": "python3 -m unittest react_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "2d227f7e0b99585c441704993f1ed93009b946ec1ab46c3e9cde89e4dbee500b"
+        },
+        {
+          "path": "react.py",
+          "sha256": "49f06798292a5ae593375b8b080f4bee839b85a19827b06dd4c6c25583e5f5ce"
+        },
+        {
+          "path": "react_test.py",
+          "sha256": "3017017c1f0830d96ddedac16fb6945a6e7769c62fdc89d8b251082cf9d495aa"
+        }
+      ]
+    },
+    {
+      "id": "python/rest-api",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/rest-api",
+      "instructions": [
+        ".docs/instructions.md"
+      ],
+      "files": [
+        "rest_api.py"
+      ],
+      "solution": [
+        "rest_api.py"
+      ],
+      "tests": [
+        "rest_api_test.py"
+      ],
+      "test_command": "python3 -m unittest rest_api_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "bcbbaeccabfca6fa8e8958c623f2ac972205c94e69e7b6c61310201a9fd131b2"
+        },
+        {
+          "path": "rest_api.py",
+          "sha256": "249967634165d5b28853c6b7ce2ff83f384b864c2547bcdaf82f93d00df7575a"
+        },
+        {
+          "path": "rest_api_test.py",
+          "sha256": "3fae966db6e7935a9338a72f017f764d36c6cbff6c6f9c812d4fe6d9b49af47e"
+        }
+      ]
+    },
+    {
+      "id": "python/robot-name",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/robot-name",
+      "instructions": [
+        ".docs/instructions.md"
+      ],
+      "files": [
+        "robot_name.py"
+      ],
+      "solution": [
+        "robot_name.py"
+      ],
+      "tests": [
+        "robot_name_test.py"
+      ],
+      "test_command": "python3 -m unittest robot_name_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "bbb01d54e892de555eb900b3b93fd3645ad7fcfd09eace353fb6b81e768c4310"
+        },
+        {
+          "path": "robot_name.py",
+          "sha256": "cc89225ac6cb0b5dae3133d02620f6f7ca5831274afa8ea9e462eb5d6b66f21d"
+        },
+        {
+          "path": "robot_name_test.py",
+          "sha256": "c9d7b8ad737fe2d13d3053fe8859ac7d8a4493689b26e788ca99374438b91f9a"
+        }
+      ]
+    },
+    {
+      "id": "python/scale-generator",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/scale-generator",
+      "instructions": [
+        ".docs/instructions.md"
+      ],
+      "files": [
+        "scale_generator.py"
+      ],
+      "solution": [
+        "scale_generator.py"
+      ],
+      "tests": [
+        "scale_generator_test.py"
+      ],
+      "test_command": "python3 -m unittest scale_generator_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "4101835869d2d6376accf0644e51bb216fa0bd252ba93b7102827e43b6342859"
+        },
+        {
+          "path": "scale_generator.py",
+          "sha256": "3dbc77dd439f4f4e1e41c6ec3f07dce2a55cb40f6e203797b66a27f251be8c24"
+        },
+        {
+          "path": "scale_generator_test.py",
+          "sha256": "a3252f32d07001e695db35466ec00d8e713063aed8b9da8e20103c9681b90a41"
+        }
+      ]
+    },
+    {
+      "id": "python/sgf-parsing",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/sgf-parsing",
+      "instructions": [
+        ".docs/instructions.md",
+        ".docs/instructions.append.md"
+      ],
+      "files": [
+        "sgf_parsing.py"
+      ],
+      "solution": [
+        "sgf_parsing.py"
+      ],
+      "tests": [
+        "sgf_parsing_test.py"
+      ],
+      "test_command": "python3 -m unittest sgf_parsing_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "93ae936049168d8532e283a8610f45a06c6d9225e5812a2ece5c2c164d2870d0"
+        },
+        {
+          "path": ".docs/instructions.append.md",
+          "sha256": "5bba17d539d0704745375f9967ebaa439667974944ce49d221f09d640e19c997"
+        },
+        {
+          "path": "sgf_parsing.py",
+          "sha256": "e821e6d68abd9336a222d56049ed9fb89c001b6d8ac62e2d10da44a36f76de9d"
+        },
+        {
+          "path": "sgf_parsing_test.py",
+          "sha256": "c8274cd12d6432b18d5f4fd6b15e64bdba6745007ae6c0d275a4fe048d4dba6e"
+        }
+      ]
+    },
+    {
+      "id": "python/simple-linked-list",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/simple-linked-list",
+      "instructions": [
+        ".docs/introduction.md",
+        ".docs/instructions.md",
+        ".docs/instructions.append.md"
+      ],
+      "files": [
+        "simple_linked_list.py"
+      ],
+      "solution": [
+        "simple_linked_list.py"
+      ],
+      "tests": [
+        "simple_linked_list_test.py"
+      ],
+      "test_command": "python3 -m unittest simple_linked_list_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/introduction.md",
+          "sha256": "5bbc19ccbd143e879220f07c20986ce4571c485a216c7eba04a3810a997f42c2"
+        },
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "ddf0b0d7a6d0a7b39a70a8dac0ae2e5cc4b7d9ad4163f4a103988bb53abeb914"
+        },
+        {
+          "path": ".docs/instructions.append.md",
+          "sha256": "487457a2de0c72dbc330020b15d86e664fe6c4d57c218d7660e63261bac1e7f8"
+        },
+        {
+          "path": "simple_linked_list.py",
+          "sha256": "99ae2a714c113f895a899f79728ead86001e0a3c2c8042485bea4279269e0101"
+        },
+        {
+          "path": "simple_linked_list_test.py",
+          "sha256": "2ac2c242c2348058a7ce1319b2d8dd653a33f1cc39a7df4d1a6552bdff3b4229"
+        }
+      ]
+    },
+    {
+      "id": "python/transpose",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/transpose",
+      "instructions": [
+        ".docs/instructions.md"
+      ],
+      "files": [
+        "transpose.py"
+      ],
+      "solution": [
+        "transpose.py"
+      ],
+      "tests": [
+        "transpose_test.py"
+      ],
+      "test_command": "python3 -m unittest transpose_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "4107fc3ed25cb2106df05774f9e6328663bf96777712df14ab5c3090438c6c66"
+        },
+        {
+          "path": "transpose.py",
+          "sha256": "009152d0e004d0e7ec4de2c7aec36bdfbb0c3dd7061553e9494cabeaae7c4797"
+        },
+        {
+          "path": "transpose_test.py",
+          "sha256": "7ac879485ac2de3e925a39b0ebe65788543491625b0931bd08b450293e1f681b"
+        }
+      ]
+    },
+    {
+      "id": "python/tree-building",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/tree-building",
+      "instructions": [
+        ".docs/instructions.md",
+        ".docs/instructions.append.md"
+      ],
+      "files": [
+        "tree_building.py"
+      ],
+      "solution": [
+        "tree_building.py"
+      ],
+      "tests": [
+        "tree_building_test.py"
+      ],
+      "test_command": "python3 -m unittest tree_building_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "bc6707eaca08a398da9c033e8691e1c655c28a5c80f005458329a6741c209ba2"
+        },
+        {
+          "path": ".docs/instructions.append.md",
+          "sha256": "6486f2ae5f94ac89bbd94ae9e3286d0dd3bb1c6007665c4e967974efa90cdb17"
+        },
+        {
+          "path": "tree_building.py",
+          "sha256": "ee9128807b278a39a851ee4df53479dec6d5da7dbb066a86fac810c8f28ba285"
+        },
+        {
+          "path": "tree_building_test.py",
+          "sha256": "074179d36fb946588411674c0441328c123c2107737ff419ff3aca8c230744b7"
+        }
+      ]
+    },
+    {
+      "id": "python/two-bucket",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/two-bucket",
+      "instructions": [
+        ".docs/instructions.md",
+        ".docs/instructions.append.md"
+      ],
+      "files": [
+        "two_bucket.py"
+      ],
+      "solution": [
+        "two_bucket.py"
+      ],
+      "tests": [
+        "two_bucket_test.py"
+      ],
+      "test_command": "python3 -m unittest two_bucket_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "69471472c9db28eda2f841096ae4afd07605949293489b8445142f4cb0cd9ff8"
+        },
+        {
+          "path": ".docs/instructions.append.md",
+          "sha256": "4ec58cd7e715e86b7b5c3ca788af5698c9eec941fc81db1a725d39c9530d0677"
+        },
+        {
+          "path": "two_bucket.py",
+          "sha256": "6ed45b4d895c2e1ff15732719df5c832f1b67a610b069f71c1c0c8c528da1dd4"
+        },
+        {
+          "path": "two_bucket_test.py",
+          "sha256": "3dedaa5c25ff1b94112807ee25a488c66fc5f7241e1fd86c19a8be07c7597466"
+        }
+      ]
+    },
+    {
+      "id": "python/variable-length-quantity",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/variable-length-quantity",
+      "instructions": [
+        ".docs/instructions.md",
+        ".docs/instructions.append.md"
+      ],
+      "files": [
+        "variable_length_quantity.py"
+      ],
+      "solution": [
+        "variable_length_quantity.py"
+      ],
+      "tests": [
+        "variable_length_quantity_test.py"
+      ],
+      "test_command": "python3 -m unittest variable_length_quantity_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "665731f052d645396f9b7017d27c1ba77c8100f156de4fcad92300bddefb1484"
+        },
+        {
+          "path": ".docs/instructions.append.md",
+          "sha256": "e8e1ea605e914f44d798d6ba345b7a16db5fbf52f99cdf8427175afa7d7062d8"
+        },
+        {
+          "path": "variable_length_quantity.py",
+          "sha256": "c065d92722a1b8b9723bae2de3662583b65287c3fa2a459768f65e667a2ac695"
+        },
+        {
+          "path": "variable_length_quantity_test.py",
+          "sha256": "e9ecd83a153958e4ef268faa83df2441ef7deb509e01040dc042af53b7aaf7ef"
+        }
+      ]
+    },
+    {
+      "id": "python/wordy",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/wordy",
+      "instructions": [
+        ".docs/instructions.md",
+        ".docs/instructions.append.md"
+      ],
+      "files": [
+        "wordy.py"
+      ],
+      "solution": [
+        "wordy.py"
+      ],
+      "tests": [
+        "wordy_test.py"
+      ],
+      "test_command": "python3 -m unittest wordy_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "b9e24dd95b27fa04f706e4dd9e5c7f430684b1af13a1cfde34faee705300aeee"
+        },
+        {
+          "path": ".docs/instructions.append.md",
+          "sha256": "485af0a0036cda1cf3415813f8a8317472b56de1af6d9a3e591d38a1af015e19"
+        },
+        {
+          "path": "wordy.py",
+          "sha256": "3a8e9cf28b599898ff62c4714ad747b95ec84e8e04034b3dbf14b9f40afe0ee1"
+        },
+        {
+          "path": "wordy_test.py",
+          "sha256": "3c8bf5b17e14c8f8953107c0ae9600be0c0d96e578cf442526dbedf0c57889da"
+        }
+      ]
+    },
+    {
+      "id": "python/zebra-puzzle",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/zebra-puzzle",
+      "instructions": [
+        ".docs/introduction.md",
+        ".docs/instructions.md"
+      ],
+      "files": [
+        "zebra_puzzle.py"
+      ],
+      "solution": [
+        "zebra_puzzle.py"
+      ],
+      "tests": [
+        "zebra_puzzle_test.py"
+      ],
+      "test_command": "python3 -m unittest zebra_puzzle_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/introduction.md",
+          "sha256": "5579722519373eecc2559b9a6301a4e65408bb2888f34b0542de36c33f052c3d"
+        },
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "475239352eed823e34a2677b65d861d58e0ca37a7da9ae399141c0c95758a8e6"
+        },
+        {
+          "path": "zebra_puzzle.py",
+          "sha256": "6916bddd73997faa6920d6ef41a6a9f593e65bac41252dedc19deb65df844c67"
+        },
+        {
+          "path": "zebra_puzzle_test.py",
+          "sha256": "079d65e614c911f7e21ef19a1aa5d0d4bb2c69fba1bd86cb84e0f1f4e39efb90"
+        }
+      ]
+    },
+    {
+      "id": "python/zipper",
+      "source": "aider-polyglot",
+      "language": "python",
+      "dir": "python/exercises/practice/zipper",
+      "instructions": [
+        ".docs/instructions.md"
+      ],
+      "files": [
+        "zipper.py"
+      ],
+      "solution": [
+        "zipper.py"
+      ],
+      "tests": [
+        "zipper_test.py"
+      ],
+      "test_command": "python3 -m unittest zipper_test",
+      "licence": "MIT",
+      "licence_url": "https://github.com/exercism/python/blob/479f11b44b02337b0413e805b948491c2179615a/LICENSE",
+      "upstream": "https://github.com/exercism/python",
+      "sha256": [
+        {
+          "path": ".docs/instructions.md",
+          "sha256": "30c3fa8f9de3afdd691f3ff72e0407581da6676426ad7f175ef1553504df6066"
+        },
+        {
+          "path": "zipper.py",
+          "sha256": "66276107d448f53a12509da6f503280e0dca4a6bbd9d690a774fb0972a55f926"
+        },
+        {
+          "path": "zipper_test.py",
+          "sha256": "a3cf6e5ebcf6b2171bcc80fa0ce81b425af23b522f222e841fa2abd3119e95b2"
+        }
+      ]
+    }
+  ]
+}

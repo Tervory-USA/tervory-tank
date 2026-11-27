@@ -1,3 +1,4 @@
+import { assistantImport } from './import.mjs';
 import { basename } from 'node:path';
 import { codeSession, dollars } from './code-mode.mjs';
 import { redactSecrets, LIMITS } from './code-tools.mjs';
@@ -370,6 +371,8 @@ export function receiptLines(receipt, { empty = false } = {}) {
     // to the founder). Without them this is a customer receipt: dollar figures only.
     if (typeof row.model !== 'string') {
       return `Step ${index + 1} | cost ${amount(row.cost_usd)} | would have cost ${amount(row.baseline_cost_usd)}`
+        + (row.baseline_basis ? ` | ${safe(row.baseline_basis)}` : '')
+        + (row.baseline_setting ? ` | Missing setting: ${safe(row.baseline_setting)}` : '')
         + ` | saved ${amount(row.saved_usd)}`
         + (pinned ? ` | What Auto would have cost: ${priced ? amount(row.auto_cost_usd) : 'comparison pending'}` : '');
     }
@@ -377,6 +380,9 @@ export function receiptLines(receipt, { empty = false } = {}) {
       ? `would have cost ${amount(row.auto_cost_usd)} (${row.auto_model ?? 'policy model'}, same tokens at policy model prices)` : 'comparison pending';
     return `${row.model === 'code' ? 'code (no model)' : row.model} | tokens ${row.tokens_in}/${row.tokens_out}`
       + ` | cost ${amount(row.cost_usd)} | baseline ${row.baseline_model ? `${row.baseline_model} ` : ''}${amount(row.baseline_cost_usd)}`
+      + ` | would have cost ${amount(row.baseline_cost_usd)}`
+      + (row.baseline_basis ? ` | ${safe(row.baseline_basis)}` : '')
+      + (row.baseline_setting ? ` | Missing setting: ${safe(row.baseline_setting)}` : '')
       + ` | saved ${amount(row.saved_usd)} | ledger ${row.ledger_id}`
       + (pinned ? ` | Auto ${auto}` : '');
   });
@@ -486,6 +492,17 @@ export function options(argv) {
 }
 
 export async function run(argv, { store, transport, io, env = process.env }) {
+  const [command, first] = argv;
+  if (command === 'import' || command === 'export') {
+    const tank = new Tank(await session(store, transport), transport, io.signal);
+    const assistantFile = command === 'import' && (
+      argv.length < 3 || ['status', 'delete'].includes(first) ||
+      argv.slice(1).some(arg => ['--source', '--only', '--yes'].includes(arg))
+    );
+    if (assistantFile) return assistantImport(argv.slice(1), tank, io, safe);
+    const { exchange } = await import('./exchange.mjs');
+    return exchange(argv, tank, io);
+  }
   if (argv[0] === 'mcp' && argv[1] === 'secret') {
     if (argv.length !== 4 || io.interactive !== true || !io.secret || !/^[A-Za-z0-9_.-]+$/.test(argv[2]) || !/^[A-Za-z0-9_.-]+$/.test(argv[3])) throw new Error('Code MCP refused.');
     const entry = await mcpKeyring(argv[2], argv[3]);
@@ -508,7 +525,7 @@ export async function run(argv, { store, transport, io, env = process.env }) {
         ...(error instanceof ConfigurationError ? { missing_settings: error.settings } : {}) };
     }
     io.write(output === 'json' ? JSON.stringify(result) + '\n'
-      : `${safe(redactSecrets(result.answer ?? ''))}\n${result.turns.map(turn => `Model ${turn.model} | cost ${dollars(turn.cost_usd)}\n`).join('')}Status ${result.status}\nCost ${dollars(result.cost_usd)}\n`);
+      : `${safe(redactSecrets(result.answer ?? ''))}\n${result.turns.map(turn => `Model ${turn.model} | cost ${dollars(turn.cost_usd)}\n`).join('')}Status ${result.status}\nCost ${dollars(result.cost_usd)}\n${receiptLines(result.receipt ?? {}).map(safe).join('\n')}\n`);
     if (result.status !== 'completed') {
       const error = new Error('Code task needs attention.'); error.reported = true; error.exitCode = result.status === 'needs_input' ? 2 : 1; throw error;
     }
@@ -523,6 +540,7 @@ export async function run(argv, { store, transport, io, env = process.env }) {
   }
   if (flags.output !== undefined || ((flags.resume !== undefined || flags.plain !== undefined) && name !== 'code')) throw new Error('Invalid command option.');
   if (!name || name === 'help') {
+    io.write('opli import <export> [--source <assistant>] [--only <categories>] [--yes] | import status | import delete <id>\n');
     io.write('tervory login [--region us-east|za] | logout | chat [thread] | code [folder] [--resume] [--plain] | -p "<task>" [--output json|text] | ask "question" | threads | run <agent> <task> [--file path] [--args JSON] [--dry-run --output json|text] | build "change" | receipts <thread|task> | memory view|edit|forget|off|control <args> | mcp secret <server> <name> | mcp block|unblock <server> | update [--version X.Y.Z] | version\n');
     return;
   }
