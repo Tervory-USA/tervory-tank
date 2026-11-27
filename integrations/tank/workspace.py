@@ -578,14 +578,23 @@ async def _run_memory_view(actor, args, main_mod, *, raw: dict | None = None):
         raise HTTPException(503, str(exc)) from exc
     try:
         tenant, user = _refuse_args_impersonation(gates_memory, actor, raw or {})
-        result = await gates_memory.apply_memory_view(
-            _require_memory(main_mod),
-            tenant_id=tenant,
-            user_id=user,
-            task_key=args.task_key,
-            memory_id=getattr(args, 'memory_id', None),
-            memory_control=args.memory_control,
-        )
+        memory = _require_memory(main_mod)
+        memory_id = getattr(args, 'memory_id', None)
+        if args.task_key == 'import_review' or (memory_id or '').startswith('a:'):
+            from import_history import reviewed_notes
+            control = await gates_memory.resolve_memory_control(memory, tenant_id=tenant, user_id=user)
+            notes = [] if 'off' in {control,args.memory_control} else await reviewed_notes(actor,memory_id)
+            result = {'tenant_id':tenant, 'user_id':user, 'task_key':args.task_key,
+                      'memory_control':control, 'memories':notes}
+        else:
+            result = await gates_memory.apply_memory_view(
+                memory,
+                tenant_id=tenant,
+                user_id=user,
+                task_key=args.task_key,
+                memory_id=getattr(args, 'memory_id', None),
+                memory_control=args.memory_control,
+            )
     except gates_memory.MemoryScopeError as exc:
         raise HTTPException(getattr(exc, 'status_code', 403), str(exc)) from exc
     except gates_memory.MemoryOutageError as exc:
@@ -629,14 +638,24 @@ async def _run_memory_edit(actor, args, main_mod, *, raw: dict | None = None):
     try:
         tenant, user = _refuse_args_impersonation(gates_memory, actor, raw or {})
         memory = _require_memory(main_mod)
-        result = await gates_memory.apply_memory_edit(
-            memory,
-            memory_id=args.memory_id,
-            tenant_id=tenant,
-            user_id=user,
-            text=args.text,
-            memory_control=getattr(args, 'memory_control', None),
-        )
+        if args.memory_id.startswith('a:'):
+            from import_history import change_review_note
+            control = await gates_memory.resolve_memory_control(memory, tenant_id=tenant, user_id=user)
+            if control not in {'edit','forget'}:
+                raise gates_memory.MemoryControlError('Memory control refuses content edit')
+            if gates_memory._text_has_secret(args.text):
+                raise ValueError('Workspace memory refuses secret-bearing text')
+            await change_review_note(actor,args.memory_id,args.text.strip())
+            result = {'id':args.memory_id,'updated':True,'memory_control':control,'review':'pending'}
+        else:
+            result = await gates_memory.apply_memory_edit(
+                memory,
+                memory_id=args.memory_id,
+                tenant_id=tenant,
+                user_id=user,
+                text=args.text,
+                memory_control=getattr(args, 'memory_control', None),
+            )
     except gates_memory.MemoryControlError as exc:
         raise HTTPException(getattr(exc, 'status_code', 403), str(exc)) from exc
     except gates_memory.MemoryScopeError as exc:
@@ -656,13 +675,20 @@ async def _run_memory_forget(actor, args, main_mod, *, raw: dict | None = None):
     try:
         tenant, user = _refuse_args_impersonation(gates_memory, actor, raw or {})
         memory = _require_memory(main_mod)
-        await gates_memory.apply_memory_forget(
-            memory,
-            memory_id=args.memory_id,
-            tenant_id=tenant,
-            user_id=user,
-            memory_control=args.memory_control,
-        )
+        if args.memory_id.startswith('a:'):
+            from import_history import change_review_note
+            control = await gates_memory.resolve_memory_control(memory, tenant_id=tenant, user_id=user)
+            if control != 'forget':
+                raise gates_memory.MemoryControlError('Memory control refuses forget')
+            await change_review_note(actor,args.memory_id)
+        else:
+            await gates_memory.apply_memory_forget(
+                memory,
+                memory_id=args.memory_id,
+                tenant_id=tenant,
+                user_id=user,
+                memory_control=args.memory_control,
+            )
     except gates_memory.MemoryControlError as exc:
         raise HTTPException(getattr(exc, 'status_code', 403), str(exc)) from exc
     except gates_memory.MemoryScopeError as exc:

@@ -399,10 +399,18 @@ async def create_thread(body: NewThread, actor: Actor = Depends(identity)) -> di
 @router.get("/threads")
 async def list_threads(q: str = Query(default="", max_length=200), actor: Actor = Depends(identity)) -> list[dict]:
     async with db().acquire() as conn:
+        imported_match = ""
+        if q:
+            imported_match = """ OR EXISTS (SELECT 1 FROM tank.assistant_import_items i
+                JOIN tank.assistant_imports j ON j.tenant_id=i.tenant_id AND j.id=i.import_id
+                WHERE i.thread_id=t.thread_id AND i.tenant_id=t.tenant_id AND j.user_id=t.user_id
+                AND j.issuer=t.trigger_signin_issuer AND j.state='complete'
+                AND i.search @@ plainto_tsquery('simple',$3))"""
         rows = await conn.fetch(
-            "SELECT * FROM tank.command_threads WHERE tenant_id=$1 AND user_id=$2 AND trigger_signin_issuer=$4 "
-            "AND (strpos(lower(title),lower($3))>0 OR strpos(lower((state->'messages')::text),lower($3))>0) "
-            "ORDER BY updated_at DESC LIMIT 100", actor.tenant_id, actor.user_id, q, __import__('trigger_signin_config').issuer(),
+            "SELECT t.* FROM tank.command_threads t WHERE tenant_id=$1 AND user_id=$2 AND trigger_signin_issuer=$4 "
+            "AND (strpos(lower(title),lower($3))>0 OR strpos(lower((state->'messages')::text),lower($3))>0"
+            + imported_match + ") ORDER BY updated_at DESC LIMIT 100",
+            actor.tenant_id, actor.user_id, q, __import__('trigger_signin_config').issuer(),
         )
     result = []
     for row in rows:
@@ -418,7 +426,11 @@ async def get_thread(thread_id: uuid.UUID, actor: Actor = Depends(identity)) -> 
     await __import__("paid_steps").sync_cards(thread_id, actor)
     async with db().acquire() as conn:
         row = await owned(conn, thread_id, actor)
-    state = unpack(row["state"])
+        state = unpack(row["state"])
+        imported_messages = []
+        if state.get("import_id"):
+            from import_history import history
+            imported_messages = await history(conn, actor, thread_id, state["import_id"])
     for card in state.get("cards", {}).values():
         if (card.get("tool") in {"tisan.build", "tisan.request"} and card.get("status") == "confirmed"
                 and current_actor(actor).founder and isinstance(card.get("result"), dict)):
@@ -442,7 +454,7 @@ async def get_thread(thread_id: uuid.UUID, actor: Actor = Depends(identity)) -> 
     return {"thread": {"thread_id": str(thread_id), "title": row["title"], "updated_at": row["updated_at"],
                        "spent_usd": amounts["cost_usd"], "saved_usd": amounts["saved_usd"], "receipt_status": amounts["receipt_status"],
                        "recorded_spent_usd": amounts["recorded_spent_usd"]},
-            "messages": [public_message(m, founder) for m in state["messages"]],
+            "messages": imported_messages + [public_message(m, founder) for m in state["messages"]],
             "steps": [public_step(s, founder) for s in state["steps"].values()],
             "cards": [public_card(c) for c in state["cards"].values()],
             "receipts": [public_receipt(r, founder) for r in state["receipts"]], "seq": row["seq"]}
