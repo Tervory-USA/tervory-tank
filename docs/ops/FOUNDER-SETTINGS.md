@@ -471,6 +471,9 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `ENGINE_C1_ENABLED` | No | The feature stays off until explicitly enabled. |
 | `ENGINE_C4_ENABLED` | No | The feature stays off until explicitly enabled. |
 | `ENGINE_C5_ALL_PROVIDERS_ENABLED` | No | The feature stays off until explicitly enabled. |
+| `ENGINE_SEMANTIC_CALIBRATION_ENABLED` | No | Set to true for task-specific semantic cache cutoffs. Unset uses the existing cache policy. |
+| `ENGINE_SEMANTIC_LIVE_TENANT` | No | A real client tenant on Tank. Its receipt is the only one the semantic proof may verify. |
+| `ENGINE_SEMANTIC_LIVE_URL` | No | GitHub variable. HTTPS read-only endpoint on that client's site returning its real work receipt as JSON with a ledger_id. Until set, the client check is inactive. |
 | `ENGINE_CODE_ADMISSION_CONCURRENT` | No | Uses the built-in engine limit or policy. |
 | `ENGINE_CODE_ADMISSION_ENABLED` | No | The feature stays off until explicitly enabled. |
 | `ENGINE_CODE_ADMISSION_PER_MINUTE` | No | Uses the built-in engine limit or policy. |

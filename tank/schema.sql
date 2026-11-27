@@ -2001,6 +2001,8 @@ CREATE TABLE IF NOT EXISTS tank.semantic_observations (
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (tenant_id,ledger_id)
 );
+ALTER TABLE tank.semantic_observations ADD COLUMN IF NOT EXISTS quality_revision text;
+ALTER TABLE tank.semantic_observations ADD COLUMN IF NOT EXISTS quality_passed boolean;
 CREATE INDEX IF NOT EXISTS semantic_observations_evidence
     ON tank.semantic_observations(tenant_id,region,task_type,policy_hash,encoder_id,input_hash);
 CREATE TABLE IF NOT EXISTS tank.semantic_approvals (

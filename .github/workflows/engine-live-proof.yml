@@ -60,3 +60,16 @@ jobs:
           path: ${{ runner.temp }}/engine-live-proof.json
           if-no-files-found: ignore
           retention-days: 30
+
+  client-semantic-receipt:
+    if: ${{ vars.ENGINE_SEMANTIC_LIVE_URL != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Verify the configured client's semantic-cache receipt
+        env:
+          ENGINE_SEMANTIC_LIVE_URL: ${{ vars.ENGINE_SEMANTIC_LIVE_URL }}
+          TANK_API_KEY: ${{ secrets.TANK_API_KEY }}
+        run: python3 .github/scripts/semantic_receipt.py
