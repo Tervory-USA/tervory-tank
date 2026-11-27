@@ -10,6 +10,7 @@ from urllib.parse import urlsplit, urlunsplit
 import asyncpg
 import httpx
 import pytest
+from tank_test_config import configured_tank
 import pytest_asyncio
 import identity_oidc as oidc
 
@@ -33,9 +34,8 @@ async def boundary(monkeypatch, tmp_path):
         monkeypatch.setenv("TANK_API_KEY", key)
         set_founders(monkeypatch, "founder-fixture")
         monkeypatch.setenv("TANK_REGION", "us-east")
-        import main as tank
+        tank = configured_tank(monkeypatch)
         import skala
-        monkeypatch.setattr(tank, "TANK_API_KEY", key)
         monkeypatch.setattr(tank, "_pool", pool)
         from paid_steps_fixtures import configure_paid_auto
         configure_paid_auto(monkeypatch,lambda:pool)

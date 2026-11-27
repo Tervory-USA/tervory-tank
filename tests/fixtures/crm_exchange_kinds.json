@@ -1,0 +1,13 @@
+{
+  "companies": {
+    "name": "Offline account"
+  },
+  "opportunities": {
+    "name": "Offline opportunity",
+    "pipeline": "1a02dacb-47ce-424b-90e5-b0cfdc36f93a",
+    "closed_on": "2026-11-26",
+    "assigned_to": [],
+    "contacts": [],
+    "teams": []
+  }
+}
