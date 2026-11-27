@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from pathlib import Path
 import time
 import uuid
 from types import SimpleNamespace
@@ -24,6 +25,13 @@ from tenant_db import bind_tenant_endpoints
 server_url = pg.server_url
 database = pg.database
 room = console_test.room
+
+
+async def enable_channel_rls(admin):
+    await admin.execute("ALTER TABLE tank.command_threads ENABLE ROW LEVEL SECURITY")
+    await admin.execute(
+        (Path(__file__).resolve().parents[1] / "tank/schema.sql").read_text()
+    )
 
 
 def lockfile(tmp_path, monkeypatch):
@@ -190,13 +198,35 @@ async def test_signed_delivery_grants_replay_and_atomic_daily_cap(
 
 
 @pytest.mark.asyncio
-async def test_brand_control_rebinding_and_admin_notifications(database, monkeypatch):
+async def test_brand_control_rebinding_and_admin_notifications(room, monkeypatch):
     from datetime import datetime, timedelta, timezone
+
+    from contextlib import asynccontextmanager
+
+    await room.owner.execute(
+        (Path(__file__).resolve().parents[1] / "tank/schema.sql").read_text()
+    )
+    with pytest.raises(HTTPException, match="not configured"):
+        await edge.zinzan_channels.require_channel_rls(room.owner)
+    await enable_channel_rls(room.owner)
+    await room.owner.execute(f'GRANT USAGE ON SCHEMA tank TO "{room.role}"')
+    await room.owner.execute(
+        f'GRANT SELECT,INSERT,UPDATE,DELETE ON tank.zinzan_link_codes,tank.zinzan_channels,tank.zinzan_channel_notices TO "{room.role}"'
+    )
+    await room.owner.execute(
+        f'GRANT USAGE ON SEQUENCE tank.zinzan_channel_notices_sequence_seq TO "{room.role}"'
+    )
+
+    @asynccontextmanager
+    async def owner_connection():
+        yield room.owner
+
+    room.pool.admin_pool = SimpleNamespace(acquire=owner_connection)
 
     a, b = uuid.uuid4(), uuid.uuid4()
     actor = command.Actor(a, "owner", False, tenant_admin=True)
     app = FastAPI()
-    app.include_router(edge.build_router(SimpleNamespace(pool=lambda: database.pool)))
+    app.include_router(edge.build_router(SimpleNamespace(pool=lambda: room.pool)))
     app.dependency_overrides[command.identity] = lambda: actor
     app.dependency_overrides[edge.zinzan_channels.console_actor] = lambda: actor
     bind_tenant_endpoints(app)
@@ -237,7 +267,7 @@ async def test_brand_control_rebinding_and_admin_notifications(database, monkeyp
                 bind, json={**payload, "link_code": wrong}, headers=service
             )
         ).status_code == 403
-        await database.raw.execute(
+        await room.owner.execute(
             "UPDATE tank.zinzan_link_codes SET expires=now() WHERE tenant_id=$1", a
         )
         assert (
@@ -258,8 +288,7 @@ async def test_brand_control_rebinding_and_admin_notifications(database, monkeyp
         second = await client.post(bind, json=payload, headers=service)
         assert second.status_code == 200
         assert (
-            await database.raw.fetchval("SELECT count(*) FROM tank.zinzan_channels")
-            == 1
+            await room.owner.fetchval("SELECT count(*) FROM tank.zinzan_channels") == 1
         )
         actor = command.Actor(a, "owner", False, tenant_admin=True)
         old = (await client.get(base)).json()
@@ -284,7 +313,7 @@ async def test_brand_control_rebinding_and_admin_notifications(database, monkeyp
         actor = command.Actor(b, "other", False, tenant_admin=True)
         assert (await client.get(base)).json()["binding"] is None
         await paid_steps.register(
-            database.raw, "zinzan.tracking", "rig", "gpu", "tank/zinzan_tracking.py"
+            room.owner, "zinzan.tracking", "rig", "gpu", "tank/zinzan_tracking.py"
         )
 
 
@@ -294,6 +323,7 @@ async def test_forwarded_console_uses_admin_identity_and_rejects_replay(
 ):
     import main
 
+    await enable_channel_rls(database.raw)
     monkeypatch.setattr(main, "pool", lambda: database.pool)
     monkeypatch.setenv("TANK_KEY_RIG", "offline-only")
     tenant = uuid.uuid4()
@@ -328,13 +358,13 @@ async def test_forwarded_console_uses_admin_identity_and_rejects_replay(
 
 @pytest.mark.asyncio
 async def test_channel_tables_enforce_rls_for_non_owner(room):
-    from pathlib import Path
     from tenant_db import tenant_scope
 
     a, b = uuid.uuid4(), uuid.uuid4()
     await room.owner.execute(
         (Path(__file__).resolve().parents[1] / "tank/schema.sql").read_text()
     )
+    await enable_channel_rls(room.owner)
     await room.owner.execute(f'GRANT USAGE ON SCHEMA tank TO "{room.role}"')
     await room.owner.execute(
         f'GRANT SELECT,UPDATE ON tank.zinzan_channels,tank.zinzan_channel_notices,tank.zinzan_link_codes TO "{room.role}"'

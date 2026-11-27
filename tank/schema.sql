@@ -4487,22 +4487,23 @@ CREATE TABLE IF NOT EXISTS tank.zinzan_tracking_days (
 DO $$
 DECLARE relation text;
 BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid=to_regclass('tank.command_threads') AND relrowsecurity) THEN
+        RETURN;
+    END IF;
     FOREACH relation IN ARRAY ARRAY['zinzan_grants','zinzan_deliveries','zinzan_tracking_jobs','zinzan_channels','zinzan_link_codes','zinzan_channel_notices'] LOOP
         EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY',relation);
         EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY',relation);
-        IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename=relation AND policyname='zinzan_tenant') THEN
-            EXECUTE format('CREATE POLICY zinzan_tenant ON tank.%I USING (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid) WITH CHECK (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)',relation);
+        IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename=relation AND policyname='tenant_access') THEN
+            EXECUTE format($policy$CREATE POLICY tenant_access ON tank.%I
+                USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)$policy$,relation);
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename=relation AND policyname='tenant_boundary') THEN
+            EXECUTE format($policy$CREATE POLICY tenant_boundary ON tank.%I AS RESTRICTIVE
+                USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)$policy$,relation);
         END IF;
     END LOOP;
-END $$;
-DO $$
-BEGIN
-    IF NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename='zinzan_channels' AND policyname='zinzan_channel_service') THEN
-        CREATE POLICY zinzan_channel_service ON tank.zinzan_channels USING(current_setting('app.zinzan_channel_service',true)='on');
-    END IF;
-    IF NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename='zinzan_channel_notices' AND policyname='zinzan_channel_notify') THEN
-        CREATE POLICY zinzan_channel_notify ON tank.zinzan_channel_notices FOR INSERT WITH CHECK(current_setting('app.zinzan_channel_service',true)='on');
-    END IF;
 END $$;
 -- END zinzan
 

@@ -1,5 +1,6 @@
 """Tenant-scoped channel control. Only the authenticated Brand Studio server can bind."""
 
+from contextlib import asynccontextmanager
 import hashlib
 import os
 import secrets
@@ -66,7 +67,26 @@ def tenant_admin(actor):
         raise HTTPException(403, "tenant admin required")
 
 
+async def require_channel_rls(conn):
+    active = await conn.fetchval("""SELECT relrowsecurity AND relforcerowsecurity FROM pg_class
+        WHERE oid='tank.zinzan_channels'::regclass""")
+    if not active:
+        raise HTTPException(503, "not configured")
+
+
+@asynccontextmanager
+async def service_transaction(tank):
+    # A verified Brand Studio callback may move its own channel between two tenants.
+    # Use Tank's separately provisioned admin pool only for this atomic handover.
+    with tenant_scope(None, administrative=True):
+        async with tank.pool().acquire() as conn, conn.transaction():
+            await require_channel_rls(conn)
+            await lock_changes(conn)
+            yield conn
+
+
 async def current(conn, tenant):
+    await require_channel_rls(conn)
     row = await conn.fetchrow(
         "SELECT binding_id,channel_id,slug FROM tank.zinzan_channels WHERE tenant_id=$1",
         tenant,
@@ -97,6 +117,7 @@ def build_router(tank):
         tenant_admin(actor)
         code = str(actor.tenant_id) + "." + secrets.token_urlsafe(18)
         async with tank.pool().acquire() as conn:
+            await require_channel_rls(conn)
             expires = await conn.fetchval(
                 """INSERT INTO tank.zinzan_link_codes VALUES($1,$2,now()+interval '5 minutes')
                 ON CONFLICT(tenant_id) DO UPDATE SET code_hash=excluded.code_hash,expires=excluded.expires
@@ -149,8 +170,7 @@ def build_router(tank):
             tenant = UUID(code.split(".", 1)[0])
         except ValueError:
             raise HTTPException(403, "link unavailable") from None
-        async with tank.pool().acquire() as conn, conn.transaction():
-            await lock_changes(conn)
+        async with service_transaction(tank) as conn:
             await conn.execute(
                 "SELECT set_config('app.tenant_id',$1,true)", str(tenant)
             )
@@ -162,9 +182,6 @@ def build_router(tank):
             )
             if not used:
                 raise HTTPException(403, "link unavailable")
-            await conn.execute(
-                "SELECT set_config('app.zinzan_channel_service','on',true)"
-            )
             previous = await conn.fetch(
                 """SELECT tenant_id,channel_id,slug,approved_at FROM tank.zinzan_channels
                 WHERE tenant_id=$1 OR channel_id=$2 OR slug=$3 FOR UPDATE""",
@@ -205,11 +222,7 @@ def build_router(tank):
         "/v1/services/tngo/zinzan/unbind", dependencies=[Depends(require_service)]
     )
     async def release(body: Unbind):
-        async with tank.pool().acquire() as conn, conn.transaction():
-            await lock_changes(conn)
-            await conn.execute(
-                "SELECT set_config('app.zinzan_channel_service','on',true)"
-            )
+        async with service_transaction(tank) as conn:
             row = await conn.fetchrow(
                 """DELETE FROM tank.zinzan_channels
                 WHERE binding_id=$1 AND channel_id=$2 AND approved_at<=$3 RETURNING tenant_id,slug""",

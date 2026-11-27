@@ -348,11 +348,10 @@ def require_founder(actor: Actor) -> None:
 async def list_squads(actor: Actor = Depends(identity)) -> list[dict]:
     require_founder(actor)
     async with db().acquire() as conn:
-        rows = await conn.fetch("""SELECT agent,enabled_by,enabled_at FROM tank.tenant_squad WHERE tenant_id=$1
-            UNION ALL SELECT 'zinzan',changed_by,changed_at FROM tank.zinzan_grants WHERE tenant_id=$1 AND enabled""", actor.tenant_id)
+        rows = await conn.fetch("SELECT agent,enabled_by,enabled_at FROM tank.tenant_squad WHERE tenant_id=$1", actor.tenant_id)
     enabled = {row["agent"]: dict(row) for row in rows}
     return [{"agent": agent, "enabled": agent in enabled, "enabled_by": enabled.get(agent, {}).get("enabled_by"),
-             "enabled_at": enabled.get(agent, {}).get("enabled_at")} for agent in sorted(SQUADS | {"zinzan"})]
+             "enabled_at": enabled.get(agent, {}).get("enabled_at")} for agent in sorted(SQUADS)]
 
 
 @router.put("/squads/{agent}")
@@ -1738,8 +1737,7 @@ async def authorized_actor(actor: Actor, conn: Any = None, *, include_mcp: bool 
     if home is not None and home != box_region():
         raise HTTPException(403, "This conversation must stay on its home box")
     if not actor.founder:
-        rows = await conn.fetch("""SELECT agent FROM tank.tenant_squad WHERE tenant_id=$1
-            UNION ALL SELECT 'zinzan' FROM tank.zinzan_grants WHERE tenant_id=$1 AND enabled""", actor.tenant_id)
+        rows = await conn.fetch("SELECT agent FROM tank.tenant_squad WHERE tenant_id=$1", actor.tenant_id)
         actor = replace(actor, squads=frozenset(row["agent"] for row in rows) & SQUADS)
     if include_mcp:
         from mcp_connections import catalogue
