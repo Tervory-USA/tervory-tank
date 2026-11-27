@@ -229,7 +229,6 @@ EXCEPTIONS: dict[tuple[str, str, str], tuple[int, str]] = {
     ('litellm/config.yaml', 'configured endpoint', '4eca9db60dcd6816'): (16, 'The Tank-owned provider backend roster, including the two routing-data HF deployments; keys are environment references.'),
     ('litellm/config.za.yaml', 'configured endpoint', '4eca9db60dcd6816'): (16, 'The ZA Tank-owned provider backend roster, including the two routing-data HF deployments; keys are environment references.'),
     ('tests/test_agent1_brain_route.py', 'model/paid endpoint', '7b7967ff1233927e'): (1, 'In-process Tank brain-route requests with mocked provider responses.'),
-    ('tests/test_agent1_brain_route.py', 'model/paid endpoint', '73e132bd91c9775c'): (7, 'In-process Tank brain-route requests with mocked provider responses.'),
     ('tests/test_agent1_hermes_runtime.py', 'model/paid endpoint', '73e132bd91c9775c'): (1, 'Local fake Tank endpoint asserts the Hermes backend contract.'),
     ('tests/test_agent1_hermes_runtime.py', 'model/paid endpoint', '7c773e03813fb599'): (1, 'Local fake Tank endpoint asserts the Hermes backend contract.'),
     ('tests/test_agent1_isolation.py', 'model/paid endpoint', '72dfc3d226875ce8'): (3, 'Mocked local recovery URL and URL-rejection fixtures.'),
@@ -265,7 +264,6 @@ EXCEPTIONS: dict[tuple[str, str, str], tuple[int, str]] = {
     ('tests/test_paid_steps.py', 'model/paid endpoint', '6e731d686cb06811'): (2, 'Offline paid-boundary fixtures: ASGI/MockTransport only, including refused foreign/default-port URLs; no provider traffic.'),
     ('tests/test_paid_steps.py', 'model/paid endpoint', '7b7967ff1233927e'): (2, 'Offline paid-boundary fixtures: ASGI/MockTransport only, including refused foreign/default-port URLs; no provider traffic.'),
     ('tests/test_paid_steps.py', 'model/paid endpoint', '7c773e03813fb599'): (1, 'Offline paid-boundary fixtures: ASGI/MockTransport only, including refused foreign/default-port URLs; no provider traffic.'),
-    ('tests/test_paid_steps.py', 'model/paid endpoint', '73e132bd91c9775c'): (1, "Offline SDK admission/resume proof using ASGI and MockTransport; no provider traffic."),
 }
 
 
