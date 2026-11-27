@@ -407,7 +407,7 @@ def ancestors(sha: str, root: Path = ROOT, limit: int = 300) -> list[str]:
 
 def resolve(sha: str, wanted: list[Need], digest: Callable[[str], str], history: list[str], *,
             cloudflared_version: str, vllm_version: str = "", alloy_version: str = ALLOY_VERSION,
-            lock: dict[str, dict] | None = None) -> dict[str, str]:
+            lock: dict[str, dict] | None = None, product_refs: dict[str, str] | None = None) -> dict[str, str]:
     """IMAGE_* -> repo:tag@sha256:digest. All images of one app come from the same commit."""
     if not SHA.fullmatch(sha):
         raise ValueError("the release commit must be a full 40-character sha")
@@ -415,7 +415,11 @@ def resolve(sha: str, wanted: list[Need], digest: Callable[[str], str], history:
     apps: dict[str, list[Need]] = {}
     for need in wanted:
         if need.kind == "product":
-            refs[need.var] = product_ref(need.source, (lock if lock is not None else load_lock()).get(need.source), digest)
+            if product_refs is None:
+                entry = (lock if lock is not None else load_lock()).get(need.source)
+                refs[need.var] = product_ref(need.source, entry, digest)
+            else:
+                refs[need.var] = product_refs[need.source]
         elif need.kind == "app":
             apps.setdefault(need.compose, []).append(need)
         elif need.kind == "alloy":
@@ -472,12 +476,12 @@ def product_ref(product: str, entry: dict | None, digest: Callable[[str], str]) 
         found = digest(tag)
     except deploy_images.PullDenied as exc:
         raise deploy_images.MissingImage(
-            f"{exc}. Grant Tervory-AI/tervory-tank Read under Manage Actions access on package {product}."
+            f"{exc}. Check the organisation secret GHCR_PULL_TOKEN and its owner's read:packages access."
         ) from None
     if not found:
         raise deploy_images.MissingImage(
-            f"{product}: {tag} was not found. Verify the tag in {entry['repo']} and package Read access for "
-            "Tervory-AI/tervory-tank (a private package can be hidden).")
+            f"{product}: {tag} was not found. Verify the published tag in {entry['repo']} "
+            "and the organisation pull identity (GHCR_PULL_TOKEN).")
     if found != locked:
         raise deploy_images.MissingImage(
             f"{product}: {tag} is {found}, not the digest in {LOCK} ({locked})")
@@ -489,21 +493,9 @@ def git_tree(sha: str, path: str, root: Path = ROOT) -> str:
     return out.stdout.strip() if out.returncode == 0 else ""
 
 
-def image_labels(ref: str) -> dict[str, str]:
-    """The labels of one image (the runner is logged in)."""
-    out = subprocess.run(["docker", "buildx", "imagetools", "inspect", ref, "--format", "{{json .Image}}"],
-                         capture_output=True, text=True)
-    if out.returncode != 0:
-        return {}
-    data = json.loads(out.stdout or "{}")
-    if "config" not in data and len(data) == 1:   # one platform, keyed by name
-        data = next(iter(data.values()))
-    return dict((data.get("config") or {}).get("Labels") or {})
-
-
 def check_mirrors(sha: str, lock: dict[str, dict], digest: Callable[[str], str], *,
                   tree: Callable[[str, str], str] = git_tree,
-                  labels: Callable[[str], dict[str, str]] = image_labels) -> None:
+                  labels: Callable[[str], dict[str, str]] = deploy_images.Registry().image_labels) -> None:
     """A path Tank keeps as a mirror of a product repo (MOVED-PATHS.txt "mirror") ships in Tank's
     own image. The release refuses it unless it is exactly the tree the locked product image was
     built from: same tree in this commit, and an image at the locked digest that says so."""
@@ -524,20 +516,48 @@ def check_mirrors(sha: str, lock: dict[str, dict], digest: Callable[[str], str],
                 f"{product}: the locked image was not built from {entry['commit'][:8]} with this {mirror['path']}")
 
 
-def verify_products(sha: str, root: Path, lock: dict[str, dict], digest: Callable[[str], str]) -> None:
+def verify_products(sha: str, root: Path, lock: dict[str, dict], registry: deploy_images.Registry) -> dict[str, str]:
     """Check every published lock entry, including products only used as mirrors."""
     if not lock:
         raise deploy_images.MissingImage(f"{LOCK} contains no products")
     errors = []
+    refs = {}
+    digest = cache(registry.digest)
     for name, entry in sorted(lock.items()):
         try:
-            print(f"{name}: {product_ref(name, entry, digest)}", flush=True)
+            refs[name] = product_ref(name, entry, digest)
+            print(f"{name}: {refs[name]}", flush=True)
             check_mirrors(sha, {name: entry}, digest, tree=lambda commit, path: git_tree(commit, path, root),
-                          labels=image_labels)
+                          labels=registry.image_labels)
         except (deploy_images.MissingImage, deploy_images.RegistryError) as exc:
             errors.append(str(exc))
     if errors:
         raise deploy_images.MissingImage("\n".join(errors))
+    return refs
+
+
+def read_product_images(sha: str, root: Path, lock: dict[str, dict]) -> dict[str, str]:
+    """Use the organisation pull identity only while inspecting reviewed product references."""
+    # Other Docker, git and Buildx subprocesses in this CLI must not inherit the PAT.
+    token = os.environ.pop("GHCR_PULL_TOKEN", "")
+    if not token:
+        raise SystemExit("GHCR_PULL_TOKEN is missing. Set the organisation Actions secret for product pulls.")
+    user = os.environ.get("GHCR_PULL_USER")
+    if not user:
+        # A single organisation secret suffices. This read returns the login of the PAT owner.
+        identity = subprocess.run(["gh", "api", "--hostname", "github.com", "user", "--jq", ".login"],
+                                  env={**os.environ, "GH_TOKEN": token}, capture_output=True, text=True)
+        user = identity.stdout.strip()
+        if identity.returncode or not user:
+            raise SystemExit("Cannot identify the owner of GHCR_PULL_TOKEN. Check the organisation secret.")
+    with tempfile.TemporaryDirectory(prefix="ghcr-product-pull-") as config:
+        # An explicit auth entry prevents Docker from auto-selecting a shared credential helper.
+        (Path(config) / "config.json").write_text('{"auths":{"ghcr.io":{}}}')
+        login = subprocess.run(["docker", "--config", config, "login", "ghcr.io", "--username", user,
+                                "--password-stdin"], input=token, capture_output=True, text=True)
+        if login.returncode:
+            raise SystemExit("GHCR login failed for GHCR_PULL_TOKEN. Check the pull identity and read:packages scope.")
+        return verify_products(sha, root, lock, deploy_images.Registry(config))
 
 
 def cloudflared_version(root: Path = ROOT) -> str:
@@ -834,7 +854,8 @@ def main(argv: Iterable[str] | None = None) -> int:
     p.add_argument("--out", required=True)
     p.add_argument("--root", default=str(ROOT), help="a checkout of the release commit (default: this one)")
     sub.add_parser("engine-matrix", help="GitHub Actions matrix for the server engine builds")
-    sub.add_parser("verify-products", help="read-only check of every published product at HEAD")
+    sub.add_parser("verify-products", help="verify the entire product lock at HEAD")
+    sub.add_parser("product-access", help="verify registry access to every published lock entry")
     p = sub.add_parser("names")
     p.add_argument("--out", required=True)
     p = sub.add_parser("build-edge")
@@ -869,20 +890,29 @@ def main(argv: Iterable[str] | None = None) -> int:
     if args.command == "engine-matrix":
         _output("images", json.dumps(engine_matrix()))
         return 0
-    if args.command == "verify-products":
-        verify_products("HEAD", ROOT, load_lock(), digest)
+    if args.command in ("verify-products", "product-access"):
+        lock = load_lock()
+        if args.command == "product-access":
+            unpublished = sorted(name for name, entry in lock.items() if not entry.get("commit"))
+            if unpublished:
+                print("Awaiting publication (release blocked): " + ", ".join(unpublished), flush=True)
+            lock = {name: entry for name, entry in lock.items() if entry.get("commit")}
+        refs = read_product_images("HEAD", ROOT, lock)
+        print(f"Verified {len(refs)} published product images.")
         return 0
     if args.command == "plan":
         root = Path(args.root).resolve()
         lock = load_lock(root)
-        verify_products(args.sha, root, lock, digest)
+        product_refs = read_product_images(args.sha, root, lock)
         wanted = needs(root)
         if os.environ.get("TERVOR_GPU_SERVER") == "true":
             have = {n.var for n in wanted}
             wanted += [n for n in needs(root, compose=GPU) if n.var not in have]
         images = resolve(args.sha, wanted, digest, ancestors(args.sha, root),
                          cloudflared_version=cloudflared_version(root),
-                         vllm_version=os.environ.get("VLLM_VERSION", ""), lock=lock)
+                         vllm_version=os.environ.get("VLLM_VERSION", ""), product_refs=product_refs,
+                         alloy_version=(root / "ops/servers/monitoring/alloy-version").read_text().strip()
+                         if any(n.kind == "alloy" for n in wanted) else "")
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out).write_text(json.dumps({"sha": args.sha, "images": images}, indent=2))
         for var, ref in sorted(images.items()):

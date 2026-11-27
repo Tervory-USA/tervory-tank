@@ -385,10 +385,14 @@ class PullDenied(RegistryError):
 
 
 class Registry:
-    """GHCR through docker buildx imagetools (the runner is logged in with GITHUB_TOKEN)."""
+    """Run imagetools with the selected Docker credential directory."""
+
+    def __init__(self, config: str | None = None):
+        self.config = config
 
     def _run(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run(["docker", "buildx", "imagetools", *args], capture_output=True, text=True)
+        docker = ["docker", "--config", self.config] if self.config else ["docker"]
+        return subprocess.run([*docker, "buildx", "imagetools", *args], capture_output=True, text=True)
 
     def digest(self, ref: str) -> str:
         out = self._run("inspect", ref)
@@ -406,6 +410,16 @@ class Registry:
         if not found:
             raise RegistryError(f"{ref}: successful inspection returned no manifest digest")
         return found[1]
+
+    def image_labels(self, ref: str) -> dict[str, str]:
+        """The labels of one image (the runner is logged in)."""
+        out = self._run("inspect", ref, "--format", "{{json .Image}}")
+        if out.returncode != 0:
+            return {}
+        data = json.loads(out.stdout or "{}")
+        if "config" not in data and len(data) == 1:   # one platform, keyed by name
+            data = next(iter(data.values()))
+        return dict((data.get("config") or {}).get("Labels") or {})
 
     def tag(self, source: str, target: str) -> None:
         out = self._run("create", "--tag", target, source)

@@ -31,18 +31,15 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      packages: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Verify every locked commit tag, digest and mirror with Tank package access
+      - name: Verify published product tags, digests and mirrors with the organisation pull identity
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          ACTOR: ${{ github.actor }}
-        run: |
-          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
-          python3 ops/servers/release.py verify-products
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+          GHCR_PULL_USER: ${{ vars.GHCR_PULL_USER }}
+        run: python3 ops/servers/release.py product-access
 
   checks:
     runs-on: ubuntu-24.04
