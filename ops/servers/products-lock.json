@@ -165,9 +165,9 @@
     },
     "autumbra-room": {
       "repo": "Tervory-AI/tervory-autumbra",
-      "commit": null,
+      "commit": "0faf8dd8e543f97337e6edf7e97e551dd014f047",
       "image": "ghcr.io/tervory-ai/autumbra-room",
-      "digest": null
+      "digest": "sha256:dfffe06f5efffd1f0de609f2af9bb523967d4df900a9298d1551d207bb3e5423"
     },
     "autumbra-browser": {
       "repo": "Tervory-AI/tervory-autumbra",
