@@ -31,6 +31,8 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `ZINZAN_TANK_GRANTS_URL` | No | The Worker cannot refresh the signed tenant grant snapshot from /v1/agents/zinzan/grants. |
 | `ZINZAN_TRACKING_JOB_CAP_MICROS` | No | Tracking is disabled until a positive per-job maximum in micro-USD is configured. |
 | `ZINZAN_TRACKING_DAY_CAP_MICROS` | No | Tracking is disabled until a positive account-wide UTC daily maximum in micro-USD is configured. |
+| `ZINZAN_LIVE_GPU_FLAVOR` | No | Live GPU tracking is off: Tank answers the live routes exactly as for an unknown path. Set it to a Hugging Face Jobs GPU flavour name such as t4-small or l4x1. |
+| `ZINZAN_LIVE_GPU_HARD_CAP_MICROS` | No | Live GPU tracking cannot quote or start. It is the account-wide UTC daily maximum in micro-USD across every store's live shows, with no default value. |
 
 ### Autumbra
 

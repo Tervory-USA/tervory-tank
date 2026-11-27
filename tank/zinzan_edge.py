@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 import zinzan_channels
+import zinzan_live
 import zinzan_tracking
 from command import Actor, identity
 from command_tools._user_assertion import PostgresNonces, signed_user
@@ -259,4 +260,7 @@ def build_router(tank):
                 )
 
     router.include_router(zinzan_channels.build_router(tank))
+    router.include_router(
+        zinzan_live.build_router(tank, authenticate, entitled, selection, identity)
+    )
     return router
