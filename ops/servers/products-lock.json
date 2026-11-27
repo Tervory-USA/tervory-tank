@@ -148,6 +148,12 @@
       "commit": "fdaffbed033b521ed6bf6f26b4744178b4575d56",
       "image": "ghcr.io/tervory-ai/base",
       "digest": "sha256:d2d627f2294f1b4d29fa30438f2910d3bf60e27564f989bdd8fb3458b0a77eb5"
+    },
+    "radix": {
+      "repo": "Tervory-AI/tervory-radix",
+      "commit": "58fc9362895b9f9bd7f4a885255f187297ac88be",
+      "image": "ghcr.io/tervory-ai/radix",
+      "digest": "sha256:effe8df947027285ed9f30570e02fdfd0b8997ea1f14ed392b3af0930c17e79a"
     }
   }
 }
