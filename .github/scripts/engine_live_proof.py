@@ -35,7 +35,7 @@ SHA = re.compile(r"^[0-9a-f]{40}$")
 Fetch = Callable[[str, str, dict | None], tuple[int, object]]
 
 
-def fetch(key: str) -> Fetch:
+def fetch(key: str, *, credential_header: str = "X-Tank-Key") -> Fetch:
     base = (os.environ.get("TANK_URL") or TANK).rstrip("/")
     if not re.fullmatch(r"https://[a-z0-9.-]+\.tervory\.com", base):
         raise SystemExit("TANK_URL must be an https://*.tervory.com address")
@@ -49,7 +49,7 @@ def fetch(key: str) -> Fetch:
     def call(method: str, path: str, body: dict | None) -> tuple[int, object]:
         data = None if body is None else json.dumps(body).encode()
         request = urllib.request.Request(base + path, data=data, method=method, headers={
-            "X-Tank-Key": key, "Accept": "application/json",
+            credential_header: key, "Accept": "application/json",
             **({"Content-Type": "application/json"} if data is not None else {})})
         try:
             with opener.open(request, timeout=30) as response:

@@ -1,15 +1,16 @@
 """trigger command declarations; argument classes remain exported by command."""
+from trigger_payee_contract import ConfirmPayee
 from trigger_bot_contract import TOOLS as BOT_TOOLS
 from trigger_marketing_contract import TOOLS as MARKETING_TOOLS
 
 MARKETING_PAID_TOOLS = frozenset({'post.create', 'gbp.reply.draft'})
 
-TOOLS = {"trigger": ['trigger.revise', 'trigger.voice.learn', 'trigger.write.batch', 'trigger.scorecard', 'trigger.write', 'trigger.check', 'trigger.voice.show', 'trigger.voice.set', 'trigger.voice.rollback', 'trigger.feedback'] + ["trigger." + name for name in MARKETING_TOOLS] + ["trigger.crm.list", "trigger.crm.get", "trigger.crm.write"] + ["trigger.bot." + name for name in BOT_TOOLS]}
+TOOLS = {"trigger": ['trigger.revise', 'trigger.voice.learn', 'trigger.write.batch', 'trigger.scorecard', 'trigger.write', 'trigger.check', 'trigger.voice.show', 'trigger.voice.set', 'trigger.voice.rollback', 'trigger.feedback'] + ["trigger." + name for name in MARKETING_TOOLS] + ["trigger.crm.list", "trigger.crm.get", "trigger.crm.write"] + ["trigger.bot." + name for name in BOT_TOOLS] + ["trigger.crm.payee.confirm"]}
 FOUNDER_TOOLS = []
 TENANT_ADMIN_TOOLS = TOOLS["trigger"]
-ADMIN_ONLY_TOOLS = frozenset([])
+ADMIN_ONLY_TOOLS = frozenset({"trigger.crm.payee.confirm"})
 REQUEST_BODY_TOOLS = frozenset([])
-CONFIRMED = frozenset([])
+CONFIRMED = frozenset({"trigger.crm.payee.confirm"})
 
 def adapters(command):
     result = {
@@ -32,4 +33,6 @@ def adapters(command):
     result.update({"trigger." + name: command.Adapter("POST", "/v1/trigger/marketing/" + name, schema, "trigger." + name,
                    name in MARKETING_PAID_TOOLS, 'paid_run' if name in MARKETING_PAID_TOOLS else 'other')
                    for name, schema in MARKETING_TOOLS.items()})
+    result["trigger.crm.payee.confirm"] = command.Adapter(
+        "POST", "/v1/trigger/crm/payee/confirm", ConfirmPayee, "trigger.crm.payee.confirm")
     return result
