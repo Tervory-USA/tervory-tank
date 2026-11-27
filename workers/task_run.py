@@ -67,7 +67,8 @@ def parse_result(stdout: str) -> Outcome | None:
 
 def aider_argv(message_file: str, files: list[str], *, proxy_port: int) -> list[str]:
     argv = [
-        "aider",
+        # The cloned repository may contain its own workers package.
+        "python3", "-P", "-m", "workers.task.aider_entry",
         "--model",
         "openai/tank",
         "--weak-model",
