@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -670,12 +671,14 @@ def test_missing_product_and_denied_read_are_both_reported_with_full_tag(tmp_pat
             raise deploy_images.PullDenied(f"{ref}: registry pull authorization failed (HTTP 403)")
         return ""
 
+    registry = FakeRegistry({})
+    registry.digest = digest
     with pytest.raises(deploy_images.MissingImage) as caught:
-        release.verify_products(C[0], tmp_path, lock, digest)
+        release.verify_products(C[0], tmp_path, lock, registry)
     assert tried == [f"ghcr.io/tervory-ai/{name}:{entry['commit']}" for name in ("opli", "tiger")]
     assert "HTTP 403" in str(caught.value)
-    assert "Manage Actions access on package opli" in str(caught.value)
-    assert "Tervory-AI/tervory-tank Read" in str(caught.value)
+    assert "GHCR_PULL_TOKEN" in str(caught.value)
+    assert "read:packages" in str(caught.value)
     assert f"{tried[1]} was not found" in str(caught.value)
 
 
@@ -688,17 +691,52 @@ def test_cli_plan_verifies_all_owner_packages_once_and_emits_only_runtime_images
         for entry in lock.values() if "mirror" in entry}
     inspected = []
 
-    def inspect(ref):
-        inspected.append(ref)
-        return tags.get(ref, DIGEST)
+    configs = []
+    token = "fixture-product-reader"
+    run = subprocess.run
 
-    monkeypatch.setattr(release, "image_labels", mirror_labels.__getitem__)
+    def run_tools(command, **kwargs):
+        if command[0] == "git":
+            return run(command, **kwargs)
+        assert token not in os.environ.values()
+        assert token not in command
+        if command[0] == "gh":
+            assert command[1:] == ["api", "--hostname", "github.com", "user", "--jq", ".login"]
+            assert kwargs["env"]["GH_TOKEN"] == token
+            return subprocess.CompletedProcess(command, 0, "product-owner\n", "")
+        assert command[0] == "docker"
+        if "login" in command:
+            assert command[1] == "--config"
+            assert command[3:] == ["login", "ghcr.io", "--username", "product-owner", "--password-stdin"]
+            assert kwargs["input"] == token
+            config = Path(command[2])
+            assert config.is_dir() and config.stat().st_mode & 0o077 == 0
+            configs.append(config)
+            return subprocess.CompletedProcess(command, 0, "", "")
+        args = command[3:] if command[1] == "--config" else command[1:]
+        assert args[:3] == ["buildx", "imagetools", "inspect"]
+        ref = args[3]
+        if ref in tags or ref in mirror_labels:
+            assert command[1:3] == ["--config", str(configs[0])]
+            assert configs[0].is_dir()
+        else:
+            assert command[1] == "buildx", "Tank and upstream images use the default Docker config"
+        if "--format" in args:
+            output = json.dumps({"config": {"Labels": mirror_labels[ref]}})
+        else:
+            inspected.append(ref)
+            output = "Digest: " + tags.get(ref, DIGEST)
+        return subprocess.CompletedProcess(command, 0, output, "")
+
+    monkeypatch.setattr(subprocess, "run", run_tools)
     monkeypatch.setattr(release, "load_lock", lambda *a: lock)
-    monkeypatch.setattr(deploy_images.Registry, "digest", lambda self, ref: inspect(ref))
+    monkeypatch.setenv("GHCR_PULL_TOKEN", token)
+    monkeypatch.delenv("GHCR_PULL_USER", raising=False)
     monkeypatch.setenv("TERVOR_GPU_SERVER", "true")
     monkeypatch.setenv("VLLM_VERSION", "v0.11.0")
     path = tmp_path / "plan.json"
     assert release.main(["plan", "--sha", head, "--out", str(path)]) == 0
+    assert len(configs) == 1 and not configs[0].exists()
     images = json.loads(path.read_text())["images"]
     wanted = [*release.needs(), *release.needs(compose=release.GPU)]
     assert images.keys() == {n.var for n in wanted}
@@ -707,3 +745,77 @@ def test_cli_plan_verifies_all_owner_packages_once_and_emits_only_runtime_images
         if n.kind == "product":
             entry = lock[n.source]
             assert images[n.var] == f"{entry['image']}:{entry['commit']}@{entry['digest']}"
+
+def test_product_access_names_the_missing_secret_before_any_login(monkeypatch):
+    monkeypatch.delenv("GHCR_PULL_TOKEN", raising=False)
+    monkeypatch.setenv("GITHUB_TOKEN", "fixture-writer")
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: pytest.fail("unexpected process"))
+    with pytest.raises(SystemExit, match="^GHCR_PULL_TOKEN is missing"):
+        release.main(["product-access"])
+
+
+def test_product_access_login_failure_is_sanitized_and_cleans_credentials(monkeypatch, capsys):
+    configs = []
+    token = "fixture-bad-reader"
+
+    def deny(cmd, **kwargs):
+        assert cmd[0:2] == ["docker", "--config"] and cmd[-2:] == ["product-owner", "--password-stdin"]
+        assert kwargs["input"] == token and kwargs["capture_output"]
+        configs.append(Path(cmd[2]))
+        return subprocess.CompletedProcess(cmd, 1, "", "unsanitized stderr " + token)
+
+    monkeypatch.setattr(subprocess, "run", deny)
+    monkeypatch.setenv("GHCR_PULL_USER", "product-owner")
+    monkeypatch.setenv("GHCR_PULL_TOKEN", token)
+    with pytest.raises(SystemExit, match="login failed for GHCR_PULL_TOKEN") as stopped:
+        release.main(["product-access"])
+    assert token not in str(stopped.value) + capsys.readouterr().out
+    assert len(configs) == 1 and not configs[0].exists()
+
+
+def test_access_checks_published_locks_and_release_still_requires_every_image(monkeypatch, tmp_path, capsys):
+    lock = _product_lock()
+    lock["tiger-room"] = dict(lock["tiger"], image="ghcr.io/tervory-ai/tiger-room", commit=None, digest=None)
+    tag = f"{lock['tiger']['image']}:{lock['tiger']['commit']}"
+    registry = deploy_images.Registry()
+    monkeypatch.setattr(registry, "digest", lambda ref: lock["tiger"]["digest"] if ref == tag else "")
+    monkeypatch.setattr(release, "load_lock", lambda *a: lock)
+    monkeypatch.setattr(release, "read_product_images", lambda sha, root, entries:
+                        release.verify_products(sha, root, entries, registry))
+    assert release.main(["product-access"]) == 0
+    output = capsys.readouterr().out
+    assert "Awaiting publication (release blocked): tiger-room" in output
+    assert "Verified 1 published product images" in output
+    with pytest.raises(deploy_images.MissingImage, match="tiger-room.*no built commit"):
+        release.main(["plan", "--sha", C[0], "--out", str(tmp_path / "plan")])
+    assert not (tmp_path / "plan").exists()
+    monkeypatch.setattr(registry, "digest", lambda ref: "")
+    with pytest.raises(deploy_images.MissingImage, match="was not found"):
+        release.main(["product-access"])
+
+
+def test_workflows_use_the_org_secret_for_product_reads_and_the_job_token_for_tank_writes():
+    import yaml
+    for workflow, job, product_cmd in (("server-release", "release", " plan --root"),
+                                       ("engine-rollout", "rollout", " plan --root"),
+                                       ("servers", "product-access", " product-access")):
+        flow = yaml.safe_load((ROOT / f".github/workflows/{workflow}.yml").read_text())
+        config = flow["jobs"][job]
+        steps = config["steps"]
+        reads = [s for s in steps if product_cmd in s.get("run", "")]
+        assert len(reads) == 1
+        assert reads[0]["env"]["GHCR_PULL_TOKEN"] == "${{ secrets.GHCR_PULL_TOKEN }}"
+        assert reads[0]["env"]["GHCR_PULL_USER"] == "${{ vars.GHCR_PULL_USER }}"
+        assert all("GHCR_PULL_TOKEN" not in s.get("env", {}) for s in steps if s != reads[0])
+        if job == "product-access":
+            assert config["permissions"] == {"contents": "read"}
+            assert config["if"] == "github.event_name == 'workflow_dispatch'"
+            assert "github.token" not in json.dumps(steps)
+        else:
+            writer = next(s for s in steps if "docker login ghcr.io" in s.get("run", ""))
+            assert writer["env"]["GITHUB_TOKEN"] == "${{ github.token }}"
+            assert 'docker login ghcr.io -u "$ACTOR" --password-stdin' in writer["run"]
+            assert """printf '%s' "$GITHUB_TOKEN" | docker login""" in writer["run"]
+            assert writer["env"]["HAS_PULL_TOKEN"] == "${{ secrets.GHCR_PULL_TOKEN != '' }}"
+            assert writer["run"].index("GHCR_PULL_TOKEN is missing") < writer["run"].index("docker login")
+            assert config["permissions"]["packages"] == "write"

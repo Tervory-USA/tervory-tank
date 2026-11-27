@@ -104,6 +104,10 @@ jobs:
           sha="${SHA_IN:-$(git rev-parse HEAD)}"
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the commit must be a full 40-character sha"; exit 1; }
           git merge-base --is-ancestor "$sha" HEAD || { echo "::error::$sha is not on main"; exit 1; }
+          # Historical releases use their own lock and compose data with the current credential routing.
+          if [[ "$OP" == deploy || "$OP" == release-plan ]]; then
+            git worktree add --quiet --detach "$RUNNER_TEMP/release-planner" HEAD
+          fi
           git checkout --quiet "$sha"
           echo "SHA=$sha" >> "$GITHUB_ENV"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
@@ -120,9 +124,14 @@ jobs:
       - name: Log in to GHCR
         if: ${{ env.OP == 'deploy' || env.OP == 'rollback' || env.OP == 'release-plan' }}
         env:
+          HAS_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN != '' }}
           GITHUB_TOKEN: ${{ github.token }}
           ACTOR: ${{ github.actor }}
         run: |
+          if [[ "$OP" != rollback && "$HAS_PULL_TOKEN" != true ]]; then
+            echo "::error::GHCR_PULL_TOKEN is missing. Set the organisation Actions secret for product pulls."
+            exit 1
+          fi
           printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           docker buildx create --use --driver docker-container --name tervory-release
       - name: Install age (encrypts each server's settings to that server)
@@ -134,9 +143,11 @@ jobs:
       - name: Resolve every image to a commit tag and digest
         if: ${{ env.OP == 'deploy' || env.OP == 'release-plan' }}
         env:
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+          GHCR_PULL_USER: ${{ vars.GHCR_PULL_USER }}
           CLOUDFLARED_VERSION: ${{ vars.CLOUDFLARED_VERSION }}
           VLLM_VERSION: ${{ vars.VLLM_VERSION }}
-        run: python3 ops/servers/release.py plan --sha "$SHA" --out "$RUNNER_TEMP/release/plan.json"
+        run: python3 "$RUNNER_TEMP/release-planner/ops/servers/release.py" plan --root "$GITHUB_WORKSPACE" --sha "$SHA" --out "$RUNNER_TEMP/release/plan.json"
       - name: What a deploy would stop on (names only, no writes)
         if: ${{ env.OP == 'release-plan' }}
         env:

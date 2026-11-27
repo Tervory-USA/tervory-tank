@@ -98,9 +98,14 @@ jobs:
         run: python -m pip install --disable-pip-version-check --require-hashes -r .github/requirements-routing.lock
       - name: Log in to GHCR
         env:
+          HAS_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN != '' }}
           GITHUB_TOKEN: ${{ github.token }}
           ACTOR: ${{ github.actor }}
         run: |
+          if [ "$HAS_PULL_TOKEN" != true ]; then
+            echo "::error::GHCR_PULL_TOKEN is missing. Set the organisation Actions secret for product pulls."
+            exit 1
+          fi
           printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           docker buildx create --use --driver docker-container --name tervory-rollout
       - name: Refuse before changing anything (order, Stripe, both servers on one healthy release)
@@ -121,6 +126,8 @@ jobs:
         run: sudo apt-get install -y -q age=1.1.1-1ubuntu0.24.04.3
       - name: Resolve every image of that commit
         env:
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+          GHCR_PULL_USER: ${{ vars.GHCR_PULL_USER }}
           CLOUDFLARED_VERSION: ${{ vars.CLOUDFLARED_VERSION }}
           SHA: ${{ steps.check.outputs.sha }}
         run: python3 ops/servers/release.py plan --root live --sha "$SHA" --out "$RUNNER_TEMP/engine-rollout/plan.json"

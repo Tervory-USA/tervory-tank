@@ -23,6 +23,10 @@ def omissions(root: Path, reads: list[settings.Read]) -> dict[str, list[str]]:
 
 def test_all_settings_have_a_template_and_founder_entry():
     reads = settings.inventory()
+    token = "GHCR_PULL_TOKEN"
+    assert len([r for r in reads if r.name == token]) == 1
+    entry = settings.checklist(settings.ROOT)[token]
+    assert entry.secret and "organisation secret, set once" in entry.if_unset
     missing = omissions(settings.ROOT, reads)
     assert not missing, "\n".join(f"{name} at {sites[0]}" for name, sites in missing.items())
     declared = settings.example_names(settings.ROOT)
