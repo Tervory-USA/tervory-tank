@@ -32,6 +32,14 @@ def _by_task(rows) -> dict[str, list[dict]]:
 async def collect(rt, tenant_id: uuid.UUID) -> dict[str, dict[str, Any]]:
     region = rt.box_region()
     async with rt.pool().acquire() as conn:
+        ledger = await conn.fetch('''SELECT task_type, count(*) AS receipts,
+                count(*) FILTER (WHERE pending) AS pending_receipts,
+                count(*) FILTER (WHERE NOT pending AND NOT priced) AS unknown_cost_receipts,
+                coalesce(sum(cost_usd) FILTER (WHERE NOT pending AND priced),0) AS recorded_cost_usd,
+                sum(tokens_in) AS tokens_in, sum(tokens_out) AS tokens_out
+            FROM (SELECT task_type,cost_usd,tokens_in,tokens_out,outcome IN ('queued','sent') AS pending,
+                cost_status='set' AND research_cost_status IS DISTINCT FROM 'unknown' AS priced
+                FROM tank.ledger WHERE tenant_id=$1 AND region=$2) AS scoped GROUP BY task_type''', tenant_id, region)
         policies = await conn.fetch('''SELECT DISTINCT ON (task_type) task_type,model FROM tank.policy
             WHERE tenant_id=$1 OR tenant_id IS NULL ORDER BY task_type, tenant_id NULLS LAST''', tenant_id)
         states = await conn.fetch('''SELECT task_type,model FROM tank.engine_state
@@ -74,12 +82,16 @@ async def collect(rt, tenant_id: uuid.UUID) -> dict[str, dict[str, Any]]:
     layer = {r['task_type']: dict(r) for r in layers}
     shadows, proofs = _by_task(live), _by_task(replayed)
     move = {r['task_type']: dict(r) for r in moves}
-    names = set(policy) | set(state) | set(layer) | set(shadows) | set(proofs) | set(move)
+    usage = {r['task_type']: {k: (float(v) if k == 'recorded_cost_usd' else int(v))
+                              for k, v in r.items() if k != 'task_type'} for r in ledger}
+    names = set(usage) | set(policy) | set(state) | set(layer) | set(shadows) | set(proofs) | set(move)
     result = {}
     for name in names:
         serving = state.get(name) or policy.get(name)
         best = max(proofs.get(name, []), key=lambda r: (r['samples'], r['agreement'] or 0), default=None)
         result[name] = {
+            'ledger': usage.get(name, {'receipts': 0, 'pending_receipts': 0, 'unknown_cost_receipts': 0,
+                                       'recorded_cost_usd': 0., 'tokens_in': 0, 'tokens_out': 0}),
             'serving_model': serving,
             'serving_rung': rung(serving),
             'rung_source': 'engine' if name in state else 'policy' if name in policy else 'none',

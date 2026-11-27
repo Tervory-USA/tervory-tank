@@ -6,11 +6,13 @@ from pathlib import Path
 import pytest
 
 from test_engine_ladder import setup_engine
-from test_tank_tenant_boundaries import boundary  # noqa: F401
+from test_tank_tenant_boundaries import boundary as boundary_fixture
+
+boundary = boundary_fixture
 
 
 @pytest.mark.asyncio
-async def test_engine_status_day_zero_costs_and_tenant_scope(boundary, monkeypatch):  # noqa: F811
+async def test_engine_status_day_zero_costs_and_tenant_scope(boundary, monkeypatch):
     b = boundary
     req = await setup_engine(b, monkeypatch)
     async with b.pool.acquire() as conn:
@@ -52,7 +54,7 @@ async def test_engine_status_day_zero_costs_and_tenant_scope(boundary, monkeypat
 
 
 @pytest.mark.asyncio
-async def test_new_engine_tables_inherit_an_existing_rls_rollout(boundary):  # noqa: F811
+async def test_new_engine_tables_inherit_an_existing_rls_rollout(boundary):
     async with boundary.pool.acquire() as conn:
         await conn.execute('ALTER TABLE tank.command_threads ENABLE ROW LEVEL SECURITY')
         await conn.execute(Path('tank/schema.sql').read_text())
@@ -60,3 +62,32 @@ async def test_new_engine_tables_inherit_an_existing_rls_rollout(boundary):  # n
             WHERE relnamespace='tank'::regnamespace AND relname=ANY($1::text[])""",
             ['engine_state','engine_candidates','engine_proofs','engine_graduations','engine_evals','engine_receipts'])
         assert len(rows) == 6 and all(r['relrowsecurity'] and r['relforcerowsecurity'] for r in rows)
+
+
+
+@pytest.mark.asyncio
+async def test_status_counts_ledger_only_tasks_within_tenant_and_region(boundary, monkeypatch):
+    b = boundary
+    tenant, other = b.tenants[:2]
+    name = 'fixture.ledger.only'
+    headers = b.native_headers('founder-fixture', 'org_admin')
+    async def tasks():
+        response = await b.client.get('/v1/engine/status', params={'tenant_id': str(tenant)}, headers=headers)
+        assert response.status_code == 200
+        return {r['task_type']: r for r in response.json()['tasks']}
+    async with b.pool.acquire() as conn:
+        await conn.executemany("""INSERT INTO tank.ledger
+            (tenant_id,region,agent,task_type,model,outcome,cost_status,tokens_in,tokens_out,cost_usd)
+            VALUES($1,$2,'fixture',$3,'fixture',$4,$5,10,2,$6)""", [
+                (tenant,'us-east',name,'delivered','set',1),
+                (tenant,'us-east',name,'delivered','not_set',2),
+                (tenant,'us-east',name,'queued','set',3),
+                (other,'us-east',name,'delivered','set',4),
+                (tenant,'za',name,'delivered','set',5)])
+    monkeypatch.delenv('ENGINE_STATUS_NUMBERS_ENABLED', raising=False)
+    assert name not in await tasks()
+    monkeypatch.setenv('ENGINE_STATUS_NUMBERS_ENABLED', 'true')
+    row = (await tasks())[name]['learning']
+    assert row['rung_source'] == 'none'
+    assert row['ledger'] == {'receipts': 3, 'pending_receipts': 1, 'unknown_cost_receipts': 1,
+                             'recorded_cost_usd': 1., 'tokens_in': 30, 'tokens_out': 6}
