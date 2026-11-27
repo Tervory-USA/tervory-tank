@@ -92,6 +92,7 @@ ROUTES = (
     # Empty router unless ENGINE_SHARED_WORK_ENABLED=true at start-up.
     ('early', 'shared_work', 'build_router', ('tank',), True),
     # Zin.Zan console (Figma page 20, frame E): Dot analytics, tenant-scoped.
+    ('early', 'zinzan_edge', 'build_router', ('tank',), True),
     ('early', 'zinzan_console', 'build_router', ('tank',), True),
 )
 

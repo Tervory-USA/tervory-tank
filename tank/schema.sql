@@ -4525,6 +4525,55 @@ BEGIN
     END IF;
 END;
 $$;
+CREATE TABLE IF NOT EXISTS tank.zinzan_channels (
+    tenant_id uuid PRIMARY KEY, binding_id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+    channel_id text NOT NULL UNIQUE, slug text NOT NULL UNIQUE, approved_by text NOT NULL, approved_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tank.zinzan_link_codes (
+    tenant_id uuid PRIMARY KEY, code_hash bytea NOT NULL, expires timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tank.zinzan_channel_notices (
+    sequence bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, tenant_id uuid NOT NULL, event text NOT NULL, slug text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS zinzan_channel_notices_tenant ON tank.zinzan_channel_notices(tenant_id,sequence);
+CREATE TABLE IF NOT EXISTS tank.zinzan_grants (
+    tenant_id uuid PRIMARY KEY, enabled boolean NOT NULL, addons text[] NOT NULL,
+    revision bigint NOT NULL, changed_by text NOT NULL, changed_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS tank.zinzan_deliveries (
+    tenant_id uuid NOT NULL, id uuid NOT NULL, request_hash text NOT NULL,
+    operation text NOT NULL, result jsonb NOT NULL, PRIMARY KEY(tenant_id,id)
+);
+CREATE TABLE IF NOT EXISTS tank.zinzan_tracking_jobs (
+    tenant_id uuid NOT NULL, id uuid NOT NULL, request_hash text NOT NULL,
+    reserved_on date NOT NULL DEFAULT ((now() AT TIME ZONE 'UTC')::date),
+    cost bigint NOT NULL CHECK(cost>0), grant_payload jsonb NOT NULL, receipt jsonb,
+    PRIMARY KEY(tenant_id,id)
+);
+CREATE TABLE IF NOT EXISTS tank.zinzan_tracking_days (
+    day date PRIMARY KEY, cost bigint NOT NULL CHECK(cost>=0)
+);
+DO $$
+DECLARE relation text;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid=to_regclass('tank.command_threads') AND relrowsecurity) THEN
+        RETURN;
+    END IF;
+    FOREACH relation IN ARRAY ARRAY['zinzan_grants','zinzan_deliveries','zinzan_tracking_jobs','zinzan_channels','zinzan_link_codes','zinzan_channel_notices'] LOOP
+        EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY',relation);
+        EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY',relation);
+        IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename=relation AND policyname='tenant_access') THEN
+            EXECUTE format($policy$CREATE POLICY tenant_access ON tank.%I
+                USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)$policy$,relation);
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename=relation AND policyname='tenant_boundary') THEN
+            EXECUTE format($policy$CREATE POLICY tenant_boundary ON tank.%I AS RESTRICTIVE
+                USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)$policy$,relation);
+        END IF;
+    END LOOP;
+END $$;
 -- END zinzan
 
 -- BEGIN assistant_import
