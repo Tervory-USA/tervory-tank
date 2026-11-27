@@ -1436,8 +1436,8 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `IMAGE_PRODUCT_BASE_SANDBOX` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_ALLOY` | No | Set by the release (grafana/alloy at the version in ops/servers/monitoring/alloy-version, by digest); never set by hand. Compose refuses to start Alloy without it. |
 | `IMAGE_CLOUDFLARED` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
-| `IMAGE_GHOST_AGENT_GHOST` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
-| `IMAGE_GHOST_GHOST_BROWSER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_PRODUCT_AUTUMBRA_ROOM` | No | The release sets this from the product commit and digest in products-lock.json. |
+| `IMAGE_PRODUCT_AUTUMBRA_BROWSER` | No | The release sets this from the product commit and digest in products-lock.json. |
 | `IMAGE_MAIN_AGENT_ROLES` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MAIN_FERRY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MAIN_HERMES` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
@@ -1455,13 +1455,8 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `IMAGE_PRODUCT_TRIGGER` | No | Set by the release: the Trigger (CRM) room image (ghcr.io/tervory-ai/trigger, built in tervory-trigger) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_WORKSPACE` | No | Set by the release: the Workspace's image (ghcr.io/tervory-ai/workspace, built in tervory-workspace) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_ZENAS` | No | Set by the release (Zenas's image from Tervory-AI/tervory-zenas, by the commit and digest in ops/servers/products-lock.json); never set by hand. Compose refuses to start the service without it. |
-| `IMAGE_RIG_RIG_BROWSER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
-| `IMAGE_RIG_RIG_BROWSER_GATEWAY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_SERVERS_EDGE` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
-| `IMAGE_TIGER_AGENT_TIGER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
-| `IMAGE_TIGER_TIGER_BROWSER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
-| `IMAGE_TIGER_TIGER_BROWSER_GATEWAY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
-| `IMAGE_TISAN_FIGMA_EGRESS_PROXY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_PRODUCT_TIGER_ROOM` | No | The release sets this from the product commit and digest in products-lock.json. |
 | `PG_RELAY_MAX_CLIENTS` | No | Uses the consumer’s built-in fallback (200). |
 | `PG_RELAY_TARGET` | No | Compose sets it from MANAGED_POSTGRES_HOSTPORT; the relay stops if it is missing. |
 | `RELEASE_ID` | No | Set by the release; never set by hand. Tank's /health reports it, so a deploy waits for that exact release (two releases of one commit differ only by their engine switches). |

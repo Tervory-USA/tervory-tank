@@ -393,29 +393,21 @@ def _repo_rooms() -> tuple[list[str], list[str]]:
     return boston, za
 
 
-def test_deploy_job_has_room_for_every_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_main_build_has_no_coolify_waits_or_deploy_budget(monkeypatch: pytest.MonkeyPatch) -> None:
     import yaml
     mod = _script(monkeypatch)
-    job = yaml.safe_load((ROOT / ".github/workflows/deploy-on-merge.yml").read_text(encoding="utf-8"))["jobs"]["deploy"]
+    jobs = yaml.safe_load((ROOT / ".github/workflows/deploy-on-merge.yml").read_text(encoding="utf-8"))["jobs"]
     boston, za = _repo_rooms()
     # Zenas (and with it the only regional room, agent-zenas-za) moved to Tervory-AI/tervory-zenas.
     assert "agent-zenas" not in boston and za == []
     # Worst case: a shared-room change deploys main, ZA, then every room one at a time.
     waits = mod.MAIN_TIMEOUT_S + mod.ZA_TIMEOUT_S + sum(mod.room_timeout(n) for n in boston + za)
     assert waits == 1800 + 2700 + len(boston) * 900 + len(za) * 1800 + 1800
-    # Coolify calls besides the polls, each up to its 30 s socket timeout: the app list,
-    # the backup-scope check (GET, PATCH, GET), and per app the retry GET, the
-    # already-live GET, the POST and a 404 on an "already queued" id. Each wait can also
-    # overrun its deadline by one poll call plus one sleep.
-    call_s, overrun_s, checkout_s = 30, 30 + mod.POLL_S, 60
-    apps = 2 + len(boston) + len(za)
-    overhead = (1 + 3 + apps * 4) * call_s + apps * overrun_s + checkout_s
-    budget = int(job["env"]["DEPLOY_BUDGET_S"])
-    assert waits + overhead <= budget, "the budget guard would skip a room in the worst case"
-    # The guard starts a room only if its whole wait fits the budget, so the job ends at
-    # most one room's calls and overrun after the budget.
-    assert checkout_s + budget + 3 * call_s + overrun_s <= job["timeout-minutes"] * 60
-    assert job["timeout-minutes"] <= 360  # GitHub-hosted job limit
+    # Those waits used to require a 320-minute deploy job. Only the manual legacy path remains.
+    assert set(jobs) == {"settle", "plan", "build"}
+    assert all("DEPLOY_BUDGET_S" not in job.get("env", {}) for job in jobs.values())
+    assert all("COOLIFY_TOKEN" not in job.get("env", {}) for job in jobs.values())
+    assert all(job["timeout-minutes"] <= 360 for job in jobs.values())
 
 
 def test_a_room_whose_wait_no_longer_fits_the_budget_is_not_started(
