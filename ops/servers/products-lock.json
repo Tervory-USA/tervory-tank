@@ -86,6 +86,30 @@
       "commit": "3cb4ce6ad3764deb3802b3ff7f2f68ba09482231",
       "image": "ghcr.io/tervory-ai/zenas",
       "digest": "sha256:e07747aeb19707bec0c6b1e4c3ab10404e4ce85645d6eaee83f8dd46c28ab3f3"
+    },
+    "base-brain": {
+      "repo": "Tervory-AI/tervory-base",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/base-brain",
+      "digest": null
+    },
+    "base-sandbox": {
+      "repo": "Tervory-AI/tervory-base",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/base-sandbox",
+      "digest": null
+    },
+    "base-browser": {
+      "repo": "Tervory-AI/tervory-base",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/base-browser",
+      "digest": null
+    },
+    "base-browser-gateway": {
+      "repo": "Tervory-AI/tervory-base",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/base-browser-gateway",
+      "digest": null
     }
   }
 }

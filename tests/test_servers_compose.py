@@ -189,7 +189,12 @@ def test_room_names_the_rooms_dial_still_resolve(rendered):
 def test_release_image_settings_match_the_registry_names():
     wanted = release.needs()
     assert {n.var for n in wanted} >= {"IMAGE_MAIN_TANK", "IMAGE_MAIN_LITELLM", "IMAGE_MAIN_HERMES",
-                                       "IMAGE_BASE_BASE_BROWSER", "IMAGE_CLOUDFLARED", "IMAGE_SERVERS_EDGE"}
+                                       "IMAGE_PRODUCT_BASE_BROWSER", "IMAGE_CLOUDFLARED", "IMAGE_SERVERS_EDGE"}
+    base_images = {need.service: need for need in wanted if need.service in
+                   {"base-brain", "base-sandbox", "base-browser", "base-browser-gateway"}}
+    assert set(base_images) == {"base-brain", "base-sandbox", "base-browser", "base-browser-gateway"}
+    for role, need in base_images.items():
+        assert (need.kind, need.source, need.repo) == ("product", role, "ghcr.io/tervory-ai/" + role)
     for need in wanted:
         if need.kind == "app":
             assert need.repo.startswith("ghcr.io/tervory-ai/tervory-tank/")

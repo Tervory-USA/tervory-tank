@@ -784,3 +784,7 @@ base Tervory-AI/tervory-base tests/test_base_worker_wakeup.py
 base Tervory-AI/tervory-base tests/test_base_workflow.py
 base Tervory-AI/tervory-base tests/test_c13_base_code.py
 base Tervory-AI/tervory-base tests/test_case_study_apollo_scoreboard.py
+# Base builds its brain in its product repo. The sandbox, browser and gateway
+# Dockerfiles and the browser lock are used by other rooms and stay shared here.
+base Tervory-AI/tervory-base agents/base/Dockerfile.brain
+base Tervory-AI/tervory-base agents/base/personal_brain.py

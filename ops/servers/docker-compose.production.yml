@@ -381,22 +381,26 @@ services:
   base-brain:
     extends: {file: ../../agents/base/docker-compose.yml, service: base-brain}
     build: !reset null
-    image: ${IMAGE_BASE_BASE_BRAIN:?release sets the image}
+    x-product: base-brain
+    image: ${IMAGE_PRODUCT_BASE_BRAIN:?release sets the image}
     networks: !override [tervory-gw-base, base-sandbox]
   base-sandbox:
     extends: {file: ../../agents/base/docker-compose.yml, service: base-sandbox}
     build: !reset null
-    image: ${IMAGE_BASE_BASE_SANDBOX:?release sets the image}
+    x-product: base-sandbox
+    image: ${IMAGE_PRODUCT_BASE_SANDBOX:?release sets the image}
     networks: !override [base-sandbox]
   base-browser:
     extends: {file: ../../agents/base/docker-compose.yml, service: base-browser}
     build: !reset null
-    image: ${IMAGE_BASE_BASE_BROWSER:?release sets the image}
+    x-product: base-browser
+    image: ${IMAGE_PRODUCT_BASE_BROWSER:?release sets the image}
     networks: !override [base-browser]
   base-browser-gateway:
     extends: {file: ../../agents/base/docker-compose.yml, service: base-browser-gateway}
     build: !reset null
-    image: ${IMAGE_BASE_BASE_BROWSER_GATEWAY:?release sets the image}
+    x-product: base-browser-gateway
+    image: ${IMAGE_PRODUCT_BASE_BROWSER_GATEWAY:?release sets the image}
     environment: *crawler-proxy
     networks: !override [tervory-gw-base, base-browser, crawl]
 
