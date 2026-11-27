@@ -50,6 +50,8 @@ ROUTES = (
     ('late', 'trigger_routes', 'router', None, True),
     ('late', 'trigger_marketing_api', 'router', None, True),
     ('late', 'trigger_customer_widget', 'router', None, True),
+    ('late', 'trigger_statement_review', 'router', None, True),
+    ('late', 'trigger_payee', 'router', None, True),
     ('late', 'trigger_crm', 'router', None, True),
     ('late', 'trigger_bot_api', 'router', None, True),
     ('late', 'trigger_console', 'router', None, True),

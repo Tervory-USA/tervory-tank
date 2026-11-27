@@ -206,3 +206,22 @@ jobs:
       commit: ${{ needs.release.outputs.sha }}
     secrets:
       TANK_API_KEY: ${{ secrets.TANK_API_KEY }}
+
+  payee-audit-proof:
+    needs: release
+    if: ${{ needs.release.outputs.op == 'deploy' && needs.release.outputs.promoted == 'a b' && vars.TRIGGER_PAYEE_PROOF_TENANT != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.release.outputs.sha }}
+          persist-credentials: false
+      - name: Verify the configured store's effective payee audit
+        env:
+          TANK_URL: ${{ vars.TANK_URL }}
+          TRIGGER_PAYEE_PROOF_TENANT: ${{ vars.TRIGGER_PAYEE_PROOF_TENANT }}
+          TRIGGER_PAYEE_PROOF_TOKEN: ${{ secrets.TRIGGER_PAYEE_PROOF_TOKEN }}
+        run: python3 .github/scripts/payee_audit_proof.py
