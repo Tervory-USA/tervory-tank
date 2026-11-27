@@ -73,9 +73,9 @@
     },
     "workspace": {
       "repo": "Tervory-AI/tervory-workspace",
-      "commit": "dbfb203f9344f950ea29866ceb9b2fb1bf847eca",
+      "commit": "9e86d1a6fb6d1e80945e3e09e572778e31058b6d",
       "image": "ghcr.io/tervory-ai/workspace",
-      "digest": "sha256:c2ea4721cd9be43c80e1feccd2e2ceea89a1614b89f42bd7c0b1d8572325fe7d",
+      "digest": "sha256:cc2a7ee18e2ee8d7347a6835c79ef2a5bdda6a6d09702cf2045aebacc19ecafc",
       "mirror": {
         "path": "workspace",
         "tree": "7d700cc3611df55dde99a0c5101cca8bc2bbac36"
@@ -83,21 +83,27 @@
     },
     "zenas": {
       "repo": "Tervory-AI/tervory-zenas",
-      "commit": "9893bffe82019a8ca57671680c4ff01c3459c53c",
+      "commit": "d0e5ab74fa336f492be91037644bc7603bab6407",
       "image": "ghcr.io/tervory-ai/zenas",
-      "digest": "sha256:e57bf87c8eb5ef3e2f0bbbffed73dc3ae29f9036178842f093c8b7e7fc1d826d"
+      "digest": "sha256:c7865ea46b978acec067605ae1b170ae04c52072e6c42e4f059d89f7698e0c73"
     },
     "market-lab-researcher": {
       "repo": "Tervory-AI/tervory-market-lab",
-      "commit": "48f8b5428d20ede90dd603b2d1dc710f8511d1a6",
+      "commit": "ab92ccc1386f8a3626e743170ba4f104aa434bed",
       "image": "ghcr.io/tervory-ai/market-lab-researcher",
-      "digest": "sha256:48a6811993df030470dbcc624805da0055cc49dd7616989634e289ebfb75d559"
+      "digest": "sha256:79df6c22a0d9bef22321df7869f86b42f0ec2eaf60b8f0e56db2fac9dd87e0c3"
     },
     "base-brain": {
       "repo": "Tervory-AI/tervory-base",
       "commit": "68697ccce52e09a7c7fccfb02b23d91232c9c936",
       "image": "ghcr.io/tervory-ai/base-brain",
       "digest": "sha256:8e4957243b6e33a9e5cf39f7642361ba7391dc6e3b0978753070097a458aadca"
+    },
+    "rig-forge": {
+      "repo": "Tervory-AI/tervory-rig",
+      "commit": "a5058f2a31d24d56e497bb3ecd3a209e786967ed",
+      "image": "ghcr.io/tervory-ai/rig-forge",
+      "digest": "sha256:945c4b6d5c7c7ec75d588b76b091b304791b58ea151422ee619bccd6c078beb0"
     },
     "rig": {
       "repo": "Tervory-AI/tervory-rig",
