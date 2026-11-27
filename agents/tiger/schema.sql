@@ -99,6 +99,30 @@ BEGIN
     END IF;
 END $$;
 
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_class WHERE relnamespace=to_regnamespace('tank') AND relname='command_threads' AND relrowsecurity) THEN
+        RETURN;
+    END IF;
+    IF EXISTS (SELECT FROM pg_class WHERE oid=to_regclass('agent_tiger.watch_exchange') AND relrowsecurity AND relforcerowsecurity) THEN
+        RETURN;
+    END IF;
+    CREATE TABLE IF NOT EXISTS agent_tiger.watch_exchange (
+        tenant_id uuid NOT NULL, import_id uuid NOT NULL, row_number bigint NOT NULL,
+        watch_id uuid NOT NULL, digest text NOT NULL, before_value jsonb,
+        after_value jsonb NOT NULL, undone boolean NOT NULL DEFAULT false,
+        PRIMARY KEY (tenant_id,import_id,row_number)
+    );
+    ALTER TABLE agent_tiger.watch_exchange ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE agent_tiger.watch_exchange FORCE ROW LEVEL SECURITY;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='agent_tiger' AND tablename='watch_exchange' AND policyname='tenant_isolation') THEN
+        CREATE POLICY tenant_isolation ON agent_tiger.watch_exchange
+          USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+          WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+    END IF;
+END
+$$;
+
 -- BEGIN GENERATED AGENT MEMORY (hermes/record_schema.py)
 CREATE TABLE IF NOT EXISTS agent_tiger.memory_records (
     id uuid PRIMARY KEY,
