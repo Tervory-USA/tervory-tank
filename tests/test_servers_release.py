@@ -422,7 +422,7 @@ def test_rollback_waits_for_the_previous_release_id():
 
 def test_switches_command_checks_the_committed_file(capsys):
     assert release.main(["switches"]) == 0
-    assert "engine switches: 0 of 26 on, through none" in capsys.readouterr().out
+    assert "engine switches: 0 of 27 on, through none" in capsys.readouterr().out
 
 
 def test_alloy_is_pinned_by_the_repository_version_and_its_digest():
