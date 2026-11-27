@@ -3,9 +3,9 @@
   "products": {
     "autumbra": {
       "repo": "Tervory-AI/tervory-autumbra",
-      "commit": "2e69d4e29fedffeec94cc90a93bb734204b76670",
+      "commit": "ba5304c3ca9a1d7e022279b75c54bf39c2d20406",
       "image": "ghcr.io/tervory-ai/autumbra",
-      "digest": "sha256:5a6c940784fd26e73f387fc4f434297e9492cccd6a57249c8356486e671edd73",
+      "digest": "sha256:ae348c3208c6e43224336919594e9f1364b20bdd056f0e3b5752d7138a2bcbf5",
       "mirror": {
         "path": "agents/ghost",
         "tree": "ecf0fc7f657cdb6b47dd090727626857aa52d83d"
@@ -53,12 +53,12 @@
     },
     "tisan": {
       "repo": "Tervory-AI/tervory-tisan",
-      "commit": null,
+      "commit": "c887dbcb7dc8ce2c5d871767b45a1594a4a4805e",
       "image": "ghcr.io/tervory-ai/tisan",
-      "digest": null,
+      "digest": "sha256:db6a4bfece9441c4b711b8d76d1941501fb7d2fc7773344cee35a8f6d01e4daf",
       "mirror": {
         "path": "agents/tisan",
-        "tree": "54b599b6529f111302658305e1d5c6ddae27877d"
+        "tree": "b8b5941332f80819113d4b1d996efd3cde17497f"
       }
     },
     "trigger": {
@@ -73,19 +73,19 @@
     },
     "workspace": {
       "repo": "Tervory-AI/tervory-workspace",
-      "commit": "a44f478211abf4fd05fd3101aa2d4b25417be871",
+      "commit": "a0e10baf4164e03f7505c1e8542c9d84048e96e2",
       "image": "ghcr.io/tervory-ai/workspace",
-      "digest": "sha256:8a5b48fa555112c64d9f706ba6bbb8739d353d4b488f2bb5bacb78d50f563615",
+      "digest": "sha256:5f58a2f043f78fb4ad6219b0fb5c1dd6ac136896ba2527bc086dce873d8d1205",
       "mirror": {
         "path": "workspace",
-        "tree": "fbdd00e2e88a4a0c2fead4c88e320e12734126d1"
+        "tree": "c7e3f08bf1b7cd2e386861f986a150553aecdc9e"
       }
     },
     "zenas": {
       "repo": "Tervory-AI/tervory-zenas",
-      "commit": "3cb4ce6ad3764deb3802b3ff7f2f68ba09482231",
+      "commit": "9893bffe82019a8ca57671680c4ff01c3459c53c",
       "image": "ghcr.io/tervory-ai/zenas",
-      "digest": "sha256:e07747aeb19707bec0c6b1e4c3ab10404e4ce85645d6eaee83f8dd46c28ab3f3"
+      "digest": "sha256:e57bf87c8eb5ef3e2f0bbbffed73dc3ae29f9036178842f093c8b7e7fc1d826d"
     },
     "base-brain": {
       "repo": "Tervory-AI/tervory-base",

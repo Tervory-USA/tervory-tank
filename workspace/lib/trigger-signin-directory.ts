@@ -9,19 +9,6 @@ type PageArgs = { limit?: number; offset?: number; orderBy?: string; query?: str
 type Member = { role: string; publicUserData: { userId: string; firstName: string; lastName: string; identifier: string } };
 type UpstreamUser = { id: string; details?: { creationDate?: string }; human?: { profile?: { firstName?: string; lastName?: string }; email?: { email?: string } } };
 
-async function request(path: string, orgId: string, body?: unknown): Promise<Record<string, unknown>> {
-  if (!Object.hasOwn(tenantBindings(), orgId)) throw new Error("Trigger sign-in organisation refused");
-  const issuer = process.env.TRIGGER_SIGNIN_ISSUER;
-  if (!issuer || !["https://auth.tervory.com"].includes(issuer)) throw new Error("Trigger sign-in issuer refused");
-  const credential = process.env.TRIGGER_SIGNIN_DIRECTORY_TOKEN;
-  if (!credential) throw new Error("Trigger sign-in directory is not configured");
-  const response = await fetch(issuer + path, { method: body === undefined ? "GET" : "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10000),
-    headers: { authorization: `Bearer ${credential}`, "x-zitadel-orgid": orgId, "content-type": "application/json" },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-  if (!response.ok) throw new Error("Trigger sign-in directory is unavailable");
-  return response.json() as Promise<Record<string, unknown>>;
-}
-
 function userRecord(user: UpstreamUser): DirectoryUser {
   return { id: user.id, firstName: user.human?.profile?.firstName ?? "", lastName: user.human?.profile?.lastName ?? "",
     createdAt: Date.parse(user.details?.creationDate ?? ""), publicMetadata: {},
@@ -29,8 +16,21 @@ function userRecord(user: UpstreamUser): DirectoryUser {
 }
 
 export async function signinDirectory() {
-  await signinRuntime();
-  const orgIds = Object.keys(tenantBindings());
+  const runtime = await signinRuntime();
+  const bindings = process.env.CLIENT_SIGNON_REGISTRATION_ENABLED === "true" ? runtime.organisations : tenantBindings();
+  const orgIds = Object.keys(bindings);
+  async function request(path: string, orgId: string, body?: unknown): Promise<Record<string, unknown>> {
+    if (!Object.hasOwn(bindings, orgId)) throw new Error("Trigger sign-in organisation refused");
+    const issuer = process.env.TRIGGER_SIGNIN_ISSUER;
+    if (!issuer || !["https://auth.tervory.com"].includes(issuer)) throw new Error("Trigger sign-in issuer refused");
+    const credential = process.env.TRIGGER_SIGNIN_DIRECTORY_TOKEN;
+    if (!credential) throw new Error("Trigger sign-in directory is not configured");
+    const response = await fetch(issuer + path, { method: body === undefined ? "GET" : "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10000),
+      headers: { authorization: `Bearer ${credential}`, "x-zitadel-orgid": orgId, "content-type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    if (!response.ok) throw new Error("Trigger sign-in directory is unavailable");
+    return response.json() as Promise<Record<string, unknown>>;
+  }
   const organizations = {
     async getOrganization({ organizationId }: { organizationId: string }): Promise<DirectoryOrg> {
       const result = await request("/management/v1/orgs/me", organizationId);

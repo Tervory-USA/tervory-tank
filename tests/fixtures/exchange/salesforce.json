@@ -1,0 +1,31 @@
+{
+  "sources": [
+    "https://github.com/openstax/accounts/blob/a98a0696e00a13059f343240aaa61d26bf201cd6/spec/cassettes/Change_Salesforce_contact_manually/can_be_set_if_the_Contact_exists_in_SF.yml",
+    "https://github.com/InfoTechRG/salesforce_ar_sync/blob/c6e000b70a14d64ab52ba35b04d12a0b43a404e8/vcr_cassettes/salesforce_ar_sync_salesforce_object/given_we_have_no_salesforce_id_and_we_are_syncing_the_web_id_finds_and_returns_the_salesforce_object_by_the_web_id__c.yml"
+  ],
+  "redaction": "Selected contact properties only. Personal values and identifiers replaced, headers removed, version normalized, single terminal read page.",
+  "remote_id": "003000000000001AAA",
+  "read": {
+    "method": "GET",
+    "path": "/services/data/v61.0/query",
+    "status": 200,
+    "response": {
+      "records": [
+        {
+          "Id": "003000000000001AAA",
+          "FirstName": "First",
+          "LastName": "Existing",
+          "Email": "one@example.invalid"
+        }
+      ],
+      "totalSize": 1,
+      "done": true
+    }
+  },
+  "write": {
+    "method": "PATCH",
+    "path": "/services/data/v61.0/sobjects/Contact/Id/003000000000001AAA",
+    "status": 204,
+    "response": null
+  }
+}

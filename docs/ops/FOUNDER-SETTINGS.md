@@ -12,6 +12,26 @@ Run `python scripts/settings_inventory.py` from the checkout for every discovere
 
 Configure room-specific entries only for the rooms you launch. Configure the sign-in authority in Boston and the documented consumer credentials in each region. For model-backed service, choose the providers for the active routes in the feature section.
 
+### Zin.Zan edge
+
+| Name | Secret | When unset |
+| --- | --- | --- |
+| `ZINZAN_TNGO_SERVICE_TOKEN` | Yes | Tank refuses bind and unbind callbacks from the TNGO Brand Studio server. |
+| `ZINZAN_SEAL_KEY` | Yes | Per-environment Worker connection encryption and job transfer authentication are unavailable. |
+| `ZINZAN_TNGO_API_URL` | No | TNGO ownership checks require the official API origin for TNGO TV (https://tngo.tv). |
+| `ZINZAN_TANK_ANALYSIS_URL` | No | Tracking cannot reach /v1/agents/zinzan/analysis. |
+| `ZINZAN_TANK_PACKAGE_URL` | No | Package delivery cannot reach /v1/agents/zinzan/packages. |
+| `ZINZAN_LIVE_WORKER_ORIGIN` | No | The approved workflow cannot locate the installed Worker. |
+| `ZINZAN_LIVE_EMBED_URL` | No | The first production acceptance run requires the actual TNGO TV page on https://tngo.tv containing the embed. |
+| `ZINZAN_LIVE_VIDEO_ID` | No | The TNGO TV acceptance run requires the published video ID with approved tracked moments. |
+| `ZINZAN_LIVE_CHECKOUT_ORIGIN` | No | The acceptance run requires the client’s checkout origin. It ends at that origin before payment. |
+| `ZINZAN_TRACKING_GRANT` | Yes | Supplied per reservation by the Worker from the Tank grant. The job cannot start without it. |
+| `VIDEO_SHOP_MODEL_ROOT` | No | The tracking image supplies the verified weights directory. Tracking cannot start without it. |
+| `ZINZAN_RESTORE_ADMIN_KEY` | Yes | The explicitly authorized tenant restore cannot authenticate. |
+| `ZINZAN_TANK_GRANTS_URL` | No | The Worker cannot refresh the signed tenant grant snapshot from /v1/agents/zinzan/grants. |
+| `ZINZAN_TRACKING_JOB_CAP_MICROS` | No | Tracking is disabled until a positive per-job maximum in micro-USD is configured. |
+| `ZINZAN_TRACKING_DAY_CAP_MICROS` | No | Tracking is disabled until a positive account-wide UTC daily maximum in micro-USD is configured. |
+
 ### Autumbra
 
 | Name | Secret | When unset |
@@ -124,6 +144,10 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `TRIGGER_SIGNIN_BOOTSTRAP_KEY_EXPIRATION` | No | The sign-in deployment fails Compose validation. |
 | `TRIGGER_SIGNIN_CONFIG_TOKEN` | Yes | Tank and Workspace cannot retrieve the sign-in configuration. |
 | `TRIGGER_SIGNIN_DB_PASSWORD` | Yes | The sign-in deployment fails Compose validation. |
+| `CLIENT_SIGNON_REGISTRATION_ENABLED` | No | Private registration is disabled. Enable only after native invite and URL privacy checks pass. |
+| `CLIENT_SIGNON_INGRESS_KEY` | Yes | The Workspace Worker uses this binding on direct registration submissions with a Cloudflare client address. Configure the same private value at the registration handler. Other ingress deployments must replace both headers at the trusted boundary. |
+| `CLIENT_SIGNON_APPROVED_WORDING` | No | New sign-on screens stay hidden until an approved wording map is supplied. |
+| `CLIENT_SIGNON_TERMS_URL` | No | Product selection requires the HTTPS location of the published terms. |
 | `TRIGGER_SIGNIN_DIRECTORY_TOKEN` | Yes | Workspace cannot authenticate directory lookups. |
 | `TRIGGER_SIGNIN_LOGIN_CLIENT_PAT_EXPIRATION` | No | The sign-in deployment fails Compose validation. |
 | `TRIGGER_SIGNIN_MACHINE_TOKEN` | Yes | First bootstrap can use its machine key. Completed setup requires the machine credential on subsequent runs. |
@@ -153,7 +177,7 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `SERVER_GPU_AGE_RECIPIENT` | No | server-release variable: the GPU server's age public key, printed at the end of its bootstrap. With TERVOR_GPU_SERVER true, the release stops and names it. |
 | `SERVER_STEERING` | No | server-release variable. Uses off: server a while it is healthy, server b the moment it is not (failover). random spreads traffic over both. |
 | `BACKUP_AGE_KEY` | Yes | restore-to-managed secret (production environment): the age identity that decrypts the R2 backups. The restore stops before reading a backup. |
-| `TANK_LOCK_PR_TOKEN` | Yes | Secret in each product repo (tervory-tiger, -tisan, -skala, -tervor, -trigger, -zenas, -autumbra): opens Tank's products-lock pull request after an image builds. The image is built but no lock pull request opens. |
+| `TANK_LOCK_PR_TOKEN` | Yes | Secret in each product repo (tervory-tiger, -tisan, -skala, -tervor, -trigger, -zenas, -autumbra, -zinzan): opens Tank's products-lock pull request after an image builds. The image is built but no lock pull request opens. |
 
 ### Monitoring (Grafana Cloud, off the servers)
 

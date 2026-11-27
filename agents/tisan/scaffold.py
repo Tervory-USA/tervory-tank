@@ -321,8 +321,10 @@ def write_project(brief: dict[str, Any], dest: Path, *, tenant: str = "") -> Non
     if "contact" not in keep:
         shutil.rmtree(dest / "app" / "contact", ignore_errors=True)
         shutil.rmtree(dest / "app" / "api", ignore_errors=True)
-        # The contact spec opens /contact. A site without that page must not ship it.
+        # The contact spec opens /contact and the contact-states test imports the page's
+        # delivery states. A site without that page must not ship either.
         (dest / "e2e" / "contact.spec.ts").unlink(missing_ok=True)
+        (dest / "tests" / "contact-states.test.ts").unlink(missing_ok=True)
     for page in brief["pages"]:
         copy = brief.get("resolved_copy", {}).get(page)
         if page in _STANDARD_PAGES:

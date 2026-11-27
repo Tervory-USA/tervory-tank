@@ -1383,7 +1383,7 @@ function commandSquadHeaders(userId: string, tenantId: string) {
 export async function readCommandSquads(userId: string, tenantId: string) {
   const headers = commandSquadHeaders(userId, tenantId);
   const [grants, log] = await Promise.all([
-    tank<CommandSquadGrant[]>("/v1/command/squads", { method: "GET", headers }),
+    tank<CommandSquadGrant[]>("/v1/command/squads?catalogue=true", { method: "GET", headers }),
     tank<CommandSquadChange[]>("/v1/command/squads/log", { method: "GET", headers }),
   ]);
   return { grants, log };
@@ -1684,6 +1684,18 @@ function contentTank(region: Region): { url: string; key: string } | null {
   } catch { return null; }
 }
 
+export async function registerClient(address: string, contact: unknown): Promise<number> {
+  const target = contentTank("us-east");
+  if (!target) return 503;
+  return boundedFetch(new URL("/v1/workspace/registration", target.url), {
+    method: "POST", headers: { "content-type": "application/json", "x-signon-address": address, "x-tank-key": target.key },
+    body: JSON.stringify(contact), cache: "no-store",
+  }, 30_000, async response => {
+    await response.body?.cancel();
+    return response.status;
+  });
+}
+
 /** The US directory receives a tenant UUID, never the content being routed. */
 export async function tenantDestination(tenantId: string, timeoutMs = 10_000, signal?: AbortSignal): Promise<{ url: string; key: string; home: Region | null }> {
   const directory = contentTank("us-east");
@@ -1740,7 +1752,11 @@ export async function workspaceRequest<T>(identity: {tenantId: string; userId: s
   headers.delete("x-tervory-role");
   return boundedFetch(new URL("/v1/workspace" + path, target.url),
     {...init, headers, cache: "no-store"}, 30_000, async response => {
-      if (!response.ok) throw new CommandRequestError(response.status, "request_failed", "This result is unavailable.");
+      if (!response.ok) {
+        const detail = path.startsWith("/signon/") ? (await response.json().catch(() => null))?.detail : null;
+        const code = typeof detail === "string" && /^signon\.[a-z_]+$/.test(detail) ? detail : "request_failed";
+        throw new CommandRequestError(response.status, code, "This result is unavailable.");
+      }
       return await response.json() as T;
     });
 }
