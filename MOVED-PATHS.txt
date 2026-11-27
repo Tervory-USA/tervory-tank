@@ -700,8 +700,8 @@ site Tervory-AI/tervory-site tests/site_fonts/
 # compose builds agents/rig/Dockerfile.brain, and engine tests load the room. The servers run
 # ghcr.io/tervory-ai/rig (agent-rig) and ghcr.io/tervory-ai/rig-forge (rig-forge, rig-forge-egress)
 # at the commit and digest products-lock.json records. Stay in Tank as engine or shared:
-# tank/rig_*.py, tank/command_tools/rig.py, tank/ffl_dealers.py and tank/ffl_transfers.py
-# (routes two or more products call), tank/skills/rig.* (Skala's
+# tank/rig_*.py, tank/command_tools/rig.py, tank/ffl_dealers.py, tank/ffl_transfers.py and
+# tank/trigger_bank_transfer.py (routes two or more products call), tank/skills/rig.* (Skala's
 # mirror), workspace/app/rig (Workspace's mirror), db/migrations/tenant_rls/agent_rig.sql (tenant
 # RLS, restore drills), agents/ghost/rig_lifecycle.py (Autumbra), agents/tiger/rig_watch.py
 # (Tiger) and tests/rig_tiger_prices/ (the cross-product price feed).
