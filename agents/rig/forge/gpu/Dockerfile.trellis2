@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM pytorch/pytorch:2.6.0-cuda12.4-cudnn9-devel@sha256:0cf3402e946b7c384ba943ee05c90b4c5a4a05227923921f2b0918c011cfaf56
+FROM pytorch/pytorch:2.13.0-cuda13.0-cudnn9-devel@sha256:c74b2049d204a55233abace509fdb1f6bdbe2d169bee382ed2f06cac00ba76c4
 WORKDIR /opt/forge
 COPY gpu /opt/forge/gpu
 # Provide an offline, licensed checkpoint directory with --build-context weights=...
@@ -11,6 +11,7 @@ ENV TORCH_CUDA_ARCH_LIST="8.0;8.6;8.9;9.0" MAX_JOBS=2 \
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git build-essential libjpeg-dev libgl1 \
     && python -m pip install --no-cache-dir --require-hashes -r gpu/requirements.lock \
     && python gpu/install_sources.py gpu/sources.lock.json \
+    && git -C /opt/trellis2 apply /opt/forge/gpu/trellis-transformers-5.patch \
     && python -c "from gpu.install_sources import install; import json; from pathlib import Path; install(json.loads(Path('gpu/flash-attn.lock.json').read_text()), Path('/opt/flash-attn'))" \
     && python -m pip install --no-deps --no-build-isolation /opt/flash-attn /opt/nvdiffrast \
        /opt/nvdiffrec /opt/cumesh /opt/flexgemm /opt/utils3d /opt/trellis2/o-voxel \
