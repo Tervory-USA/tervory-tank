@@ -372,9 +372,11 @@ services:
 
   # ------------------------------------------------------------------ rooms (agents/*/docker-compose.yml)
   agent-base:
+    # Moved to Tervory-AI/tervory-base: the image is the one its lock line names (release.py).
     extends: {file: ../../agents/base/docker-compose.yml, service: agent-base}
     build: !reset null
-    image: ${IMAGE_BASE_AGENT_BASE:?release sets the image}
+    x-product: base
+    image: ${IMAGE_PRODUCT_BASE:?release sets the image}
     environment:
       DATABASE_URL: postgresql://agent_base:${AGENT_DB_PASSWORD_BASE}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
     networks: !override [tervory-gw-base]

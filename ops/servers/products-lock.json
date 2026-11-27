@@ -87,6 +87,16 @@
       "image": "ghcr.io/tervory-ai/zenas",
       "digest": "sha256:e57bf87c8eb5ef3e2f0bbbffed73dc3ae29f9036178842f093c8b7e7fc1d826d"
     },
+    "base": {
+      "repo": "Tervory-AI/tervory-base",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/base",
+      "digest": null,
+      "mirror": {
+        "path": "agents/base",
+        "tree": "58c97bc15e271f00cab68dbe5c861be6d9a55ae4"
+      }
+    },
     "base-brain": {
       "repo": "Tervory-AI/tervory-base",
       "commit": null,

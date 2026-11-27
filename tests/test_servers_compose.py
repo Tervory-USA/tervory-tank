@@ -195,6 +195,9 @@ def test_release_image_settings_match_the_registry_names():
     assert set(base_images) == {"base-brain", "base-sandbox", "base-browser", "base-browser-gateway"}
     for role, need in base_images.items():
         assert (need.kind, need.source, need.repo) == ("product", role, "ghcr.io/tervory-ai/" + role)
+    room = [need for need in wanted if need.service == "agent-base"]
+    assert [(n.kind, n.source, n.repo, n.var) for n in room] == [
+        ("product", "base", "ghcr.io/tervory-ai/base", "IMAGE_PRODUCT_BASE")]
     for need in wanted:
         if need.kind == "app":
             assert need.repo.startswith("ghcr.io/tervory-ai/tervory-tank/")

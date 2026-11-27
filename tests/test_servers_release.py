@@ -547,7 +547,7 @@ def test_the_repository_lock_is_valid_and_its_mirrors_match_this_tree():
     # These production services take reviewed product images. The release refuses
     # to plan until every selected package has a built commit and digest.
     assert sorted((n.service, n.source) for n in release.needs() if n.kind == "product") == [
-        ("agent-tisan", "tisan"), ("agent-trigger", "trigger"), ("agent-zenas", "zenas"),
+        ("agent-base", "base"), ("agent-tisan", "tisan"), ("agent-trigger", "trigger"), ("agent-zenas", "zenas"),
         ("base-brain", "base-brain"), ("base-browser", "base-browser"),
         ("base-browser-gateway", "base-browser-gateway"), ("base-sandbox", "base-sandbox"),
         ("tiger", "tiger"), ("workspace", "workspace")]

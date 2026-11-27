@@ -784,7 +784,11 @@ base Tervory-AI/tervory-base tests/test_base_worker_wakeup.py
 base Tervory-AI/tervory-base tests/test_base_workflow.py
 base Tervory-AI/tervory-base tests/test_c13_base_code.py
 base Tervory-AI/tervory-base tests/test_case_study_apollo_scoreboard.py
-# Base builds its brain in its product repo. The sandbox, browser and gateway
-# Dockerfiles and the browser lock are used by other rooms and stay shared here.
-base Tervory-AI/tervory-base agents/base/Dockerfile.brain
-base Tervory-AI/tervory-base agents/base/personal_brain.py
+# The primary Base room (agents/base, including the FFL reference engine and its dealer-transfer
+# licence check in agents/base/engines/ffl) moved too. It stays here only as a mirror: Tank's
+# engine reaches it (tank/ffl_dealers.py posts to the room's /reference/ffl/transfer;
+# tank/paid_steps.py and the Tervor training jobs read its sources), the tenant-bus and FFL engine
+# tests load it, and other rooms (Ghost, Market Lab, Radix, Rig) build from its sandbox, browser
+# and gateway Dockerfiles. It changes only through Base's reviewed lock bump (product "base"),
+# which replaces this copy with tervory-base's agents/base tree; until then it is Tank's last copy.
+base Tervory-AI/tervory-base agents/base/ mirror

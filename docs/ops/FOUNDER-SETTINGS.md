@@ -1413,7 +1413,7 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `EGRESS_MAX_TUNNELS` | No | Compose supplies the service default (64). |
 | `EGRESS_PORT` | No | Uses the consumer’s built-in fallback (3128). |
 | `EGRESS_RATE_PER_MIN` | No | Compose supplies the service default (60 per site per minute). |
-| `IMAGE_BASE_AGENT_BASE` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_PRODUCT_BASE` | No | Set by the release: Base's room image from tervory-base, the commit and digest in ops/servers/products-lock.json; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_BASE_BRAIN` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_BASE_BROWSER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_BASE_BROWSER_GATEWAY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
