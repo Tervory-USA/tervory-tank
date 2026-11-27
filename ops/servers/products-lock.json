@@ -98,6 +98,12 @@
       "commit": "68697ccce52e09a7c7fccfb02b23d91232c9c936",
       "image": "ghcr.io/tervory-ai/base-brain",
       "digest": "sha256:8e4957243b6e33a9e5cf39f7642361ba7391dc6e3b0978753070097a458aadca"
+    },
+    "market-lab": {
+      "repo": "Tervory-AI/tervory-market-lab",
+      "commit": "ab92ccc1386f8a3626e743170ba4f104aa434bed",
+      "image": "ghcr.io/tervory-ai/market-lab",
+      "digest": "sha256:fe072d0bc77571e6cdb2f5486c7017e29719b47078716bf0baabfc8245febbd2"
     }
   }
 }
