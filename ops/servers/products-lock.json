@@ -43,19 +43,19 @@
     },
     "tervor": {
       "repo": "Tervory-AI/tervory-tervor",
-      "commit": "75f1c716e35434b9e4574ce0f1b7e97dca62d3e9",
+      "commit": "b1fbfb4c5de8a5cc4349745213a81a1bb825ac83",
       "image": "ghcr.io/tervory-ai/tervor",
-      "digest": "sha256:3b6b3a0d6efb4c188d5366893677314d0beac4424923342d74078383e0ef33ab",
+      "digest": "sha256:661c4e90d494a8f08ed8c5be8346db976a905e8b4f5f12ce2ad0fb5faad07c93",
       "mirror": {
         "path": "tank/training_jobs",
-        "tree": "373c1129a88f46cad2da6b58bfbc629c05105813"
+        "tree": "10fcd741585a79c822ca531c500ba07155c19df7"
       }
     },
     "tiger": {
       "repo": "Tervory-AI/tervory-tiger",
-      "commit": null,
+      "commit": "60432cfd8bdb395faf086a9ea627236192b999d5",
       "image": "ghcr.io/tervory-ai/tiger",
-      "digest": null,
+      "digest": "sha256:57b49031e2802dc4e52824658f9e3dbba3a90b02b46b1936dd56b65eecc1e401",
       "mirror": {
         "path": "agents/tiger",
         "tree": "1030736a8549ddec77a00bc6b77dfd1ea6d349f9"
@@ -83,12 +83,12 @@
     },
     "workspace": {
       "repo": "Tervory-AI/tervory-workspace",
-      "commit": null,
+      "commit": "a44f478211abf4fd05fd3101aa2d4b25417be871",
       "image": "ghcr.io/tervory-ai/workspace",
-      "digest": null,
+      "digest": "sha256:8a5b48fa555112c64d9f706ba6bbb8739d353d4b488f2bb5bacb78d50f563615",
       "mirror": {
         "path": "workspace",
-        "tree": "e8128b71aa59db1573f98c6698181c20f7ef9d9c"
+        "tree": "fbdd00e2e88a4a0c2fead4c88e320e12734126d1"
       }
     },
     "zenas": {
