@@ -52,3 +52,14 @@ feedparser-sgmllib==2.1.0
 PyJWT[crypto]==2.15.1
 # Offline phone validation and line types from Apache-2.0 libphonenumber metadata.
 phonenumbers==9.0.42
+
+# Exchange file formats. Sources and licences are recorded for review.
+# MIT https://openpyxl.readthedocs.io/ ; BSD-3-Clause AND ISC https://github.com/ICRAR/ijson
+openpyxl==3.1.5
+# Incremental parsing of assistant export JSON. BSD-3-Clause AND ISC, https://github.com/ICRAR/ijson
+ijson==3.6.0
+# Apache-2.0 https://github.com/eventable/vobject ; PSF-2.0 https://github.com/tiran/defusedxml
+vobject==0.9.9
+defusedxml==0.7.1
+# MIT https://github.com/jawah/charset_normalizer
+charset-normalizer==3.5.2

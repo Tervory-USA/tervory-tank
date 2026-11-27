@@ -150,7 +150,12 @@ export function MootCourt() {
 
   // A durable AI seat continues from the current revision. Never auto-retry a
   // failed/uncertain model call; the operator can resolve or explicitly retry it.
+  // This render's hearing, fairness and actions, refreshed after every commit before the effects
+  // below read them, so each effect sees exactly what it would capture directly.
+  const latest = useRef({ hearing, fairness, command, startSwapped });
+  useEffect(() => { latest.current = { hearing, fairness, command, startSwapped }; });
   useEffect(() => {
+    const { hearing, command } = latest.current;
     if (!hearing || hearing.phase !== "hearing" || hearing.seats[hearing.floor].kind !== "ai"
       || hearing.pending_ai || hearing.last_ai_resolution === "generation_failed" || aiBusy || busy) return;
     const key = `${hearing.id}:${hearing.revision}`;
@@ -158,7 +163,6 @@ export function MootCourt() {
     aiRequest.current = key;
     void command("ai", {}, true);
     // The exact revision is the scheduling key; polling the same state cannot add calls.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hearing?.id, hearing?.revision, hearing?.phase, aiBusy, busy]);
 
   async function startSwapped() {
@@ -185,9 +189,9 @@ export function MootCourt() {
     } catch { setMessage("Room unavailable"); } finally { setBusy(false); }
   }
   useEffect(() => {
+    const { hearing, fairness, startSwapped } = latest.current;
     if (operator && hearing?.phase === "closed" && fairness?.status === "incomplete" && hearing.id === fairness.first_hearing) void startSwapped();
     // A pair may advance only once per partner; failed/uncertain calls are not replayed.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [operator, hearing?.id, hearing?.phase, fairness?.pair_id, fairness?.status]);
 
   function selectHearing(id: string) {
