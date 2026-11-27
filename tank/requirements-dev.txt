@@ -40,3 +40,8 @@ dnspython==2.9.2
 
 # Trigger's style checks (tests/skala_intake, tests/trigger_*); same pin as agents/trigger/requirements.txt.
 -r ../agents/trigger/requirements.txt
+
+# Run the pinned CRM middleware and its journal against disposable Postgres.
+# Django (BSD-3-Clause, https://www.djangoproject.com/), Psycopg (LGPL-3.0-only, https://www.psycopg.org/).
+django==6.1.2
+psycopg[binary]==3.3.6

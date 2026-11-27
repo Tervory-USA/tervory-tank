@@ -1,0 +1,35 @@
+{
+  "sources": [
+    "https://github.com/sensadrome/ruby_hubspot_api/blob/75770584b4aeb8e68064e8f9612b257283691d59/spec/vcr_cassettes/contacts/list_first_with_props.yml",
+    "https://github.com/sensadrome/ruby_hubspot_api/blob/75770584b4aeb8e68064e8f9612b257283691d59/spec/vcr_cassettes/contacts/patch_last_name.yml"
+  ],
+  "redaction": "Selected contact properties only. Personal values and identifiers replaced, headers removed, version normalized, single terminal read page.",
+  "remote_id": "1001",
+  "read": {
+    "method": "GET",
+    "path": "/crm/v3/objects/contacts",
+    "status": 200,
+    "response": {
+      "results": [
+        {
+          "id": "1001",
+          "properties": {
+            "firstname": "First",
+            "email": "one@example.invalid"
+          }
+        }
+      ]
+    }
+  },
+  "write": {
+    "method": "PATCH",
+    "path": "/crm/v3/objects/contacts/1001",
+    "status": 200,
+    "response": {
+      "id": "1001",
+      "properties": {
+        "lastname": "Existing"
+      }
+    }
+  }
+}

@@ -3797,6 +3797,75 @@ $$;
 -- END opli
 
 -- BEGIN workspace
+-- Tenant-scoped data exchange jobs, immutable preview rows and reusable column maps.
+CREATE OR REPLACE FUNCTION tank.install_exchange_tables() RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE relation text;
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_class WHERE oid=to_regclass('tank.command_threads') AND relrowsecurity) THEN
+        RETURN;
+    END IF;
+    CREATE TABLE IF NOT EXISTS tank.exchange_jobs (
+        tenant_id uuid NOT NULL, id uuid NOT NULL, owner_id text NOT NULL, kind text NOT NULL,
+        format text NOT NULL, state text NOT NULL DEFAULT 'uploading', size_bytes bigint NOT NULL,
+        received bigint NOT NULL DEFAULT 0, version uuid, meta jsonb NOT NULL DEFAULT '{}',
+        issuer text NOT NULL DEFAULT '', approved_admin boolean NOT NULL DEFAULT false, approved_founder boolean NOT NULL DEFAULT false,
+        error text, created_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (tenant_id, id)
+    );
+    CREATE TABLE IF NOT EXISTS tank.exchange_parts (
+        tenant_id uuid NOT NULL, job_id uuid NOT NULL, byte_offset bigint NOT NULL, size_bytes integer NOT NULL,
+        object_name text NOT NULL, PRIMARY KEY (tenant_id, job_id, byte_offset),
+        FOREIGN KEY (tenant_id,job_id) REFERENCES tank.exchange_jobs (tenant_id,id)
+    );
+    CREATE TABLE IF NOT EXISTS tank.exchange_rows (
+        tenant_id uuid NOT NULL, job_id uuid NOT NULL, row_number bigint NOT NULL,
+        operation text NOT NULL, record_id text, payload jsonb, reason text,
+        state text NOT NULL DEFAULT 'pending', PRIMARY KEY (tenant_id, job_id, row_number),
+        FOREIGN KEY (tenant_id,job_id) REFERENCES tank.exchange_jobs (tenant_id,id)
+    );
+    CREATE INDEX IF NOT EXISTS exchange_rows_progress ON tank.exchange_rows(tenant_id,job_id,state,operation,row_number);
+    CREATE TABLE IF NOT EXISTS tank.exchange_maps (
+        tenant_id uuid NOT NULL, owner_id text NOT NULL, kind text NOT NULL, headers text NOT NULL, mapping jsonb NOT NULL, issuer text NOT NULL,
+        PRIMARY KEY (tenant_id,owner_id,kind,headers,issuer)
+    );
+    CREATE TABLE IF NOT EXISTS tank.exchange_exports (
+        tenant_id uuid NOT NULL, id uuid NOT NULL, user_id text NOT NULL, kind text NOT NULL, format text NOT NULL,
+        filters jsonb NOT NULL, started_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz,
+        row_count bigint NOT NULL DEFAULT 0, complete boolean NOT NULL DEFAULT false, PRIMARY KEY(tenant_id,id)
+    );
+    CREATE TABLE IF NOT EXISTS tank.exchange_sources (
+        tenant_id uuid NOT NULL, job_id uuid NOT NULL, row_number bigint NOT NULL, connection uuid NOT NULL,
+        remote_id text NOT NULL, original jsonb NOT NULL, PRIMARY KEY(tenant_id, job_id, row_number),
+        UNIQUE(tenant_id,job_id,remote_id), FOREIGN KEY(tenant_id,job_id) REFERENCES tank.exchange_jobs
+    );
+    CREATE TABLE IF NOT EXISTS tank.exchange_writebacks (
+        tenant_id uuid NOT NULL, id uuid NOT NULL, job_id uuid NOT NULL, connection uuid NOT NULL,
+        PRIMARY KEY(tenant_id,id), FOREIGN KEY(tenant_id,job_id) REFERENCES tank.exchange_jobs
+    );
+    CREATE TABLE IF NOT EXISTS tank.exchange_patches (
+        tenant_id uuid NOT NULL, run uuid NOT NULL, remote_id text NOT NULL, changes jsonb NOT NULL,
+        applied boolean NOT NULL, PRIMARY KEY(tenant_id,run,remote_id),
+        FOREIGN KEY(tenant_id,run) REFERENCES tank.exchange_writebacks
+    );
+    CREATE INDEX IF NOT EXISTS exchange_local_record ON tank.exchange_rows(tenant_id,job_id,record_id);
+    FOREACH relation IN ARRAY ARRAY['exchange_jobs','exchange_parts','exchange_rows','exchange_maps','exchange_exports','exchange_sources','exchange_writebacks','exchange_patches'] LOOP
+        EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY',relation);
+        EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY',relation);
+        IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename=relation AND policyname='tenant_isolation') THEN
+            EXECUTE format('CREATE POLICY tenant_isolation ON tank.%I USING (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid) WITH CHECK (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)',relation);
+        END IF;
+    END LOOP;
+END
+$$;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_class WHERE oid=to_regclass('tank.exchange_jobs') AND relforcerowsecurity) THEN
+        PERFORM tank.install_exchange_tables();
+    END IF;
+END
+$$;
+-- End of data exchange schema.
 -- Workspace code-only comparisons keep hypothetical tokens separate from usage.
 ALTER TABLE tank.ledger ADD COLUMN IF NOT EXISTS comparison_tokens_in integer CHECK (comparison_tokens_in >= 0);
 ALTER TABLE tank.ledger ADD COLUMN IF NOT EXISTS comparison_tokens_out integer CHECK (comparison_tokens_out >= 0);

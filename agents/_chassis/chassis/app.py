@@ -13,7 +13,7 @@ from typing import Any
 
 import asyncpg
 import httpx
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from chassis.browser import BrowserClient
@@ -45,6 +45,15 @@ class FileStore:
 
     def read_file(self, tenant_id: str, name: str) -> bytes:
         return read_file(tenant_id, name, root=self.root)
+
+
+_exchange_routers: dict[str, APIRouter] = {}
+
+
+def register_exchange_router(agent: str, router: APIRouter) -> None:
+    """A product can attach its native import operations when its room is built."""
+    schema_for(agent)
+    _exchange_routers[agent] = router
 
 
 def create_app(
@@ -127,6 +136,8 @@ def create_app(
     app = FastAPI(title=f"Tervory agent {agent}", version="0.1.0", lifespan=lifespan)
     app.add_middleware(TenantContextMiddleware)
     app.include_router(storage_router(agent))
+    if agent in _exchange_routers:
+        app.include_router(_exchange_routers[agent])
     app.state.agent = agent
     app.state.handlers = handlers
     app.state.job_timeouts = timeouts

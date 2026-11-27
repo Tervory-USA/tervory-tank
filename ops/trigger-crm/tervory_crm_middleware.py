@@ -31,10 +31,18 @@ class OrganizationBinding:
                 # Runs before the view: a mismatched token cannot write in another org.
                 from django.http import JsonResponse
                 return JsonResponse({'error': True, 'message': 'Organization binding refused'}, status=403)
-        response = self.get_response(request)
+        if 'X-Tervory-Import' in request.headers:
+            if not expected or not actual:
+                from django.http import JsonResponse
+                return JsonResponse({'error': True}, status=403)
+            from tervory_exchange.requests import import_request
+            response = import_request(request, actual, self.get_response)
+        else:
+            response = self.get_response(request)
         # Remove any preexisting header; only the server's resolved PAT org attests it.
         if HEADER in response:
             del response[HEADER]
         if actual is not None and 200 <= response.status_code < 300:
             response[HEADER] = actual
+            response["X-Tervory-Import-Protocol"] = "1"
         return response

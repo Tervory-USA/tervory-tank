@@ -49,6 +49,8 @@ ROUTES = (
     ('late', 'mcp_server', 'register', ('app',), False),
     ('late', 'trigger_routes', 'router', None, True),
     ('late', 'trigger_marketing_api', 'router', None, True),
+    ('late', 'exchange_sync', 'router', None, True),
+    ('late', 'exchange_routes', 'router', None, True),
     ('late', 'trigger_customer_widget', 'router', None, True),
     ('late', 'trigger_statement_review', 'router', None, True),
     ('late', 'trigger_payee', 'router', None, True),

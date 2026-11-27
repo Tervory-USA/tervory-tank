@@ -29,6 +29,10 @@ import personal_tokens as pat
 TENANT = uuid.UUID("00000000-0000-0000-0000-000000000011")
 SAMPLE = {"uuid.UUID": str(uuid.UUID(int=7))}
 CORRIDOR = {
+    ("POST", "/v1/command/exchange/imports"), ("GET", "/v1/command/exchange/imports/{job}"),
+    ("GET", "/v1/command/exchange/imports/{job}/rejected"), ("POST", "/v1/command/exchange/imports/{job}/chunks"),
+    ("POST", "/v1/command/exchange/imports/{job}/preview"), ("POST", "/v1/command/exchange/imports/{job}/confirm"),
+    ("POST", "/v1/command/exchange/imports/{job}/undo"), ("POST", "/v1/command/exchange/exports/{name}"),
     ("GET", "/v1/command/imports/status"), ("GET", "/v1/command/imports/{job}/status"),
     ("GET", "/v1/command/imports/{job}/preview"), ("POST", "/v1/command/imports/upload"),
     ("POST", "/v1/command/imports/{job}/upload"), ("POST", "/v1/command/imports/{job}/confirm"),
@@ -74,6 +78,7 @@ def endpoints(routes=None, prefix=""):
 
 
 def concrete(path: str) -> str:
+    path = path.replace("/exchange/exports/{name}", "/exchange/exports/contacts")
     return re.sub(r"\{[^}]+\}", str(uuid.UUID(int=7)), path)
 
 
