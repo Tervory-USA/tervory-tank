@@ -73,9 +73,9 @@
     },
     "workspace": {
       "repo": "Tervory-AI/tervory-workspace",
-      "commit": "dbfb203f9344f950ea29866ceb9b2fb1bf847eca",
+      "commit": "9e86d1a6fb6d1e80945e3e09e572778e31058b6d",
       "image": "ghcr.io/tervory-ai/workspace",
-      "digest": "sha256:c2ea4721cd9be43c80e1feccd2e2ceea89a1614b89f42bd7c0b1d8572325fe7d",
+      "digest": "sha256:cc2a7ee18e2ee8d7347a6835c79ef2a5bdda6a6d09702cf2045aebacc19ecafc",
       "mirror": {
         "path": "workspace",
         "tree": "7d700cc3611df55dde99a0c5101cca8bc2bbac36"
@@ -89,19 +89,9 @@
     },
     "market-lab-researcher": {
       "repo": "Tervory-AI/tervory-market-lab",
-      "commit": "48f8b5428d20ede90dd603b2d1dc710f8511d1a6",
+      "commit": "ab92ccc1386f8a3626e743170ba4f104aa434bed",
       "image": "ghcr.io/tervory-ai/market-lab-researcher",
-      "digest": "sha256:48a6811993df030470dbcc624805da0055cc49dd7616989634e289ebfb75d559"
-    },
-    "base": {
-      "repo": "Tervory-AI/tervory-base",
-      "commit": null,
-      "image": "ghcr.io/tervory-ai/base",
-      "digest": null,
-      "mirror": {
-        "path": "agents/base",
-        "tree": "c730376ab4694b25bd97fa9269a6e797c0a689a5"
-      }
+      "digest": "sha256:79df6c22a0d9bef22321df7869f86b42f0ec2eaf60b8f0e56db2fac9dd87e0c3"
     },
     "base-brain": {
       "repo": "Tervory-AI/tervory-base",
@@ -109,11 +99,11 @@
       "image": "ghcr.io/tervory-ai/base-brain",
       "digest": "sha256:8e4957243b6e33a9e5cf39f7642361ba7391dc6e3b0978753070097a458aadca"
     },
-    "base-sandbox": {
-      "repo": "Tervory-AI/tervory-base",
-      "commit": null,
-      "image": "ghcr.io/tervory-ai/base-sandbox",
-      "digest": null
+    "rig-forge": {
+      "repo": "Tervory-AI/tervory-rig",
+      "commit": "a5058f2a31d24d56e497bb3ecd3a209e786967ed",
+      "image": "ghcr.io/tervory-ai/rig-forge",
+      "digest": "sha256:945c4b6d5c7c7ec75d588b76b091b304791b58ea151422ee619bccd6c078beb0"
     },
     "base-browser": {
       "repo": "Tervory-AI/tervory-base",
@@ -126,6 +116,22 @@
       "commit": null,
       "image": "ghcr.io/tervory-ai/base-browser-gateway",
       "digest": null
+    },
+    "base-sandbox": {
+      "repo": "Tervory-AI/tervory-base",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/base-sandbox",
+      "digest": null
+    },
+    "base": {
+      "repo": "Tervory-AI/tervory-base",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/base",
+      "digest": null,
+      "mirror": {
+        "path": "agents/base",
+        "tree": "c730376ab4694b25bd97fa9269a6e797c0a689a5"
+      }
     }
   }
 }
