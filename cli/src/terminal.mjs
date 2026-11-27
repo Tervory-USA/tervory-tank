@@ -60,7 +60,8 @@ export class TerminalUI {
   status(state) {
     this.state = state;
     const money = value => typeof value === 'number' && Number.isFinite(value) ? '$'+Number(value.toFixed(6)) : 'pending';
-    this.write(`Model ${state.model} | mode ${state.mode} | cost ${money(state.cost_usd)} | saved vs Auto ${money(state.savings_usd)}\n`);
+    this.write(`Model ${state.model} | mode ${state.mode} | cost ${money(state.cost_usd)} | saved vs Auto ${money(state.savings_usd)}`
+      + (Object.hasOwn(state, 'baseline_savings_usd') ? ` | saved vs paid default ${money(state.baseline_savings_usd)}` : '') + '\n');
   }
   tool(step) {
     if (step.phase === 'start') {
