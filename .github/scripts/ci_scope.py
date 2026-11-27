@@ -13,7 +13,9 @@ ROOM_TESTS = {
     "tiger": (),
     "market_lab": (),  # Mirror changes still select Tank tests that load it.
     "radix": ("test_radix*.py", "test_rx*.py"),
-    "rig": ("test_rig*.py",),
+    # Rig's own tests moved to Tervory-AI/tervory-rig; a change to Tank's agents/rig mirror still
+    # selects every Tank test that loads the room (the reference scan in select()).
+    "rig": (),
     "tisan": ("test_tisan*.py",),
     "zenas": ("test_zenas*.py",),
 }
@@ -29,8 +31,8 @@ SAVINGS_PATHS = (
 SAFETY = (
     "test_secrets.py", "test_agent_chassis.py", "test_agent_roles.py",
     "test_c10_rooms.py", "test_tenant_scoping.py", "test_bf2_tank_guards.py",
-    "test_rig_isolation.py", "test_*region*.py", "test_*schema*.py",
-    "test_rig_postgres.py", "test_deploy_changed.py", "test_train1.py",
+    "test_*region*.py", "test_*schema*.py",
+    "test_deploy_changed.py", "test_train1.py",
     "test_tank_one_door.py",
 )
 

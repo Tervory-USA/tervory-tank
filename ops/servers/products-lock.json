@@ -109,7 +109,11 @@
       "repo": "Tervory-AI/tervory-rig",
       "commit": "a5058f2a31d24d56e497bb3ecd3a209e786967ed",
       "image": "ghcr.io/tervory-ai/rig",
-      "digest": "sha256:eabcc7e5818fbaba8d048e348971f0d1c2f9ffffdb12368c6e5f3d6c1e92687c"
+      "digest": "sha256:eabcc7e5818fbaba8d048e348971f0d1c2f9ffffdb12368c6e5f3d6c1e92687c",
+      "mirror": {
+        "path": "agents/rig",
+        "tree": "542e0bdb56c5f67231f99dc98476c27c615dfc43"
+      }
     },
     "market-lab": {
       "repo": "Tervory-AI/tervory-market-lab",

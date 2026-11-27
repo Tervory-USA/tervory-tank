@@ -178,6 +178,13 @@ def _yaml(text: str) -> dict:
     return yaml.safe_load(text) or {}
 
 
+# Services of a mirrored room whose images its product repo publishes (release.py takes them from
+# ops/servers/products-lock.json): Tank's planner builds the rest of that compose file only.
+PRODUCT_BUILT = {
+    "agents/rig/docker-compose.yml": {"agent-rig", "rig-forge", "rig-forge-egress"},
+}
+
+
 def built_services(compose: str, root: Path = ROOT, sha: str = "") -> list[BuildSpec]:
     # This room is mirrored for engine imports. Its CI image and its research
     # companion are published by tervory-market-lab and selected by release.py.
@@ -188,7 +195,7 @@ def built_services(compose: str, root: Path = ROOT, sha: str = "") -> list[Build
     specs = []
     for name, service in (data.get("services") or {}).items():
         build = (service or {}).get("build")
-        if build is None:
+        if build is None or name in PRODUCT_BUILT.get(compose, ()):
             continue
         if isinstance(build, str):
             build = {"context": build}
