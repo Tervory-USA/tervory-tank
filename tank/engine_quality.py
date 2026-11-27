@@ -105,11 +105,11 @@ async def judge_call(rt, req, policy, model, prompt, schema, caller=None):
         'candidate_model': None, 'shadow_rate': 0, 'fallbacks': [], 'max_tokens_out': 2048}
     import paid_steps
     budget_task = req.task_type.split('#', 1)[0]
-    ceiling, charged = 0., None
+    reservation, charged = None, None
     if model not in engine_ladder.LOCAL:
         ceiling = rt._call_upper([message.model_dump() for message in messages],
                                 2048, await rt._batch_price(model))
-        await paid_steps.reserve_shadow(budget_task, ceiling, rt._shadow_budget())
+        reservation = await paid_steps.reserve_shadow(budget_task, ceiling, rt._shadow_budget())
     try:
         answer = await rt._run_route(request, caller=caller, _paid_policy=selected)
         charged = answer.cost_usd
@@ -118,9 +118,9 @@ async def judge_call(rt, req, policy, model, prompt, schema, caller=None):
             charged = 0.
         raise
     finally:
-        if ceiling:
+        if reservation:
             # Unknown provider spend keeps its reservation, as other shadows do.
-            await paid_steps.settle_shadow(budget_task, ceiling, charged)
+            await paid_steps.settle_shadow(reservation, charged)
     if answer.model != model:
         raise RuntimeError('Judge returned from a different model')
     if answer.cost_usd is None:

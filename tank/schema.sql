@@ -3736,6 +3736,12 @@ CREATE TABLE IF NOT EXISTS tank.paid_step_approvals (
     CHECK(state <> 'denied' OR (decided_by IS NOT NULL AND length(btrim(reason)) > 0))
 );
 CREATE INDEX IF NOT EXISTS paid_step_pending ON tank.paid_step_approvals(tenant_id,created_at) WHERE state='pending';
+CREATE TABLE IF NOT EXISTS tank.model_dispatch_leases (
+    tenant_id uuid NOT NULL,
+    id uuid NOT NULL,
+    expires_at timestamptz NOT NULL,
+    PRIMARY KEY(tenant_id,id)
+);
 CREATE TABLE IF NOT EXISTS tank.paid_step_calls (
     tenant_id uuid NOT NULL,
     run_id uuid NOT NULL,
@@ -3755,7 +3761,7 @@ BEGIN
      WHERE n.nspname='tank' AND c.relname='ledger' AND c.relrowsecurity) THEN
   RETURN;
  END IF;
- FOREACH relation IN ARRAY ARRAY['paid_step_settings','paid_step_settings_log','paid_step_approvals','paid_step_calls'] LOOP
+ FOREACH relation IN ARRAY ARRAY['paid_step_settings','paid_step_settings_log','paid_step_approvals','paid_step_calls','model_dispatch_leases'] LOOP
   EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY', relation);
   EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY', relation);
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename=relation AND policyname='tenant_access') THEN
@@ -3781,6 +3787,7 @@ ALTER TABLE tank.paid_step_approvals ADD COLUMN IF NOT EXISTS delivery_thread_id
 ALTER TABLE tank.paid_steps ADD COLUMN IF NOT EXISTS task_type text;
 ALTER TABLE tank.paid_steps ADD COLUMN IF NOT EXISTS model text;
 -- END PAID LADDER STEPS
+CREATE INDEX IF NOT EXISTS shadow_spend_day ON tank.shadow_spend(day);
 -- DECISION C1 is default-off; enabling it also requires a positive per-task TTL.
 ALTER TABLE tank.policy ADD COLUMN IF NOT EXISTS cache_ttl_s integer NOT NULL DEFAULT 0 CHECK (cache_ttl_s BETWEEN 0 AND 2592000);
 -- END platform

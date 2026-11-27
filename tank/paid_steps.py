@@ -7,12 +7,15 @@ admission, including a previously approved run.
 from __future__ import annotations
 
 import hashlib
+import os
 import json
 import re
 import uuid
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal, InvalidOperation, ROUND_CEILING
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -381,6 +384,11 @@ async def model_admission(tenant_id: uuid.UUID, task: str, model: str, *, agent:
         roster = await main._roster_models()
     info = next((r.get("model_info", {}) for r in roster if r.get("model_name") == model), {})
     free = free_model(info)
+    if free and (os.environ.get('TANK_PAID_MAX_CONCURRENT') or __import__('engine_coverage').enabled()):
+        import main
+        import routing_data
+        charges = (await routing_data.catalog(main)).get('charges', {}).get(model, [])
+        free = bool(charges) and all(item['free'] for item in charges)
     return await admit(model_step(task, model, agent=agent), tenant_id=tenant_id,
                        owner=product(task, agent), kind="model", source="tank.policy", task=task, paid=not free, model=model)
 
@@ -725,7 +733,7 @@ async def bootstrap_access(conn, tenant_role: str):
     sql = await conn.fetchval("""SELECT format('GRANT SELECT,INSERT,UPDATE ON tank.paid_steps TO %1$I;
         GRANT SELECT,INSERT ON tank.paid_step_settings_log TO %1$I;
         GRANT SELECT,INSERT,UPDATE ON tank.paid_step_settings,tank.paid_step_approvals TO %1$I;
-        GRANT SELECT,INSERT,UPDATE,DELETE ON tank.paid_step_calls TO %1$I', $1::text)""", tenant_role)
+        GRANT SELECT,INSERT,UPDATE,DELETE ON tank.paid_step_calls,tank.model_dispatch_leases TO %1$I', $1::text)""", tenant_role)
     await conn.execute(sql)
 
 
@@ -803,24 +811,56 @@ async def connection(tenant_id):
             yield conn
 
 
+@dataclass(frozen=True)
+class ShadowReservation:
+    task: str
+    day: date
+    amount: Decimal
+
+
 async def reserve_shadow(task, ceiling, cap):
-    async with connection(uuid.UUID('00000000-0000-0000-0000-000000000001')) as conn:
-        async with conn.transaction():
-            await conn.execute("INSERT INTO tank.shadow_spend(task_type,day,spent_usd) VALUES($1,CURRENT_DATE,0) ON CONFLICT DO NOTHING", task)
-            reserved = await conn.fetchval("""UPDATE tank.shadow_spend SET spent_usd=spent_usd+$2
-                WHERE task_type=$1 AND day=CURRENT_DATE AND spent_usd+$2 <= $3 RETURNING spent_usd""", task, ceiling, cap)
-    if reserved is None:
-        error = HTTPException(409, "Paid evaluation budget is exhausted")
-        error._paid_unspent = True
-        raise error
+    import engine_coverage
+    amount = Decimal(str(ceiling)).quantize(Decimal('.000001'), rounding=ROUND_CEILING)
+    total_cap = Decimal(str(cap))
+    if not amount.is_finite() or not total_cap.is_finite() or min(amount, total_cap) < 0:
+        raise HTTPException(409, 'Invalid shadow budget or price')
+    async with connection(uuid.UUID('00000000-0000-0000-0000-000000000001')) as conn, conn.transaction():
+        day = await conn.fetchval("SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date")
+        if engine_coverage.enabled():
+            await conn.execute('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', f'shadow-budget:{day}')
+            spent = await conn.fetchval('SELECT coalesce(sum(spent_usd),0) FROM tank.shadow_spend WHERE day=$1', day)
+            if spent + amount > total_cap:
+                raise shadow_exhausted()
+        await conn.execute("""INSERT INTO tank.shadow_spend(task_type,day,spent_usd) VALUES($1,$2,0)
+            ON CONFLICT DO NOTHING""", task, day)
+        reserved = await conn.fetchval("""UPDATE tank.shadow_spend SET spent_usd=spent_usd+$3
+            WHERE task_type=$1 AND day=$2 AND spent_usd+$3 <= $4 RETURNING spent_usd""", task, day, amount, total_cap)
+        if reserved is None:
+            raise shadow_exhausted()
+    return ShadowReservation(task, day, amount)
 
 
-async def settle_shadow(task, ceiling, cost):
-    if cost is None:
-        return  # An uncertain call keeps its reservation.
+class ShadowHold(HTTPException):
+    _paid_unspent = True
+
+
+def shadow_exhausted():
+    return ShadowHold(409, "Paid evaluation budget is exhausted")
+
+
+async def settle_shadow(reservation, cost):
+    if reservation is None or cost is None:
+        return  # An uncertain call keeps its reservation on its original day.
+    try:
+        actual = Decimal(str(cost))
+    except InvalidOperation:
+        return
+    if not actual.is_finite() or actual < 0:
+        return
     async with connection(uuid.UUID('00000000-0000-0000-0000-000000000001')) as conn:
-        await conn.execute("""UPDATE tank.shadow_spend SET spent_usd=greatest(0,spent_usd-$2+$3)
-            WHERE task_type=$1 AND day=CURRENT_DATE""", task, ceiling, cost)
+        await conn.execute("""UPDATE tank.shadow_spend SET spent_usd=greatest(0,spent_usd-$3+$4)
+            WHERE task_type=$1 AND day=$2""", reservation.task, reservation.day, reservation.amount,
+            actual.quantize(Decimal('.000001'), rounding=ROUND_CEILING))
 
 
 async def begin_model_receipt(approval, model, task, region, *, agent="shadow", skill=None):

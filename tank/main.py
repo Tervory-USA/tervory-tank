@@ -1655,10 +1655,6 @@ async def _run_route(
     sent_at = priority_queue.now()
     if _offpeak_dispatch and not priority_queue.dispatch_ready(req, price_info, sent_at):
         raise priority_queue.WindowClosed()
-    if _receipt_id is not None:
-        async with pool().acquire() as conn:
-            await conn.execute("""UPDATE tank.ledger SET outcome='sent',sent_at=$3
-                WHERE id=$1 AND tenant_id=$2 AND offpeak_job_id=$1""", _receipt_id, req.tenant_id, sent_at)
     started = time.perf_counter()
     generation = {**generation, "disable_fallbacks": True}
     dispatched_settings = {"max_tokens": max_tokens, **generation}
@@ -1677,16 +1673,29 @@ async def _run_route(
     cache_options = {**cache_options, **await __import__('prompt_cache_providers').request_options(
         __import__('sys').modules[__name__], req, model, messages)}
     try:
-        if _on_token is not None and req.task_type in {"command.turn", "command.code"}:
-            r = await stream_completion(LITELLM_URL, LITELLM_MASTER_KEY,
-                                        {"model": model, "messages": messages, **dispatched_settings, **cache_options, **routing}, _on_token)
-        else:
-            async with httpx.AsyncClient(timeout=120) as client:
-                r = await client.post(
-                    f"{LITELLM_URL}/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {LITELLM_MASTER_KEY}"},
-                    json={"model": model, "messages": messages, **dispatched_settings, **cache_options, **routing},
-                )
+        async with __import__("model_admission").slot(req.tenant_id, bool(paid_authorization)):
+            reservation = None
+            if (paid_authorization and req.task_type.endswith(('#engine-shadow', '#engine-eval'))
+                    and __import__('engine_coverage').enabled()):
+                ceiling = await _shadow_ceiling(model, messages, max_tokens)
+                reservation = await __import__('paid_steps').reserve_shadow(
+                    req.task_type.partition('#')[0], ceiling, _shadow_budget())
+            if _receipt_id is not None:
+                async with pool().acquire() as conn:
+                    await conn.execute("""UPDATE tank.ledger SET outcome='sent',sent_at=$3
+                        WHERE id=$1 AND tenant_id=$2 AND offpeak_job_id=$1""", _receipt_id, req.tenant_id, sent_at)
+            if _on_token is not None and req.task_type in {"command.turn", "command.code"}:
+                r = await stream_completion(LITELLM_URL, LITELLM_MASTER_KEY,
+                                            {"model": model, "messages": messages, **dispatched_settings, **cache_options, **routing}, _on_token)
+            else:
+                async with httpx.AsyncClient(timeout=120) as client:
+                    r = await client.post(
+                        f"{LITELLM_URL}/v1/chat/completions",
+                        headers={"Authorization": f"Bearer {LITELLM_MASTER_KEY}"},
+                        json={"model": model, "messages": messages, **dispatched_settings, **cache_options, **routing},
+                    )
+            if reservation and r.status_code == 200:
+                await __import__('paid_steps').settle_shadow(reservation, r.headers.get('x-litellm-response-cost'))
         answered_group = r.headers.get("x-litellm-model-group")
         if answered_group in routing.aliases:
             r.headers["x-litellm-model-group"] = routing.aliases[answered_group]
@@ -1869,34 +1878,35 @@ async def _llm(model: str, messages: list[dict[str, str]], max_tokens: int, *, r
         meter["_paid_waiting"] = False
         meter.setdefault("model", model)
         task = paid_steps.background_budget.get() or paid_steps.background_task.get().removesuffix(".shadow")
-        ceiling = 0.0
-        budgeted = approval and paid_steps.background_budget.get() is not None
-        if budgeted:
+        async with __import__("model_admission").slot(PLATFORM_TENANT, bool(approval)):
+            reservation = None
+            budgeted = approval and paid_steps.background_budget.get() is not None
+            if budgeted:
+                try:
+                    ceiling = await _shadow_ceiling(model, cleaned, max_tokens)
+                except HTTPException as exc:
+                    exc._paid_unspent = True
+                    raise
+                reservation = await paid_steps.reserve_shadow(task, ceiling, _shadow_budget())
+            metered_id = await paid_steps.begin_model_receipt(approval, model,
+                meter.get("_paid_task_type", task + "#shadow"), box_region(),
+                agent=meter.get("_paid_agent", "shadow"), skill=meter.get("_paid_skill"))
+            if metered_id:
+                meter["_paid_ledger_id"] = str(metered_id)
+                if paid_steps.current.get():
+                    paid_steps.current.get().paid_calls.add(str(metered_id))
+            successful = False
             try:
-                ceiling = _call_upper(cleaned, max_tokens, await _batch_price(model))
-            except HTTPException as exc:
-                exc._paid_unspent = True
+                answer, cost = await _llm_work(model, cleaned, max_tokens, receipt=meter)
+                successful = True
+            except Exception:
+                meter["_paid_unknown"] = bool(approval)
                 raise
-            await paid_steps.reserve_shadow(task, ceiling, _shadow_budget())
-        metered_id = await paid_steps.begin_model_receipt(approval, model,
-            meter.get("_paid_task_type", task + "#shadow"), box_region(),
-            agent=meter.get("_paid_agent", "shadow"), skill=meter.get("_paid_skill"))
-        if metered_id:
-            meter["_paid_ledger_id"] = str(metered_id)
-            if paid_steps.current.get():
-                paid_steps.current.get().paid_calls.add(str(metered_id))
-        successful = False
-        try:
-            answer, cost = await _llm_work(model, cleaned, max_tokens, receipt=meter)
-            successful = True
-        except Exception:
-            meter["_paid_unknown"] = bool(approval)
-            raise
-        finally:
-            if approval:
-                await paid_steps.finish_model_receipt(approval, metered_id, meter, successful=successful)
-                if budgeted:
-                    await paid_steps.settle_shadow(task, ceiling, meter.get("cost"))
+            finally:
+                if approval:
+                    await paid_steps.finish_model_receipt(approval, metered_id, meter, successful=successful)
+                    if budgeted:
+                        await paid_steps.settle_shadow(reservation, meter.get("cost"))
         return {"content": answer, "cost": cost, "receipt": meter,
                 "approval": paid_steps.metadata(approval) if approval else None}
     value = await paid_steps.checkpoint(paid_steps.fingerprint(["shadow", model, cleaned, max_tokens]), invoke)
@@ -1941,12 +1951,36 @@ async def _llm_work(model: str, messages: list[dict[str, str]], max_tokens: int,
     return content, float(r.headers.get("x-litellm-response-cost") or 0.0)
 
 
+async def _shadow_ceiling(model, messages, max_tokens):
+    from paid_steps import ShadowHold
+    try:
+        prices = await _batch_price(model)
+    except HTTPException as exc:
+        exc._paid_unspent = True
+        raise
+    if __import__('engine_coverage').enabled():
+        import math
+        import routing_data
+        catalog = await routing_data.catalog(__import__('sys').modules[__name__])
+        deployments = catalog.get('charges', {}).get(model, [])
+        if len(deployments) != 1 or deployments[0]['extra']:
+            raise ShadowHold(409, 'Paid evaluation requires a bounded deployment quote')
+        rates = [prices[k] for k in ('input', 'output', 'cache_write', 'cache_read') if k in prices]
+        if not all(math.isfinite(rate) and rate >= 0 for rate in rates):
+            raise ShadowHold(409, 'Invalid paid evaluation price')
+        prices = {**prices, 'input': max(prices[k] for k in ('input', 'cache_write', 'cache_read') if k in prices)}
+    return _call_upper(messages, max_tokens, prices)
+
+
 def _shadow_budget() -> float:
     raw = os.environ.get("TANK_SHADOW_BUDGET_USD", "1")
     try:
         value = float(raw)
     except ValueError:
-        return 1.0
+        value = -1
+    if __import__('engine_coverage').enabled():
+        import math
+        return value if math.isfinite(value) and value >= 0 else 0.
     return value if value >= 0 else 1.0
 
 
@@ -3378,11 +3412,12 @@ async def _process_batch(conn: Any, batch: Any) -> None:
             await __import__('engine_tracing').batch_trace(__import__('sys').modules[__name__], batch, item)
             lines.append(json.dumps({"custom_id": str(item["item_id"]), "method": "POST", "url": "/v1/chat/completions",
                 "body": {"model": prices["native"], "messages": snapshot["messages"], "max_tokens": snapshot["max_tokens"], **snapshot["generation"]}}))
-        await conn.execute("UPDATE tank.batches SET status='submitting',submitted_at=now() WHERE id=$1 AND tenant_id=$2", batch["id"], batch["tenant_id"])
-        await conn.execute("""UPDATE tank.offpeak_jobs SET sent_at=now() WHERE id=$1 AND tenant_id=$2""", batch["id"], batch["tenant_id"])
-        await conn.execute("""UPDATE tank.ledger SET outcome='sent',sent_at=now()
-            WHERE offpeak_job_id=$1 AND tenant_id=$2 AND outcome='queued'""", batch["id"], batch["tenant_id"])
-        provider_id, file_id = await batch_providers.submit(_batch_gateway, batch, lines)
+        async with __import__('model_admission').slot(batch['tenant_id']):
+            await conn.execute("UPDATE tank.batches SET status='submitting',submitted_at=now() WHERE id=$1 AND tenant_id=$2", batch["id"], batch["tenant_id"])
+            await conn.execute("""UPDATE tank.offpeak_jobs SET sent_at=now() WHERE id=$1 AND tenant_id=$2""", batch["id"], batch["tenant_id"])
+            await conn.execute("""UPDATE tank.ledger SET outcome='sent',sent_at=now()
+                WHERE offpeak_job_id=$1 AND tenant_id=$2 AND outcome='queued'""", batch["id"], batch["tenant_id"])
+            provider_id, file_id = await batch_providers.submit(_batch_gateway, batch, lines)
         await conn.execute("""UPDATE tank.batches SET status='submitted',provider_id=$3,input_file_id=$4
             WHERE id=$1 AND tenant_id=$2""", batch["id"], batch["tenant_id"], provider_id, file_id)
         return
@@ -3440,7 +3475,7 @@ async def process_batches_once() -> None:
                     else:
                         async with pool().acquire(autocommit=True) as tenant_conn:
                             await _process_batch(tenant_conn, batch)
-            except __import__("paid_steps").ApprovalRequired:
+            except (__import__("paid_steps").ApprovalRequired, __import__("model_admission").Busy):
                 # The durable approval remains pending; this batch is still queued.
                 continue
             except (httpx.HTTPError, ValueError, KeyError):

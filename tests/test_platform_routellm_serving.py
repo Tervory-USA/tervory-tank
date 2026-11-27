@@ -176,7 +176,7 @@ def test_run_route_keeps_reviewed_hooks_and_code_streaming_body():
     # ENGINE_C5_ALL_PROVIDERS_ENABLED=true, into the gateway body.
     # Calibrated reuse gates the normalized SQL path and attaches cutoff evidence to the local receipt.
     # Stage 2 validates the final coding payload before paid admission.
-    assert hashlib.sha256(''.join(old).encode()).hexdigest() == '3f42abb16b59a45ec1c747c4db752f46ad1dcf0fcf6e8f4f2b029aa2e7589a12'
+    assert hashlib.sha256(''.join(old).encode()).hexdigest() == '1ed2082e753d33946a03cd3e9d6b21011d8ace9e686600e999da45ca32a33614'
 
 
 @pytest.mark.asyncio

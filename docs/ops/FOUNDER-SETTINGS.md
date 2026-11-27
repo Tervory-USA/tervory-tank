@@ -1044,6 +1044,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `TANK_KEY_HERMES` | Yes | The generic assertion verifier can fall back to the room key. Callers that supply a signing key bypass this lookup. |
 | `TANK_PROVIDER_ALLOW` | No | No additional per-tenant provider allowlist is applied. |
 | `TANK_ROUTELLM_PATH` | No | Uses the consumer’s built-in fallback. |
+| `TANK_PAID_MAX_CONCURRENT` | No | Blank disables the shared limit on simultaneous paid gateway dispatches per tenant. |
 | `TANK_SHADOW_BUDGET_USD` | No | Uses the consumer’s built-in fallback. |
 | `TANK_SKILL_TEMP_SWEEP` | No | Uses the consumer’s built-in fallback. |
 

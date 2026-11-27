@@ -341,7 +341,7 @@ async def _process(tank, conn, job):
             result = (await asyncio.wait_for(work, timeout=max(0, (req.deadline-now()).total_seconds()))
                       if req.deadline is not None else await work)
         await _finish(tank, conn, job, result.model_dump(mode='json'))
-    except (WindowClosed, __import__("paid_steps").ApprovalRequired):
+    except (WindowClosed, __import__("paid_steps").ApprovalRequired, __import__("model_admission").Busy):
         await conn.execute("UPDATE tank.offpeak_jobs SET status='queued',sent_at=NULL WHERE id=$1 AND tenant_id=$2", job['id'], job['tenant_id'])
     except Exception as exc:
         tank.log.exception('Offpeak dispatch failed')
