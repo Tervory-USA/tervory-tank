@@ -1,15 +1,4 @@
-# Deploy straight after a merge to main (founder, 27 Oct): the pull request already
-# passed CI, so the deploy no longer waits for the same checks to run again on main.
-# Deploy only the apps whose code changed.
-# Images (9 Nov, deploy_images.py): settle waits for a quiet main (a burst of merges becomes one
-# deploy of the latest commit; a run whose commit is no longer the tip cancels itself and the
-# newer run deploys both), plan lists the changed apps since each app's last good deploy, build
-# makes their images on GitHub runners and pushes them to GHCR tagged with the commit, and
-# deploy moves :live to them just before Coolify pulls and restarts. The deploy record (an
-# artifact) keeps every app's previous images: coolify-ops op=rollback goes back in one step.
-# The main app goes first; rooms deploy only if main finished. After main, the ZA chain (ZA stack,
-# then ZA rooms) runs beside Boston's rooms, because they build on different hosts. No manual clicks after a merge.
-# The Coolify token lives only in the repo secret COOLIFY_TOKEN and is never printed.
+# Publish the engine images for server-release. The server composes select the builds.
 name: deploy-on-merge
 
 on:
@@ -22,15 +11,10 @@ on:
 permissions:
   contents: read
 
-# One Coolify deploy at a time, Boston and ZA (31 Oct, #471/#478). The run holds the group
-# through its live-check job, so the next merge's deploy starts only after this deploy AND
-# its live check finished. queue: max keeps every waiting merge in order: the default
-# single queue cancels a pending run whenever a newer one arrives. coolify-ops deploy and
-# room-setup use the same group, so a manual deploy also waits its turn.
+# Each run builds the entire engine set. A newer pending commit includes superseded merges.
 concurrency:
-  group: coolify-deploy
+  group: server-engine-build
   cancel-in-progress: false
-  queue: max
 
 jobs:
   settle:
@@ -41,8 +25,6 @@ jobs:
       contents: read
       # Cancel its own run when a newer merge is the tip of main (that run deploys both).
       actions: write
-    outputs:
-      before: ${{ steps.before.outputs.before }}
     env:
       AFTER: ${{ github.sha }}
       GITHUB_TOKEN: ${{ github.token }}
@@ -55,13 +37,10 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
-      - name: Find the previous deployed commit
+      - name: Find the previous engine build
         id: before
         run: |
-          # A failed run may stop before listing apps or writing any deploy record.
-          # Only a successful push run establishes the shared comparison baseline;
-          # otherwise its undeployed changes disappear after an unrelated merge.
-          # Query successes directly so a burst of failures cannot hide the last good run.
+          # Bound the settle window from the last successful main build.
           prev=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" \
             "https://api.github.com/repos/${{ github.repository }}/actions/workflows/deploy-on-merge.yml/runs?branch=main&event=push&status=success&per_page=20" \
             | jq -r '[.workflow_runs[] | select(.conclusion == "success")][0].head_sha // empty')
@@ -78,14 +57,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      # Read the deploy record artifact of the last deploy.
-      actions: read
     outputs:
       images: ${{ steps.plan.outputs.images }}
-    env:
-      AFTER: ${{ github.sha }}
-      BEFORE: ${{ needs.settle.outputs.before }}
-      GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -98,9 +71,9 @@ jobs:
           python-version: "3.12.14"
       - name: Install the existing pinned YAML parser (reads the compose files)
         run: python -m pip install --disable-pip-version-check --require-hashes -r .github/requirements-routing.lock
-      - name: List the changed apps and their images
+      - name: List the Tank engine builds used by the servers
         id: plan
-        run: python3 .github/scripts/deploy_images.py plan --out "$RUNNER_TEMP/deploy/plan.json"
+        run: python3 ops/servers/release.py engine-matrix
 
   build:
     needs: plan
@@ -138,82 +111,3 @@ jobs:
           printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           docker buildx create --use --driver docker-container --name tervory-ci
           python3 .github/scripts/deploy_images.py build --compose "$COMPOSE" --service "$SERVICE" --sha "$AFTER"
-
-  deploy:
-    needs: [settle, plan, build]
-    # A failed image build stops only its own app (its images are checked before :live moves).
-    if: ${{ !cancelled() && needs.plan.result == 'success' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
-      # Move :live and :previous on the images this run built.
-      packages: write
-    # Worst case, a shared room change (tests/test_deploy_changed.py recomputes this from
-    # the room folders in the repo): waits of main 30 min + ZA 45 min + 7 rooms x 15 min
-    # + Radix 30 min + Tisan 30 min + 1 ZA room x 30 min = 270 min (16200 s); Coolify calls 52 x 30 s
-    # = 1560 s, poll overrun 12 x 45 s = 540 s, checkout 60 s: 18360 s = 306 min.
-    # DEPLOY_BUDGET_S is 310 min: deploy_changed.py starts no room whose wait would end
-    # past it, so the job ends by about 313 min, well before GitHub's 320-min kill. A room
-    # not started is reported as an error and is not retried by later runs (they retry
-    # only failed deployments): deploy it with coolify-ops or the next change to its code.
-    timeout-minutes: 320
-    env:
-      COOLIFY_URL: ${{ vars.COOLIFY_URL || 'https://coolify.tervory.com' }}
-      COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
-      ZA_OFFLINE: ${{ vars.ZA_OFFLINE || '' }}
-      AFTER: ${{ github.sha }}
-      GITHUB_TOKEN: ${{ github.token }}
-      ACTOR: ${{ github.actor }}
-      DEPLOY_BUDGET_S: "18600"
-      # Existing Tank service credential, read-only call; missing/unreachable gate is reported and fails open.
-      RADIX_DEPLOY_TANK_KEY: ${{ secrets.TANK_API_KEY }}
-      RADIX_DEPLOY_TENANT_ID: ${{ vars.RADIX_DEPLOY_TENANT_ID }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          filter: blob:none
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: "3.12.14"
-      - name: Install the existing pinned YAML parser (reads the compose files)
-        run: python -m pip install --disable-pip-version-check --require-hashes -r .github/requirements-routing.lock
-      - name: Find the tip of main and this run's plan
-        env:
-          BEFORE: ${{ needs.settle.outputs.before }}
-        run: |
-          # Tip of main now: an app whose last Coolify deploy finished on it is not restarted
-          # again by a queued run (deploy_changed.py MAIN_HEAD). Unknown: deploy as before.
-          head=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" \
-            "https://api.github.com/repos/${{ github.repository }}/commits/main" | jq -r '.sha // empty')
-          case "$head" in [0-9a-f][0-9a-f]*) [ ${#head} -eq 40 ] && echo "MAIN_HEAD=$head" >> "$GITHUB_ENV" ;; esac
-          # The same plan the build job used (same commits, same record: this run holds the deploy group).
-          python3 .github/scripts/deploy_images.py plan --out "$RUNNER_TEMP/deploy/plan.json"
-          echo "DEPLOY_PLAN=$RUNNER_TEMP/deploy/plan.json" >> "$GITHUB_ENV"
-          echo "DEPLOY_RECORD=$RUNNER_TEMP/deploy/deploy-record.json" >> "$GITHUB_ENV"
-      - name: Deploy changed apps
-        run: |
-          case "$COOLIFY_URL" in https://*) ;; *) echo "::error::COOLIFY_URL must be https"; exit 1 ;; esac
-          test -n "$COOLIFY_TOKEN" || { echo "::error::COOLIFY_TOKEN secret is missing"; exit 1; }
-          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
-          python3 .github/scripts/deploy_changed.py
-      - name: Keep the deploy record (previous images of every app, for rollback)
-        if: ${{ always() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: deploy-record
-          path: ${{ runner.temp }}/deploy/deploy-record.json
-          retention-days: 90
-          if-no-files-found: ignore
-
-  live-check:
-    needs: deploy
-    permissions:
-      contents: read
-      issues: write
-    uses: ./.github/workflows/live-check.yml
-    secrets:
-      COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}

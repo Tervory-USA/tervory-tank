@@ -376,6 +376,14 @@ def simulate(merges: list[Merge], *, settle_s: int, max_hold_s: int,
 
 # ---------------------------------------------------------------- registry and record
 
+class RegistryError(RuntimeError):
+    """A registry request failed before the manifest could be verified."""
+
+
+class PullDenied(RegistryError):
+    pass
+
+
 class Registry:
     """GHCR through docker buildx imagetools (the runner is logged in with GITHUB_TOKEN)."""
 
@@ -385,9 +393,19 @@ class Registry:
     def digest(self, ref: str) -> str:
         out = self._run("inspect", ref)
         if out.returncode != 0:
-            return ""
+            # Buildx errors may include signed URLs. Report only a known status/category.
+            error = out.stderr.lower()
+            if re.search(r"\b(?:401|403)\b|unauthorized|denied|insufficient.scope", error):
+                status = re.search(r"\b(401|403)\b", error)
+                reason = f"HTTP {status[1]}" if status else "denied"
+                raise PullDenied(f"{ref}: registry pull authorization failed ({reason})")
+            if re.search(r"manifest unknown|manifest_unknown|name unknown|name_unknown|\b404\b|: not found\s*$", error):
+                return ""
+            raise RegistryError(f"{ref}: registry inspection failed (buildx exit {out.returncode})")
         found = re.search(r"^Digest:\s*(sha256:[0-9a-f]{64})\s*$", out.stdout, re.M)
-        return found[1] if found else ""
+        if not found:
+            raise RegistryError(f"{ref}: successful inspection returned no manifest digest")
+        return found[1]
 
     def tag(self, source: str, target: str) -> None:
         out = self._run("create", "--tag", target, source)
@@ -662,6 +680,8 @@ def main(argv: list[str] | None = None) -> int:
                                                      for i in result["images"]]) + "\n")
         return 0
     if args.command == "build":
+        if args.compose != "docker-compose.yml":
+            raise SystemExit("Tank only builds server engines from docker-compose.yml. Product images use the owner lock.")
         if not SHA.fullmatch(args.sha):
             raise SystemExit("--sha must be a full commit")
         specs = [s for s in built_services(args.compose, sha=args.sha) if s.service == args.service]

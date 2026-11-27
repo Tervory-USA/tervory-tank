@@ -162,6 +162,24 @@
         "path": "agents/radix",
         "tree": "f3b1bbbd76e429d9f63a0291aecc1380487d4f4d"
       }
+    },
+    "autumbra-room": {
+      "repo": "Tervory-AI/tervory-autumbra",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/autumbra-room",
+      "digest": null
+    },
+    "autumbra-browser": {
+      "repo": "Tervory-AI/tervory-autumbra",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/autumbra-browser",
+      "digest": null
+    },
+    "tiger-room": {
+      "repo": "Tervory-AI/tervory-tiger",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/tiger-room",
+      "digest": null
     }
   }
 }
