@@ -72,10 +72,16 @@ async def build(b, monkeypatch, task_type='engine.classify'):
                 VALUES($1,$2,'{"text":"Classify a duplicate charge"}','"billing"')''', tenant, task_type)
     roster = await b.tank._roster_models()
 
+    trained = {'model_name': TRAINED, 'litellm_params': {'model': 'openai/' + TRAINED},
+               'model_info': {'input_cost_per_token': 0, 'output_cost_per_token': 0}}
     async def with_trained():
-        return [*roster, {'model_name': TRAINED, 'litellm_params': {'model': 'openai/' + TRAINED},
-                          'model_info': {'input_cost_per_token': 0, 'output_cost_per_token': 0}}]
+        return [*roster, trained]
     monkeypatch.setattr(b.tank, '_roster_models', with_trained)
+    # The fake gateway advertises the checkpoint in deployment metadata too.
+    import routing_data
+    catalog = routing_data._catalog
+    monkeypatch.setattr(routing_data, '_CACHE', None)
+    monkeypatch.setattr(routing_data, '_catalog', lambda rows, chains: catalog([*rows, trained], chains))
     models = Models()
     original = httpx.AsyncClient
     monkeypatch.setattr(b.tank.httpx, 'AsyncClient', lambda **kw: original(transport=httpx.MockTransport(models), **kw))
