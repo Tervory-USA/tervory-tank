@@ -1,0 +1,15 @@
+--- a/trellis2/modules/image_feature_extractor.py
++++ b/trellis2/modules/image_feature_extractor.py
+@@ -84,9 +84,7 @@
+         position_embeddings = self.model.rope_embeddings(image)
+
+-        for i, layer_module in enumerate(self.model.layer):
+-            hidden_states = layer_module(
+-                hidden_states,
+-                position_embeddings=position_embeddings,
+-            )
++        hidden_states = self.model.model(
++            hidden_states, position_embeddings=position_embeddings
++        ).last_hidden_state
+
+         return F.layer_norm(hidden_states, hidden_states.shape[-1:])

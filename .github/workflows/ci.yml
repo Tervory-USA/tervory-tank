@@ -235,8 +235,6 @@ jobs:
           pip install --require-hashes -r tank/moot/requirements.sdk.lock
       - name: Prepare video processing tools for offline acceptance
         run: bash .github/scripts/install-video-test-tools.sh
-      - name: Prepare pinned real Rig SDK for offline worker acceptance
-        run: bash .github/scripts/install-rig-sdk.sh
       - name: Prepare Chromium for required READ-1 browser tests
         run: |
           browser=$(command -v chromium || command -v chromium-browser || command -v google-chrome || command -v google-chrome-stable || true)
@@ -310,8 +308,6 @@ jobs:
               await conn.close()
           asyncio.run(main())
           PY
-      - name: Install pinned Rig host-split test proxy
-        run: bash .github/scripts/install-rig-traefik.sh
       - name: Full offline test suite
         # The whole suite gates every PR again (it was cut to 3 files on 27 Oct, #351,
         # because it took 10-15 minutes serially and had not passed for three days).
@@ -399,13 +395,10 @@ jobs:
           cache-dependency-path: |
             tank/requirements.txt
             tank/requirements-dev.txt
-            researcher/requirements.txt
-      - name: Install shared and isolated researcher test dependencies
+      - name: Install shared gate test dependencies
         timeout-minutes: 10
         run: |
           python -m pip install --require-hashes -r .github/requirements-gates78.lock
-          target=".tmp/researcher-test-deps/$(sha256sum researcher/requirements.txt | cut -d' ' -f1)"
-          python -m pip install --require-hashes --no-deps --target "$target" -r researcher/requirements.lock
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: "22"
@@ -437,11 +430,6 @@ jobs:
         run: |
           npm ci --prefix tests/browser --ignore-scripts --no-audit --no-fund
           echo "WORKSPACE_BROWSER_TOOLS=$GITHUB_WORKSPACE/tests/browser/node_modules" >> "$GITHUB_ENV"
-      - name: Prepare the submitted Rig runtime SDK
-        run: |
-          if [ -f tests/gates78/products/rig.json ]; then
-            bash .github/scripts/install-rig-sdk.sh
-          fi
       - name: Gate 7/8 foundation and every submitted product
         # The complete product matrix shares the existing 35-minute job budget.
         # Keep the runner's 180-second per-test timeout; a separate 18-minute

@@ -12,6 +12,7 @@ from pathlib import Path
 import asyncpg
 import httpx
 import pytest
+from tank_test_config import configured_tank
 import pytest_asyncio
 from case_study_templates import PRODUCTS, TANK, empty_figures
 
@@ -36,7 +37,7 @@ async def api(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", url)
     monkeypatch.setenv("TANK_API_KEY", "local-fixture")
     monkeypatch.setenv("LITELLM_MASTER_KEY", "unused-offline")
-    import main
+    main = configured_tank(monkeypatch)
     admin = await asyncpg.connect(url)
     name = "case_study_" + uuid.uuid4().hex
     await admin.execute(f'CREATE DATABASE "{name}"')
@@ -49,7 +50,6 @@ async def api(monkeypatch):
             await conn.execute((ROOT / "agents/trigger/schema.sql").read_text())
             await conn.execute((ROOT / "tank/schema.sql").read_text())
         monkeypatch.setattr(main, "_pool", pool)
-        monkeypatch.setattr(main, "TANK_API_KEY", "local-fixture")
         monkeypatch.setattr(main, "box_region", lambda: "us-east")
         monkeypatch.setenv("TANK_API_KEY", "local-fixture")
         set_founders(monkeypatch, "fixture-founder")

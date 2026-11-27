@@ -1,9 +1,0 @@
--r ../../researcher/requirements.txt
-# Separate from Tank's runtime environment: GPT-Researcher's LangChain stack
-# needs newer Pydantic. These additions are for the offline Tank route harness.
-pytest==9.1.1
-pytest-asyncio==1.4.1
-asyncpg==0.30.0
-redis==5.2.1
-selectolax==0.3.27
-reportlab==4.4.9

@@ -10,6 +10,11 @@ from fastapi import FastAPI
 
 import agent_skills as route
 
+# The shared gateway protocol. Base now routes through Tank's own router
+# (agent_skills.base_route_chat, tests/test_tank_base_patches.py), so these cases
+# use another pilot room that still takes this path.
+ROOM = "rig"
+
 
 class Pool:
     def __init__(self):
@@ -49,11 +54,12 @@ def setup(monkeypatch):
     monkeypatch.setattr(paid_steps, "model_admission", configured_admission)
     key = uuid.uuid4().hex
     monkeypatch.setenv("TANK_KEY_BASE", key)
+    monkeypatch.setenv("TANK_KEY_" + ROOM.upper(), key)
     pool = Pool()
     monkeypatch.setattr(route.controls, "db", lambda: pool)
 
     async def policy(task, tenant):
-        assert task == "agent.base.think"
+        assert task == f"agent.{ROOM}.think"
         return {"model": "serving", "baseline_model": "baseline", "rung": 1, "priority": "standard", "max_tokens_out": 100}
 
     async def roster():
@@ -84,7 +90,7 @@ async def test_tool_calls_policy_room_key_and_durable_receipt(setup, monkeypatch
     monkeypatch.setattr(route.httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(gateway)))
     tenant = str(uuid.uuid4())
     async with original(transport=httpx.ASGITransport(app=app), base_url="http://tank") as client:
-        response = await client.post("/v1/agents/base/chat/completions", headers={"Authorization": "Bearer " + key, "X-Tenant-ID": tenant},
+        response = await client.post(app.url_path_for("chat", room=ROOM), headers={"Authorization": "Bearer " + key, "X-Tenant-ID": tenant},
             json={"model": "cannot-override-policy", "messages": [{"role": "user", "content": "Plan"}], "max_tokens": 500,
                   "tools": [{"type": "function", "function": {"name": "pipeline", "parameters": {"type": "object"}}}]})
     assert response.status_code == 200
@@ -129,12 +135,12 @@ async def test_founder_pause_blocks_thinking_before_gateway(setup, unavailable):
     pool.paused = True
     pool.unavailable = unavailable
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tank") as client:
-        result = await client.post("/v1/agents/base/chat/completions",
+        result = await client.post(app.url_path_for("chat", room=ROOM),
             headers={"X-Tank-Key": key, "X-Tenant-ID": str(uuid.uuid4())},
             json={"messages": [{"role": "user", "content": "Plan"}]})
     assert result.status_code == 503
     assert len(pool.rows) == 1 and "tank.control_log" in pool.rows[0][0]
-    assert pool.rows[0][1][-2:] == ("agent.base.think", "paid_steps")
+    assert pool.rows[0][1][-2:] == (f"agent.{ROOM}.think", "paid_steps")
 
 
 @pytest.mark.asyncio
@@ -148,7 +154,7 @@ async def test_provider_allowlist_refuses_before_gateway_or_ledger(setup, monkey
     monkeypatch.setenv("TANK_PROVIDER_ALLOW", json.dumps({tenant: ["another-model"]}))
     tank.model_call_refusal = main.model_call_refusal
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tank") as client:
-        response = await client.post("/v1/agents/base/chat/completions", headers={"X-Tank-Key": key, "X-Tenant-ID": tenant},
+        response = await client.post(app.url_path_for("chat", room=ROOM), headers={"X-Tank-Key": key, "X-Tenant-ID": tenant},
             json={"messages": [{"role": "user", "content": "Public task"}]})
     assert response.status_code == 403
     assert pool.rows == []
@@ -165,7 +171,7 @@ async def test_missing_cost_estimated_and_sdk_fields_removed(setup, monkeypatch)
             "usage": {"prompt_tokens": 10, "completion_tokens": 5}})
     monkeypatch.setattr(route.httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(gateway)))
     async with original(transport=httpx.ASGITransport(app=app), base_url="http://tank") as client:
-        response = await client.post("/v1/agents/base/chat/completions", headers={"X-Tank-Key": key, "X-Tenant-ID": str(uuid.uuid4())},
+        response = await client.post(app.url_path_for("chat", room=ROOM), headers={"X-Tank-Key": key, "X-Tenant-ID": str(uuid.uuid4())},
             json={"reasoning_effort": "high", "messages": [{"role": "user", "content": "Plan", "metadata": {"route": "elsewhere"}, "name": "untrusted"}]})
     assert response.status_code == 200
     assert sent[0]["messages"] == [{"role": "user", "content": "Plan"}]
@@ -179,7 +185,7 @@ async def test_missing_cost_estimated_and_sdk_fields_removed(setup, monkeypatch)
 async def test_input_budget_prevents_billed_call(setup):
     app, _, pool, key = setup
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tank") as client:
-        response = await client.post("/v1/agents/base/chat/completions", headers={"X-Tank-Key": key, "X-Tenant-ID": str(uuid.uuid4())},
+        response = await client.post(app.url_path_for("chat", room=ROOM), headers={"X-Tank-Key": key, "X-Tenant-ID": str(uuid.uuid4())},
             json={"messages": [{"role": "user", "content": "x!y?z@ " * 40000}]})
     assert response.status_code == 413 and pool.rows == []
 
@@ -194,7 +200,7 @@ async def test_malformed_billed_reply_retains_reported_or_bounded_cost(setup,mon
             json={'choices':[{'message':{'role':'assistant','content':'incomplete'}}]})
     monkeypatch.setattr(route.httpx,'AsyncClient',lambda **kw:original(transport=httpx.MockTransport(gateway)))
     async with original(transport=httpx.ASGITransport(app=app),base_url='http://tank') as client:
-        result=await client.post('/v1/agents/base/chat/completions',headers={'X-Tank-Key':key,'X-Tenant-ID':str(uuid.uuid4())},
+        result=await client.post(app.url_path_for("chat", room=ROOM),headers={'X-Tank-Key':key,'X-Tenant-ID':str(uuid.uuid4())},
             json={'messages':[{'role':'user','content':'Public task'}]})
     assert result.status_code==502 and pool.rows[0][1][8]>0
     receipt=result.json()['detail']['receipt']
@@ -210,7 +216,7 @@ async def test_read_timeout_after_send_records_unknown_upper_bound(setup, monkey
         raise httpx.ReadTimeout("fixture after send", request=request)
     monkeypatch.setattr(route.httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(gateway)))
     async with original(transport=httpx.ASGITransport(app=app), base_url="http://tank") as client:
-        response = await client.post('/v1/agents/base/chat/completions', headers={'X-Tank-Key':key, 'X-Tenant-ID':str(uuid.uuid4())},
+        response = await client.post(app.url_path_for("chat", room=ROOM), headers={'X-Tank-Key':key, 'X-Tenant-ID':str(uuid.uuid4())},
             json={'messages':[{'role':'user','content':'Plan a public batch'}]})
     assert response.status_code == 502 and len(pool.rows) == 3
     receipt = response.json()['detail']['receipt']

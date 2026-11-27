@@ -1,0 +1,6 @@
+# Complete local review dependencies, including tests that import Tank.
+-r ../../../tank/requirements.txt
+-r ../../../tank/requirements-dev.txt
+-r ../feeds/requirements.txt
+# Explicit patched PDF reader for fixture review.
+pypdf==6.21.4

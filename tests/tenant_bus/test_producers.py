@@ -65,15 +65,27 @@ async def test_marketlab_emits_once_per_saved_scored_signal(bus, monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / 'agents/market_lab'))
     for name in [n for n in sys.modules if n in {'engines', 'feeds'} or n.startswith(('engines.', 'feeds.'))]:
         monkeypatch.delitem(sys.modules, name)
-    from test_market_lab import AREAS, NOW, MemoryLedger, perform_opportunities
+    from datetime import UTC, datetime
+    from core.jobs import perform_opportunities
+    from core.ledger import MemoryLedger
+    area = {'area': 'thin',
+     'segment': 'retail',
+     'population': 100000,
+     'demand': [{'date': '2026-01-01', 'value': 100}],
+     'supply': [{'date': '2026-01-01', 'value': 10}],
+     'competitors': 1,
+     'reachable': 80,
+     'targets': 100,
+     'fit': 1,
+     'size': 100}
     ledger = MemoryLedger()
     seen, publish = recorder(bus, monkeypatch)
     async def after_commit(tenant, event, ref, facts):
         assert any(row['id'] == facts['signal_id'] and row['tenant_id'] == tenant for row in ledger.opportunities)
         return await publish(tenant, event, ref, facts)
     monkeypatch.setattr(events, 'publish', after_commit)
-    await perform_opportunities(tenant_id=A, engine='ffl', ledger=ledger, areas=AREAS[:1],
-                                signals={'thin': {'no_website': True, 'size': 100}}, now=NOW)
+    await perform_opportunities(tenant_id=A, engine='ffl', ledger=ledger, areas=[area],
+                                signals={'thin': {'no_website': True, 'size': 100}}, now=datetime(2026, 10, 14, 12, tzinfo=UTC))
     assert len(seen) == len(ledger.opportunities) == 1
     assert seen[0][1] == 'marketlab.signal.scored'
 

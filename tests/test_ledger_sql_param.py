@@ -85,8 +85,24 @@ def setup(monkeypatch, paid_protocol):
     return app, tank, pool, keys, original
 
 
+# Base routes through Tank's own router (agent_skills.base_route_chat), not this
+# gateway ledger path; tests/test_tank_base_patches.py covers its receipts.
+GATEWAY_ROOMS = [room for room in route.ROOMS if room != "base"]
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("room", list(route.ROOMS))
+async def test_base_room_takes_tanks_router_and_writes_nothing_without_a_run(setup):
+    app, _tank, pool, keys, original = setup
+    async with original(transport=httpx.ASGITransport(app=app), base_url="http://tank") as client:
+        response = await client.post(app.url_path_for("chat", room="base"),
+                                     headers={"Authorization": "Bearer " + keys["base"], "X-Tenant-ID": str(uuid.uuid4()), "X-Home-Region": "us-east"},
+                                     json={"messages": [{"role": "user", "content": "commercial lease"}]})
+    assert response.status_code == 422
+    assert pool.rows == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("room", GATEWAY_ROOMS)
 async def test_room_and_task_type_are_bound_parameters_and_rows_carry_the_tenant(setup, room):
     app, _tank, pool, keys, original = setup
     tenant = uuid.uuid4()

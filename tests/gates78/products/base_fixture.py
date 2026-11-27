@@ -148,6 +148,9 @@ async def base_entry(gate78_memory, monkeypatch, tmp_path, base_module_scope):
     monkeypatch.setattr(brain, 'httpx', SimpleNamespace(AsyncClient=local_http))
     import agent_skills
     monkeypatch.setattr(agent_skills, 'httpx', SimpleNamespace(AsyncClient=local_http, HTTPError=httpx.HTTPError))
+    # Base's chat goes through Tank's own router (run_route), which opens its
+    # gateway client from main's httpx; route that client to the same edges.
+    monkeypatch.setattr(main, 'httpx', SimpleNamespace(**{**vars(httpx), 'AsyncClient': local_http}))
     import paid_http
     outbound = paid_http.Client(transport=network)
     monkeypatch.setattr(main, '_http', outbound)

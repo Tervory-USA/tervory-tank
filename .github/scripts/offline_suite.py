@@ -14,7 +14,7 @@ Tervory-AI/tervory-zenas with Zenas.
 tests/ci_security runs in the security job (it needs the pinned gitleaks),
 tests/test_live_check.py in live-check.yml and tests/test_signed_in_runner.py in
 signed-in-check.yml (both need Playwright for Node).
-The files in SIDE_WORKFLOW run in rig-forge.yml or tenant-rls.yml, not here.
+The files in SIDE_WORKFLOW run in their side workflow, not here.
 
 Known failures on main are listed with reasons in tests/quarantine.txt.
 
@@ -42,8 +42,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 ALONE = []  # isolated groups, each its own pytest run (see the docstring); none today
 # Run by their own workflows: security job (pinned gitleaks), live-check.yml (Node Playwright).
-ELSEWHERE = ["tests/ci_security", "tests/test_live_check.py", "tests/test_signed_in_runner.py",
-             "tests/gates78/products/test_market_lab.py"]  # required gates78 job, isolated researcher pins
+ELSEWHERE = ["tests/ci_security", "tests/test_live_check.py", "tests/test_signed_in_runner.py"]
 # Test files a side workflow already runs, by name, mapped to "workflow file: job". The main
 # suite leaves them out so they no longer run twice (3 Nov, founder). A file is listed only
 # when the side workflow runs on every pull request that could change it: the file and every
@@ -52,22 +51,12 @@ ELSEWHERE = ["tests/ci_security", "tests/test_live_check.py", "tests/test_signed
 # with AUTUMBRA_A2_CI_PROBE.) tests/test_ci_side_workflow_skips.py checks that the named job
 # really runs each file. Neither side workflow runs in the merge
 # queue and neither is a required check (see the PR that added this list).
-# rig-forge.yml: forge-image runs the first seven inside the forge image, then the containers
-# file against that image. test_rig_forge_pipeline.py and test_rig_forge_containers.py skip
-# themselves outside that job.
+# The Forge files (rig-forge.yml: forge-image) moved with Rig to Tervory-AI/tervory-rig.
 # tenant-rls.yml: test_tenant_rls.py and the other 21 files its isolation job runs stay in the
 # main suite, so tenant isolation keeps blocking merges through ci-ok (founder, 3 Nov). Its paths
 # filter does not list them (or the tests/ helpers they import), so a PR changing only them
 # would test them nowhere.
 SIDE_WORKFLOW = {
-    "tests/test_rig_forge_geometry.py": "rig-forge.yml: forge-image",
-    "tests/test_rig_forge_pipeline.py": "rig-forge.yml: forge-image",
-    "tests/test_rig_forge_gpu.py": "rig-forge.yml: forge-image",
-    "tests/test_rig_forge_review.py": "rig-forge.yml: forge-image",
-    "tests/test_rig_forge_gpu_artifacts.py": "rig-forge.yml: forge-image",
-    "tests/test_rig_forge_relay.py": "rig-forge.yml: forge-image",
-    "tests/test_rig_forge_job_state.py": "rig-forge.yml: forge-image",
-    "tests/test_rig_forge_containers.py": "rig-forge.yml: forge-image",
     # monitoring.yml: checks installs the PromQL parser this file needs (requirements-monitoring.lock).
     "tests/test_servers_monitoring.py": "monitoring.yml: checks",
 }

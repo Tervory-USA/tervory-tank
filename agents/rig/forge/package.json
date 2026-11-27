@@ -7,6 +7,9 @@
     "gltf-validator": "2.0.0-dev.3.10"
   },
   "overrides": {
-    "sharp": "0.35.5"
+    "sharp": "0.35.5",
+    "@donmccurdy/caporal": {
+      "glob": "14.0.6"
+    }
   }
 }

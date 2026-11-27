@@ -228,7 +228,10 @@ def test_room_changes_keep_safety_without_unrelated_room_tests(room):
                      "test_tenant_scoping.py", "test_za_region.py", "test_zenas_schema_apply.py",
                      "test_deploy_changed.py", "test_train1.py"):
         assert f"tests/{required}" in scope["tests"]
-    assert any(room in path for path in scope["tests"])
+    if room == "market_lab":
+        assert "tests/test_candidate_eval_runtime.py" in scope["tests"]
+    else:
+        assert any(room in path for path in scope["tests"])
     if room == "radix":
         assert "agents/radix/tests/test_live_scan.py" in scope["tests"]
     for other in ("rig", "tiger", "zenas", "tisan"):

@@ -522,6 +522,14 @@ async def planning_request(e, body, *, user=USER_A):
             headers={'X-Tank-Key':e.stack.key, 'Content-Type':'application/json', HEADER:signature})
 
 
+async def recorded_run(e, run_id):
+    # Base's chat needs a recorded Base run (tank-patches gate6); a running row
+    # is what the room worker holds while its brain plans.
+    from uuid import UUID
+    await e.pool.execute("INSERT INTO agent_base.tasks(id,tenant_id,created_by,title,status) VALUES($1,$2,$3,'placeholder planning run','running')",
+                         UUID(str(run_id)), UUID(e.stack.tenant), USER_A)
+
+
 def planning_body(e):
     return {'tenant_id':e.stack.tenant, 'task_id':str(uuid4()), 'home_region':'us-east',
             'batch':'placeholder approval batch', 'count':1, 'evidence':[{'name':'placeholder unresolved'}]}
@@ -534,6 +542,7 @@ async def test_tank_paid_checkpoint_binds_actual_signed_base_actor(base_entry):
     from task_contract import paid_identity
     e = base_entry
     run_id = str(uuid4())
+    await recorded_run(e, run_id)
     path = '/v1/agents/base/tasks'
     async def request(user):
         body = {'tenant_id':e.stack.tenant, 'user_id':user, 'run_id':run_id,
@@ -569,6 +578,7 @@ async def test_personal_planner_resumes_only_proven_unspent_approval(base_entry)
     import paid_steps
     e = base_entry
     body = planning_body(e)
+    await recorded_run(e, body['task_id'])
     await e.pool.execute("UPDATE tank.paid_step_settings SET mode='ask' WHERE tenant_id=$1", UUID(e.stack.tenant))
     first = await planning_request(e, body)
     assert first.status_code == 409, first.text

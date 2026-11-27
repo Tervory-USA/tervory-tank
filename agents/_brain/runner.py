@@ -50,6 +50,11 @@ def tool_result(result: dict) -> str:
     if "html" in result:
         return model_page(read_page(result.get("url", ""), result["html"], links=result.get("links")))
     text = json.dumps(result)
+    # Preserve the bounded structured pipeline state for the code controller.
+    # An excerpt cannot safely associate aliases, evidence and record IDs.
+    if ("pipeline_status" in result and isinstance(result.get("unresolved"), list)
+            and len(result["unresolved"]) <= 20 and len(text) <= 30000):
+        return text
     if len(text) <= 8000:
         return text
     excerpt = text[:7000]

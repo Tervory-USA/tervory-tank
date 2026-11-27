@@ -1,4 +1,0 @@
-part_sku,fits_sku,fits_family,rule,note
-EXAMPLE-RINGS-30,,EXAMPLE-PLATFORM,"{""rail"": ""picatinny""}",Picatinny rings fit every rifle on this platform
-EXAMPLE-SCOPE-01,EXAMPLE-RINGS-30,,"{""tube_mm"": 30}",30mm scope needs 30mm rings
-EXAMPLE-SCOPE-01,EXAMPLE-RIFLE-01,,,Scope listed for this rifle
