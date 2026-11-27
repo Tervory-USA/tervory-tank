@@ -125,6 +125,24 @@ def test_python_markers_and_nested_node_versions_are_all_scanned():
     assert [(dep.name, dep.version) for dep in deps] == [("postcss", "8.5.18"), ("postcss", "8.4.31"), ("@scope/pkg", "1.0.0")]
 
 
+def test_opli_benchmark_executable_sources_are_inventoried(tmp_path):
+    path = "cli/bench/tasks.lock.json"
+    file = tmp_path / path
+    file.parent.mkdir(parents=True)
+    revision = "a" * 40
+    source = {"id": "exercises", "repo": "https://github.com/example/exercises.git", "commit": revision}
+    def read(source_id):
+        file.write_text(json.dumps({"version": 1, "sources": [source], "tasks": [{"source": source_id}]}))
+        return inventory(tmp_path, [path])
+    found = read("exercises")
+    assert not found.errors
+    assert [(dep.repository, dep.revision, dep.ecosystem) for dep in found.dependencies] == [
+        ("example/exercises", revision, "GIT")]
+    assert read("unlisted").errors
+    source["commit"] = "main"
+    assert read("exercises").errors
+
+
 def test_real_repository_lock_formats_are_accounted_for():
     root = Path(__file__).resolve().parents[1]
     items = inventory(root)
