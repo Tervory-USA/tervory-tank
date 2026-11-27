@@ -439,3 +439,86 @@ async def test_stripe_metering_has_its_own_setting_and_sends_once_with_fakes(lad
     assert form["payload[stripe_customer_id]"] == "cus_placeholder" and form["identifier"] == first.json()["identifier"]
     assert all(request.url.host == "api.stripe.com" for request in sent)
     assert json.loads(json.dumps(first.json()))["rows_digest"] == (await savings_ledger.statement(b.pool, tenant, month()))["rows_digest"]
+
+
+
+@pytest.mark.asyncio
+async def test_late_backfill_uses_receipt_month_and_obeys_dated_baseline(ladder, monkeypatch):
+    b = ladder
+    await prepare(b, monkeypatch)
+    set_ledger(monkeypatch, "true")
+    tenant = b.tenants[0]
+    await route(b, tenant)
+    start, _ = savings_ledger.period(month())
+    old = start - timedelta(seconds=1)
+    old_month = old.strftime("%Y-%m")
+    async with b.pool.acquire() as conn:
+        ids = []
+        for status in ("set", "not_set"):
+            ids.append(await conn.fetchval("""INSERT INTO tank.ledger
+                (tenant_id,ts,agent,task_type,model,tokens_in,tokens_out,cost_usd,cost_status)
+                VALUES($1,$2,'fixture','base.normalize','haiku',10,2,.01,$3) RETURNING id""",tenant,old,status))
+    assert await savings_ledger.append(b.pool, tenant, ids[1]) is None
+    assert await savings_ledger.backfill(b.pool, tenant, old, limit=1) == 1
+    previous = await savings_ledger.statement(b.pool, tenant, old_month)
+    assert (previous["calls"], previous["unpriced_calls"], previous["unreconciled_receipts"]) == (1,1,1)
+    assert Decimal(previous["cost_usd"]) == Decimal(".01") and Decimal(previous["saving_usd"]) == 0
+    assert (await savings_ledger.statement(b.pool, tenant, month()))["calls"] == 1
+    row, = await savings_ledger.rows(b.pool, tenant, old, start)
+    assert row["baseline_id"] is None and row["ledger_id"] == ids[0]
+    monkeypatch.setenv(savings_ledger.METERING_SETTING, "true")
+    monkeypatch.setenv(savings_ledger.STRIPE_KEY_SETTING, "placeholder")
+    monkeypatch.setenv(savings_ledger.METER_EVENT_SETTING, "fixture")
+    with pytest.raises(savings_ledger.HTTPException) as held:
+        await savings_ledger.meter(b.pool, tenant, old_month)
+    assert held.value.status_code == 409
+    await b.pool.execute("UPDATE tank.ledger SET cost_status='set',cost_usd=.03 WHERE id=$1", ids[1])
+    assert await savings_ledger.backfill(b.pool, tenant, old) == 1
+    fixed = await savings_ledger.statement(b.pool, tenant, old_month)
+    assert fixed["unreconciled_receipts"] == 0 and Decimal(fixed["cost_usd"]) == Decimal(".04")
+    assert (await savings_ledger.verify(b.pool, tenant))["intact"]
+
+
+@pytest.mark.asyncio
+async def test_cache_comparison_uses_same_tenant_source_usage_only(ladder, monkeypatch):
+    b = ladder
+    await prepare(b, monkeypatch)
+    set_ledger(monkeypatch, "true")
+    tenant, other = b.tenants[:2]
+    mine, theirs = await route(b, tenant), await route(b, other)
+    source, = await savings_ledger.rows(b.pool, tenant)
+    for source_id, expected in [(mine["ledger_id"], source["would_have_cost_usd"]), (theirs["ledger_id"], None)]:
+        ident = await b.pool.fetchval("""INSERT INTO tank.ledger(tenant_id,agent,task_type,model,rung,cache_hit,escalation)
+            VALUES($1,'fixture','base.normalize','cache:semantic',4,true,$2::jsonb) RETURNING id""", tenant,
+            json.dumps([{"semantic_calibration":{"source_id": source_id}}]))
+        row = await savings_ledger.append(b.pool, tenant, ident)
+        assert row["tokens_in"] == row["tokens_out"] == row["cost_usd"] == 0
+        assert row["would_have_cost_usd"] == expected
+
+
+@pytest.mark.asyncio
+async def test_uncertain_stripe_delivery_holds_retries(ladder, monkeypatch):
+    b = ladder
+    await prepare(b, monkeypatch)
+    set_ledger(monkeypatch, "true")
+    tenant = b.tenants[0]
+    await route(b, tenant)
+    monkeypatch.setenv(savings_ledger.METERING_SETTING, "true")
+    monkeypatch.setenv(savings_ledger.STRIPE_KEY_SETTING, "placeholder")
+    monkeypatch.setenv(savings_ledger.METER_EVENT_SETTING, "fixture")
+    _, end = savings_ledger.period(month())
+    monkeypatch.setattr(savings_ledger, "_now", lambda: end+timedelta(seconds=1))
+    posts = []
+    def transport(request):
+        if request.method == "GET":
+            return httpx.Response(200, json={"data":[{"id":"cus_fixture"}]})
+        posts.append(request.headers["Idempotency-Key"])
+        raise httpx.ReadTimeout("acknowledgement lost", request=request)
+    monkeypatch.setattr(savings_ledger, "stripe_client", lambda: REAL_CLIENT(
+        base_url=savings_ledger.STRIPE_API, transport=httpx.MockTransport(transport)))
+    for code in (502,409):
+        with pytest.raises(savings_ledger.HTTPException) as held:
+            await savings_ledger.meter(b.pool, tenant, month())
+        assert held.value.status_code == code
+    assert posts == [f"tervory-savings-{tenant}-{month()}"]
+    assert await b.pool.fetchval("SELECT dispatch_status FROM tank.savings_meter_events WHERE tenant_id=$1", tenant) == "reserved"

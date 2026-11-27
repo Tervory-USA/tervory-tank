@@ -118,42 +118,55 @@ async def pin_baseline(conn, task_type: str, model: str, recorded_by: str, effec
         top and top["input_usd"], top and top["output_usd"], effective_from, recorded_by)
 
 
-async def baseline_for(conn, task_type: str, at: datetime, standard_model: str | None):
-    """The baseline in effect at a receipt's time; the first one is pinned on first use.
-
-    The first use pins what the receipt already compares with today: the
-    provider's default model (or the founder's task override), with the top
-    model second. A receipt older than the first pin uses that first pin.
-    """
-    row = await conn.fetchrow("""SELECT * FROM tank.savings_baselines WHERE task_type=$1 AND effective_from<=$2
-        ORDER BY effective_from DESC LIMIT 1""", task_type, at)
-    if row is None:
-        row = await conn.fetchrow("SELECT * FROM tank.savings_baselines WHERE task_type=$1 ORDER BY effective_from LIMIT 1", task_type)
-    if row is not None or await _price(conn, standard_model) is None:
+async def baseline_for(conn, task_type: str, at: datetime, standard_model: str | None, on_delivery: bool):
+    """Pin on the first live delivery. A historical backfill needs an effective dated price."""
+    query = """SELECT * FROM tank.savings_baselines WHERE task_type=$1 AND effective_from<=$2
+        ORDER BY effective_from DESC LIMIT 1"""
+    row = await conn.fetchrow(query, task_type, at)
+    if row is not None or not on_delivery or await _price(conn, standard_model) is None:
         return row
     await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended('tank.savings_baselines:'||$1,0))", task_type)
-    row = await conn.fetchrow("SELECT * FROM tank.savings_baselines WHERE task_type=$1 ORDER BY effective_from LIMIT 1", task_type)
-    return row or await pin_baseline(conn, task_type, standard_model, "first use")
+    if await conn.fetchval("SELECT EXISTS(SELECT 1 FROM tank.savings_baselines WHERE task_type=$1)", task_type):
+        return await conn.fetchrow(query, task_type, at)
+    return await pin_baseline(conn, task_type, standard_model, "first use")
 
 
-async def append(pool, tenant_id, ledger_id, *, cache_layer: str | None = None):
-    """Append one receipt; a receipt already in the ledger is left exactly as it is."""
+# An immutable savings row requires a final amount, including a known zero.
+SETTLED = """l.outcome NOT IN ('queued','sent','unverified') AND l.cost_status='set'
+             AND l.research_cost_status IS DISTINCT FROM 'unknown'"""
+
+
+async def append(pool, tenant_id, ledger_id, *, cache_layer: str | None = None, on_delivery: bool = False):
+    """Append one settled receipt. Missing evidence leaves its comparison unpriced."""
     async with tenant_transaction(pool) as conn:
         await _scoped(conn, tenant_id)
-        receipt = await conn.fetchrow("""SELECT l.id,l.ts,l.region,l.task_type,l.rung,l.model,l.tokens_in,l.tokens_out,
-                l.cost_usd,l.cache_hit,l.standard_model,r.detail->>'cache_layer' AS receipt_layer
+        receipt = await conn.fetchrow(f"""SELECT l.id,l.ts,l.region,l.task_type,l.rung,l.model,l.tokens_in,l.tokens_out,
+                l.cost_usd,l.cache_hit,l.standard_model,l.escalation->0->'semantic_calibration'->>'source_id' AS source_id,
+                r.detail->>'cache_layer' AS receipt_layer
             FROM tank.ledger l LEFT JOIN tank.engine_receipts r ON r.tenant_id=l.tenant_id AND r.ledger_id=l.id
-            WHERE l.tenant_id=$1 AND l.id=$2""", tenant_id, ledger_id)
+            WHERE l.tenant_id=$1 AND l.id=$2 AND {SETTLED}""", tenant_id, ledger_id)
         if receipt is None:
             return None
         layer = cache_layer or receipt["receipt_layer"] or ("cache" if receipt["rung"] == 4 or receipt["cache_hit"] else None)
-        base = await baseline_for(conn, receipt["task_type"], receipt["ts"], receipt["standard_model"])
+        base = await baseline_for(conn, receipt["task_type"], receipt["ts"], receipt["standard_model"], on_delivery)
         tokens_in, tokens_out = receipt["tokens_in"], receipt["tokens_out"]
         cost = Decimal(receipt["cost_usd"] or 0).quantize(USD, rounding=ROUND_HALF_UP)
         would = top = None
-        if base is not None:
-            would = _priced(tokens_in, tokens_out, base["input_usd"], base["output_usd"])
-            top = _priced(tokens_in, tokens_out, base["top_input_usd"], base["top_output_usd"])
+        compare_in, compare_out = tokens_in, tokens_out
+        if base and receipt["model"] == "cache:semantic" and not (tokens_in or tokens_out) and receipt["source_id"]:
+            try:
+                source_id = uuid.UUID(receipt["source_id"])
+            except ValueError:
+                source_id = None
+            source = await conn.fetchrow("""SELECT tokens_in,tokens_out FROM tank.ledger
+                WHERE id=$1 AND tenant_id=$2 AND region=$3 AND task_type=$4 AND ts<=$5 AND outcome='delivered'
+                  AND feedback IS DISTINCT FROM 'rejected' AND NOT cache_hit AND rung<>4""",
+                source_id, tenant_id, receipt["region"], receipt["task_type"], receipt["ts"])
+            if source:
+                compare_in, compare_out = source["tokens_in"], source["tokens_out"]
+        if base is not None and (compare_in or compare_out):
+            would = _priced(compare_in, compare_out, base["input_usd"], base["output_usd"])
+            top = _priced(compare_in, compare_out, base["top_input_usd"], base["top_output_usd"])
         return await conn.fetchrow(f"""INSERT INTO tank.savings_ledger(tenant_id,seq,ledger_id,region,receipt_at,task_type,
                 rung,cache_layer,model,tokens_in,tokens_out,cost_usd,would_have_cost_usd,top_cost_usd,baseline_id,
                 baseline_model,input_usd,output_usd,price_date,top_model,prev_hash,row_hash)
@@ -170,7 +183,7 @@ async def record(rt, req, answer):
     if not enabled() or not isinstance(answer, rt.RouteResponse):
         return answer
     try:
-        await append(rt.pool(), req.tenant_id, answer.ledger_id, cache_layer=answer.cache_layer)
+        await append(rt.pool(), req.tenant_id, answer.ledger_id, cache_layer=answer.cache_layer, on_delivery=True)
     except (asyncpg.PostgresError, OSError) as exc:
         # The answer was delivered and billed by the provider already; a missed
         # row is recovered by the founder backfill, never by failing the call.
@@ -182,8 +195,8 @@ async def backfill(pool, tenant_id, since: datetime, limit: int = 5000) -> int:
     """Append receipts that the hook missed (for example off-peak completions)."""
     async with tenant_transaction(pool) as conn:
         await _scoped(conn, tenant_id)
-        missing = await conn.fetch("""SELECT l.id FROM tank.ledger l WHERE l.tenant_id=$1 AND l.ts>=$2
-            AND l.outcome<>'queued' AND NOT EXISTS (SELECT 1 FROM tank.savings_ledger s
+        missing = await conn.fetch(f"""SELECT l.id FROM tank.ledger l WHERE l.tenant_id=$1 AND l.ts>=$2
+            AND {SETTLED} AND NOT EXISTS (SELECT 1 FROM tank.savings_ledger s
               WHERE s.tenant_id=l.tenant_id AND s.ledger_id=l.id)
             ORDER BY l.ts,l.id LIMIT $3""", tenant_id, since, limit)
     added = 0
@@ -195,9 +208,13 @@ async def backfill(pool, tenant_id, since: datetime, limit: int = 5000) -> int:
 async def rows(pool, tenant_id, start: datetime | None = None, end: datetime | None = None) -> list[asyncpg.Record]:
     async with tenant_transaction(pool, readonly=True) as conn:
         await _scoped(conn, tenant_id)
-        return await conn.fetch(f"""SELECT {ROW_COLUMNS} FROM tank.savings_ledger WHERE tenant_id=$1
-            AND ($2::timestamptz IS NULL OR created_at>=$2) AND ($3::timestamptz IS NULL OR created_at<$3)
-            ORDER BY seq""", tenant_id, start, end)
+        return await _rows(conn, tenant_id, start, end)
+
+
+async def _rows(conn, tenant_id, start, end):
+    return await conn.fetch(f"""SELECT {ROW_COLUMNS} FROM tank.savings_ledger WHERE tenant_id=$1
+        AND ($2::timestamptz IS NULL OR receipt_at>=$2) AND ($3::timestamptz IS NULL OR receipt_at<$3)
+        ORDER BY seq""", tenant_id, start, end)
 
 
 async def verify(pool, tenant_id) -> dict[str, Any]:
@@ -296,14 +313,28 @@ def breakdown(chain: list[Any]) -> list[dict[str, Any]]:
     return [{**item, "cost_usd": str(item["cost_usd"])} for _, item in sorted(groups.items())]
 
 
-async def statement(pool, tenant_id, month: str, *, founder: bool = False) -> dict[str, Any]:
+async def _period_statement(conn, tenant_id, month):
     start, end = period(month)
-    chain = await rows(pool, tenant_id, start, end)
+    # Read the chain and outstanding source receipts at one SQL snapshot.
+    data = await conn.fetchrow(f"""SELECT ARRAY(SELECT s FROM tank.savings_ledger s
+            WHERE s.tenant_id=$1 AND s.receipt_at>=$2 AND s.receipt_at<$3 ORDER BY s.seq) AS chain,
+        (SELECT count(*) FROM tank.ledger l WHERE l.tenant_id=$1 AND l.ts>=$2 AND l.ts<$3
+            AND (NOT ({SETTLED}) OR NOT EXISTS (SELECT 1 FROM tank.savings_ledger s
+                 WHERE s.tenant_id=l.tenant_id AND s.ledger_id=l.id))) AS pending""", tenant_id, start, end)
+    chain = data["chain"]
     total = summarize(chain)
     result = {"tenant_id": str(tenant_id), "period": month, "from": start.isoformat(), "until": end.isoformat(),
-              "closed": end <= _now(), **total, "fee": fee_line(Decimal(total["saving_usd"]))}
+              "closed": end <= _now(), "unreconciled_receipts": data["pending"], **total,
+              "fee": fee_line(Decimal(total["saving_usd"]))}
+    return result, chain
+
+
+async def statement(pool, tenant_id, month: str, *, founder: bool = False) -> dict[str, Any]:
+    async with tenant_transaction(pool, readonly=True) as conn:
+        await _scoped(conn, tenant_id)
+        result, chain = await _period_statement(conn, tenant_id, month)
     if founder:
-        spend = Decimal(total["cost_usd"])
+        spend = Decimal(result["cost_usd"])
         fee = result["fee"]["amount_usd"]
         result["cost_breakdown"] = {"serving_cost_usd": str(spend), "lines": breakdown(chain),
                                     "fee_less_serving_cost_usd": None if fee is None else str(Decimal(fee) - spend)}
@@ -319,12 +350,8 @@ async def meter(pool, tenant_id, month: str) -> dict[str, Any]:
     """Send one closed period's fee to a Stripe meter, once. Off unless both settings are true."""
     if not metering_enabled():
         raise HTTPException(404, "Not Found")
-    current = await statement(pool, tenant_id, month)
-    if not current["closed"]:
+    if period(month)[1] > _now():
         raise HTTPException(409, "Only a closed period is metered")
-    fee = current["fee"]["amount_usd"]
-    if fee is None:
-        raise HTTPException(409, "The fee for this period is not set")
     key = (os.environ.get(STRIPE_KEY_SETTING) or "").strip()
     event = (os.environ.get(METER_EVENT_SETTING) or "").strip()
     if not key or not event:
@@ -335,8 +362,17 @@ async def meter(pool, tenant_id, month: str) -> dict[str, Any]:
         await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", identifier)
         sent = await conn.fetchrow("SELECT * FROM tank.savings_meter_events WHERE tenant_id=$1 AND period=$2", tenant_id, month)
         if sent is not None:
+            if sent["dispatch_status"] != "sent":
+                raise HTTPException(409, "A meter attempt is awaiting reconciliation")
             return {"sent": False, "already_sent": True, "identifier": sent["identifier"],
                     "value_cents": sent["value_cents"], "rows_digest": sent["rows_digest"]}
+        current, _ = await _period_statement(conn, tenant_id, month)
+        fee = current["fee"]["amount_usd"]
+        if fee is None:
+            raise HTTPException(409, "The fee for this period is not set")
+        uses_savings = current["fee"]["plan"] in ("share", "base_plus_share")
+        if current["unreconciled_receipts"] or (uses_savings and current["unpriced_calls"]):
+            raise HTTPException(409, "The period has receipts awaiting reconciliation")
         cents = int((Decimal(fee) * 100).to_integral_value(rounding=ROUND_HALF_UP))
         headers = {"Authorization": f"Bearer {key}"}
         async with stripe_client() as client:
@@ -345,14 +381,25 @@ async def meter(pool, tenant_id, month: str) -> dict[str, Any]:
             customers = found.json().get("data") if found.status_code == 200 else None
             if not customers:
                 raise HTTPException(409, "No Stripe customer is linked to this workspace")
-            response = await client.post("/billing/meter_events", headers=headers, data={
-                "event_name": event, "identifier": identifier,
-                "timestamp": str(int(datetime.now(timezone.utc).timestamp())),
-                "payload[stripe_customer_id]": customers[0]["id"], "payload[value]": str(cents)})
-        if response.status_code != 200:
-            raise HTTPException(502, "Stripe did not accept the meter event")
-        await conn.execute("""INSERT INTO tank.savings_meter_events(tenant_id,period,identifier,value_cents,rows_digest)
-            VALUES($1,$2,$3,$4,$5)""", tenant_id, month, identifier, cents, current["rows_digest"])
+        # Commit the intent before the irreversible POST. A crash or ambiguous reply
+        # holds further sends until an operator reconciles the identifier with Stripe.
+        await conn.execute("""INSERT INTO tank.savings_meter_events
+            (tenant_id,period,identifier,value_cents,rows_digest,dispatch_status,sent_at)
+            VALUES($1,$2,$3,$4,$5,'reserved',NULL)""", tenant_id, month, identifier, cents, current["rows_digest"])
+    try:
+        async with stripe_client() as client:
+            response = await client.post("/billing/meter_events",
+                headers={**headers, "Idempotency-Key": identifier}, data={
+                    "event_name": event, "identifier": identifier, "timestamp": str(int(_now().timestamp())),
+                    "payload[stripe_customer_id]": customers[0]["id"], "payload[value]": str(cents)})
+    except httpx.RequestError as exc:
+        raise HTTPException(502, "Stripe meter attempt requires reconciliation") from exc
+    if response.status_code != 200:
+        raise HTTPException(502, "Stripe meter attempt requires reconciliation")
+    async with tenant_transaction(pool) as conn:
+        await _scoped(conn, tenant_id)
+        await conn.execute("""UPDATE tank.savings_meter_events SET dispatch_status='sent',sent_at=now()
+            WHERE tenant_id=$1 AND period=$2 AND dispatch_status='reserved'""", tenant_id, month)
     return {"sent": True, "already_sent": False, "identifier": identifier, "value_cents": cents,
             "rows_digest": current["rows_digest"]}
 
