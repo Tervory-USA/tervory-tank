@@ -19,11 +19,13 @@ export async function codeSession(tank, folder, model, io, formatReceipt, saniti
   let thread; let mode = 'ask'; let lastAnswer = ''; let status = 'completed';
   let pendingTask = task; let cost = 0; let knownCost = true;
   let savings = 0; let knownSavings = true;
+  let paidSavings = 0; let knownPaidSavings = true;
+  const receipts = [];
   const turns = []; const history = [];
   const mcp = createMCP(tank, io);
   const clean = value => sanitize(redactSecrets(mcp.clean ? mcp.clean(String(value)) : String(value)));
   const cleanObject = value => mcp.cleanObject ? mcp.cleanObject(value) : value;
-  const statusLine = () => { if (!headless) io.status?.({model:model === 'auto'?'Auto':model,mode,cost_usd:knownCost?cost:null,savings_usd:knownSavings?savings:null}); };
+  const statusLine = () => { if (!headless) io.status?.({model:model === 'auto'?'Auto':model,mode,cost_usd:knownCost?cost:null,savings_usd:knownSavings?savings:null,baseline_savings_usd:knownPaidSavings?paidSavings:null}); };
   const notesFolder = await CodeFolder.create(local.gitWorkTree);
   let notes = { exists: false };
   try { notes = await notesFolder.read('AGENTS.md'); }
@@ -39,7 +41,7 @@ export async function codeSession(tank, folder, model, io, formatReceipt, saniti
     thread = (await tank.json('/v1/command/threads', {})).thread_id;
     if (typeof thread !== 'string' || !thread) throw new Error('Tank sent an invalid answer.');
     history.length = 0; cost = 0; knownCost = true; turns.length = 0; lastAnswer = ''; status = 'completed';
-    savings = 0; knownSavings = true;
+    savings = 0; knownSavings = true; paidSavings = 0; knownPaidSavings = true; receipts.length = 0;
     io.reset?.();
     io.write(`Thread ${clean(thread)}\n`);
     if (!headless) io.write(emptyState('code'));
@@ -65,6 +67,8 @@ export async function codeSession(tank, folder, model, io, formatReceipt, saniti
     cost = typeof saved.cost_usd === 'number' && saved.cost_usd >= 0 ? saved.cost_usd : 0;
     knownCost = typeof saved.cost_usd === 'number' && Number.isFinite(saved.cost_usd) && saved.cost_usd >= 0;
     knownSavings = typeof saved.savings_usd === 'number' && Number.isFinite(saved.savings_usd); savings = knownSavings?saved.savings_usd:0;
+    knownPaidSavings = typeof saved.baseline_savings_usd === 'number' && Number.isFinite(saved.baseline_savings_usd);
+    paidSavings = knownPaidSavings ? saved.baseline_savings_usd : 0; receipts.length = 0;
     io.write(`Thread ${clean(thread)}\n`); return true;
   };
   const chooseModel = async selected => {
@@ -88,7 +92,8 @@ export async function codeSession(tank, folder, model, io, formatReceipt, saniti
     if (io.signal?.aborted) throw new Error('Command cancelled; no action was retried.');
     statusLine();
     const input = pendingTask ?? (headless ? null : await io.prompt('> ')); pendingTask = undefined;
-    if (input == null || (!headless && input.trim() === '/exit')) return { status, thread_id: thread, answer: lastAnswer, model, cost_usd: knownCost ? cost : null, turns };
+    if (input == null || (!headless && input.trim() === '/exit')) return { status, thread_id: thread, answer: lastAnswer, model, cost_usd: knownCost ? cost : null, turns, receipt: { rows: receipts, totals: Object.fromEntries(
+      ['cost_usd','baseline_cost_usd','saved_usd'].map(key => [key, receipts.length && receipts.every(row => typeof row[key] === 'number' && Number.isFinite(row[key])) ? receipts.reduce((sum,row) => sum + row[key],0) : null])) } };
     if (!input.trim()) continue;
     if (input.trim().startsWith('/') && !headless) {
       const [slash, ...parts] = input.trim().split(/\s+/); const value = parts.join(' ');
@@ -142,6 +147,9 @@ export async function codeSession(tank, folder, model, io, formatReceipt, saniti
       lastAnswer = clean(plan.answer);
       if (plan.answer) { remember('assistant', plan.answer); io.write(lastAnswer + '\n'); }
       const rows = plan.receipt?.rows ?? [];
+      receipts.push(...rows.map(row => Object.fromEntries(Object.entries(row).filter(([,value]) => value === null || ['string','number','boolean'].includes(typeof value)).map(([key,value]) => [key, typeof value === 'string' ? clean(value) : value]))));
+      const paidSaved = rows.length && rows.every(row => typeof row.saved_usd === 'number' && Number.isFinite(row.saved_usd)) ? rows.reduce((sum,row) => sum + row.saved_usd,0) : null;
+      if (paidSaved !== null) paidSavings += paidSaved; else knownPaidSavings = false;
       const candidateCost = plan.turn?.cost_usd ?? (rows.length && rows.every(row => typeof row.cost_usd === 'number' && Number.isFinite(row.cost_usd) && row.cost_usd >= 0) ? rows.reduce((sum, row) => sum + row.cost_usd, 0) : null);
       const turnCost = typeof candidateCost === 'number' && Number.isFinite(candidateCost) && candidateCost >= 0 ? candidateCost : null;
       const turnModel = clean(plan.turn?.model ?? (model === 'auto' ? 'Auto' : model));

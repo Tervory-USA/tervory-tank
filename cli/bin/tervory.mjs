@@ -47,6 +47,7 @@ try {
       signal: controller.signal,
       interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
       write: value => process.stdout.write(value),
+      writeBytes: bytes => new Promise((resolve, reject) => process.stdout.write(bytes, err => err ? reject(err) : resolve())),
       open: openBrowser,
       deviceName: () => hostname(),
       secret: async label => {

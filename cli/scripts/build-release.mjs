@@ -76,6 +76,7 @@ export function buildRelease({ out, platforms = Object.keys(PLATFORMS), version 
       if (target.libc) flags.push('--libc', target.libc);
       run('npm', flags, root);
       if (target.os === 'win32') writeFileSync(join(root, 'tervory.cmd'), '@echo off\r\nnode "%~dp0bin\\tervory.mjs" %*\r\n');
+      if (target.os === 'win32') cpSync(join(root, 'tervory.cmd'), join(root, 'opli.cmd'));
       const binding = join(root, 'node_modules', '@napi-rs', `keyring-${name}`);
       if (!existsSync(binding)) throw new Error(`Keychain binding for ${name} was not installed`);
       rmSync(join(root, 'node_modules', '.package-lock.json'), { force: true });
