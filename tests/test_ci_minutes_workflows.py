@@ -58,7 +58,7 @@ def test_no_workflow_uses_pull_request_target(path: Path) -> None:
 def test_ci_keeps_job_names_and_no_main_push_trigger() -> None:
     text = CI.read_text(encoding="utf-8")
     jobs = _load(CI)["jobs"]
-    assert set(jobs) == {"security", "lint", "routing", "changes", "runner", "tank", "workspace", "command-acceptance", "savings-page", "gates78", "ci-ok"}
+    assert set(jobs) == {"security", "lint", "routing", "changes", "runner", "tank", "command-acceptance", "savings-page", "gates78", "ci-ok"}
     # Routing always runs, including docs-only edits to the ingress authority.
     routing = jobs["routing"]
     assert "if" not in routing and "needs" not in routing
@@ -88,7 +88,7 @@ def test_preflight_is_cheap_hosted_and_guarded() -> None:
     assert FORK_GUARD in job["if"]
 
 
-@pytest.mark.parametrize("name", ["tank", "workspace"])
+@pytest.mark.parametrize("name", ["tank"])
 def test_main_jobs_fall_back_to_ubuntu_latest(name: str) -> None:
     job = _load(CI)["jobs"][name]
     assert job["needs"] == ["changes", "runner"]
@@ -301,7 +301,6 @@ def test_workflows_use_scope_and_do_not_hide_failed_detection():
         assert changes["steps"][0]["with"]["fetch-depth"] == 0
         assert changes["steps"][1]["run"] == "python3 .github/scripts/ci_scope.py"
     assert "needs.changes.result == 'success'" in ci["tank"]["if"]
-    assert "needs.changes.outputs.full == 'true'" in ci["workspace"]["if"]
     # The whole offline suite gates PRs again (27 Oct #351 had cut it to three files).
     step = next(step for step in ci["tank"]["steps"] if step.get("name") == "Full offline test suite")
     assert step["run"] == "python3 .github/scripts/offline_suite.py"
@@ -433,7 +432,7 @@ def _runs_on(job: str, github: dict, runner_output: str) -> object:
                  needs={"runner": {"outputs": {"runner": runner_output}}})
 
 
-@pytest.mark.parametrize("job", ["tank", "workspace"])
+@pytest.mark.parametrize("job", ["tank"])
 def test_runs_on_switch_off_falls_back_to_github_hosted(job: str) -> None:
     # "pick runner" skipped: its output is empty.
     assert _runs_on(job, _github("push"), "") == "ubuntu-latest"
@@ -442,13 +441,13 @@ def test_runs_on_switch_off_falls_back_to_github_hosted(job: str) -> None:
     assert _runs_on(job, _github("push"), HOSTED) == "ubuntu-latest"
 
 
-@pytest.mark.parametrize("job", ["tank", "workspace"])
+@pytest.mark.parametrize("job", ["tank"])
 def test_runs_on_switch_on_uses_our_runner(job: str) -> None:
     assert _runs_on(job, _github("push"), SELF_HOSTED) == ["self-hosted", "linux"]
     assert _runs_on(job, _github("pull_request", pr=3), SELF_HOSTED) == ["self-hosted", "linux"]
 
 
-@pytest.mark.parametrize("job", ["tank", "workspace"])
+@pytest.mark.parametrize("job", ["tank"])
 def test_runs_on_fork_guard_holds_even_if_pick_runner_says_self_hosted(job: str) -> None:
     fork = _github("pull_request", pr=3, head_repo="someone/tervory-tank")
     assert _runs_on(job, fork, SELF_HOSTED) == "ubuntu-latest"
@@ -489,11 +488,11 @@ def test_manual_ci_head_runs_full_suite_without_a_push_or_pr_base(monkeypatch):
 def test_full_suite_runs_once_on_the_pull_request_not_again_in_the_queue() -> None:
     """6 Nov (founder): the full suite runs once, on the PR. The merge queue keeps only the fast checks."""
     jobs = _load(ROOT / ".github/workflows/ci.yml")["jobs"]
-    for name in ("tank", "workspace", "command-acceptance", "savings-page"):
+    for name in ("tank", "command-acceptance", "savings-page"):
         cond = jobs[name]["if"]
         assert "github.event_name != 'merge_group'" in cond, name
         assert "pull_request" not in cond, name
     for name in ("security", "lint", "changes"):
         assert "event_name" not in str(jobs[name].get("if", "")), name
     assert "ruff check tank tests --select E9,F" in str(jobs["lint"]["steps"])
-    assert set(jobs["ci-ok"]["needs"]) >= {"security", "lint", "routing", "changes", "tank", "workspace", "command-acceptance", "savings-page"}
+    assert set(jobs["ci-ok"]["needs"]) >= {"security", "lint", "routing", "changes", "tank", "command-acceptance", "savings-page"}

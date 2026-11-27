@@ -1,7 +1,7 @@
 """Tenant-local embedding cache. Postgres remains the authority; Qdrant is an index.
 
-A miss never changes today's answer. Only explicit founder approval plus current
-99%/200 distinct-input evidence can authorize a hit, for that tenant/task/policy.
+A miss preserves the selected answer. Serving uses the legacy approval gate or,
+when enabled, the tenant's calibrated cutoff for this task and policy.
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ import uuid
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 
+import semantic_calibration
 from admin import require_admin
 from semantic_encoder import DIMENSIONS, ENCODER_ID, LocalEncoder
 
@@ -30,6 +31,21 @@ _index = None
 
 def digest(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def stable_policy(policy: dict) -> dict:
+    # Runtime measurements and recommendations change on every request. Preserve
+    # the selected model, generation semantics, and the eval revision.
+    stable = {**policy, **(policy.get('_coverage') or {}).get('stored', {})}
+    stable.pop('_coverage', None)
+    stable.pop('_router', None)
+    if '_engine' in stable:
+        stable['_engine'] = {'revision': stable['_engine'].get('revision')}
+    return stable
+
+
+def policy_hash(policy: dict) -> str:
+    return digest(stable_policy(policy) if semantic_calibration.enabled() else policy)
 
 
 def collection(tenant: uuid.UUID) -> str:
@@ -121,6 +137,7 @@ class Probe:
     similarity: float | None = None
     vector: list[float] | None = None
     guard: str | None = None
+    calibration: dict | None = None
 
 
 async def lookup(rt: Any, req: Any, policy: dict, identity: tuple, messages: list[dict]) -> Probe | None:
@@ -186,15 +203,46 @@ async def may_serve(rt: Any, req: Any, policy: dict, probe: Probe | None) -> boo
         return False
     try:
         async with rt.pool().acquire() as conn:
+            if semantic_calibration.enabled():
+                if not policy.get("semantic_cache") or probe.source_id is None or probe.similarity is None:
+                    return False
+                # A task-level operator veto also covers routed variants of the stored policy.
+                veto = await conn.fetchval("""SELECT NOT approved FROM tank.semantic_approvals
+                    WHERE tenant_id=$1 AND region=$2 AND task_type=$3 AND encoder_id=$4 ORDER BY updated_at DESC,policy_hash LIMIT 1""",
+                    req.tenant_id, rt.box_region(), req.task_type, ENCODER_ID)
+                if veto:
+                    return False
+                rejected = await conn.fetchval("""SELECT EXISTS(SELECT 1 FROM tank.ledger
+                    WHERE tenant_id=$1 AND region=$2 AND task_type=$3 AND model=$4 AND feedback='rejected'
+                    AND escalation->0->'semantic_calibration'->>'source_id'=$5)""",
+                    req.tenant_id, rt.box_region(), req.task_type, CANDIDATE, str(probe.source_id))
+                if rejected:
+                    return False
+                proof = await semantic_calibration.threshold(conn, req.tenant_id, rt.box_region(),
+                    req.task_type, policy_hash(policy), ENCODER_ID, THRESHOLD)
+                if proof and proof["threshold"] <= probe.similarity <= 1:
+                    probe.calibration = {**proof, "similarity": probe.similarity,
+                                         "source_id": str(probe.source_id), "policy": policy_hash(policy), "encoder": ENCODER_ID}
+                    return True
+                return False
             approved = await conn.fetchval(
                 """SELECT approved FROM tank.semantic_approvals
                 WHERE tenant_id=$1 AND region=$2 AND task_type=$3 AND policy_hash=$4 AND encoder_id=$5""",
-                req.tenant_id, rt.box_region(), req.task_type, digest(policy), ENCODER_ID,
+                req.tenant_id, rt.box_region(), req.task_type, policy_hash(policy), ENCODER_ID,
             )
-            return bool(approved) and proven(await evidence(conn, req.tenant_id, rt.box_region(), req.task_type, digest(policy)))
+            return bool(approved) and proven(await evidence(conn, req.tenant_id, rt.box_region(), req.task_type, policy_hash(policy)))
     except Exception as exc:
         log.warning("Semantic cache approval unavailable (%s)", type(exc).__name__)
         return False
+
+
+def quality_passed(quality: dict) -> bool | None:
+    if not quality:
+        return None
+    scores = quality.get("scores") or {}
+    if not quality.get("calibration") or set(scores) != {"correctness", "faithfulness", "task"}:
+        return None
+    return bool(quality.get("passed"))
 
 
 async def finish(rt: Any, req: Any, policy: dict, identity: tuple, messages: list[dict],
@@ -202,19 +250,25 @@ async def finish(rt: Any, req: Any, policy: dict, identity: tuple, messages: lis
     """Background-only evidence. The actual answer has already been selected."""
     try:
         agreement = None
+        quality = {}
+        revision = None
         if probe.status == "hit":
             result = await rt._shadow(req, policy, messages, int(policy.get("max_tokens_out") or 1024),
                                       ledger_id, content, cost, cache_content=probe.content)
             agreement = result.get("agreement") if result else None
+            if semantic_calibration.enabled():
+                quality = (result or {}).get("quality") or {}
+                revision = quality.get("revision") or semantic_calibration.engine_quality.revision(req.task_type)
         async with rt.pool().acquire() as conn:
             await conn.execute(
                 """INSERT INTO tank.semantic_observations
                 (tenant_id,region,task_type,ledger_id,policy_hash,encoder_id,input_hash,status,
-                 source_id,candidate_content,similarity,agreement,primary_cost_usd)
-                VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+                 source_id,candidate_content,similarity,agreement,primary_cost_usd,quality_revision,quality_passed)
+                VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
                 ON CONFLICT(tenant_id,ledger_id) DO NOTHING""",
-                req.tenant_id, rt.box_region(), req.task_type, ledger_id, digest(policy), ENCODER_ID,
+                req.tenant_id, rt.box_region(), req.task_type, ledger_id, policy_hash(policy), ENCODER_ID,
                 identity[1], probe.status, probe.source_id, probe.content, probe.similarity, agreement, cost,
+                revision, quality_passed(quality),
             )
         if probe.vector is not None and probe.guard is not None:
             await index().add(req.tenant_id, probe.vector,
@@ -247,13 +301,13 @@ def build_router(rt: Any) -> APIRouter:
     async def status(task_type: str, tenant_id: uuid.UUID) -> dict:
         policy = await rt.load_policy(task_type, tenant_id)
         async with rt.pool().acquire() as conn:
-            data = await evidence(conn, tenant_id, rt.box_region(), task_type, digest(policy))
+            data = await evidence(conn, tenant_id, rt.box_region(), task_type, policy_hash(policy))
             approval = await conn.fetchval(
                 """SELECT approved FROM tank.semantic_approvals WHERE tenant_id=$1 AND region=$2
                 AND task_type=$3 AND policy_hash=$4 AND encoder_id=$5""",
-                tenant_id, rt.box_region(), task_type, digest(policy), ENCODER_ID)
+                tenant_id, rt.box_region(), task_type, policy_hash(policy), ENCODER_ID)
         return {**data, "tenant_id": str(tenant_id), "task_type": task_type,
-                "policy_hash": digest(policy), "encoder_id": ENCODER_ID,
+                "policy_hash": policy_hash(policy), "encoder_id": ENCODER_ID,
                 "approved": bool(approval), "proven": proven(data), "excluded": task_type == "command.turn"}
 
     @router.post("/{task_type}/approval")
@@ -261,10 +315,10 @@ def build_router(rt: Any) -> APIRouter:
         if task_type == "command.turn":
             raise HTTPException(409, "command.turn is exact-match only")
         policy = await rt.load_policy(task_type, body.tenant_id)
-        if body.policy_hash != digest(policy) or body.encoder_id != ENCODER_ID:
+        if body.policy_hash != policy_hash(policy) or body.encoder_id != ENCODER_ID:
             raise HTTPException(409, "Semantic cache policy or encoder changed")
         async with rt.pool().acquire() as conn, conn.transaction():
-            data = await evidence(conn, body.tenant_id, rt.box_region(), task_type, digest(policy))
+            data = await evidence(conn, body.tenant_id, rt.box_region(), task_type, policy_hash(policy))
             if body.approved and not proven(data):
                 raise HTTPException(409, "Semantic cache requires 99% agreement over 200 distinct inputs")
             await conn.execute(
@@ -273,7 +327,7 @@ def build_router(rt: Any) -> APIRouter:
                 VALUES($1,$2,$3,$4,$5,$6,$7)
                 ON CONFLICT(tenant_id,region,task_type,policy_hash,encoder_id)
                 DO UPDATE SET approved=EXCLUDED.approved,approved_by=EXCLUDED.approved_by,updated_at=now()""",
-                body.tenant_id, rt.box_region(), task_type, digest(policy), ENCODER_ID, body.approved, x_tervory_admin)
+                body.tenant_id, rt.box_region(), task_type, policy_hash(policy), ENCODER_ID, body.approved, x_tervory_admin)
         return {**data, "approved": body.approved}
 
     return router

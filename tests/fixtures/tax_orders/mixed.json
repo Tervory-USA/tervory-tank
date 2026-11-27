@@ -1,0 +1,64 @@
+{
+  "kind": "sale",
+  "order_id": "order-1",
+  "store_platform": "woocommerce",
+  "paid_at": "2026-11-01T00:00:00Z",
+  "currency": "USD",
+  "ship_to": {
+    "country": "US",
+    "state": "CO",
+    "county": "Denver",
+    "city": "Denver",
+    "postal_code": "80202"
+  },
+  "lines": [
+    {
+      "line_id": "a",
+      "sku": null,
+      "catalogue_id": "item-a",
+      "regulated_class": "firearm",
+      "quantity": 1,
+      "net_amount": "100.00",
+      "tax_charged": "0.00",
+      "tax_lines": []
+    },
+    {
+      "line_id": "b",
+      "sku": null,
+      "catalogue_id": "item-b",
+      "regulated_class": "firearm_precursor_part",
+      "quantity": 1,
+      "net_amount": "50.00",
+      "tax_charged": "0.00",
+      "tax_lines": []
+    },
+    {
+      "line_id": "c",
+      "sku": null,
+      "catalogue_id": "item-c",
+      "regulated_class": "ammunition",
+      "quantity": 1,
+      "net_amount": "20.00",
+      "tax_charged": "0.00",
+      "tax_lines": []
+    },
+    {
+      "line_id": "d",
+      "sku": null,
+      "catalogue_id": "item-d",
+      "regulated_class": null,
+      "quantity": 1,
+      "net_amount": "10.00",
+      "tax_charged": "0.00",
+      "tax_lines": []
+    }
+  ],
+  "shipping": {
+    "net_amount": "0.00",
+    "tax_charged": "0.00"
+  },
+  "fees": [],
+  "tax_total": "0.00",
+  "order_total": "180.00",
+  "idempotency_key": "event-1"
+}

@@ -145,6 +145,8 @@ def test_container_cannot_reach_a_host_outside_the_allow_list() -> None:
         ("evil.example", 443),
         ("api.openai.com", 443),
         ("1.1.1.1", 443),
+        ("169.254.169.254", 80),
+        ("fd00:ec2::254", 80),
         ("litellm", 4000),
         ("github.com", 22),
         ("10.90.0.1", 443),
@@ -288,6 +290,10 @@ def test_fresh_podman_container_is_sealed() -> None:
 def test_aider_and_model_calls_go_only_to_tank() -> None:
     argv = aider_argv("/tmp/worker-message.txt", ["docs/workers/README.md"], proxy_port=8765)
     blob = " ".join(argv)
+    assert argv[:4] == ["python3", "-P", "-m", "workers.task.aider_entry"]
+    assert argv[argv.index("--edit-format") + 1] == "whole"
+    assert "--architect" not in argv
+    assert "--message-file" in argv
     assert "http://127.0.0.1:8765/v1" in blob
     assert "--openai-api-key" not in argv
     for banned in ("api.openai.com", "anthropic.com", "openrouter.ai"):
@@ -723,3 +729,23 @@ def test_redact_hides_the_whole_current_token():
     token = _long_token()
     cleaned = redact(f"token={token} done")
     assert "ghs_" not in cleaned and token[10:40] not in cleaned and cleaned.endswith(" done")
+
+
+def test_worker_removes_architect_before_aider_dispatch(monkeypatch):
+    import sys
+    from types import ModuleType, SimpleNamespace
+
+    from workers.task import aider_entry
+
+    architect, whole = object(), object()
+    aider = ModuleType("aider")
+    registry = SimpleNamespace(ArchitectCoder=architect, __all__=[architect, whole])
+    monkeypatch.setattr(aider, "coders", registry, raising=False)
+    monkeypatch.setitem(sys.modules, "aider", aider)
+
+    def dispatch():
+        assert registry.__all__ == [whole]
+        return 0
+
+    monkeypatch.setitem(sys.modules, "aider.main", SimpleNamespace(main=dispatch))
+    assert aider_entry.main() == 0

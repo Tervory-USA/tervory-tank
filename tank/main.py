@@ -1245,9 +1245,12 @@ def _cache_identity(req: RouteRequest, policy: dict[str, Any], messages: list[di
         # serving model and fallbacks are already part of the policy below.
         policy = {k: v for k, v in policy.items() if k != '_router'}
     c1 = __import__('exact_cache')
+    calibrated = semantic_cache.semantic_calibration.enabled()
+    if calibrated:
+        policy = semantic_cache.stable_policy(policy)
     identity_policy = policy if c1.enabled() else {k: v for k, v in policy.items() if k != 'cache_ttl_s'}
     context = [identity_policy, req.skill, req.case_ref, route_seat, max_tokens, box_region()]
-    if c1.enabled():
+    if c1.enabled() or calibrated:
         context.append(c1.user_scope(req))
     context.append([m for m in messages if m["role"] != "user"])
     context_hash = hashlib.sha256(json.dumps(context, sort_keys=True, default=str).encode()).hexdigest()
@@ -1529,13 +1532,14 @@ async def _run_route(
             raise HTTPException(409, "A skill policy must start at rung 3")
     transcript_messages = await _preflight_mask(req, policy, messages, task_id)
     identity = _cache_identity(req, policy, messages, max_tokens, route_seat)
+    calibrated = semantic_cache.semantic_calibration.enabled()
     cache_policy, cache_probe = dict(policy), None
     # An exact repeat is served free at every priority: the tenant-sealed exact cache is a
     # single indexed read, so urgent loses no time and pays no model call (#360). Urgent
     # reads the exact match only (no semantic form) and still skips the encoder and every
     # shadow (#424).
     if not _offpeak_dispatch and not holds_identifier and code_problem is None:
-        exact_policy = policy if priority != "urgent" else {**policy, "semantic_cache": False}
+        exact_policy = policy if priority != "urgent" and not calibrated else {**policy, "semantic_cache": False}
         hit = await _cache_read(req, exact_policy, identity)
         if hit is not None:
             await _check_route_task(req, task_id)
@@ -1546,7 +1550,9 @@ async def _run_route(
         if await semantic_cache.may_serve(__import__("sys").modules[__name__], req, cache_policy, cache_probe):
             await _check_route_task(req, task_id)
             return await _record_local(req, policy, model=semantic_cache.CANDIDATE, rung=4,
-                                       content=cache_probe.content, task_id=task_id, route_seat=route_seat)
+                                       content=cache_probe.content, task_id=task_id, route_seat=route_seat,
+                                       cache_layer="C2" if cache_probe.calibration else None,
+                                       escalation=[{"semantic_calibration": cache_probe.calibration}] if cache_probe.calibration else None)
 
     escalation: list[dict[str, Any]] = list(_prior_escalation or [])
     if int(policy["rung"]) == 4:
@@ -2214,7 +2220,8 @@ async def _shadow_work(req: RouteRequest, policy: dict[str, Any], messages: list
                 await _add_spend(conn, req.task_type, cand_cost)
     if not cache:
         await _move_task(req.task_type)
-    return {"agreement": agreement, "method": method, "evaluation_cost_usd": cand_cost}
+    return {"agreement": agreement, "method": method, "evaluation_cost_usd": cand_cost,
+            **({"quality": quality} if cache and semantic_cache.semantic_calibration.enabled() else {})}
 
 
 # ---------- graduation: the ladder ----------

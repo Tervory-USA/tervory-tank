@@ -63,12 +63,22 @@
     },
     "trigger": {
       "repo": "Tervory-AI/tervory-trigger",
-      "commit": "23bd4a8f8946419fa8ce82e609ee44ca2d1e3d7a",
+      "commit": "fe04698f1121082044aaa8010df7ec8796930739",
       "image": "ghcr.io/tervory-ai/trigger",
-      "digest": "sha256:7ccc9b80c65a236d2886aa709cf472e8dec635e23e46ef27f5e3213731d23f63",
+      "digest": "sha256:17e337e778e710518ce68bd4106e21d93771135b98b0d80512e45286c970ec56",
       "mirror": {
         "path": "agents/trigger",
         "tree": "eb3aaa878356dc2c80d0df3faf6b577b13632c94"
+      }
+    },
+    "workspace": {
+      "repo": "Tervory-AI/tervory-workspace",
+      "commit": null,
+      "image": "ghcr.io/tervory-ai/workspace",
+      "digest": null,
+      "mirror": {
+        "path": "workspace",
+        "tree": "e8128b71aa59db1573f98c6698181c20f7ef9d9c"
       }
     },
     "zenas": {

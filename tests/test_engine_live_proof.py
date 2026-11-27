@@ -231,3 +231,30 @@ def test_prompt_sets_keep_sealed_cases_out():
     assert messages == [{'role': 'user', 'content': 'Fix a.py\n\n{"files": {"a.py": "x = 1\\n"}}'}]
     assert engine_live._reference('"billing"') == 'billing'
     assert engine_live._messages('{"text":"hi"}') == [{'role': 'user', 'content': 'hi'}]
+
+
+def test_semantic_receipt_workflow_verifies_id_at_tank(monkeypatch):
+    import io
+    import json
+    import uuid
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / '.github/scripts'))
+    import semantic_receipt
+
+    site = 'https://client.invalid/receipt'
+    receipt = str(uuid.uuid4())
+
+    class PublicSite:
+        def open(self, url, timeout):
+            assert url == site
+            return io.BytesIO(json.dumps({'ledger_id': receipt}).encode())
+
+    monkeypatch.setattr(semantic_receipt.urllib.request, 'build_opener', lambda handler: PublicSite())
+    def verify_at_tank(method, path, body):
+        assert (method, path, body) == ('GET', f'/v1/engine/live-proof/semantic-cache/{receipt}', None)
+        return 200, {'ledger_id': receipt, 'cost_usd': 0}
+    monkeypatch.setattr(semantic_receipt, 'fetch', lambda key: verify_at_tank)
+    assert semantic_receipt.verify(site, 'fixture')['ledger_id'] == receipt
+    monkeypatch.setattr(semantic_receipt, 'fetch', lambda key: lambda *args: (404, {}))
+    with pytest.raises(ValueError, match='matching'):
+        semantic_receipt.verify(site, 'fixture')

@@ -387,6 +387,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 
 | Name | Secret | When unset |
 | --- | --- | --- |
+| `TAX_REPORTING_ENABLED` | No | Enables the signed tax order receiver when set to true. |
 | `ACCESS_BROWSER_KEY_RIG` | Yes | Authenticated access to the matching source or room browser is unavailable. |
 | `RIG_3D_PRICE_ID` | No | The paid Rig 3D add-on is unavailable. |
 | `RIG_ADMIN_KEY` | Yes | Operations that require this credential cannot authenticate. |
@@ -470,6 +471,9 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `ENGINE_C1_ENABLED` | No | The feature stays off until explicitly enabled. |
 | `ENGINE_C4_ENABLED` | No | The feature stays off until explicitly enabled. |
 | `ENGINE_C5_ALL_PROVIDERS_ENABLED` | No | The feature stays off until explicitly enabled. |
+| `ENGINE_SEMANTIC_CALIBRATION_ENABLED` | No | Set to true for task-specific semantic cache cutoffs. Unset uses the existing cache policy. |
+| `ENGINE_SEMANTIC_LIVE_TENANT` | No | A real client tenant on Tank. Its receipt is the only one the semantic proof may verify. |
+| `ENGINE_SEMANTIC_LIVE_URL` | No | GitHub variable. HTTPS read-only endpoint on that client's site returning its real work receipt as JSON with a ledger_id. Until set, the client check is inactive. |
 | `ENGINE_CODE_ADMISSION_CONCURRENT` | No | Uses the built-in engine limit or policy. |
 | `ENGINE_CODE_ADMISSION_ENABLED` | No | The feature stays off until explicitly enabled. |
 | `ENGINE_CODE_ADMISSION_PER_MINUTE` | No | Uses the built-in engine limit or policy. |
@@ -1394,11 +1398,11 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `IMAGE_MAIN_MCP` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MAIN_SEARXNG` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MAIN_TANK` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
-| `IMAGE_MAIN_WORKSPACE` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MARKET_LAB_AGENT_MARKET_LAB` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_TIGER` | No | Set by the release: Tiger's browser image (ghcr.io/tervory-ai/tiger, built in tervory-tiger) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_TISAN` | No | Set by the release: Tisan's image from tervory-tisan, the commit and digest in ops/servers/products-lock.json; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_TRIGGER` | No | Set by the release: the Trigger (CRM) room image (ghcr.io/tervory-ai/trigger, built in tervory-trigger) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_PRODUCT_WORKSPACE` | No | Set by the release: the Workspace's image (ghcr.io/tervory-ai/workspace, built in tervory-workspace) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_ZENAS` | No | Set by the release (Zenas's image from Tervory-AI/tervory-zenas, by the commit and digest in ops/servers/products-lock.json); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_RADIX_AGENT_RADIX` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_RADIX_EGRESS_PROXY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |

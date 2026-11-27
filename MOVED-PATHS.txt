@@ -63,7 +63,7 @@ tervor Tervory-AI/tervory-tervor .github/requirements-tervor-training.lock
 # and Tank's tenant RLS, bus and access tests load the room. Tiger's browser (tiger/) leaves Tank:
 # the servers run ghcr.io/tervory-ai/tiger at the commit and digest products-lock.json records.
 # Stays in Tank as engine or shared: tank/tiger_*.py and tank/command_tools/tiger.py (Tank's
-# routes), tank/skills/tiger.* (Skala's mirror), workspace/app/tiger (Workspace),
+# routes), tank/skills/tiger.* (Skala's mirror), workspace/app/tiger (Workspace mirror),
 # tests/acceptance/tiger-browser (pinned browser tools tests/record_pages also uses) and
 # tests/rig_tiger_prices/test_prices.py (Rig's side of the Tiger price feed). Tiger helpers other Tank tests use are copied to
 # tests/room_loader.py, tests/room_brain_fixtures.py, tests/smtp_catcher.py and
@@ -374,8 +374,8 @@ zenas Tervory-AI/tervory-zenas tests/zenas_za_nightly/
 # whose check.yml runs the staged-weights CPU job video-shop.yml ran here. No mirror and no lock entry:
 # the engine loads none of it, and Tank's servers never built or ran it (no compose service, no release
 # image). Stay in Tank: tank/zinzan_console.py and its tests (Tank's console routes, reading the events
-# table the room writes), workspace/app/zinzan (Workspace), the Zin.Zan brand files under site/ and
-# workspace/public/, and .github/scripts/install-video-test-tools.sh (ci.yml and tenant-rls.yml use it).
+# table the room writes), workspace/app/zinzan (Workspace mirror), the Zin.Zan brand files under site/ and
+# workspace/public/ (Workspace mirror), and .github/scripts/install-video-test-tools.sh (ci.yml and tenant-rls.yml use it).
 video_shop Tervory-AI/tervory-zinzan agents/video_shop/
 video_shop Tervory-AI/tervory-zinzan tests/*video_shop*
 video_shop Tervory-AI/tervory-zinzan tests/acceptance/test_video_shop.py
@@ -391,7 +391,7 @@ video_shop Tervory-AI/tervory-zinzan .github/workflows/video-shop.yml
 # room seal, room brains, Hermes ingress, Market Lab intel and one-door tests load the room. Stays in Tank
 # as engine or shared: tank/ghost_routes.py (call_room, used by Market Lab, Radix and Rig too),
 # tank/ghost_evidence.py, tank/autumbra_*.py and tank/command_tools/autumbra.py (Tank's routes); the
-# Workspace's Autumbra pages (workspace/, one source in Tank); db/migrations/tenant_rls/agent_ghost.sql;
+# Workspace's Autumbra pages (workspace/, the Workspace mirror); db/migrations/tenant_rls/agent_ghost.sql;
 # tests/test_ghost_schema.py (tank/schema.sql) and tests/test_ghost_isolation_profile.py
 # (agents/check_isolation.sh), which test only Tank files; and the shared evidence folders
 # (tests/room_brains, tests/live_check_1, tests/live_page_fixtures).
@@ -450,7 +450,7 @@ autumbra Tervory-AI/tervory-autumbra .github/workflows/autumbra-cloudflare-hand.
 # brain suite (tests/room_brains) checks its compose file, tank/requirements-dev.txt installs its
 # requirements, and the Skala intake, access, case-study, servers and tenant-RLS tests load it.
 # Stay in Tank as engine or shared: tank/trigger_*.py and tank/command_tools/trigger.py (Tank's
-# routes), tank/skills/trigger.* (Skala's mirror), workspace/ (the Workspace), ops/trigger-crm
+# routes), tank/skills/trigger.* (Skala's mirror), workspace/ (the Workspace mirror), ops/trigger-crm
 # (the CRM backend tank/trigger_crm.py talks to; tests/watchdog_health checks it) and its
 # trigger-crm-image.yml proof, Trigger sign-in (ops/trigger-signin, tests/test_trigger_signin_*,
 # tests/acceptance/*trigger_signin*, tests/trigger_signin_*: the sign-in every product uses),
@@ -505,7 +505,7 @@ trigger Tervory-AI/tervory-trigger tests/trigger_w4/
 # Stays in Tank, shared or engine: tank/tisan_*.py and tank/command_tools/tisan.py (engine routes) with
 # their tests tests/test_tisan_requests.py and tests/test_tisan_gold_proxy.py; docs/acceptance/tisan.md
 # (Tank's paid-step acceptance, tests/acceptance/test_paid_steps.py, reads its PAID-TISAN row);
-# workspace/app/tisan (the Workspace page); db/migrations/tenant_rls/agent_tisan.sql; the shared
+# workspace/app/tisan (the Workspace page, mirror); db/migrations/tenant_rls/agent_tisan.sql; the shared
 # evidence and fixtures other rooms' tests read (tests/fixtures/seal_check/tisan.json,
 # tests/room_brains/, tests/live_check_1/); tank-patches/tisan (a patch to Tank's own tests).
 tisan Tervory-AI/tervory-tisan agents/tisan/ mirror
@@ -554,10 +554,104 @@ tisan Tervory-AI/tervory-tisan docs/figma/tisan/
 tisan Tervory-AI/tervory-tisan docs/figma/tisan-quote/
 tisan Tervory-AI/tervory-tisan scripts/tisan-saturday.sh
 
+# Workspace, the client app (founder, 25 Nov 2026 18:22 PT; "yes do it" 26 Nov 00:08 PT). The app,
+# its Cloudflare deploy (workspace-deploy.yml, staging first, production only through that repo's
+# `production` environment), its product tests, Figma folders and Saturday dry runs live in
+# Tervory-AI/tervory-workspace; the servers run ghcr.io/tervory-ai/workspace (built by that repo's
+# image.yml) at the commit and digest products-lock.json records. workspace/ stays here as a
+# mirror (that repo's tree, changed only by its lock bump): Trigger sign-in's image bakes its brand
+# logo and Inter font (ops/trigger-signin/Dockerfile.setup), the live and signed-in checks read
+# workspace/lib/product-hosts.ts and load Playwright from workspace/package.json, cli.yml checks the
+# CLI release stage of workspace/Dockerfile, and the product pages' Tank tests (Base, Rig, Market Lab,
+# Radix, Opli, Zin.Zan console, platform, tenant RLS) read the Workspace's pages. Stays in Tank as
+# engine or shared: the routes the Workspace calls (tank/workspace_board.py, tank/command_tools/
+# workspace.py and _workspace/, tank/memory_routes.py) and their tests (tests/gates78/products/
+# *workspace*, tests/test_workspace_gates_7_8.py, tests/test_workspace_memory_preference_order.py,
+# tests/test_gate6.py with tests/gate6_contract.cjs and tests/fixtures/gate6/); integrations/
+# workspace and integrations/tank (tests/test_product_memory_integration.py loads them); cli/; the
+# shared helpers tervory-workspace vendors (tests/base_page_*.mjs, tests/legacy_tenant_home.cjs,
+# tests/tenant_directory_fixture.cjs, tests/case_study_reports/, tests/command_acceptance_20261031/
+# workspace_loader.cjs); tests/browser (the pinned Playwright gates78 and the Radix and Zin.Zan
+# console browser tests use); and the other products' Workspace tests (tests/*/workspace.cjs,
+# tests/test_radix_gate*_workspace.py, tests/test_rig_*_workspace.py, tests/test_platform_workspace.py,
+# tests/test_zinzan_console_workspace.py, tests/acceptance/*workspace*), which test their rooms' pages;
+# and the Shell check Tank's platform acceptance runs as row P01 (tests/acceptance/test_platform.py imports
+# tests/test_shell_nav.py, which runs tests/shell_nav.test.ts and tests/shell_browser.ts with
+# tests/shell_popout.ts), vendored by tervory-workspace.
+workspace Tervory-AI/tervory-workspace workspace/ mirror
+workspace Tervory-AI/tervory-workspace docs/figma/workspace/
+workspace Tervory-AI/tervory-workspace docs/figma/control-panel-10-115/
+workspace Tervory-AI/tervory-workspace docs/figma/client-dashboard-12-2/
+workspace Tervory-AI/tervory-workspace tests/test_access1_workspace.py
+workspace Tervory-AI/tervory-workspace tests/access1-route.cjs
+workspace Tervory-AI/tervory-workspace tests/access1-browser.cjs
+workspace Tervory-AI/tervory-workspace tests/test_app1_squad_polish.py
+workspace Tervory-AI/tervory-workspace tests/test_bf1_workspace_access.py
+workspace Tervory-AI/tervory-workspace tests/bf1_access.test.ts
+workspace Tervory-AI/tervory-workspace tests/test_brand_logo.py
+workspace Tervory-AI/tervory-workspace tests/test_client_dashboard_f06.py
+workspace Tervory-AI/tervory-workspace tests/client-dashboard-f06.cjs
+workspace Tervory-AI/tervory-workspace tests/client-dashboard-browser.mjs
+workspace Tervory-AI/tervory-workspace tests/client_dashboard_f06/
+workspace Tervory-AI/tervory-workspace tests/test_client_workspaces.py
+workspace Tervory-AI/tervory-workspace tests/client_workspaces/
+workspace Tervory-AI/tervory-workspace tests/test_command_1b_workspace.py
+workspace Tervory-AI/tervory-workspace tests/command_tools_contract.cjs
+workspace Tervory-AI/tervory-workspace tests/command_1b_contract.cjs
+workspace Tervory-AI/tervory-workspace tests/command_1b_pages.cjs
+workspace Tervory-AI/tervory-workspace tests/command_window_header.cjs
+workspace Tervory-AI/tervory-workspace tests/command_1b_browser.cjs
+workspace Tervory-AI/tervory-workspace tests/command_workspace_20261031/
+workspace Tervory-AI/tervory-workspace tests/test_command_squads_ui.py
+workspace Tervory-AI/tervory-workspace tests/command-squads-ui.cjs
+workspace Tervory-AI/tervory-workspace tests/test_pages_fix.py
+workspace Tervory-AI/tervory-workspace tests/pages_fix_access.test.ts
+workspace Tervory-AI/tervory-workspace tests/test_product_type.py
+workspace Tervory-AI/tervory-workspace tests/test_shell_1.py
+workspace Tervory-AI/tervory-workspace tests/shell_1.test.mjs
+workspace Tervory-AI/tervory-workspace tests/shell_navigation_browser.mjs
+workspace Tervory-AI/tervory-workspace tests/shell_1440-closed.png
+workspace Tervory-AI/tervory-workspace tests/shell_1440-open.png
+workspace Tervory-AI/tervory-workspace tests/shell_375-closed.png
+workspace Tervory-AI/tervory-workspace tests/shell_375-open.png
+workspace Tervory-AI/tervory-workspace tests/test_w2_billing.py
+workspace Tervory-AI/tervory-workspace tests/w2/
+workspace Tervory-AI/tervory-workspace tests/workspace_typecheck/
+workspace Tervory-AI/tervory-workspace tests/fixtures/stripe/
+workspace Tervory-AI/tervory-workspace tests/test_paid_steps_settings.py
+workspace Tervory-AI/tervory-workspace tests/paid_steps_settings.cjs
+workspace Tervory-AI/tervory-workspace tests/paid_steps_browser_build.cjs
+workspace Tervory-AI/tervory-workspace tests/test_remaining_menu_nav.py
+workspace Tervory-AI/tervory-workspace tests/remaining_menu_nav.cjs
+workspace Tervory-AI/tervory-workspace tests/test_tenant_registration_workspace.py
+workspace Tervory-AI/tervory-workspace tests/test_workspace_request_cancel.py
+workspace Tervory-AI/tervory-workspace tests/workspace_request_cancel.cjs
+workspace Tervory-AI/tervory-workspace tests/edge/
+workspace Tervory-AI/tervory-workspace tests/gate3_data.cjs
+workspace Tervory-AI/tervory-workspace tests/gate4.cjs
+workspace Tervory-AI/tervory-workspace tests/gate4_startup.cjs
+workspace Tervory-AI/tervory-workspace tests/gate5_browser.cjs
+workspace Tervory-AI/tervory-workspace tests/gate5_contract.cjs
+workspace Tervory-AI/tervory-workspace tests/test_gate4.py
+workspace Tervory-AI/tervory-workspace tests/test_gate5.py
+workspace Tervory-AI/tervory-workspace tests/device_login_next_fetch.cjs
+workspace Tervory-AI/tervory-workspace tests/chats_command_stall.cjs
+workspace Tervory-AI/tervory-workspace tests/cli_sign_ins.cjs
+workspace Tervory-AI/tervory-workspace scripts/edge_provision.mjs
+workspace Tervory-AI/tervory-workspace scripts/edge_smoke.mjs
+workspace Tervory-AI/tervory-workspace scripts/saturday.sh
+workspace Tervory-AI/tervory-workspace scripts/workspace-saturday.sh
+workspace Tervory-AI/tervory-workspace .github/workflows/client-dashboard.yml
+workspace Tervory-AI/tervory-workspace .github/workflows/shell-navigation.yml
+workspace Tervory-AI/tervory-workspace .github/workflows/workspace-deploy.yml
+workspace Tervory-AI/tervory-workspace tests/test_task_board_client.py
+workspace Tervory-AI/tervory-workspace tests/task_board_client.cjs
+workspace Tervory-AI/tervory-workspace tests/task_board_browser.cjs
+
 # OPLI, the CLI (founder, 25 Nov 2026 18:22 PT; "yes do it" 26 Nov 00:08 PT). The CLI stays here as a
 # mirror in cli/ (tervory-opli's tree, changed only by its lock bump): workspace/Dockerfile builds the
-# self-hosted release from it and app.tervory.com serves it at /cli/ (docker-compose.yml
-# additional_contexts.cli), Tank's command acceptance (tests/command_acceptance_20261031) imports
+# self-hosted release from it and app.tervory.com serves it at /cli/ (tervory-workspace's image builds
+# it from its vendored copy of this tree), Tank's command acceptance (tests/command_acceptance_20261031) imports
 # cli/src/client.mjs, CI's COMMAND_TEST_TOOLS is cli/node_modules, and cli.yml runs its tests on Linux,
 # macOS and Windows against Tank's device login and the Workspace image. OPLI's memory gates
 # (agents/opli, integrations/tank/opli_memory.py), its tests and acceptance sheet, the Tank proposal and
@@ -567,7 +661,8 @@ tisan Tervory-AI/tervory-tisan scripts/tisan-saturday.sh
 # command_tools copies above, tests/test_opli_agent.py (tests tank/command.py), the shared memory tests
 # (test_product_memory_integration, test_memory_runtime_packaging, test_oidc_memory_ingress_harness,
 # test_hermes_list_user_isolation: OPLI with Trigger and Workspace), integrations/ (Workspace),
-# workspace/app/cli and tests/cli_sign_ins.cjs (the Workspace's CLI pages), cli.yml and
+# workspace/app/cli (the Workspace's CLI pages, in the Workspace mirror; tests/cli_sign_ins.cjs moved
+# with the Workspace), cli.yml and
 # .github/scripts/cli_version_guard.sh, tests/command_acceptance_20261031 and docs/mcp/evidence.
 opli Tervory-AI/tervory-opli cli/ mirror
 opli Tervory-AI/tervory-opli agents/opli/
@@ -586,3 +681,12 @@ opli Tervory-AI/tervory-opli docs/acceptance/cli.md
 opli Tervory-AI/tervory-opli docs/cursor/CLI-1-tervory-cli.md
 opli Tervory-AI/tervory-opli tank-patches/opli-agent.patch
 opli Tervory-AI/tervory-opli .github/workflows/cli-release.yml
+
+# tervory.com (founder, 25 Nov 2026 18:22 PT). The site, its Cloudflare deploy and its tests now live in
+# Tervory-AI/tervory-site; nothing in Tank loads them, so there is no mirror.
+site Tervory-AI/tervory-site site/
+site Tervory-AI/tervory-site .github/workflows/site-deploy.yml
+site Tervory-AI/tervory-site tests/test_site_homepage.py
+site Tervory-AI/tervory-site tests/test_site_canonical.py
+site Tervory-AI/tervory-site tests/test_site_canonical.mjs
+site Tervory-AI/tervory-site tests/site_fonts/
