@@ -1,0 +1,9 @@
+{
+  "policy": {"CLIENT_SIGNON_REGISTRATION_ENABLED":"true","CLIENT_SIGNON_RATE_KEY":"offline-digest","CLIENT_SIGNON_PROVISION_TOKEN":"offline-native","CLIENT_SIGNON_WINDOW_SECONDS":"300","CLIENT_SIGNON_ADDRESS_LIMIT":"2","CLIENT_SIGNON_NETWORK_LIMIT":"3"},
+  "admin":{"email":"admin@example.invalid","first_name":"A","last_name":"One"},
+  "member":{"email":"member@example.invalid","first_name":"B","last_name":"Two"},
+  "other_contacts":["three@example.invalid","four@example.invalid","five@example.invalid"],
+  "mapped_address":"::ffff:192.0.2.1",
+  "ipv6_addresses":["2001:db8:abcd:1::1","2001:db8:abcd:1::2","2001:db8:abcd:2::1"],
+  "addresses":["192.0.2.1","192.0.2.2","192.0.2.3","198.51.100.1"]
+}

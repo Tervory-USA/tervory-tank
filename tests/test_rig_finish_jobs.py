@@ -5,11 +5,15 @@ from datetime import timedelta
 from decimal import Decimal
 import hashlib
 import json
+from pathlib import Path
+import sys
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import asyncpg
 import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'agents' / 'rig'))
 
 from chassis.tenant_db import TenantPool, administrative, tenant_scope
 from rigbox import cart_runtime, price_events
