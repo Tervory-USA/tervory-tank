@@ -416,12 +416,14 @@ services:
   agent-ghost:
     extends: {file: ../../agents/ghost/docker-compose.yml, service: agent-ghost}
     build: !reset null
-    image: ${IMAGE_GHOST_AGENT_GHOST:?release sets the image}
+    x-product: autumbra-room
+    image: ${IMAGE_PRODUCT_AUTUMBRA_ROOM:?release sets the image}
     networks: !override [tervory-gw-ghost]
   ghost-browser:
     extends: {file: ../../agents/ghost/docker-compose.yml, service: ghost-browser}
     build: !reset null
-    image: ${IMAGE_GHOST_GHOST_BROWSER:?release sets the image}
+    x-product: autumbra-browser
+    image: ${IMAGE_PRODUCT_AUTUMBRA_BROWSER:?release sets the image}
     environment: *crawler-proxy
     networks: !override [tervory-gw-ghost, crawl]
 
@@ -469,7 +471,7 @@ services:
   # Rig moved to Tervory-AI/tervory-rig (MOVED-PATHS.txt): the room and its Forge run the images
   # that repo's image.yml builds, at the commit and digest ops/servers/products-lock.json records
   # (release.py). The services are the ones Tank's mirror of agents/rig/docker-compose.yml
-  # declares; the browser and its gateway are Base's shared images, which Tank still builds.
+  # declares; the browser and its gateway are Base's locked browser and gateway images.
   agent-rig:
     extends: {file: ../../agents/rig/docker-compose.yml, service: agent-rig}
     build: !reset null
@@ -482,12 +484,14 @@ services:
   rig-browser:
     extends: {file: ../../agents/rig/docker-compose.yml, service: rig-browser}
     build: !reset null
-    image: ${IMAGE_RIG_RIG_BROWSER:?release sets the image}
+    x-product: base-browser
+    image: ${IMAGE_PRODUCT_BASE_BROWSER:?release sets the image}
     networks: !override [rig-browser]
   rig-browser-gateway:
     extends: {file: ../../agents/rig/docker-compose.yml, service: rig-browser-gateway}
     build: !reset null
-    image: ${IMAGE_RIG_RIG_BROWSER_GATEWAY:?release sets the image}
+    x-product: base-browser-gateway
+    image: ${IMAGE_PRODUCT_BASE_BROWSER_GATEWAY:?release sets the image}
     environment: *crawler-proxy
     networks: !override [tervory-gw-rig, rig-browser, crawl]
   rig-forge:
@@ -506,19 +510,22 @@ services:
   agent-tiger:
     extends: {file: ../../agents/tiger/docker-compose.yml, service: agent-tiger}
     build: !reset null
-    image: ${IMAGE_TIGER_AGENT_TIGER:?release sets the image}
+    x-product: tiger-room
+    image: ${IMAGE_PRODUCT_TIGER_ROOM:?release sets the image}
     environment:
       DATABASE_URL: postgresql://agent_tiger:${AGENT_DB_PASSWORD_TIGER}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
     networks: !override [tervory-gw-tiger, tiger-control]
   tiger-browser:
     extends: {file: ../../agents/tiger/docker-compose.yml, service: tiger-browser}
     build: !reset null
-    image: ${IMAGE_TIGER_TIGER_BROWSER:?release sets the image}
+    x-product: base-browser
+    image: ${IMAGE_PRODUCT_BASE_BROWSER:?release sets the image}
     networks: !override [tiger-browser]
   tiger-browser-gateway:
     extends: {file: ../../agents/tiger/docker-compose.yml, service: tiger-browser-gateway}
     build: !reset null
-    image: ${IMAGE_TIGER_TIGER_BROWSER_GATEWAY:?release sets the image}
+    x-product: base-browser-gateway
+    image: ${IMAGE_PRODUCT_BASE_BROWSER_GATEWAY:?release sets the image}
     environment: *crawler-proxy
     networks: !override [tervory-gw-tiger, tiger-browser, crawl]
 
@@ -536,7 +543,8 @@ services:
   figma-egress-proxy:
     extends: {file: ../../agents/tisan/docker-compose.yml, service: figma-egress-proxy}
     build: !reset null
-    image: ${IMAGE_TISAN_FIGMA_EGRESS_PROXY:?release sets the image}
+    x-product: radix
+    image: ${IMAGE_PRODUCT_RADIX:?release sets the image}
     networks: !override [tisan-figma-internal, tisan-egress]
 
   # Trigger (CRM) moved to Tervory-AI/tervory-trigger: the room runs the image that repo builds, at

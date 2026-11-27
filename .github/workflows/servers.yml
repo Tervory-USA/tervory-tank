@@ -1,8 +1,4 @@
-# Proofs for the new servers (founder, 25 Nov 2026): the bootstrap, the production compose, the
-# updater, the release logic, the Cloudflare plan and the edge helpers. Nothing here touches a
-# server, Cloudflare or GHCR: every external system is a fake, and the bootstrap runs in a
-# throwaway Ubuntu 24.04 container with the commands that need a network or a booted system
-# replaced by recorders (tests/servers/bootstrap_check.sh).
+# Offline server checks. A manual run also verifies the product lock with read-only GHCR access.
 name: servers
 
 on:
@@ -16,6 +12,7 @@ on:
       - docker-compose.yml
       - agents/*/docker-compose*.yml
       - .github/scripts/deploy_images.py
+      - .github/workflows/deploy-on-merge.yml
       - .github/workflows/servers.yml
       - .github/workflows/server-release.yml
   workflow_dispatch:
@@ -28,6 +25,25 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  product-access:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Verify every locked commit tag, digest and mirror with Tank package access
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          python3 ops/servers/release.py verify-products
+
   checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -49,7 +65,7 @@ jobs:
       - name: shellcheck
         run: shellcheck -S style ops/servers/bootstrap.sh tests/servers/bootstrap_check.sh "$RUNNER_TEMP"/user-data/*.sh
       - name: actionlint
-        run: actionlint .github/workflows/servers.yml .github/workflows/server-release.yml
+        run: actionlint .github/workflows/deploy-on-merge.yml .github/workflows/servers.yml .github/workflows/server-release.yml
       - name: Production compose validates
         run: |
           python3 ops/servers/release.py names --out "$RUNNER_TEMP/names.env"

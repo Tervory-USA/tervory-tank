@@ -594,25 +594,28 @@ def test_api_failure_before_first_record_keeps_undeployed_room_changes(tmp_path)
     assert before == deployed
 
 
-def test_workflow_settles_plans_builds_then_deploys() -> None:
+def test_workflow_settles_then_builds_only_the_server_engine_matrix() -> None:
     jobs = _flow()["jobs"]
-    assert list(jobs) == ["settle", "plan", "build", "deploy", "live-check"]
-    assert jobs["live-check"]["needs"] == "deploy"
-    # The engine's live proof runs after server-release promotes both servers, not after this deploy.
-    release_jobs = yaml.safe_load((ROOT / ".github/workflows/server-release.yml").read_text())["jobs"]
-    assert release_jobs["engine-live-proof"]["needs"] == "release"
+    assert list(jobs) == ["settle", "plan", "build"]
+    release = yaml.safe_load((ROOT / ".github/workflows/server-release.yml").read_text())
+    assert release["jobs"]["engine-live-proof"]["needs"] == "release"
+    assert release[True]["workflow_run"] == {"workflows": ["deploy-on-merge"], "types": ["completed"],
+                                             "branches": ["main"]}
+    gate = release["jobs"]["release"]["if"]
+    assert "github.event.workflow_run.conclusion == 'success'" in gate
+    assert "github.event.workflow_run.event == 'push'" in gate
     assert jobs["settle"]["permissions"] == {"contents": "read", "actions": "write"}
     assert any("deploy_images.py settle" in step.get("run", "") for step in jobs["settle"]["steps"])
     assert jobs["plan"]["needs"] == "settle"
+    assert jobs["plan"]["steps"][-1]["run"] == "python3 ops/servers/release.py engine-matrix"
+    assert jobs["build"]["needs"] == "plan"
     assert jobs["build"]["strategy"]["matrix"]["include"] == "${{ fromJSON(needs.plan.outputs.images) }}"
     assert jobs["build"]["strategy"]["fail-fast"] is False
     assert jobs["build"]["permissions"] == {"contents": "read", "packages": "write"}
-    assert jobs["deploy"]["needs"] == ["settle", "plan", "build"]
-    assert "!cancelled()" in jobs["deploy"]["if"]
-    text = json.dumps(jobs["deploy"]["steps"])
-    assert "DEPLOY_PLAN" in text and "DEPLOY_RECORD" in text and "deploy-record" in text
-    # The previous deployed commit only ever comes from a push run, never a manual one.
+    assert "deploy_images.py build" in jobs["build"]["steps"][-1]["run"]
     assert "event=push" in json.dumps(jobs["settle"]["steps"])
+    for forbidden in ("deploy_changed.py", "COOLIFY_", "DEPLOY_RECORD", "live-check.yml"):
+        assert forbidden not in json.dumps(jobs)
 
 
 def test_the_build_job_never_reaches_coolify() -> None:
@@ -852,3 +855,37 @@ def test_unknown_aggregate_health_is_unverified_not_an_automatic_rollback(monkey
     assert entry['live']['sha'] == B and entry['last_good'] == last_good
     assert reg.tags[f'{_repo("tank")}:live'] == 'sha256:tank-new'
     assert mod.MAIN_APP not in mod._promoted
+
+
+@pytest.mark.parametrize(("stderr", "error", "reason"), [
+    ("unexpected status: 403 Forbidden", di.PullDenied, "HTTP 403"),
+    ("failed: 401 Unauthorized", di.PullDenied, "HTTP 401"),
+    ("insufficient_scope: authorization failed", di.PullDenied, "authorization failed"),
+    ("unexpected status: 503 Service Unavailable", di.RegistryError, "inspection failed"),
+    ("TLS handshake timeout", di.RegistryError, "inspection failed"),
+])
+def test_registry_distinguishes_pull_errors_without_logging_stderr(monkeypatch, stderr, error, reason):
+    reg = di.Registry()
+    response = subprocess.CompletedProcess([], 1, "", stderr + " https://registry.invalid/?sig=private-marker")
+    monkeypatch.setattr(reg, "_run", lambda *args: response)
+    with pytest.raises(error, match=reason) as caught:
+        reg.digest("ghcr.io/tervory-ai/product:tag")
+    assert "private-marker" not in str(caught.value)
+
+
+def test_registry_only_returns_empty_for_missing_manifests(monkeypatch):
+    reg = di.Registry()
+    digest = "sha256:" + "a" * 64
+    responses = iter([(1, "", "manifest unknown"), (1, "", "ref: not found"),
+                      (0, "Digest: " + digest, ""), (0, "Name: ref", "")])
+    monkeypatch.setattr(reg, "_run", lambda *args: subprocess.CompletedProcess(args, *next(responses)))
+    assert reg.digest("ref") == ""
+    assert reg.digest("ref") == ""
+    assert reg.digest("ref") == digest
+    with pytest.raises(di.RegistryError, match="no manifest digest"):
+        reg.digest("ref")
+
+
+def test_build_entry_point_refuses_the_moved_base_brain():
+    with pytest.raises(SystemExit, match="Product images use the owner lock"):
+        di.main(["build", "--compose", "agents/base/docker-compose.yml", "--service", "base-brain", "--sha", B])

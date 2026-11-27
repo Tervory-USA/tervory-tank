@@ -57,7 +57,7 @@ concurrency:
 
 jobs:
   release:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'push' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success') }}
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 90
@@ -191,6 +191,8 @@ jobs:
       contents: read
       issues: write
     uses: ./.github/workflows/live-check.yml
+    with:
+      server_release_healthy: true
 
   # The engine's live 20-run proof (engine-live-proof.yml), once both servers run the new release.
   # A failure opens the "Engine live proof failed" incident; a later pass closes it.
