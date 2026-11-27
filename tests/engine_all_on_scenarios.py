@@ -15,7 +15,7 @@ async def statement(b, tenant):
     return response.json()
 
 
-async def reconcile(b, tenant, receipts):
+async def reconcile(b, tenant, receipts, *, expected_unpriced_only=False):
     rows = await b.pool.fetch('SELECT * FROM tank.savings_ledger WHERE tenant_id=$1 ORDER BY seq', tenant)
     assert {uuid.UUID(item) for item in receipts} == {r['ledger_id'] for r in rows}
     bill = await statement(b, tenant)
@@ -25,7 +25,11 @@ async def reconcile(b, tenant, receipts):
     assert bill['tokens_in'] == sum(r['tokens_in'] for r in rows)
     assert bill['tokens_out'] == sum(r['tokens_out'] for r in rows)
     priced = [r for r in rows if r['would_have_cost_usd'] is not None]
-    assert priced
+    if expected_unpriced_only:
+        assert not priced and bill['unpriced_calls'] == len(receipts)
+        assert all(r['cost_usd'] == r['tokens_in'] == r['tokens_out'] == 0 for r in rows)
+    else:
+        assert priced
     assert Decimal(bill['saving_usd']) == sum(r['would_have_cost_usd'] - r['cost_usd'] for r in priced)
     delivered = await b.pool.fetchval('SELECT sum(cost_usd) FROM tank.ledger WHERE tenant_id=$1 AND id=ANY($2::uuid[])',
                                       tenant, [r['ledger_id'] for r in rows])
@@ -217,6 +221,23 @@ async def metering(b, patch):
     patch.setattr(savings_ledger, '_now', lambda: end + timedelta(seconds=1))
     target = {'tenant_id': str(left), 'period': bill['period']}
     path = '/v1/engine/ledger/founder/meter'
+    if bill['unreconciled_receipts'] or bill['unpriced_calls']:
+        held = await b.client.post(path, headers=b.founder, json=target)
+        assert held.status_code == 409 and not events
+        # The mixed rollout period stays on hold. Close a separate fixture account
+        # with one settled receipt against the dated task baseline.
+        left = uuid.uuid4()
+        receipt = await b.pool.fetchval('''INSERT INTO tank.ledger
+            (tenant_id,agent,task_type,model,tokens_in,tokens_out,cost_usd)
+            SELECT $1,'fixture',task_type,model,100,2,.001 FROM tank.policy
+            WHERE task_type=$2 AND tenant_id IS NULL LIMIT 1 RETURNING id''', left, b.task_type)
+        assert receipt and await savings_ledger.append(b.pool, left, receipt) is not None
+        response = await b.client.get('/v1/engine/ledger/founder/statement', headers=b.founder,
+            params={'month': bill['period'], 'tenant_id': str(left)})
+        assert response.status_code == 200, response.text
+        bill = response.json()
+        assert bill['calls'] == 1 and bill['unreconciled_receipts'] == bill['unpriced_calls'] == 0
+        target['tenant_id'] = str(left)
     replies = [await b.client.post(path, headers=b.founder, json=target) for _ in range(2)]
     assert all(r.status_code == 200 for r in replies), [r.text for r in replies]
     assert [r.json()['already_sent'] for r in replies] == [False, True] and len(events) == 1
