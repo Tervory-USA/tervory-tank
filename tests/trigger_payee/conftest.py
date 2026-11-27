@@ -8,7 +8,6 @@ from uuid import uuid4
 import asyncpg
 import httpx
 import pgserver
-import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 
@@ -19,10 +18,19 @@ from fixtures.payee_inputs import address
 from tenant_db import TenantPool
 
 
-@pytest.fixture(scope="module")
-def local_db(tmp_path_factory):
+@pytest_asyncio.fixture(scope="module", loop_scope="module")
+async def local_db(tmp_path_factory):
     server = pgserver.get_server(tmp_path_factory.mktemp("payee-db"), cleanup_mode="delete")
     try:
+        conn = await asyncpg.connect(server.get_uri())
+        try:
+            await conn.execute((Path(__file__).parents[2] / "tank/schema.sql").read_text())
+            assert not await conn.fetchval(
+                "SELECT relrowsecurity FROM pg_class WHERE oid='tank.trigger_payee_changes'::regclass"
+            )
+            await conn.execute("ALTER TABLE tank.command_threads ENABLE ROW LEVEL SECURITY")
+        finally:
+            await conn.close()
         yield server.get_uri()
     finally:
         server.cleanup()
@@ -34,9 +42,12 @@ async def clients(local_db, monkeypatch):
     sql = (Path(__file__).parents[2] / "tank/schema.sql").read_text().split(
         "-- BEGIN trigger (new blocks for trigger go here)")[1].split("-- END trigger")[0]
     async with raw.acquire() as conn:
-        await conn.execute("CREATE SCHEMA IF NOT EXISTS tank")
         await conn.execute(sql)
         await conn.execute(sql)
+        assert await conn.fetchval(
+            "SELECT relrowsecurity AND relforcerowsecurity FROM pg_class "
+            "WHERE oid='tank.trigger_payee_changes'::regclass"
+        )
         if not await conn.fetchval("SELECT 1 FROM pg_roles WHERE rolname='payee_test_user'"):
             await conn.execute("CREATE ROLE payee_test_user NOSUPERUSER NOBYPASSRLS")
         await conn.execute("GRANT USAGE ON SCHEMA tank TO payee_test_user")

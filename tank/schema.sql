@@ -3127,19 +3127,17 @@ CREATE TABLE IF NOT EXISTS tank.trigger_payee_changes (
 );
 CREATE INDEX IF NOT EXISTS trigger_payee_history ON tank.trigger_payee_changes(tenant_id, confirmed_at DESC)
     WHERE confirmed_at IS NOT NULL;
-ALTER TABLE tank.trigger_payee_changes ENABLE ROW LEVEL SECURITY;
-ALTER TABLE tank.trigger_payee_changes FORCE ROW LEVEL SECURITY;
 DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.trigger_payee_changes'::regclass AND polname='tenant_access') THEN
-        CREATE POLICY tenant_access ON tank.trigger_payee_changes
-            USING (tenant_id = NULLIF(current_setting('app.tenant_id',true),'')::uuid)
-            WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id',true),'')::uuid);
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.trigger_payee_changes'::regclass AND polname='tenant_boundary') THEN
-        CREATE POLICY tenant_boundary ON tank.trigger_payee_changes AS RESTRICTIVE
-            USING (tenant_id = NULLIF(current_setting('app.tenant_id',true),'')::uuid)
-            WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id',true),'')::uuid);
-    END IF;
+ IF EXISTS(SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+  ALTER TABLE tank.trigger_payee_changes ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE tank.trigger_payee_changes FORCE ROW LEVEL SECURITY;
+  IF NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid='tank.trigger_payee_changes'::regclass AND polname='tenant_access') THEN
+   CREATE POLICY tenant_access ON tank.trigger_payee_changes FOR ALL TO PUBLIC USING(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid) WITH CHECK(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+  END IF;
+  IF NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid='tank.trigger_payee_changes'::regclass AND polname='tenant_boundary') THEN
+   CREATE POLICY tenant_boundary ON tank.trigger_payee_changes AS RESTRICTIVE FOR ALL TO PUBLIC USING(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid) WITH CHECK(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+  END IF;
+ END IF;
 END $$;
 -- END trigger
 -- BEGIN base (new blocks for base go here)
