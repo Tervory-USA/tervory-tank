@@ -111,6 +111,23 @@ def custom_locks(path: str, data) -> tuple[list[Dependency], str]:
         if not isinstance(data, list) or not all(row.get("files") and row.get("revision") for row in data):
             raise ValueError("Invalid model artifact lock")
         return [], "data-only: model weights, no executable package identity (not an advisory clearance)"
+    if path == "cli/bench/tasks.lock.json":
+        sources = data["sources"]
+        if data["version"] != 1 or not isinstance(sources, list) or not sources:
+            raise ValueError("Benchmark lock requires pinned source repositories")
+        ids = set()
+        for source in sources:
+            repository = repository_from_url(source["repo"])
+            revision = source["commit"]
+            if not repository or not re.fullmatch(r"[a-f0-9]{40}", revision) or source["id"] in ids:
+                raise ValueError("Invalid benchmark source pin")
+            ids.add(source["id"])
+            result.append(Dependency("GIT", repository, revision, path, repository, revision))
+        if not data["tasks"] or any(task["source"] not in ids for task in data["tasks"]):
+            raise ValueError("Benchmark task refers to an unpinned source")
+        # Cursor is an optional executable supplied on the host. The benchmark fetches
+        # the exercise repositories, never the referenced Cursor distribution.
+        return result, "software: pinned exercise repositories; external Cursor installation is outside this lock"
     if isinstance(data, list):
         for row in data:
             revision = row.get("revision", "")
