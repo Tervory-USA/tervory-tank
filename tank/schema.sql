@@ -3736,7 +3736,6 @@ CREATE TABLE IF NOT EXISTS tank.paid_step_approvals (
     CHECK(state <> 'denied' OR (decided_by IS NOT NULL AND length(btrim(reason)) > 0))
 );
 CREATE INDEX IF NOT EXISTS paid_step_pending ON tank.paid_step_approvals(tenant_id,created_at) WHERE state='pending';
-CREATE INDEX IF NOT EXISTS shadow_spend_day ON tank.shadow_spend(day);
 CREATE TABLE IF NOT EXISTS tank.model_dispatch_leases (
     tenant_id uuid NOT NULL,
     id uuid NOT NULL,
@@ -3788,6 +3787,7 @@ ALTER TABLE tank.paid_step_approvals ADD COLUMN IF NOT EXISTS delivery_thread_id
 ALTER TABLE tank.paid_steps ADD COLUMN IF NOT EXISTS task_type text;
 ALTER TABLE tank.paid_steps ADD COLUMN IF NOT EXISTS model text;
 -- END PAID LADDER STEPS
+CREATE INDEX IF NOT EXISTS shadow_spend_day ON tank.shadow_spend(day);
 -- DECISION C1 is default-off; enabling it also requires a positive per-task TTL.
 ALTER TABLE tank.policy ADD COLUMN IF NOT EXISTS cache_ttl_s integer NOT NULL DEFAULT 0 CHECK (cache_ttl_s BETWEEN 0 AND 2592000);
 -- END platform
