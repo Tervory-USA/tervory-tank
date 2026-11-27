@@ -763,3 +763,7 @@ market-lab Tervory-AI/tervory-market-lab tests/test_market_lab_wave4.py
 market-lab Tervory-AI/tervory-market-lab tests/test_market_quarantine_proxy.py
 market-lab Tervory-AI/tervory-market-lab tests/test_market_research_code.py
 market-lab Tervory-AI/tervory-market-lab agents/market_lab/ mirror
+# Rig owns the Forge isolation and schema lock tests. The main stack's
+# provider credential boundary is still checked in tests/test_room_seal.py.
+rig Tervory-AI/tervory-rig tests/test_rig_forge_seal.py
+rig Tervory-AI/tervory-rig tests/test_rig_schema_lock_timeout.py

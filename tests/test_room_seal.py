@@ -34,6 +34,12 @@ SEAL_CHECK = ROOT / "ops" / "seal-check.sh"
 FIXTURES = ROOT / "tests" / "fixtures" / "seal_check"
 
 
+def test_only_tank_receives_the_provider_job_credential():
+    services = yaml.safe_load((ROOT / "docker-compose.yml").read_text())["services"]
+    assert {name for name, spec in services.items()
+            if "HF_JOBS_TOKEN" in spec.get("environment", {})} == {"tank"}
+
+
 def is_raw(text: str) -> bool:
     return text.splitlines()[0].strip() == RAW_MARKER if text.strip() else False
 
