@@ -336,6 +336,7 @@ async def test_run_route_still_calls_litellm_for_a_model(monkeypatch: pytest.Mon
     conn = _Conn(row=_policy_row(model="luna", candidate_model=None, shadow_rate=0))
     monkeypatch.setattr(main, "pool", lambda: _Pool(conn))
     monkeypatch.setattr(main, "_redis", None)
+    monkeypatch.setattr(main, "_http", None)
     _OkGateway.calls = []
     monkeypatch.setattr(main.httpx, "AsyncClient", _OkGateway)
     req = main.RouteRequest(tenant_id=TENANT, messages=[main.Message(role="user", content="Hello")])
