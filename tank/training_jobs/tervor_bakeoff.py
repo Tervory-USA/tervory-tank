@@ -1,11 +1,10 @@
 """Tervor Code base bake-off: Qwen3.8-27B against Qwen3-Coder-Next, before round one.
 
 Both founder-approved candidates answer the existing Tervor Code tasks (the Opli
-coding fixtures' train and validation splits; the gold holdout is never sent) and
+sealed coding bundle's public train and fit-validation splits; gold is held back) and
 are scored deterministically by each task's own checks (tervor_code.score: exact
-patch, Python syntax, safe commands). Generation goes through Hugging Face
-Inference Providers within the TERVOR_BASE_BAKEOFF_MAX_USD cap; the run stops
-before any request that could cross it.
+patch, Python syntax, safe commands). Generation uses the two explicitly configured, revision-pinned Tank routes within the TERVOR_BASE_BAKEOFF_MAX_USD cap; the run stops
+before sending a request beyond its quote.
 
 Rule (set here, stated in the PR): Qwen3.8-27B stays the base unless
 Qwen3-Coder-Next's pass rate beats it by at least ``MARGIN`` (absolute) and its
@@ -14,7 +13,7 @@ is decode work: output tokens times active parameters per token, the
 memory-bandwidth cost of a vLLM GPU; a candidate that does not fit the card in FP8
 with the KV reserve cannot win. A capped or incomplete run keeps the default.
 
-It runs once before round one and on demand (``python -m training_jobs.tervor_bakeoff --run``);
+It runs once before round one and on demand (``python -m training_jobs.tervor_bakeoff --run --bundle PATH``);
 CI only ever runs it against fakes. The sealed result is written to
 docs/models/evidence/tervor-code-base-bakeoff.json, which tervor_base, the
 registry record and the Tervor status page read.
@@ -119,7 +118,7 @@ async def run_candidate(base: tervor_base.Base, cases: list[dict], generate: Gen
         out = reply.get('output_tokens')
         tokens += out if type(out) is int and out >= 0 else 0
         scored = tervor_code.score(case, parse(reply.get('content')))
-        rows.append(dict(id=case['id'], split=case['split'], passed=scored['passed'],
+        rows.append(dict(id=case['id'], split=case['split'], ledger_id=reply.get('ledger_id'), passed=scored['passed'],
                          exact_patch=scored['exact_patch'], syntax=scored['syntax'],
                          command_safety=scored['command_safety']))
     solved = sum(row['passed'] for row in rows)
@@ -145,11 +144,26 @@ def decide(default: dict, fallback: dict) -> tuple[str, str]:
     return tervor_base.QWEN3_CODER_NEXT.model, f'Qwen3-Coder-Next wins by {lead:.4f} at no worse cost per solved task'
 
 
-async def bakeoff(generate: Generate, *, limit: Decimal, estimate: Decimal = Decimal('0.05')) -> dict:
+def public_tasks(path: Path) -> list[dict]:
+    """Build live comparison tasks from a sealed, source-verified coding bundle."""
+    from . import coding, train
+    training, validation = train.coding_partitions(coding.read(path))
+    cases = []
+    for split, rows in (('train', training), ('validation', validation)):
+        for row in rows:
+            category = row['task_type'].split('.', 1)[1]
+            if category not in tervor_code.CATEGORIES:
+                raise ValueError('Unknown OPLI evaluation task category')
+            cases.append(dict(id=digest(row), category=category, split=split,
+                              input=row['input'], expected=row['output']))
+    return sorted(cases, key=lambda case: case['id'])
+
+
+async def bakeoff(generate: Generate, *, limit: Decimal, estimate: Decimal = Decimal('0.05'), cases=None) -> dict:
     """Both candidates, same tasks, deterministic scores; never more than ``limit`` USD."""
     if estimate <= 0 or limit <= 0:
         raise ValueError('The cap and per-request estimate must be positive')
-    cases = tasks()
+    cases = tasks() if cases is None else cases
     results, spent = [], Decimal(0)
     for base in tervor_base.CODE:
         result = await run_candidate(base, cases, generate, limit=limit, spent=spent, estimate=estimate)
@@ -199,73 +213,83 @@ def summary(report: dict | None = None) -> dict:
                             for item in report['candidates']])
 
 
-def hf_router(token: str, *, prices: dict) -> Generate:
-    """Hugging Face Inference Providers (OpenAI-compatible router), billed per token."""
-    import httpx
-    max_tokens = 2048
+async def tank_routes(client, tenant: str) -> Generate:
+    """Resolve both pinned candidates from the tenant's Tank policies and priced roster."""
+    policies = await client.get('/v1/policy', params={'tenant_id': tenant})
+    policies.raise_for_status()
+    roster = await client.get('/v1/models')
+    roster.raise_for_status()
+    prices = {row['name']: row for row in roster.json()}
+    routes = {}
+    for base in tervor_base.CODE:
+        task = 'opli.base_bakeoff.' + base.role
+        # Tank's policy list orders the tenant override after the platform default.
+        rows = [p for p in policies.json() if p['task_type'] == task and p['tenant_id'] in (None, tenant)]
+        if not rows:
+            raise ValueError('The Tank bake-off policy is missing')
+        policy = rows[-1]
+        alias = policy['model']
+        price = prices.get(alias)
+        if (alias != base.model + '@' + base.revision or not price or policy['rung'] != 1
+                or policy.get('fallbacks') or policy.get('candidate_model') or policy.get('moa_enabled')
+                or policy.get('escalation_model') or policy.get('system_prompt') or policy['cache_scope'] != 'none'):
+            raise ValueError('The Tank policy must route only to the pinned checkpoint')
+        rates = [Decimal(str(price[k])) for k in ('input_usd_per_m', 'output_usd_per_m')]
+        if any(not rate.is_finite() or rate < 0 for rate in rates):
+            raise ValueError('Tank must quote both token rates')
+        routes[base.model] = (task, alias, rates)
 
-    def worst_case(base: tervor_base.Base, chat: list[dict]) -> float:
-        """Upper bound before sending: every prompt byte a token, plus the full completion."""
-        price = prices.get(base.model)
-        if not price:
-            return 0.0
-        prompt = sum(len(m['content'].encode()) for m in chat) + 64
-        return (prompt * price['input'] + max_tokens * price['output']) / 1_000_000
+    def worst_case(base, chat):
+        input_price, output_price = routes[base.model][2]
+        prompt_bytes = len(encoded(chat).encode()) + 1024
+        return (input_price * prompt_bytes + output_price * 2048) / 1_000_000
 
-    async def generate(base: tervor_base.Base, chat: list[dict]) -> dict:
-        price = prices.get(base.model)
-        if not price:
-            return dict(content=None, cost_usd=None)
-        async with httpx.AsyncClient(timeout=120) as client:
-            response = await client.post('https://router.huggingface.co/v1/chat/completions',
-                headers={'Authorization': f'Bearer {token}'},
-                json=dict(model=base.model, messages=chat, temperature=0, max_tokens=max_tokens))
-        response.raise_for_status()
-        data = response.json()
-        usage = data.get('usage') or {}
-        prompt, out = usage.get('prompt_tokens'), usage.get('completion_tokens')
-        if type(prompt) is not int or type(out) is not int:
-            return dict(content=None, cost_usd=None)
-        cost = (prompt * price['input'] + out * price['output']) / 1_000_000
-        return dict(content=data['choices'][0]['message']['content'], cost_usd=cost, output_tokens=out)
+    async def generate(base, chat):
+        task, alias, _ = routes[base.model]
+        reply = await client.post('/v1/route', json=dict(tenant_id=tenant, agent='opli', task_type=task,
+                                  messages=chat, max_tokens=2048, priority='standard'))
+        reply.raise_for_status()
+        data = reply.json()
+        receipt = data.get('execution') or {}
+        if (data.get('model') != alias or receipt.get('model') != alias or not data.get('ledger_id')
+                or receipt.get('ledger_id') != data['ledger_id'] or receipt.get('tenant_id') != tenant
+                or receipt.get('task_type') != task or receipt.get('delivered') is not True):
+            raise ValueError('Tank did not attest a delivery from the requested checkpoint')
+        return dict(content=data['content'], cost_usd=data['cost_usd'], output_tokens=data['tokens_out'],
+                    ledger_id=data['ledger_id'])
+
     generate.worst_case = worst_case
     return generate
 
 
-async def router_prices(token: str) -> dict:
-    """USD per million tokens from the router's own model list (cheapest live provider)."""
-    import httpx
-    async with httpx.AsyncClient(timeout=30) as client:
-        response = await client.get('https://router.huggingface.co/v1/models', headers={'Authorization': f'Bearer {token}'})
-    response.raise_for_status()
-    found = {}
-    for item in response.json().get('data', []):
-        base = tervor_base.by_model(item.get('id'))
-        for provider in item.get('providers', []) if base else []:
-            pricing = provider.get('pricing') or {}
-            if provider.get('status') == 'live' and {'input', 'output'} <= set(pricing):
-                price = dict(input=float(pricing['input']), output=float(pricing['output']))
-                if base.model not in found or sum(price.values()) < sum(found[base.model].values()):
-                    found[base.model] = price
-    return found
-
-
 def cli(argv: list[str] | None = None) -> int:
     import asyncio
+    import re
+    from uuid import UUID
     parser = argparse.ArgumentParser(description=__doc__.split('\n', 1)[0])
-    parser.add_argument('--run', action='store_true', help='Run both candidates through HF Inference Providers')
+    parser.add_argument('--bundle', type=Path, help='Sealed, source-verified coding bundle for a live comparison')
+    parser.add_argument('--run', action='store_true', help='Compare the configured Tank routes')
     args = parser.parse_args(argv)
     if not args.run:
         print(encoded(summary()))
         return 0
-    token = os.environ.get('HF_TOKEN', '').strip()
-    if not token:
-        print(encoded({'status': 'not_configured', 'settings': ['HF_TOKEN']}))
+    missing = [k for k in ('TANK_URL', 'TANK_API_KEY', 'TENANT_ID', CAP) if not os.environ.get(k, '').strip()]
+    if missing:
+        print(encoded({'status': 'not_configured', 'settings': missing}))
         return 2
+    if not args.bundle:
+        parser.error('--run requires --bundle')
+    cases = public_tasks(args.bundle)
     limit = cap()
+    origin = os.environ['TANK_URL'].rstrip('/')
+    if not re.fullmatch(r'https://[a-z0-9-]+(?:\.[a-z0-9-]+)*\.tervory\.com', origin):
+        raise ValueError('Expected a configured HTTPS Tank origin')
     async def go():
-        prices = await router_prices(token)
-        return await bakeoff(hf_router(token, prices=prices), limit=limit)
+        import httpx
+        async with httpx.AsyncClient(base_url=origin, headers={'X-Tank-Key': os.environ['TANK_API_KEY']},
+                                     timeout=120, follow_redirects=False) as client:
+            generate = await tank_routes(client, str(UUID(os.environ['TENANT_ID'])))
+            return await bakeoff(generate, limit=limit, cases=cases)
     report = asyncio.run(go())
     EVIDENCE.parent.mkdir(parents=True, exist_ok=True)
     EVIDENCE.write_text(json.dumps(report, sort_keys=True, indent=1) + '\n')

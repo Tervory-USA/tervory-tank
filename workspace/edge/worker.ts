@@ -1,4 +1,5 @@
 import next from "../.open-next/worker.js";
+import { registrationHeaders } from "./registration";
 import { requestPrincipal } from "./principal";
 import { coldStartScreens, waitingContract } from "./contracts";
 import { readLastSeen, unavailableDocument } from "./unavailable";
@@ -26,6 +27,7 @@ export type EdgeEnv = {
     createMultipartUpload(key: string): Promise<{ uploadPart(part: number, body: ArrayBuffer): Promise<{ partNumber: number; etag: string }>; complete(parts: { partNumber: number; etag: string }[]): Promise<unknown>; abort(): Promise<void> }>;
   };
   WORKSPACE_WORK: { send(body: { id: string }): Promise<void> };
+  CLIENT_SIGNON_INGRESS_KEY?: string;
   TRIGGER_SIGNIN_WORKSPACE_SECRET?: string;
   TRIGGER_SIGNIN_ORG_TENANTS?: string;
   TANK_URL?: string;
@@ -88,6 +90,7 @@ export function createEdgeHandler(fetchNext: FetchHandler, resolve: typeof reque
   return async (incoming: Request, env: EdgeEnv, ctx: Context): Promise<Response> => {
     const url = new URL(incoming.url);
     const headers = new Headers(incoming.headers);
+    registrationHeaders(incoming, headers, env.CLIENT_SIGNON_INGRESS_KEY);
     if (waitingContract(incoming.method, url.pathname) && !headers.has("idempotency-key")) headers.set("idempotency-key", crypto.randomUUID());
     // Host routing follows the actual Worker request, never an attacker-supplied
     // proxy header. Middleware's existing product map and rewrites stay intact.

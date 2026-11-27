@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from tank_test_config import configured_tank
 import pytest_asyncio
 import uvicorn
 import yaml
@@ -124,8 +125,7 @@ async def streaming(monkeypatch, command_pool):
     set_founders(monkeypatch, "founder")
     monkeypatch.setenv("TANK_REGION", "us-east")
     monkeypatch.delenv("TANK_PROVIDER_ALLOW", raising=False)
-    import main as tank
-    monkeypatch.setattr(tank, "TANK_API_KEY", "dummy-workspace-key")
+    tank = configured_tank(monkeypatch)
     monkeypatch.setattr(tank, "LITELLM_URL", "http://litellm.internal")
     monkeypatch.setattr(tank, "pool", lambda: command_pool)
     monkeypatch.setattr(tank, "_redis", None)

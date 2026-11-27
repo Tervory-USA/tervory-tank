@@ -27,8 +27,9 @@ const team = [
 ];
 const statuses: Record<string, string> = { queued: "Queued", running: "In progress", done: "Ready", failed: "Failed" };
 async function DashboardContents() {
-  const tenant = await activeTenant();
+  const tenant = await activeTenant({ checkClientSignon: true });
   if (!tenant) redirect("/onboarding");
+  if (tenant.resumeClientSignon) redirect("/onboarding/client");
   const [user, data, savings] = await Promise.all([currentUser(), readClientDashboard(tenant.tenantId), readClientSavings()]);
   const values = clientMeasurements(data, savings);
   const firstName = user?.firstName?.trim() || null;

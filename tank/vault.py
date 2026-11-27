@@ -66,7 +66,7 @@ def browser_key(room: str) -> str:
 
 
 def envelope_key(room: str, direction: str) -> str:
-    if room == "rig" and direction == "tax-order-report":
+    if room == "rig" and direction in {"tax-order-report", "bank-transfer"}:
         return "ACCESS_BROWSER_KEY_RIG"
     return browser_key(room)
 

@@ -760,6 +760,11 @@ def inventory(root: Path = ROOT) -> list[Read]:
         reads.update(
             Read(name, path, line, service(Path(path)), unset) for name, path, line, unset in json.loads(raw)
         )
+    moved = root / "scripts/settings-catalogue-keys.json"
+    if moved.is_file():
+        for source, names in json.loads(moved.read_text()).get("edge_manifests", {}).items():
+            for name in names:
+                reads.add(Read(name, source, 1, "Zin.Zan edge", "See founder settings for the owning runtime."))
     # Attribute registrations and configurable connector families to each concrete
     # name already declared by source; retain the family as evidence for new rooms.
     names = {r.name for r in reads if re.fullmatch(IDENT, r.name)}
