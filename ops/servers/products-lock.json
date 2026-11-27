@@ -152,6 +152,12 @@
         "path": "agents/base",
         "tree": "c730376ab4694b25bd97fa9269a6e797c0a689a5"
       }
+    },
+    "radix": {
+      "repo": "Tervory-AI/tervory-radix",
+      "commit": "58fc9362895b9f9bd7f4a885255f187297ac88be",
+      "image": "ghcr.io/tervory-ai/radix",
+      "digest": "sha256:effe8df947027285ed9f30570e02fdfd0b8997ea1f14ed392b3af0930c17e79a"
     }
   }
 }
