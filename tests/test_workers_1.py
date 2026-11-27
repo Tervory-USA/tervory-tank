@@ -290,7 +290,7 @@ def test_fresh_podman_container_is_sealed() -> None:
 def test_aider_and_model_calls_go_only_to_tank() -> None:
     argv = aider_argv("/tmp/worker-message.txt", ["docs/workers/README.md"], proxy_port=8765)
     blob = " ".join(argv)
-    assert argv[:3] == ["python3", "-m", "workers.task.aider_entry"]
+    assert argv[:4] == ["python3", "-P", "-m", "workers.task.aider_entry"]
     assert argv[argv.index("--edit-format") + 1] == "whole"
     assert "--architect" not in argv
     assert "--message-file" in argv

@@ -386,7 +386,7 @@ def test_task_runner_reuses_local_branch_and_pr_for_followup(tmp_path, monkeypat
     edit = ['hello\n', 'greeting.txt']
 
     def run(argv, cwd):
-        if argv[:3] == ['python3', '-m', 'workers.task.aider_entry']:
+        if argv[:4] == ['python3', '-P', '-m', 'workers.task.aider_entry']:
             message = Path(argv[argv.index('--message-file') + 1]).read_text()
             assert BRIEF in message and 'Do not push, merge, or deploy' in message
             (cwd / edit[1]).write_text(edit[0])
