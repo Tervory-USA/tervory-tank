@@ -239,7 +239,6 @@ EXCEPTIONS: dict[tuple[str, str, str], tuple[int, str]] = {
     ('tests/market_lab_gpt_researcher/test_researcher.py', 'model/paid endpoint', '7c773e03813fb599'): (1, 'Offline MockTransport provider response behind the real Tank route; socket connections are forbidden.'),
     ('tests/market_lab_gpt_researcher/test_researcher.py', 'model/paid endpoint', 'bfc9f701a06f6902'): (2, 'In-process ASGI requests test local adapter authentication and immutable tenant/model policy; no network traffic.'),
     ('tests/test_agent1_brain_route.py', 'model/paid endpoint', '7b7967ff1233927e'): (1, 'In-process Tank brain-route requests with mocked provider responses.'),
-    ('tests/test_agent1_brain_route.py', 'model/paid endpoint', '73e132bd91c9775c'): (7, 'In-process Tank brain-route requests with mocked provider responses.'),
     ('tests/test_agent1_hermes_runtime.py', 'model/paid endpoint', '73e132bd91c9775c'): (1, 'Local fake Tank endpoint asserts the Hermes backend contract.'),
     ('tests/test_agent1_hermes_runtime.py', 'model/paid endpoint', '7c773e03813fb599'): (1, 'Local fake Tank endpoint asserts the Hermes backend contract.'),
     ('tests/test_agent1_isolation.py', 'model/paid endpoint', '72dfc3d226875ce8'): (3, 'Mocked local recovery URL and URL-rejection fixtures.'),

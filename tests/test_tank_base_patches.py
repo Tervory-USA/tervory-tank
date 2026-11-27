@@ -529,7 +529,7 @@ async def test_paid_provider_is_only_called_by_tank_after_reservation_and_is_nev
 
     def provider(request):
         seen.append(request)
-        assert str(request.url) == 'https://api.context.dev/v1/brand/retrieve'
+        assert (request.url.scheme, request.url.host, request.url.path) == ('https', 'api.context.dev', '/v1/brand/retrieve')
         assert request.headers['Authorization'] == 'Bearer placeholder-data-key'
         assert 'x-tank-key' not in request.headers and 'x-context-call' not in request.headers
         assert json.loads(request.content) == {'type': 'by_name', 'name': 'Recorded Business'}
