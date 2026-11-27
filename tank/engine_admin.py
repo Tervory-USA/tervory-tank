@@ -163,7 +163,9 @@ async def engine_status(rt, tenant_id):
     result = []
     roster = {r['name']: r for r in await rt.list_models()}
     cache_usage = await __import__('cache_metrics').status(rt, tenant_id)
-    for name in sorted({r['task_type'] for r in tasks}):
+    import engine_numbers
+    numbers = await engine_numbers.collect(rt, tenant_id) if engine_numbers.enabled() else {}
+    for name in sorted({r['task_type'] for r in tasks} | numbers.keys()):
         model = current.get(name)
         rung = engine_ladder.rung(model) if model else 'unselected'
         if model and rung == 'frontier' and all(roster.get(model, {}).get(k) == 0 for k in ('input_usd_per_m', 'output_usd_per_m')):
@@ -179,9 +181,7 @@ async def engine_status(rt, tenant_id):
         row['traces_url'] = engine_tracing.traces_url(tenant_id, name)
         row['cache_layers'] = cache_usage.get(name, __import__('cache_metrics').empty())
         result.append(row)
-    import engine_numbers
-    if engine_numbers.enabled():
-        numbers = await engine_numbers.collect(rt, tenant_id)
+    if numbers:
         result = [engine_numbers.attach(row, numbers) for row in result]
     # The newest live proof and side-by-side run for this tenant (both None for every client tenant).
     live = await __import__('engine_live').latest(rt, tenant_id)

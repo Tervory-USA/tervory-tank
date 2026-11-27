@@ -50,7 +50,7 @@ services:
   # DECISION self-hosted OSS Langfuse, private stores and no telemetry/export.
   # Only the authenticated web UI joins the existing proxy network. No host ports.
   langfuse-web:
-    profiles: [engine]
+    profiles: [engine, langfuse]
     image: docker.langfuse.com/langfuse/langfuse:4.76.0@sha256:59abb54faacf45b63d09f4076d45683dae26a6661974d497836543d350b16575
     restart: unless-stopped
     mem_limit: 1g
@@ -91,7 +91,7 @@ services:
       traefik.http.services.langfuse.loadbalancer.server.port: "3000"
 
   langfuse-worker:
-    profiles: [engine]
+    profiles: [engine, langfuse]
     image: docker.langfuse.com/langfuse/langfuse-worker:4.76.0@sha256:27e8b49d619a013bca38ed9b0853456e19f5667a23e8e26e3a10d4e28485f49c
     restart: unless-stopped
     mem_limit: 1g
@@ -111,11 +111,12 @@ services:
     networks: [langfuse-internal]
 
   langfuse-postgres:
-    profiles: [engine]
+    profiles: [engine, langfuse]
     # DECISION reuse the platform's PostgreSQL version, with a separate store.
     image: postgres:16.15@sha256:933463a6c8eba2b9f5cd414138738cd8d5519cd2c471214c222652f547a66a32
     restart: unless-stopped
     mem_limit: 512m
+    cpus: 0.5
     environment:
       TRIGGER_SIGNIN_SETUP_TOKEN: "disabled"
       POSTGRES_USER: langfuse
@@ -130,7 +131,7 @@ services:
     networks: [langfuse-internal]
 
   langfuse-clickhouse:
-    profiles: [engine]
+    profiles: [engine, langfuse]
     image: clickhouse/clickhouse-server:26.3.62.3@sha256:de3e47c64078aa196dae2349e048fc98ba81947f651f5c20e06e46baea8ae40a
     user: "101:101"
     restart: unless-stopped
@@ -152,10 +153,11 @@ services:
     networks: [langfuse-internal]
 
   langfuse-minio:
-    profiles: [engine]
+    profiles: [engine, langfuse]
     image: cgr.dev/chainguard/minio@sha256:aea6c163749e1caca37f907976dcf337177ddf5f558808f2aa591618fd3a6eef
     restart: unless-stopped
     mem_limit: 512m
+    cpus: 0.5
     entrypoint: sh
     command: ["-c", "mkdir -p /data/langfuse && minio server --address ':9000' /data"]
     environment:
@@ -177,10 +179,11 @@ services:
     networks: [langfuse-internal]
 
   langfuse-redis:
-    profiles: [engine]
+    profiles: [engine, langfuse]
     image: redis:7.4.12@sha256:bd28fff4b665fdf1b73e8b5b73ec05d2f858f4fa3c8ea0d7c9bc09f7f6bf7039
     restart: unless-stopped
     mem_limit: 256m
+    cpus: 0.25
     command: [redis-server, --appendonly, "yes", --requirepass, "${LANGFUSE_REDIS_PASSWORD}"]
     environment:
       TRIGGER_SIGNIN_SETUP_TOKEN: "disabled"

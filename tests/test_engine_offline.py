@@ -45,7 +45,12 @@ def test_default_compose_does_not_start_or_depend_on_engine(file):
     if file == 'docker-compose.yml':
         assert len(optional) == 8  # Includes every private Langfuse backing store.
     for name in optional:
-        assert services[name]['profiles'] == ['engine']
+        profiles = services[name]['profiles']
+        if name.startswith('langfuse-'):
+            assert profiles == ['engine', 'langfuse']
+            assert services[name]['cpus'] and services[name]['mem_limit']
+        else:
+            assert profiles == ['engine']
     default = {name for name, spec in services.items() if not spec.get('profiles')}
     assert not default & optional
     for name in default:
