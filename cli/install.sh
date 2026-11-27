@@ -180,6 +180,9 @@ JS
   chmod 755 "$LAUNCHER.new"
   mv -f "$LAUNCHER.new" "$LAUNCHER"
 
+  # Keep any pre-existing non-Tervory command. Our relative link survives upgrades.
+  node -e 'const fs=require("node:fs");try{fs.symlinkSync("tervory",process.argv[1])}catch(error){if(error.code!=="EEXIST")throw error}' "$BIN_DIR/opli"
+
   say "Installed Tervory CLI $VERSION to $CLI_DIR/$VERSION"
   say "Launcher: $LAUNCHER"
   case ":$PATH:" in
