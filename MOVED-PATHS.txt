@@ -792,3 +792,7 @@ base Tervory-AI/tervory-base tests/test_case_study_apollo_scoreboard.py
 # and gateway Dockerfiles. It changes only through Base's reviewed lock bump (product "base"),
 # which replaces this copy with tervory-base's agents/base tree; until then it is Tank's last copy.
 base Tervory-AI/tervory-base agents/base/ mirror
+# Rig owns the Forge isolation and schema lock tests. The main stack's
+# provider credential boundary is still checked in tests/test_room_seal.py.
+rig Tervory-AI/tervory-rig tests/test_rig_forge_seal.py
+rig Tervory-AI/tervory-rig tests/test_rig_schema_lock_timeout.py
