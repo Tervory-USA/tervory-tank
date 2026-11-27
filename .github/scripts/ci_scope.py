@@ -12,7 +12,9 @@ ROOM_TESTS = {
     # still selects every Tank test that loads the room (the reference scan in select()).
     "tiger": (),
     "market_lab": (),  # Mirror changes still select Tank tests that load it.
-    "radix": ("test_radix*.py", "test_rx*.py"),
+    # Radix's own tests moved to Tervory-AI/tervory-radix; a change to Tank's agents/radix mirror
+    # still selects every Tank test that loads the room (the reference scan in select()).
+    "radix": (),
     # Rig's own tests moved to Tervory-AI/tervory-rig; a change to Tank's agents/rig mirror still
     # selects every Tank test that loads the room (the reference scan in select()).
     "rig": (),

@@ -432,10 +432,15 @@ services:
       DATABASE_URL: postgresql://agent_market_lab:${AGENT_DB_PASSWORD_MARKET_LAB}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
     networks: !override [tervory-gw-market_lab]
 
+  # Radix moved to Tervory-AI/tervory-radix (MOVED-PATHS.txt): agent-radix, radix-egress-proxy and
+  # passive-egress run the one image that repo builds from agents/radix/Dockerfile, at the commit and
+  # digest ops/servers/products-lock.json records (release.py). The settings, commands and networks
+  # still come from Tank's mirror of agents/radix/docker-compose.yml.
   agent-radix:
     extends: {file: ../../agents/radix/docker-compose.yml, service: agent-radix}
     build: !reset null
-    image: ${IMAGE_RADIX_AGENT_RADIX:?release sets the image}
+    x-product: radix
+    image: ${IMAGE_PRODUCT_RADIX:?release sets the image}
     environment:
       DATABASE_URL: postgresql://agent_radix:${AGENT_DB_PASSWORD_RADIX}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
     networks: !override [tervory-gw-radix, radix-proxy-link]
@@ -443,7 +448,8 @@ services:
   radix-egress-proxy:
     extends: {file: ../../agents/radix/docker-compose.yml, service: egress-proxy}
     build: !reset null
-    image: ${IMAGE_RADIX_EGRESS_PROXY:?release sets the image}
+    x-product: radix
+    image: ${IMAGE_PRODUCT_RADIX:?release sets the image}
     networks: !override
       radix-proxy-link:
         interface_name: radix-link
@@ -452,7 +458,8 @@ services:
   passive-egress:
     extends: {file: ../../agents/radix/docker-compose.yml, service: passive-egress}
     build: !reset null
-    image: ${IMAGE_RADIX_PASSIVE_EGRESS:?release sets the image}
+    x-product: radix
+    image: ${IMAGE_PRODUCT_RADIX:?release sets the image}
     environment:
       DATABASE_URL: postgresql://agent_radix:${AGENT_DB_PASSWORD_RADIX}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
     networks: !override [tervory-gw-radix, radix-proxy-link, radix-egress]

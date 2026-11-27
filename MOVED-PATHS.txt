@@ -691,6 +691,43 @@ site Tervory-AI/tervory-site tests/test_site_canonical.py
 site Tervory-AI/tervory-site tests/test_site_canonical.mjs
 site Tervory-AI/tervory-site tests/site_fonts/
 
+# Radix, the security auditor (founder, 25 Nov 2026 18:22 PT, reconfirmed 26 Nov 00:08 PT). Copied to
+# Tervory-AI/tervory-radix on 8-9 Nov and moved here: its tests, fixtures, acceptance sheet, review and
+# cursor notes, proposed Tank patches and dry run live in that repo. Production's agent-radix,
+# radix-egress-proxy and passive-egress run the one image that repo builds from agents/radix/Dockerfile
+# (ghcr.io/tervory-ai/radix, x-product: radix), at the commit and digest ops/servers/products-lock.json
+# records. agents/radix stays here as a mirror (tervory-radix's tree, changed only by its lock bump):
+# production's three Radix services extend its docker-compose.yml, Skala's scan.secrets, scan.static and
+# scan.dependencies engines load agents/radix/scanlib by path, and the engine's room, seal, tenant-RLS,
+# tenant-bus, case-study, labels, deploy-gate and CI-scope tests load the room. Stay in Tank as engine or shared: tank/radix_*.py and
+# tank/command_tools/radix.py (Tank's Radix routes), tank/skills/radix.* (Skala's mirror),
+# workspace/app/radix, workspace/app/v1/command/radix and workspace/public/radix (the Workspace mirror),
+# db/migrations/tenant_rls/agent_radix.sql, .github/scripts/deploy_changed.py's Radix deploy gate, the
+# shared suites' Radix rows (tests/room_brains, tests/seal_check_trigger_radix,
+# tests/fixtures/seal_check/missing_radix.json, tests/live_check_1) and the Workspace screenshot sets
+# under docs/screenshots.
+radix Tervory-AI/tervory-radix agents/radix/ mirror
+radix Tervory-AI/tervory-radix docs/acceptance/radix.md
+radix Tervory-AI/tervory-radix docs/cursor/RX1-radix-code-scans.md
+radix Tervory-AI/tervory-radix docs/ops/SUN-RADIX-osv-redeploy.md
+radix Tervory-AI/tervory-radix docs/reviews/RADIX-CHAT-APPROVED-PRESENTATION.md
+radix Tervory-AI/tervory-radix docs/reviews/radix-chat-approved/
+radix Tervory-AI/tervory-radix scripts/radix.sh
+radix Tervory-AI/tervory-radix tank-patches/radix/
+radix Tervory-AI/tervory-radix tests/acceptance/test_radix.py
+radix Tervory-AI/tervory-radix tests/fixtures/radix-passive/
+radix Tervory-AI/tervory-radix tests/fixtures/rx5/
+radix Tervory-AI/tervory-radix tests/gates78/products/radix.json
+radix Tervory-AI/tervory-radix tests/gates78/products/radix_fixture.py
+radix Tervory-AI/tervory-radix tests/gates78/products/test_radix.py
+radix Tervory-AI/tervory-radix tests/radix_*
+radix Tervory-AI/tervory-radix tests/tenant_bus/test_radix_events.py
+radix Tervory-AI/tervory-radix tests/test_bucket1_radix.py
+radix Tervory-AI/tervory-radix tests/test_command_radix*
+radix Tervory-AI/tervory-radix tests/test_radix_*
+radix Tervory-AI/tervory-radix tests/test_rx1_scans.py
+radix Tervory-AI/tervory-radix tests/test_rx4_compliance.py
+radix Tervory-AI/tervory-radix tests/test_skala_radix_region_evals.py
 # Base product tests, acceptance evidence and design sources. The engine and the
 # tenant bus still share the room, the reference fixture and the B3 worker harness.
 base Tervory-AI/tervory-base docs/BASE-B2-SITE-SIGNALS-REVIEW.md

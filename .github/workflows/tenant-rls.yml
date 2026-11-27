@@ -39,7 +39,6 @@ jobs:
       RLS_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
       POOL_SCHEMA_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
       RIG_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
-      RADIX_PASSIVE_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/radix_passive_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -49,18 +48,6 @@ jobs:
           python-version: '3.12'
       - run: pip install -r tank/requirements.txt -r tank/requirements-dev.txt -r agents/trigger/requirements.txt
       - run: npm ci --prefix workspace --ignore-scripts
-      - name: Prepare isolated Radix fixture database
-        run: |
-          python - <<'PY'
-          import asyncio, os, asyncpg
-          async def prepare():
-              conn = await asyncpg.connect(os.environ["POOL_SCHEMA_DATABASE_URL"])
-              try:
-                  await conn.execute("CREATE DATABASE radix_passive_test")
-              finally:
-                  await conn.close()
-          asyncio.run(prepare())
-          PY
       - name: Type-check Workspace including native Market Lab identity
         working-directory: workspace
         run: npx tsc --noEmit
@@ -72,7 +59,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          python -m pytest -q -s tests/test_tenant_rls.py tests/test_agent_chassis.py tests/test_tank_tenant_boundaries.py tests/test_tank_batches.py tests/test_tank_one_door.py tests/test_command.py tests/test_vault_contract.py tests/test_core2_baselines.py tests/test_core2_savings.py tests/test_core2c_savings.py tests/test_b3_base_room.py tests/test_tank_priority_offpeak.py tests/test_radix_passive.py tests/test_tank_boots.py tests/test_trigger_signin_guard.py tests/test_tank_semantic_cache.py tests/test_platform_registry_integration.py tests/test_command_streaming.py tests/test_command_code.py tests/test_radix_report.py tests/test_tisan_gold_proxy.py 2>&1 | tee tenant-rls-tests.log
+          python -m pytest -q -s tests/test_tenant_rls.py tests/test_agent_chassis.py tests/test_tank_tenant_boundaries.py tests/test_tank_batches.py tests/test_tank_one_door.py tests/test_command.py tests/test_vault_contract.py tests/test_core2_baselines.py tests/test_core2_savings.py tests/test_core2c_savings.py tests/test_b3_base_room.py tests/test_tank_priority_offpeak.py tests/test_tank_boots.py tests/test_trigger_signin_guard.py tests/test_tank_semantic_cache.py tests/test_platform_registry_integration.py tests/test_command_streaming.py tests/test_command_code.py tests/test_tisan_gold_proxy.py 2>&1 | tee tenant-rls-tests.log
       - name: Mobile native proof, sessions, shares and tenant isolation
         env:
           MOBILE_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
