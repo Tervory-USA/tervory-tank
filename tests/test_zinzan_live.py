@@ -1,7 +1,7 @@
 """Live GPU tracking against a disposable Postgres and a fake of the HF Jobs HTTP API.
 
-The fake answers the documented Jobs endpoints through huggingface_hub's own client, so no
-request leaves the process and nothing is paid for.
+The fake answers the documented Jobs REST endpoints and shapes behind an httpx MockTransport,
+so no request leaves the process and nothing is paid for.
 """
 
 import json
@@ -13,7 +13,6 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from fastapi import FastAPI
-from huggingface_hub import set_client_factory
 
 import command
 import controls
@@ -87,11 +86,14 @@ class Jobs:
 
 
 @pytest.fixture
-def hf():
+def hf(monkeypatch):
     fake = Jobs()
-    set_client_factory(lambda: httpx.Client(transport=httpx.MockTransport(fake)))
-    yield fake
-    set_client_factory(httpx.Client)
+    monkeypatch.setattr(
+        live,
+        "client",
+        lambda: httpx.AsyncClient(base_url=live.HF, transport=httpx.MockTransport(fake)),
+    )
+    return fake
 
 
 @pytest.fixture

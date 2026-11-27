@@ -64,16 +64,27 @@ def hard_cap():
     return int(value)
 
 
-def hub(token=None):
-    from huggingface_hub import HfApi
-
-    return HfApi(endpoint="https://huggingface.co", token=token)
+HF = "https://huggingface.co"
+JOB_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 
-async def call(function, **kwargs):
+def client():
+    import httpx
+
+    return httpx.AsyncClient(base_url=HF, follow_redirects=False, timeout=30)
+
+
+async def jobs(method, path, token=None, body=None):
+    """The documented HF Jobs REST API (huggingface.co/docs/huggingface_hub/guides/jobs)."""
+    import httpx
+
+    headers = {"Authorization": "Bearer " + token} if token else {}
     try:
-        return await asyncio.wait_for(asyncio.to_thread(function, **kwargs), timeout=30)
-    except Exception:
+        async with client() as http:
+            response = await http.request(method, path, headers=headers, json=body)
+        response.raise_for_status()
+        return response.json() if response.content else None
+    except (httpx.HTTPError, ValueError):
         raise HTTPException(503, "provider unavailable") from None
 
 
@@ -82,22 +93,16 @@ def account():
     namespace = os.environ.get("HF_JOBS_NAMESPACE", "").strip()
     if not token or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,95}", namespace):
         raise HTTPException(503, "not configured")
-    return hub(token), namespace
+    return token, namespace
 
 
 async def price():
     """The provider's published per-minute price for the configured GPU flavour."""
     name = flavor()
-    hardware = await call(hub().list_jobs_hardware, token=False)
-    entry = next((h for h in hardware if h.name == name), None)
-    rate = getattr(entry, "unit_cost_micro_usd", None)
-    if (
-        entry is None
-        or entry.accelerator is None
-        or entry.unit_label != "minute"
-        or type(rate) is not int
-        or rate <= 0
-    ):
+    hardware = await jobs("GET", "/api/jobs/hardware")
+    entry = next((h for h in hardware or [] if isinstance(h, dict) and h.get("name") == name), None)
+    rate = (entry or {}).get("unitCostMicroUSD")
+    if not entry or not entry.get("accelerator") or entry.get("unitLabel") != "minute" or type(rate) is not int or rate <= 0:
         raise HTTPException(503, "hardware quote unavailable")
     priced = datetime.now(timezone.utc).date().isoformat()
     digest = hashlib.sha256(f"{name}:{rate}:{PRICES}:{priced}".encode()).hexdigest()
@@ -181,21 +186,23 @@ async def locked(conn, tenant, run):
 
 
 async def cancel(row):
-    api, namespace = account()
+    token, namespace = account()
     if row["namespace"] and row["namespace"] != namespace:
         raise HTTPException(503, "provider namespace changed")
-    job = row["provider_job_id"]
-    if job:
-        await call(api.cancel_job, job_id=job, namespace=namespace)
-        return
-    # An unconfirmed launch is found by its labels, so it can still be stopped.
-    for info in await call(api.list_jobs, namespace=namespace):
-        labels = info.labels or {}
-        if labels.get("zinzan-live") == str(row["run_id"]) and labels.get(
-            "zinzan-tenant"
-        ) == str(row["tenant_id"]):
-            if info.status.stage in ("PENDING", "RUNNING"):
-                await call(api.cancel_job, job_id=info.id, namespace=namespace)
+    found = [row["provider_job_id"]] if row["provider_job_id"] else []
+    if not found:
+        # An unconfirmed launch is found by its labels, so it can still be stopped.
+        for job in await jobs("GET", f"/api/jobs/{namespace}", token) or []:
+            labels = job.get("labels") or {}
+            if (
+                labels.get("zinzan-live") == str(row["run_id"])
+                and labels.get("zinzan-tenant") == str(row["tenant_id"])
+                and (job.get("status") or {}).get("stage") in ("PENDING", "RUNNING")
+                and JOB_ID.fullmatch(str(job.get("id")))
+            ):
+                found.append(job["id"])
+    for job in found:
+        await jobs("POST", f"/api/jobs/{namespace}/{job}/cancel", token)
 
 
 async def stop(pool, tenant, run, reason):
@@ -303,7 +310,7 @@ async def begin(pool, body, terms):
         except paid_steps.ApprovalRequired as pause:
             # The tenant's paid-step setting decides; nothing is launched until it is approved.
             raise HTTPException(409, pause.detail) from None
-    api, namespace = account()
+    hf_token, namespace = account()
     token = secrets.token_urlsafe(32)
     async with pool.acquire() as conn, conn.transaction():
         # Shared across tenants: the founder's hard cap applies to the whole HF account.
@@ -374,19 +381,23 @@ async def begin(pool, body, terms):
         "sample_authorization": token,
     }
     try:
-        job = await call(
-            api.run_job,
-            image=grant["image"],
-            command=["python", "/opt/zinzan/bootstrap.py"],
-            env={"HF_HUB_DISABLE_TELEMETRY": "1"},
-            secrets={"ZINZAN_TRACKING_GRANT": json.dumps(grant, separators=(",", ":"))},
-            flavor=terms["flavor"],
-            # The provider stops the job at the store's cap even if Tank never speaks again.
-            timeout=max(1, (deadline - now) // 1000),
-            labels={"zinzan-live": str(run), "zinzan-tenant": str(tenant)},
-            namespace=namespace,
+        job = await jobs(
+            "POST",
+            f"/api/jobs/{namespace}",
+            hf_token,
+            {
+                "dockerImage": grant["image"],
+                "command": ["python", "/opt/zinzan/bootstrap.py"],
+                "arguments": [],
+                "environment": {"HF_HUB_DISABLE_TELEMETRY": "1"},
+                "secrets": {"ZINZAN_TRACKING_GRANT": json.dumps(grant, separators=(",", ":"))},
+                "flavor": terms["flavor"],
+                # The provider stops the job at the store's cap even if Tank never speaks again.
+                "timeoutSeconds": max(1, (deadline - now) // 1000),
+                "labels": {"zinzan-live": str(run), "zinzan-tenant": str(tenant)},
+            },
         )
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", str(job.id)):
+        if not isinstance(job, dict) or not JOB_ID.fullmatch(str(job.get("id"))):
             raise ValueError("provider identifier")
     except Exception:
         with suppress(HTTPException):
@@ -398,11 +409,11 @@ async def begin(pool, body, terms):
             WHERE tenant_id=$1 AND run_id=$2 AND state='starting' RETURNING *""",
             tenant,
             run,
-            job.id,
+            job["id"],
         )
     if started is None:
         # A stop raced the launch: cancel the job it could not yet see.
-        await call(api.cancel_job, job_id=job.id, namespace=namespace)
+        await jobs("POST", f"/api/jobs/{namespace}/{job['id']}/cancel", hf_token)
         raise HTTPException(409, "run stopped")
     return started
 
