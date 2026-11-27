@@ -1,0 +1,83 @@
+name: Trigger customer sign-in images
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "tank/customer_widget/**"
+      - "tank/trigger_customer*.py"
+      - "ops/trigger-crm/**"
+      - "ops/trigger-signin/**"
+      - "tests/fixtures/trigger_customer/**"
+      - ".github/workflows/trigger-customer-images.yml"
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "22"
+      - run: npm ci --prefix tank/customer_widget --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix tests/trigger_browser_tools --ignore-scripts --no-audit --no-fund
+      - run: tests/trigger_browser_tools/node_modules/.bin/playwright install --with-deps chromium
+      - run: node tests/fixtures/trigger_customer/browser.cjs
+  contact:
+    runs-on: ubuntu-24.04
+    services:
+      db:
+        image: postgres:16.15@sha256:5db6dac2ef5dcff512f4f00a009c3c332b9f2f28f24277175bf3e4a3d02ef83a
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: customer_crm_test
+        ports: ["127.0.0.1:5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      DBHOST: 127.0.0.1
+      DBPORT: "5432"
+      DBUSER: postgres
+      DBNAME: customer_crm_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Django-CRM/Django-CRM
+          ref: cd7c12a607df1719518fcdaf289864f6ba7d0bcd
+          path: pinned-crm
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --require-hashes -r .github/requirements-customer-crm.lock
+      - run: uv sync --directory pinned-crm/backend --frozen --no-dev --no-install-project --python 3.12
+      - run: pinned-crm/backend/.venv/bin/python pinned-crm/backend/manage.py migrate --noinput
+      - run: PYTHONPATH="$PWD/pinned-crm/backend" pinned-crm/backend/.venv/bin/python tests/fixtures/trigger_customer/crm_contact.py
+  image:
+    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - {target: configure, image: trigger-customer-setup}
+          - {target: backup, image: trigger-customer-backup}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build and publish the requested image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.target }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker build --target "$TARGET" --file ops/trigger-signin/Dockerfile.setup --tag "ghcr.io/tervory-ai/$IMAGE:$GITHUB_SHA" .
+          docker push "ghcr.io/tervory-ai/$IMAGE:$GITHUB_SHA"

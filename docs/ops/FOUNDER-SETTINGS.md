@@ -141,13 +141,19 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | Name | Secret | When unset |
 | --- | --- | --- |
 | `CLOUDFLARED_VERSION` | No | Optional server-release variable that overrides the cloudflared release pinned in `ops/servers/cloudflared-version` for one release. |
-| `CLOUDFLARE_ACCOUNT_ID` | No | server-release, restore and monitoring variable (one value). The Cloudflare step and the release stop and name it; the restore workflow's Hyperdrive job stops before calling Cloudflare. |
+| `CLOUDFLARE_ACCOUNT_ID` | No | One value for every workflow: the repository secret the Workspace deploy and the restore already read (server-release, engine-rollout and monitoring read the variable of the same name first, then that secret). The Cloudflare step and the release stop and name it; the restore workflow's Hyperdrive job stops before calling Cloudflare. |
 | `CLOUDFLARE_API_TOKEN` | Yes | server-release and restore secret (one token: Tunnel, Load Balancing, DNS and Notifications edit, plus what the restore workflow's Hyperdrive job needs). The Cloudflare step and the release stop and name it; the Hyperdrive job stops before calling Cloudflare. |
 | `CLOUDFLARE_ZONE_ID` | No | server-release variable. The Cloudflare step stops and names it. |
 | `MANAGED_POSTGRES_HOSTPORT` | No | In SERVER_SETTINGS (host:port of Neon). Compose refuses to start the Postgres relay without it. |
 | `PG_URL_OPTIONS` | No | In SERVER_SETTINGS. Compose supplies sslmode=require; Neon also needs options=endpoint%3D<id>. |
 | `RELEASE_SIGNING_KEY` | Yes | server-release secret (ssh ed25519 private key). The release stops before publishing. |
 | `SERVER_SETTINGS` | Yes | server-release secret: every app setting, one NAME=value per line. The release lists each missing required name and stops. |
+| `SERVER_A_AGE_RECIPIENT` | No | server-release variable: server a's age public key, printed at the end of its bootstrap. The release stops before encrypting anything and names it. |
+| `SERVER_B_AGE_RECIPIENT` | No | server-release variable: server b's age public key, printed at the end of its bootstrap. The release stops before encrypting anything and names it. |
+| `SERVER_GPU_AGE_RECIPIENT` | No | server-release variable: the GPU server's age public key, printed at the end of its bootstrap. With TERVOR_GPU_SERVER true, the release stops and names it. |
+| `SERVER_STEERING` | No | server-release variable. Uses off: server a while it is healthy, server b the moment it is not (failover). random spreads traffic over both. |
+| `BACKUP_AGE_KEY` | Yes | restore-to-managed secret (production environment): the age identity that decrypts the R2 backups. The restore stops before reading a backup. |
+| `TANK_LOCK_PR_TOKEN` | Yes | Secret in each product repo (tervory-tiger, -tisan, -skala, -tervor, -trigger, -zenas, -autumbra): opens Tank's products-lock pull request after an image builds. The image is built but no lock pull request opens. |
 
 ### Monitoring (Grafana Cloud, off the servers)
 
@@ -381,6 +387,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 
 | Name | Secret | When unset |
 | --- | --- | --- |
+| `TAX_REPORTING_ENABLED` | No | Enables the signed tax order receiver when set to true. |
 | `ACCESS_BROWSER_KEY_RIG` | Yes | Authenticated access to the matching source or room browser is unavailable. |
 | `RIG_3D_PRICE_ID` | No | The paid Rig 3D add-on is unavailable. |
 | `RIG_ADMIN_KEY` | Yes | Operations that require this credential cannot authenticate. |
@@ -464,6 +471,9 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `ENGINE_C1_ENABLED` | No | The feature stays off until explicitly enabled. |
 | `ENGINE_C4_ENABLED` | No | The feature stays off until explicitly enabled. |
 | `ENGINE_C5_ALL_PROVIDERS_ENABLED` | No | The feature stays off until explicitly enabled. |
+| `ENGINE_SEMANTIC_CALIBRATION_ENABLED` | No | Set to true for task-specific semantic cache cutoffs. Unset uses the existing cache policy. |
+| `ENGINE_SEMANTIC_LIVE_TENANT` | No | A real client tenant on Tank. Its receipt is the only one the semantic proof may verify. |
+| `ENGINE_SEMANTIC_LIVE_URL` | No | GitHub variable. HTTPS read-only endpoint on that client's site returning its real work receipt as JSON with a ledger_id. Until set, the client check is inactive. |
 | `ENGINE_CODE_ADMISSION_CONCURRENT` | No | Uses the built-in engine limit or policy. |
 | `ENGINE_CODE_ADMISSION_ENABLED` | No | The feature stays off until explicitly enabled. |
 | `ENGINE_CODE_ADMISSION_PER_MINUTE` | No | Uses the built-in engine limit or policy. |
@@ -1316,6 +1326,38 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `TERVORY_ADMIN_USER_IDS` | No | Supplied by Trigger sign-in setup. |
 | `TRIGGER_SIGNIN_ADMIN_DISPLAY_NAME` | No | Uses the sign-in service’s built-in setup behavior. |
 | `TRIGGER_SIGNIN_CLIENT_ID` | No | Supplied by Trigger sign-in setup. |
+| `TRIGGER_CUSTOMER_ADMIN_DISPLAY_NAME` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_CRM_ENABLED` | No | Enables the customer contact endpoint only in the CRM connector. |
+| `TRIGGER_CUSTOMER_ADMIN_EMAIL` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_ADMIN_TEMP_PASSWORD` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_BACKUP_ACCESS_ID` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_BACKUP_ACCESS_SECRET` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_BACKUP_ACCOUNT` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_BACKUP_BUCKET` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_BACKUP_IMAGE` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_BACKUP_RECIPIENT` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_BOOTSTRAP_KEY_EXPIRATION` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_DB_PASSWORD` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_EDGE_NETWORK` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_LOGIN_CLIENT_PAT_EXPIRATION` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_MACHINE_TOKEN` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_MASTERKEY` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_LOKD_ORIGINS` | No | Exact production and test HTTPS origins for this client. |
+| `TRIGGER_CUSTOMER_TNGO_TV_ORIGINS` | No | Exact production and test HTTPS origins for this client. |
+| `TRIGGER_CUSTOMER_CUSTOM_NATION_ORIGINS` | No | Exact production and test HTTPS origins for this client. |
+| `TRIGGER_CUSTOMER_AMMOSYNC_ORIGINS` | No | Exact production and test HTTPS origins for this client. |
+| `TRIGGER_CUSTOMER_ORGANISATIONS` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_POSTGRES_ADMIN_PASSWORD` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_SESSION_COOKIE_SECRET` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_SETUP_IMAGE` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_SMTP_FROM` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_SMTP_FROM_NAME` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_SMTP_HOST` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_SMTP_PASSWORD` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_SMTP_PORT` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_SMTP_USER` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_WIDGET_CLIENTS` | No | Only used by customer sign-in when configured. |
+| `TRIGGER_CUSTOMER_WIDGET_WORDING` | No | Only used by customer sign-in when configured. |
 | `TRIGGER_SIGNIN_ISSUER` | No | Supplied by Trigger sign-in setup. |
 | `TRIGGER_SIGNIN_ORG_TENANTS` | No | Supplied by Trigger sign-in setup. |
 | `TRIGGER_SIGNIN_PROJECT_ID` | No | Supplied by Trigger sign-in setup. |
@@ -1356,11 +1398,11 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `IMAGE_MAIN_MCP` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MAIN_SEARXNG` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MAIN_TANK` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
-| `IMAGE_MAIN_WORKSPACE` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MARKET_LAB_AGENT_MARKET_LAB` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_TIGER` | No | Set by the release: Tiger's browser image (ghcr.io/tervory-ai/tiger, built in tervory-tiger) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_TISAN` | No | Set by the release: Tisan's image from tervory-tisan, the commit and digest in ops/servers/products-lock.json; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_TRIGGER` | No | Set by the release: the Trigger (CRM) room image (ghcr.io/tervory-ai/trigger, built in tervory-trigger) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_PRODUCT_WORKSPACE` | No | Set by the release: the Workspace's image (ghcr.io/tervory-ai/workspace, built in tervory-workspace) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_ZENAS` | No | Set by the release (Zenas's image from Tervory-AI/tervory-zenas, by the commit and digest in ops/servers/products-lock.json); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_RADIX_AGENT_RADIX` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_RADIX_EGRESS_PROXY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |

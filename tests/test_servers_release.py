@@ -36,7 +36,7 @@ def fake_digest(present: set[str]):
     return lambda ref: DIGEST if ref in present else ""
 
 
-# Production runs Tiger's browser, Tisan and Zenas from their product repositories' images, pinned in
+# Production runs Tiger's browser, Tisan, the Workspace and Zenas from their product repositories' images, pinned in
 # ops/servers/products-lock.json; a line with no commit and digest yet stops the release (see
 # test_a_product_with_no_built_line_stops_the_release_with_the_product_named). The app tests below
 # are about images built from this repository's commits, so they run against a lock whose
@@ -422,7 +422,7 @@ def test_rollback_waits_for_the_previous_release_id():
 
 def test_switches_command_checks_the_committed_file(capsys):
     assert release.main(["switches"]) == 0
-    assert "engine switches: 0 of 26 on, through none" in capsys.readouterr().out
+    assert "engine switches: 0 of 27 on, through none" in capsys.readouterr().out
 
 
 def test_alloy_is_pinned_by_the_repository_version_and_its_digest():
@@ -544,13 +544,70 @@ def test_the_repository_lock_is_valid_and_its_mirrors_match_this_tree():
     assert "skala" in lock
     head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     release.check_mirrors(head, {k: v for k, v in lock.items() if not v.get("commit")}, lambda ref: "")
-    # Tiger's browser, Tisan, the Trigger (CRM) room and Zenas are the production services that take a
-    # moved product's image; every other service keeps today's path (built from this repository). Until
+    # Tiger's browser, Tisan, the Trigger (CRM) room, the Workspace and Zenas are the production services
+    # that take a moved product's image; every other service keeps today's path (built from this repository). Until
     # a product's line has a built commit and digest, the release refuses to plan and names it.
     assert sorted((n.service, n.source) for n in release.needs() if n.kind == "product") == [
-        ("agent-tisan", "tisan"), ("agent-trigger", "trigger"), ("agent-zenas", "zenas"), ("tiger", "tiger")]
+        ("agent-tisan", "tisan"), ("agent-trigger", "trigger"), ("agent-zenas", "zenas"), ("tiger", "tiger"),
+        ("workspace", "workspace")]
     unbuilt = [p for p in PRODUCTS if not (lock[p].get("commit") and lock[p].get("digest"))]
     if unbuilt:
         with pytest.raises(deploy_images.MissingImage,
                            match=f"^({'|'.join(unbuilt)}): ops/servers/products-lock.json has no built commit"):
             release.resolve(C[0], release.needs(), lambda ref: DIGEST, C, cloudflared_version="2026.11.0")
+
+
+AGE = "age1" + "q" * 58
+
+
+def test_readiness_names_what_a_deploy_would_stop_on_and_never_a_value():
+    ready = all_values() | {"SERVER_A_AGE_RECIPIENT": AGE, "SERVER_B_AGE_RECIPIENT": AGE,
+                            "RELEASE_SIGNING_KEY": "value-of-key (an ssh PRIVATE KEY in production)"}
+    assert release.readiness(ready, release.ROLES) == []
+    # The same required names settings_text would stop on, and no more.
+    values = dict(ready)
+    values.pop("MANAGED_POSTGRES_HOSTPORT")
+    values.pop("SANDBOX_KEY_RIG")   # required only by a Rig service that does not run on the servers
+    values["SERVER_B_AGE_RECIPIENT"] = "value-of-not-a-key"
+    values.pop("RELEASE_SIGNING_KEY")
+    problems = release.readiness(values, release.ROLES)
+    assert problems == ["server a: required settings not set: MANAGED_POSTGRES_HOSTPORT",
+                        "server b: required settings not set: MANAGED_POSTGRES_HOSTPORT",
+                        "server b: SERVER_B_AGE_RECIPIENT is not an age public key",
+                        "RELEASE_SIGNING_KEY is not an ssh private key"]
+    assert "value-of-" not in " ".join(problems)
+    assert release.missing_settings("a", values) == ["MANAGED_POSTGRES_HOSTPORT"]
+    with pytest.raises(SystemExit, match="MANAGED_POSTGRES_HOSTPORT"):
+        release.settings_text("a", values, "t" * 60)
+
+
+def test_check_command_reads_the_environment_and_fails_on_any_problem(tmp_path, monkeypatch, capsys):
+    import json
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"sha": C[0], "images": {"IMAGE_MAIN_TANK": "x"}}))
+    settings = "\n".join(f"{k}={v}" for k, v in all_values().items() if not release.ENGINE_SWITCH.fullmatch(k))
+    monkeypatch.setenv("SERVER_SETTINGS", settings)
+    monkeypatch.setenv("VARS_JSON", json.dumps({"SERVER_A_AGE_RECIPIENT": AGE, "SERVER_B_AGE_RECIPIENT": AGE}))
+    monkeypatch.setenv("RELEASE_SIGNING_KEY", "value-of-key (an ssh PRIVATE KEY in production)")
+    assert release.main(["check", "--plan", str(plan)]) == 0
+    assert "servers a b are ready to deploy" in capsys.readouterr().out
+    monkeypatch.delenv("RELEASE_SIGNING_KEY")
+    assert release.main(["check", "--plan", str(plan)]) == 1
+    out = capsys.readouterr().out
+    assert "::error::RELEASE_SIGNING_KEY is not an ssh private key" in out and "value-of-" not in out
+
+
+def test_release_plan_op_resolves_and_checks_but_never_publishes_or_promotes():
+    import yaml
+    workflow = yaml.safe_load((ROOT / ".github/workflows/server-release.yml").read_text())
+    steps = workflow["jobs"]["release"]["steps"]
+    by_name = {s.get("name", ""): s for s in steps}
+    runs_in_plan = {name for name, s in by_name.items() if "release-plan" in str(s.get("if", ""))}
+    assert runs_in_plan == {"Log in to GHCR", "Build the edge helpers image (CI only, never on a server)",
+                            "Resolve every image to a commit tag and digest",
+                            "What a deploy would stop on (names only, no writes)"}
+    check = by_name["What a deploy would stop on (names only, no writes)"]
+    assert "CLOUDFLARE_API_TOKEN" not in check["env"], "the check asks Cloudflare for nothing"
+    for name, step in by_name.items():
+        if any(word in name for word in ("Bundle", "Publish", "Roll out", "Roll back", "Cloudflare")):
+            assert "release-plan" not in str(step.get("if", "")), name

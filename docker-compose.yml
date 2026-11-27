@@ -716,12 +716,11 @@ services:
       - default
 
   workspace:
-    image: ghcr.io/tervory-ai/tervory-tank/main-workspace:live
-    build:
-      context: ./workspace
-      # The image builds the self-hosted CLI release from cli/ (served at /cli/).
-      additional_contexts:
-        cli: ./cli
+    # The Workspace is built in Tervory-AI/tervory-workspace (ghcr.io/tervory-ai/workspace, with the
+    # self-hosted CLI release at /cli/ built from its vendored cli/); the servers run the commit and
+    # digest ops/servers/products-lock.json records (x-product in production). workspace/ here is a
+    # mirror of that repo's tree (MOVED-PATHS.txt).
+    image: ghcr.io/tervory-ai/workspace
     restart: unless-stopped
     environment:
       TRIGGER_SIGNIN_SETUP_TOKEN: "disabled"
