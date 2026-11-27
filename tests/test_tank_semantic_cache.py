@@ -460,7 +460,16 @@ async def test_client_calibrated_cutoff_and_receipt(semantic, monkeypatch):
     assert live.status_code == 200, live.text
     receipt = live.json()
     assert receipt['threshold'] == fixture['cutoff'] and receipt['ledger_id'] == str(hit.ledger_id)
-    assert set(receipt) == {'ledger_id', 'timestamp', 'cost_usd', 'samples', 'agreement', 'threshold', 'similarity'}
+    assert receipt['estimated_baseline_usd'] is None
+    assert set(receipt) == {'ledger_id', 'timestamp', 'cost_usd', 'estimated_baseline_usd',
+                            'samples', 'agreement', 'threshold', 'similarity'}
+    await b.pool.execute("""INSERT INTO tank.engine_receipts(tenant_id,region,task_type,ledger_id,detail)
+        VALUES($1,$2,$3,$4,$5::jsonb) ON CONFLICT(tenant_id,ledger_id) DO UPDATE SET detail=EXCLUDED.detail""",
+        tenant, b.tank.box_region(), task, hit.ledger_id, json.dumps(fixture['priced_receipt']))
+    assert (await b.client.get(route)).json()['estimated_baseline_usd'] == str(fixture['priced_receipt']['would_have_cost_usd'])
+    await b.pool.execute("UPDATE tank.ledger SET cost_status='not_set' WHERE tenant_id=$1 AND id=$2", tenant, hit.ledger_id)
+    assert (await b.client.get(route)).status_code == 404
+    await b.pool.execute("UPDATE tank.ledger SET cost_status='set' WHERE tenant_id=$1 AND id=$2", tenant, hit.ledger_id)
     assert (await b.client.get(route, headers={'X-Tank-Key': ''})).status_code == 404
     monkeypatch.setenv('ENGINE_SEMANTIC_LIVE_TENANT', str(other))
     assert (await b.client.get(route)).status_code == 404

@@ -691,10 +691,14 @@ def register(router, rt) -> None:
             raise HTTPException(503, str(exc)) from None
         with tenant_scope(tenant):
             async with _scoped(rt.pool(), tenant, readonly=True) as conn:
-                row = await conn.fetchrow("""SELECT task_type, ts, escalation->0->'semantic_calibration' AS proof
-                    FROM tank.ledger WHERE tenant_id=$1 AND region=$2 AND id=$3 AND model=$4
-                    AND rung=4 AND cache_hit AND cost_usd=0 AND outcome='delivered'
-                    AND feedback IS DISTINCT FROM 'rejected' AND agent NOT IN ($5,$6)""",
+                row = await conn.fetchrow("""SELECT l.task_type, l.ts, l.escalation->0->'semantic_calibration' AS proof,
+                        r.detail->>'would_have_cost_usd' AS baseline_estimate
+                    FROM tank.ledger l LEFT JOIN tank.engine_receipts r
+                        ON r.ledger_id=l.id AND r.tenant_id=l.tenant_id AND r.region=l.region
+                    WHERE l.tenant_id=$1 AND l.region=$2 AND l.id=$3 AND l.model=$4
+                    AND l.rung=4 AND l.cache_hit AND l.cost_usd=0 AND l.cost_status='set'
+                    AND l.outcome='delivered' AND l.feedback IS DISTINCT FROM 'rejected'
+                    AND l.agent NOT IN ($5,$6)""",
                     tenant, rt.box_region(), ledger_id, semantic_cache.CANDIDATE, PROOF_AGENT, SIDE_AGENT)
         if not row or not row['proof']:
             raise HTTPException(404, 'No calibrated receipt')
@@ -705,6 +709,7 @@ def register(router, rt) -> None:
                 or not semantic_cache.THRESHOLD <= proof['threshold'] <= proof['similarity'] <= 1):
             raise HTTPException(409, 'Receipt lacks current calibration evidence')
         return {'ledger_id': ledger_id, 'timestamp': row['ts'], 'cost_usd': 0,
+                'estimated_baseline_usd': row['baseline_estimate'],
                 **{k: proof[k] for k in ('threshold', 'similarity', 'samples', 'agreement')}}
 
     @router.post('/live-proof/runs', dependencies=[Depends(service)])
