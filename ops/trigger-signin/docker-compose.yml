@@ -130,6 +130,7 @@ services:
     restart: unless-stopped
     user: "0"
     environment:
+      EMAIL_VERIFICATION: ${CLIENT_SIGNON_REGISTRATION_ENABLED:-false}
       TRIGGER_SIGNIN_SETUP_TOKEN: "disabled"
       ZITADEL_API_URL: http://trigger-signin-api:8080
       NEXT_PUBLIC_BASE_PATH: /ui/v2/login
@@ -167,6 +168,7 @@ services:
       retries: 30
   tervory-setup:
     environment:
+      CLIENT_SIGNON_REGISTRATION_ENABLED: ${CLIENT_SIGNON_REGISTRATION_ENABLED:-}
       TRIGGER_SIGNIN_ISSUER: https://auth.tervory.com
       TRIGGER_SIGNIN_BOOTSTRAP_KEY_EXPIRATION: ${TRIGGER_SIGNIN_BOOTSTRAP_KEY_EXPIRATION:?Coolify setting bootstrap key expiry}
       TRIGGER_SIGNIN_SETUP_TOKEN: ${TRIGGER_SIGNIN_SETUP_TOKEN:?Coolify-generated Boston setup token}
