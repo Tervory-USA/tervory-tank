@@ -48,7 +48,16 @@ class RevendorTest(unittest.TestCase):
     def test_discovers_product_outside_server_lock_and_uses_its_tank_paths(self):
         server_lock = {"products": {"rig": {"repo": "Tervory-AI/tervory-rig"}}}
         tank = self.manifest("tank", "ops/servers/products-lock.json", json.dumps(server_lock))
-        discovered = "Tervory-AI/tervory-zinzan\nTervory-AI/tervory-rig\n"
+        def inventory_node(name, files):
+            node = {"nameWithOwner": "Tervory-AI/tervory-" + name, "tank": {"__typename": "Blob"}, "cli": None}
+            for i, path in enumerate(revendor.TOOL_PATHS):
+                node[f"tool{i}"] = {"text": files[path]} if path in files else None
+            return json.dumps(node)
+
+        tools = {"scripts/vendor_snapshot.py": "", "scripts/check_vendor.py": ""}
+        discovered = "\n".join([inventory_node("zinzan", tools), inventory_node("rig", tools),
+                                inventory_node("tisan", {"scripts/vendor.py": "verify_only()"}),
+                                inventory_node("radix", {"scripts/verify_vendor.py": "verify_only()"})])
         with patch.object(subprocess, "check_output", return_value=discovered):
             self.assertEqual(revendor.products(tank), ["Tervory-AI/tervory-rig", "Tervory-AI/tervory-zinzan"])
         manifest = {"tervory-rig": ["agents/rig/app.py"], "tervory-tank": ["agents/_chassis/chassis/app.py"]}
