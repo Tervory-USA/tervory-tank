@@ -177,9 +177,9 @@
     },
     "tiger-room": {
       "repo": "Tervory-AI/tervory-tiger",
-      "commit": "19c75031422c44c80183bf3ccafafbce498b82c5",
+      "commit": "fbabd2c69b9acfc512409fdd33375de88740ef74",
       "image": "ghcr.io/tervory-ai/tiger-room",
-      "digest": "sha256:753a2096af12de1f4cec29b088c5c1a97de381ac462511bce59e2ac5395f9d9d"
+      "digest": "sha256:94447d5154086fa6c6d214d382d842a0ccc64b8223293149ea635130921bd00a"
     }
   }
 }
