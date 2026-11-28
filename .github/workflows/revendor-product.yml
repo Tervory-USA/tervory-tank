@@ -42,9 +42,11 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then args=(--changed "$CHANGED"); fi
           plan=$(python3 tank/.github/scripts/revendor.py plan --tank tank --product "${REPO#*/}" "${args[@]}")
           echo "$plan" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "artifact=snapshot-${REPO#*/}-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-          echo "plan=$plan" >> "$GITHUB_OUTPUT"
-          echo "base=$(git -C "${REPO#*/}" rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          {
+            echo "artifact=snapshot-${REPO#*/}-$GITHUB_RUN_ATTEMPT"
+            echo "plan=$plan"
+            echo "base=$(git -C "${REPO#*/}" rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
       - id: prepare
         if: github.event_name == 'push' && steps.plan.outputs.plan != '[]'
         env:
@@ -91,4 +93,4 @@ jobs:
         run: |
           gh auth setup-git
           git -C product remote set-head origin --auto
-          python3 tank/.github/scripts/publish_revendor.py product verified/snapshot.patch
+          python3 tank/.github/scripts/publish_revendor.py product verified/snapshot.patch "$PRODUCT_REPO" "$PRODUCT_BASE" "$TANK_SHA"

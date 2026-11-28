@@ -1,6 +1,5 @@
 """Publish the verified patch from a clean runner with no product code execution."""
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
@@ -58,5 +57,5 @@ def publish(product, repo, base, commit, patch):
 
 
 if __name__ == "__main__":
-    publish(Path(sys.argv[1]), os.environ["PRODUCT_REPO"], os.environ["PRODUCT_BASE"],
-            os.environ["TANK_SHA"], Path(sys.argv[2]).resolve())
+    product, patch, repo, base, commit = sys.argv[1:]
+    publish(Path(product), repo, base, commit, Path(patch).resolve())
