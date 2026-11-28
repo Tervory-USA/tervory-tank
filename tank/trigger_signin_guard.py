@@ -33,8 +33,10 @@ class TriggerSigninMiddleware:
         from product_identity import current, user_from_actor
         verified = scope.get("state", {}).get("trigger_signin")
         actor = None
+        signed = scope.get("state", {}).get("tank_signed_actor")
+        if signed is not None and signed.role == "founder" and not verified:
+            return await JSONResponse({}, status_code=403)(scope, receive, send)
         if verified:
-            signed = scope["state"].get("tank_signed_actor")
             if signed is not None:
                 admin = signed.role in {"org:admin", "founder"}
                 if (str(verified["tenant_id"]) != signed.tenant_id or verified["user_id"] != signed.user_id

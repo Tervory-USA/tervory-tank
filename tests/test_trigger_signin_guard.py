@@ -185,3 +185,34 @@ async def test_member_assertion_caps_native_admin_role(boundary):
         response = await client.get("/", headers={**headers, "x-trigger-signin-token": provider.token()})
     assert response.status_code == 200
     assert response.json() == {"user_id": SUB, "tenant_id": TENANT, "tenant_admin": False, "role": ""}
+
+
+@pytest.mark.asyncio
+async def test_founder_note_requires_matching_native_registry_subject(boundary, monkeypatch):
+    import secrets
+    from command_tools._user_assertion import HEADER, SignedUser, sign_assertion
+    from request_identity import AssertionMiddleware
+
+    guard, provider, _, headers = boundary
+    key = secrets.token_hex()
+    monkeypatch.setenv("TANK_REQUIRE_ASSERTION", "true")
+    monkeypatch.setenv("TANK_WORKSPACE_ASSERTION_KEY", key)
+
+    async def claim(tenant, nonce, expires):
+        return True
+
+    monkeypatch.setattr("request_identity.claim_nonce", claim)
+
+    def signed(role):
+        note = sign_assertion("tank-workspace", SignedUser(TENANT, SUB, role), "GET", "/", b"", key=key)
+        return {**headers, HEADER: note, "x-tervory-admin": SUB, "x-trigger-signin-token": provider.token()}
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=AssertionMiddleware(guard)), base_url="http://offline") as client:
+        assert (await client.get("/", headers=signed("founder"))).status_code == 403
+        for record in registry._records.values():
+            monkeypatch.setitem(record, "founders", [SUB])
+        assert (await client.get("/", headers=signed("org:admin"))).status_code == 403
+        assert (await client.get("/", headers=signed("founder"))).status_code == 200
+        bearer = signed("founder")
+        bearer["authorization"] = "Bearer " + bearer.pop("x-tank-key")
+        assert (await client.get("/", headers=bearer)).status_code == 403
