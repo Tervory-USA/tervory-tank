@@ -201,6 +201,7 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `BACKUP_AGE_KEY` | Yes | restore-to-managed secret (production environment): the age identity that decrypts the R2 backups. The restore stops before reading a backup. |
 | `GHCR_PULL_TOKEN` | Yes | Required organisation secret, set once in Tervory-AI → Settings → Secrets and variables → Actions with repository access covering Tank. Use a classic PAT with only `read:packages`, owned by the organisation owner used for server pulls. Product image checks stop and name this secret if missing. Enter the same PAT once per server at the masked `sudo tervory-settings ghcr` prompt. |
 | `GHCR_PULL_USER` | No | Set the bootstrap username to the GitHub login of the PAT owner. Actions discovers this login from the PAT unless the organisation variable supplies it. |
+| `TANK_READ_TOKEN` | Yes | Organisation secret, set once. Contents read on tervory-tank only. Product CI needs it to fetch pinned source. |
 | `TANK_LOCK_PR_TOKEN` | Yes | Secret in each product repo (tervory-tiger, -tisan, -skala, -tervor, -trigger, -zenas, -autumbra, -zinzan, -market-lab): opens Tank's products-lock pull request after an image builds. The image is built but no lock pull request opens. |
 
 ### Monitoring (Grafana Cloud, off the servers)
