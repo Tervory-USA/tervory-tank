@@ -11,6 +11,12 @@ import tempfile
 
 VENDOR = Path("vendor/tervory-tank")
 BRANCH = "automation/tank-revendor"
+CHASSIS = "agents/_chassis/chassis"
+IDENTITY_FILES = ("tank/request_identity.py", "tank/product_identity.py", "tank/tenant_db.py",
+                  "tank/command_tools/__init__.py", "tank/command_tools/_user_assertion.py")
+ZINZAN_MANIFEST = "scripts/vendor-paths.json"
+TIGER_SOURCE_RECORDS = ("scripts/gitleaks-provenance.json", "scripts/inherited-outcome.json")
+
 REFRESH_SCRIPTS = ("scripts/vendor.py", "scripts/verify_vendor.py", "scripts/check_vendor.py",
                    "scripts/check-vendor.py", "scripts/check.py")
 TOOL_PATHS = (*REFRESH_SCRIPTS, "scripts/vendor_snapshot.py", "cli-source.json", "build/vendor-cli.mjs")
@@ -34,6 +40,18 @@ INVENTORY_QUERY = """query($endCursor: String) {
 
 def git(root, *args):
     return subprocess.check_output(["git", "-C", root, *args])
+
+
+def runtime_files(tank, commit):
+    chassis = git(tank, "ls-tree", "-r", "--name-only", commit, "--", CHASSIS).decode().splitlines()
+    if f"{CHASSIS}/app.py" not in chassis:
+        raise ValueError("Missing chassis in Tank source")
+    return sorted([name for name in chassis if name.endswith(".py")] + list(IDENTITY_FILES))
+
+
+def with_runtime_paths(manifest, required):
+    current = manifest["tervory-tank"]
+    return {**manifest, "tervory-tank": sorted(set(current).union(required))}
 
 
 def products(tank):
@@ -105,6 +123,10 @@ def output_paths(product, repo):
     outputs = [str(VENDOR)]
     if repo == "tervory-base":
         outputs.append("scripts/vendor-source.json")
+    if repo == "tervory-zinzan":
+        outputs.append(ZINZAN_MANIFEST)
+    if repo == "tervory-tiger":
+        outputs.extend(TIGER_SOURCE_RECORDS)
     if repo == "tervory-workspace":
         for path in workspace_groups(product).get("copies", []):
             if not path.startswith("tests/") or ".." in PurePosixPath(path).parts:
@@ -115,6 +137,10 @@ def output_paths(product, repo):
 
 def affected(product, changed):
     roots = paths(product)
+    if product.name in {"tervory-base", "tervory-zinzan", "tervory-tiger"}:
+        roots = [*roots, ".github/scripts/revendor.py"]
+    if product.name in {"tervory-base", "tervory-zinzan"}:
+        roots = [*roots, CHASSIS, *IDENTITY_FILES]
     if not isinstance(roots, list) or not roots:
         raise ValueError("Empty vendor manifest")
     for root in roots:
@@ -147,6 +173,10 @@ def prepare(tank, product, commit, patch):
     if tool == "scripts/vendor_snapshot.py":
         manifest = json.loads((product / "scripts/vendor-paths.json").read_text())
         if isinstance(manifest, dict):
+            if product.name == "tervory-zinzan" and f"{CHASSIS}/app.py" in manifest["tervory-tank"]:
+                updated = with_runtime_paths(manifest, runtime_files(tank, commit))
+                if updated != manifest:
+                    (product / ZINZAN_MANIFEST).write_text(json.dumps(updated, indent=2) + "\n")
             run(sys.executable, tool, "--refresh", "tervory-tank", tank, commit)
         else:
             # Rig requires an empty destination to construct a fresh object proof.
@@ -164,12 +194,24 @@ def prepare(tank, product, commit, patch):
         run("node", "build/vendor-cli.mjs", tank)
     elif tool:
         source_args = [tank] if product.name == "tervory-workspace" and tool == "scripts/verify_vendor.py" else []
-        run(sys.executable, tool, "--refresh", commit, *source_args)
+        additions = []
+        if product.name == "tervory-base":
+            for name in sorted(set(runtime_files(tank, commit)) - set(paths(product))):
+                additions.extend(["--include", name])
+        run(sys.executable, tool, "--refresh", commit, *additions, *source_args)
+        if additions:
+            # Base verifies membership against the Git index as well as its tree proof.
+            git(product, "add", "-A", "--", str(VENDOR))
         run(sys.executable, tool, *source_args)
     else:
         raise ValueError("Product needs its own snapshot command before its verified PR can be opened")
     if vendor.exists() and (vendor / "SOURCE").exists() and (vendor / "SOURCE").read_text().strip() != commit:
         raise ValueError("Snapshot tool did not advance SOURCE")
+    if product.name == "tervory-tiger":
+        for name in TIGER_SOURCE_RECORDS:
+            path = product / name
+            record = json.loads(path.read_text())
+            path.write_text(json.dumps({**record, "source": commit}, indent=2) + "\n")
     git(product, "add", "-A", "--", *output_paths(product, product.name))
     patch.write_bytes(git(product, "diff", "--cached", "--binary", "--full-index", "--no-ext-diff"))
 

@@ -643,6 +643,20 @@ async def test_room_admin_isolation_and_queue_claims(database):
 
 
 @pytest.mark.asyncio
+async def test_tiger_admin_connects_after_public_connect_is_revoked(database):
+    from chassis.roles import check_room_login
+
+    name = await database.owner.fetchval("SELECT current_database()")
+    await database.owner.execute(f'REVOKE CONNECT ON DATABASE "{name}" FROM PUBLIC')
+    conn = await asyncpg.connect(url_for(database.tenant_url, name, "agent_tiger_admin"))
+    try:
+        await check_room_login(conn, "tiger", admin=True)
+        assert not await conn.fetchval("SELECT has_database_privilege(current_database(), 'CREATE')")
+    finally:
+        await conn.close()
+
+
+@pytest.mark.asyncio
 async def test_room_startup_refuses_database_owner(database, monkeypatch):
     from chassis.app import create_app
 

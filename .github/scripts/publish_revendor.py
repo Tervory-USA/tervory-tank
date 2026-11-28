@@ -5,7 +5,7 @@ import re
 import subprocess
 import sys
 
-from revendor import BRANCH, VENDOR, git, output_paths
+from revendor import BRANCH, TIGER_SOURCE_RECORDS, VENDOR, ZINZAN_MANIFEST, git, output_paths, runtime_files, with_runtime_paths
 
 
 def publish(product, repo, base, commit, patch):
@@ -21,6 +21,16 @@ def publish(product, repo, base, commit, patch):
     files = git(product, "diff", "--cached", "--name-only", "-z", "--no-renames").decode().split("\0")
     if any(p and p not in allowed and not (str(VENDOR) in allowed and p.startswith(str(VENDOR) + "/")) for p in files):
         raise ValueError("Unexpected path in product snapshot")
+    if repo.endswith("/tervory-zinzan"):
+        previous = json.loads(git(product, "show", f"{base}:{ZINZAN_MANIFEST}"))
+        expected = with_runtime_paths(previous, runtime_files(Path(__file__).resolve().parents[2], commit))
+        if json.loads(git(product, "show", ":" + ZINZAN_MANIFEST)) != expected:
+            raise ValueError("Unexpected change to product vendor manifest")
+    if repo.endswith("/tervory-tiger"):
+        for name in TIGER_SOURCE_RECORDS:
+            previous = json.loads(git(product, "show", f"{base}:{name}"))
+            if json.loads(git(product, "show", ":" + name)) != {**previous, "source": commit}:
+                raise ValueError(f"Unexpected change to reviewed Tiger record: {name}")
     if repo.endswith("/tervory-window"):
         pin = json.loads(git(product, "show", ":cli-source.json"))
         previous_pin = json.loads(git(product, "show", base + ":cli-source.json"))

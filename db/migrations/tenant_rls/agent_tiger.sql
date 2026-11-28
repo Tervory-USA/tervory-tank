@@ -12,11 +12,13 @@ BEGIN
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'agent_tiger_admin') THEN
         CREATE ROLE agent_tiger_admin LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
     END IF;
+    EXECUTE format('GRANT CONNECT ON DATABASE %I TO agent_tiger_admin', current_database());
     GRANT USAGE ON SCHEMA agent_tiger TO agent_tiger_admin;
     GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA agent_tiger TO agent_tiger_admin;
     GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA agent_tiger TO agent_tiger_admin;
     -- Existing room initialization also runs DDL on room-owned tables.
     IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'agent_tiger') THEN
+        EXECUTE format('GRANT CONNECT ON DATABASE %I TO agent_tiger', current_database());
         GRANT agent_tiger TO agent_tiger_admin;
     END IF;
     FOR target IN
