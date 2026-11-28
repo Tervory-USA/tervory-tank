@@ -14,6 +14,8 @@ from html.parser import HTMLParser
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 import feedparser
+from defusedxml import ElementTree
+from defusedxml.common import DefusedXmlException
 
 from feeds.models import SourceSpec
 from feeds.store import Store, utc_now
@@ -84,6 +86,10 @@ def run_rss(source: SourceSpec, reader, store: Store, *, backfill: bool) -> int:
         raw = reader.read_bytes(filename)
         if len(raw) > MAX_BYTES or b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
             raise ValueError("invalid feed")
+        try:
+            ElementTree.fromstring(raw, forbid_dtd=True)
+        except (ElementTree.ParseError, DefusedXmlException) as exc:
+            raise ValueError("invalid feed") from exc
         parsed = feedparser.parse(raw, response_headers={"content-location": source.url, "content-type": "application/xml"})
         if not parsed.version or parsed.bozo:
             raise ValueError("invalid feed")

@@ -13,7 +13,7 @@ import zipfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from xml.etree import ElementTree
+from defusedxml import ElementTree
 
 
 def series_fetch(payload: dict[str, Any]) -> dict[str, Any]:
@@ -376,11 +376,11 @@ def _sheet_rows(blob: bytes) -> list[dict[str, str]]:
     with zipfile.ZipFile(io.BytesIO(blob)) as book:
         shared: list[str] = []
         if "xl/sharedStrings.xml" in book.namelist():
-            root = ElementTree.fromstring(book.read("xl/sharedStrings.xml"))
+            root = ElementTree.fromstring(book.read("xl/sharedStrings.xml"), forbid_dtd=True)
             for item in root.findall("m:si", ns):
                 shared.append("".join(node.text or "" for node in item.iter("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}t")))
         sheet_name = "xl/worksheets/sheet1.xml"
-        root = ElementTree.fromstring(book.read(sheet_name))
+        root = ElementTree.fromstring(book.read(sheet_name), forbid_dtd=True)
         grid: list[list[str]] = []
         for row in root.findall("m:sheetData/m:row", ns):
             values: list[str] = []
