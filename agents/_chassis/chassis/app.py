@@ -17,6 +17,7 @@ from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from chassis import task_identity
+from chassis.roles import check_room_login
 from chassis.browser import BrowserClient
 from chassis.db import as_json, ensure_schedules, ensure_schema, schema_for
 from chassis.tenant_db import TenantPool, tenant_path, tenant_scope, bind_tenant_endpoints, TenantContextMiddleware
@@ -77,23 +78,28 @@ def create_app(
         # Jobs hold a connection for the whole handler and handlers take more,
         # so a three-connection pool starved /health (Base and Tiger unhealthy).
         raw_pool = await asyncpg.create_pool(database_url, min_size=1, max_size=10)
-        # Health gets its own connection so it never waits behind job work.
-        health_pool = await asyncpg.create_pool(database_url, min_size=1, max_size=1)
-        pool = TenantPool(raw_pool)
-        admin_url = os.environ.get("CHASSIS_ADMIN_DATABASE_URL", "")
-        admin_pool = await asyncpg.create_pool(admin_url, min_size=1, max_size=2) if admin_url else None
-        pool.admin_pool = admin_pool
-        if admin_pool is not None:
-            async with admin_pool.acquire() as conn:
-                role = await conn.fetchrow("SELECT rolname, rolbypassrls FROM pg_roles WHERE rolname=current_user")
-                if role["rolname"] != os.environ.get("CHASSIS_RLS_ADMIN_ROLE", "") or not role["rolbypassrls"]:
-                    raise RuntimeError("CHASSIS_ADMIN_DATABASE_URL must use the configured BYPASSRLS role")
-        async with raw_pool.acquire() as conn:
-            enforced = await conn.fetchval("SELECT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relrowsecurity AND n.nspname=$1)", schema_for(agent))
-            if enforced is True:
-                role = await conn.fetchrow("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user")
-                if role["rolsuper"] or role["rolbypassrls"] or admin_pool is None:
-                    raise RuntimeError("RLS requires a non-bypass room role and a separate admin pool")
+        admin_pool = None
+        try:
+            async with raw_pool.acquire() as conn:
+                await check_room_login(conn, agent, admin=False)
+                enforced = await conn.fetchval(
+                    "SELECT EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+                    "WHERE c.relrowsecurity AND n.nspname=$1)", schema_for(agent)
+                )
+            admin_url = os.environ.get("CHASSIS_ADMIN_DATABASE_URL", "")
+            if admin_url:
+                admin_pool = await asyncpg.create_pool(admin_url, min_size=1, max_size=2)
+                async with admin_pool.acquire() as conn:
+                    await check_room_login(conn, agent, admin=True)
+            elif enforced:
+                raise RuntimeError("Room RLS requires its own administrative database login")
+            health_pool = await asyncpg.create_pool(database_url, min_size=1, max_size=1)
+        except BaseException:
+            if admin_pool is not None:
+                await admin_pool.close()
+            await raw_pool.close()
+            raise
+        pool = TenantPool(raw_pool, admin_pool)
         http = httpx.AsyncClient(timeout=60, event_hooks={"request": [task_identity.attach]} if task_identity.enabled() else None)
         app.state.pool = pool
         app.state.health_pool = health_pool
@@ -108,8 +114,9 @@ def create_app(
         )
         app.state.memory = MemoryClient()
         app.state.browser = BrowserClient()
-        async with (admin_pool or raw_pool).acquire() as conn:
+        async with raw_pool.acquire() as conn:
             schema = await ensure_schema(conn, agent)
+        async with (admin_pool or raw_pool).acquire() as conn:
             await ensure_schedules(conn, schema, planned)
         if not os.environ.get("TANK_KEY"):
             log_line(agent, "tank key is not set")

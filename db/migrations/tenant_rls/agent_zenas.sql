@@ -1,5 +1,5 @@
 -- OPT-IN ONLY. Never included by service startup or schema.sql.
--- Run after the founder provisions distinct tenant and BYPASSRLS roles.
+-- Apply as the migration owner after the room schema is initialized.
 BEGIN;
 DO $rls$
 DECLARE
@@ -9,6 +9,12 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'agent_zenas') THEN
         RAISE EXCEPTION 'Required schema agent_zenas does not exist';
     END IF;
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'agent_zenas_admin') THEN
+        CREATE ROLE agent_zenas_admin LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+    END IF;
+    GRANT USAGE ON SCHEMA agent_zenas TO agent_zenas_admin;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA agent_zenas TO agent_zenas_admin;
+    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA agent_zenas TO agent_zenas_admin;
     FOR target IN
         SELECT c.oid, c.relname, a.atttypid
         FROM pg_class c
@@ -26,14 +32,14 @@ BEGIN
         FOREACH policy_name IN ARRAY ARRAY['tenant_access', 'tenant_boundary'] LOOP
             IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = target.oid AND polname = policy_name) THEN
                 EXECUTE format($policy$CREATE POLICY %I ON %I.%I AS %s FOR ALL TO PUBLIC
-                    USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
-                    WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)$policy$,
+                    USING (current_user = 'agent_zenas_admin' OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+                    WITH CHECK (current_user = 'agent_zenas_admin' OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)$policy$,
                     policy_name, 'agent_zenas', target.relname,
                     CASE WHEN policy_name = 'tenant_boundary' THEN 'RESTRICTIVE' ELSE 'PERMISSIVE' END);
             ELSE
                 EXECUTE format($policy$ALTER POLICY %I ON %I.%I
-                    USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
-                    WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)$policy$,
+                    USING (current_user = 'agent_zenas_admin' OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+                    WITH CHECK (current_user = 'agent_zenas_admin' OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)$policy$,
                     policy_name, 'agent_zenas', target.relname);
             END IF;
         END LOOP;
