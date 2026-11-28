@@ -68,6 +68,7 @@ async def real_tank(monkeypatch):
     import main as tank
     monkeypatch.setattr(tank, "DATABASE_URL", target)
     monkeypatch.setattr(tank, "TANK_API_KEY", "local-routellm-test")
+    monkeypatch.setattr(tank, "LITELLM_MASTER_KEY", os.environ["LITELLM_MASTER_KEY"])
     monkeypatch.setattr(tank, "REDIS_URL", "redis://127.0.0.1:1/0")
     set_founders(monkeypatch, 'local-founder')
     signin = native_provider(monkeypatch, {ORG: str(tank.PLATFORM_TENANT)})
