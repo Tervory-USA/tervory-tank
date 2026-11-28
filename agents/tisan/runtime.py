@@ -81,7 +81,7 @@ async def saved_figma(ctx, loader):
 
 async def missing_admin(agent):
     """Inspect the existing RLS marker before chassis opens its worker pools."""
-    absent = missing(('CHASSIS_ADMIN_DATABASE_URL', 'CHASSIS_RLS_ADMIN_ROLE'))
+    absent = missing(('CHASSIS_ADMIN_DATABASE_URL',))
     if not absent:
         return []
     connection = await asyncpg.connect(os.environ['DATABASE_URL'], timeout=5)
@@ -180,13 +180,15 @@ def install(app, loader, *, preflight=None, secure=False):
                     raise
                 # A missing RLS/admin binding must leave a diagnosable process,
                 # with no worker or request able to use a partially opened pool.
-                admin = ('CHASSIS_ADMIN_DATABASE_URL', 'CHASSIS_RLS_ADMIN_ROLE')
-                rls = isinstance(exc, RuntimeError) and str(exc) in {
-                    'RLS requires a non-bypass room role and a separate admin pool',
-                    'CHASSIS_ADMIN_DATABASE_URL must use the configured BYPASSRLS role',
-                }
-                instance.state.tisan_problem = blocked(missing(admin) if rls else (),
-                    unavailable=admin if rls else ('DATABASE_URL',))
+                admin = ('CHASSIS_ADMIN_DATABASE_URL',)
+                reason = str(exc) if isinstance(exc, RuntimeError) else ''
+                if reason == 'Room RLS requires its own administrative database login':
+                    instance.state.tisan_problem = blocked(missing(admin), unavailable=admin)
+                elif reason == 'Room database login exceeds its permitted access':
+                    candidates = ('DATABASE_URL',) if missing(admin) else ('DATABASE_URL', *admin)
+                    instance.state.tisan_problem = blocked(unavailable=candidates)
+                else:
+                    instance.state.tisan_problem = blocked(unavailable=('DATABASE_URL',))
                 instance.state.pool = None
                 logging.getLogger('agent').warning('Tisan startup unavailable (%s)', type(exc).__name__)
                 yield

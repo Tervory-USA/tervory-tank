@@ -44,7 +44,7 @@ export default function ContactPage() {
         />
         <button
           type="submit"
-          className="inline-flex min-h-12 w-full items-center bg-accent px-4 py-3 text-left text-paper"
+          className="inline-flex min-h-12 w-full items-center bg-ink px-4 py-3 text-left text-paper"
         >
           <SendLabel />
         </button>
