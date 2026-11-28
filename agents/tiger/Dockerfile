@@ -1,7 +1,9 @@
 FROM python:3.12-slim
 WORKDIR /app
 COPY _chassis/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt \
+COPY tiger/requirements.xml.lock .
+RUN pip install --no-cache-dir --only-binary=:all: --require-hashes -r requirements.xml.lock \
+    && pip install --no-cache-dir -r requirements.txt \
     && useradd --create-home --uid 1000 agent \
     && mkdir -p /data \
     && chown agent:agent /data
