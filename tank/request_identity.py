@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 from contextvars import ContextVar
+from datetime import datetime
 import base64
 import hashlib
 import hmac
 import json
 import os
 import uuid
+
+import httpx
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
@@ -203,10 +206,12 @@ async def assign(request):
     body = json.loads(request.content)
     check_tenant(body.get("tenant_id"), actor.tenant_id)
     task = uuid.uuid4()
+    url = request.url
+    origin = httpx.URL(scheme=url.scheme, host=url.host, port=url.port, path="/")
     with tenant_scope(actor.tenant_id):
         await pool().execute(
-            "INSERT INTO tank.room_identity_tasks(id, room, tenant_id, user_id) VALUES ($1,$2,$3,$4)",
-            task, room, uuid.UUID(actor.tenant_id), actor.user_id,
+            "INSERT INTO tank.room_identity_tasks(id, room, tenant_id, user_id, origin) VALUES ($1,$2,$3,$4,$5)",
+            task, room, uuid.UUID(actor.tenant_id), actor.user_id, str(origin),
         )
     request.headers[TASK_HEADER] = str(task)
 
@@ -219,25 +224,41 @@ async def assignment(room, task_id, tenant_id, *, activate=False):
     except (ValueError, TypeError):
         return None
     with tenant_scope(tenant):
-        async with pool().acquire() as conn, conn.transaction():
-            # Freeze the running attempt's deadline in Tank the first time it is
-            # used. A room cannot extend its grant by rewriting its own job.
-            if activate:
-                await conn.execute(
-                    f"""UPDATE tank.room_identity_tasks a
-                        SET expires_at=LEAST(j.started_at, now()) + make_interval(secs=>j.timeout_s)
-                        FROM agent_{room}.jobs j
-                        WHERE a.id=$1 AND a.tenant_id=$2 AND a.room=$3 AND a.expires_at IS NULL
-                          AND j.id=a.id AND j.tenant_id=a.tenant_id AND j.status='running'
-                          AND j.started_at IS NOT NULL AND j.timeout_s BETWEEN 1 AND 86400""",
-                    task, tenant, room,
+        origin = await pool().fetchval(
+            "SELECT origin FROM tank.room_identity_tasks WHERE id=$1 AND room=$2 AND tenant_id=$3",
+            task, room, tenant,
+        )
+        if not origin:
+            return None
+        # Query the same room origin that Tank dispatched to. Treat its reply as
+        # data. The room never chooses the grant's user, tenant or destination.
+        try:
+            async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
+                response = await client.get(
+                    origin + "jobs/" + str(task), params={"tenant_id": str(tenant)},
+                    headers={"X-Tank-Key": os.environ["TANK_KEY_" + room.upper()], "X-Tervory-Tenant": str(tenant)},
                 )
-            return await conn.fetchval(
-                f"""SELECT a.user_id FROM tank.room_identity_tasks a
-                    JOIN agent_{room}.jobs j ON j.id=a.id AND j.tenant_id=a.tenant_id
-                    WHERE a.id=$1 AND a.room=$2 AND a.tenant_id=$3 AND j.status='running'
-                      AND a.expires_at > now()""", task, room, tenant,
+            response.raise_for_status()
+            job = response.json()
+            if (job["id"] != str(task) or job["tenant_id"] != str(tenant) or job["status"] != "running"
+                    or type(job["timeout_s"]) is not int or not 1 <= job["timeout_s"] <= 86400):
+                return None
+            started = datetime.fromisoformat(job["started_at"])
+            if started.tzinfo is None:
+                return None
+        except (httpx.HTTPError, KeyError, TypeError, ValueError):
+            return None
+        if activate:
+            await pool().execute(
+                """UPDATE tank.room_identity_tasks
+                   SET expires_at=LEAST($4::timestamptz, now()) + make_interval(secs=>$5)
+                   WHERE id=$1 AND room=$2 AND tenant_id=$3 AND expires_at IS NULL""",
+                task, room, tenant, started, job["timeout_s"],
             )
+        return await pool().fetchval(
+            "SELECT user_id FROM tank.room_identity_tasks WHERE id=$1 AND room=$2 AND tenant_id=$3 AND expires_at>now()",
+            task, room, tenant,
+        )
 
 
 class NoteRequest(BaseModel):

@@ -4900,6 +4900,7 @@ END $$;
 CREATE TABLE IF NOT EXISTS tank.room_identity_tasks (
     id uuid PRIMARY KEY,
     room text NOT NULL,
+    origin text NOT NULL,
     tenant_id uuid NOT NULL,
     user_id text NOT NULL,
     expires_at timestamptz

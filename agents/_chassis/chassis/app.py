@@ -28,7 +28,7 @@ from chassis.logs import log_line
 from chassis.memory import MemoryClient
 from chassis.tank import TankClient
 from chassis.storage_api import storage_router
-from chassis.worker import job_loop, schedule_loop
+from chassis.worker import _job_statement, job_loop, schedule_loop
 
 
 class JobIn(BaseModel):
@@ -178,7 +178,6 @@ def create_app(
         run_at = body.run_at or datetime.now(timezone.utc)
         if run_at.tzinfo is None:
             run_at = run_at.replace(tzinfo=timezone.utc)
-        schema = schema_for(agent)
         assigned = request.headers.get("x-tank-task-id") if task_identity.enabled() else None
         try:
             assigned_id = uuid.UUID(assigned) if assigned else None
@@ -190,11 +189,11 @@ def create_app(
         async with app.state.pool.acquire() as conn, conn.transaction():
             if timeout_s is None:
                 row = await conn.fetchrow(
-                    f"""
+                    _job_statement(agent, """
                     INSERT INTO {schema}.jobs (tenant_id, kind, input, status, run_at, id)
                     VALUES ($1, $2, $3::jsonb, 'queued', $4, COALESCE($5, gen_random_uuid()))
                     RETURNING id, tenant_id, kind, status
-                    """,
+                    """),
                     body.tenant_id,
                     body.kind,
                     json.dumps(body.input),
@@ -203,11 +202,11 @@ def create_app(
                 )
             else:
                 row = await conn.fetchrow(
-                    f"""
+                    _job_statement(agent, """
                     INSERT INTO {schema}.jobs (tenant_id, kind, input, status, run_at, timeout_s, id)
                     VALUES ($1, $2, $3::jsonb, 'queued', $4, $5, COALESCE($6, gen_random_uuid()))
                     RETURNING id, tenant_id, kind, status
-                    """,
+                    """),
                     body.tenant_id,
                     body.kind,
                     json.dumps(body.input),
@@ -229,14 +228,13 @@ def create_app(
     @app.get("/jobs/{job_id}")
     @tenant_path("tenant_id")
     async def get_job(job_id: uuid.UUID, tenant_id: uuid.UUID = Query()) -> dict[str, Any]:
-        schema = schema_for(agent)
         async with app.state.pool.acquire() as conn:
             row = await conn.fetchrow(
-                f"""
-                SELECT id, tenant_id, kind, status, attempts, error, result, created_at, started_at, finished_at
+                _job_statement(agent, """
+                SELECT id, tenant_id, kind, status, attempts, error, result, created_at, started_at, finished_at, timeout_s
                 FROM {schema}.jobs
                 WHERE id = $1 AND tenant_id = $2
-                """,
+                """),
                 job_id,
                 tenant_id,
             )
@@ -253,6 +251,7 @@ def create_app(
             "created_at": row["created_at"],
             "started_at": row["started_at"],
             "finished_at": row["finished_at"],
+            **({"timeout_s": row["timeout_s"]} if task_identity.enabled() else {}),
         }
 
     return app

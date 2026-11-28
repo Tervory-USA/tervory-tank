@@ -737,6 +737,9 @@ async def test_tank_signed_identity_and_task_issuance(database, monkeypatch):
             from chassis.worker import claim_next
             room_app = create_app("rig", {})
             room_app.state.pool = pool
+            def status_client(**kwargs):
+                return httpx.AsyncClient(transport=httpx.ASGITransport(app=room_app), **kwargs)
+            monkeypatch.setattr(identity, "httpx", SimpleNamespace(AsyncClient=status_client, HTTPError=httpx.HTTPError))
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=room_app), base_url="http://room") as room_client:
                 created = await room_client.post("/jobs", json={"tenant_id":str(tenant), "kind":"fixture"},
                                                  headers={identity.TASK_HEADER:str(task)})
