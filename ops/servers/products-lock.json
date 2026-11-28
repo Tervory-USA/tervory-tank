@@ -165,9 +165,9 @@
     },
     "autumbra-room": {
       "repo": "Tervory-AI/tervory-autumbra",
-      "commit": "c6112a4e37e07dcf64e3c72cc31dc2f6e29b9d77",
+      "commit": "ad7d94c80a74af458d38dee7b28d6890c1fbe403",
       "image": "ghcr.io/tervory-ai/autumbra-room",
-      "digest": "sha256:b0bc3a196461c650096cadbe9f0c7fed6b9dbd678e66d62c8ac1963f9055c8c3"
+      "digest": "sha256:c7cdc2592947444ce6971974ee22ad7584fd6602f3b4ca66f1471585214dca50"
     },
     "autumbra-browser": {
       "repo": "Tervory-AI/tervory-autumbra",
