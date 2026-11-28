@@ -83,9 +83,9 @@
     },
     "zenas": {
       "repo": "Tervory-AI/tervory-zenas",
-      "commit": "896b780643c9d9c3fdcbe85f3c3c709474afe2a6",
+      "commit": "5c42df1283af1f615930f92d80a5cfae81107347",
       "image": "ghcr.io/tervory-ai/zenas",
-      "digest": "sha256:ec8b3a3fc6c0a5b78382d90037d9f286cdd449413280dd4ab158628a643f600c"
+      "digest": "sha256:23a04213d65881e46abbace5afa2e8b90aff9f0bbff9dd0699a0119f9085f50a"
     },
     "market-lab-researcher": {
       "repo": "Tervory-AI/tervory-market-lab",
