@@ -175,7 +175,11 @@ class PoliteClient:
             if self.clock() >= deadline:
                 raise RuntimeError('Feed request timed out')
             self._wait(host)
-            request = urllib.request.Request(url, data=data, headers=self._headers(headers))
+            request_headers = self._headers(headers)
+            authorization = request_headers.pop("Authorization", None)
+            request = urllib.request.Request(url, data=data, headers=request_headers)
+            if authorization:
+                request.add_unredirected_header("Authorization", authorization)
             try:
                 with self.opener(request, timeout=self.timeout) as response:
                     status = getattr(response, "status", 200) or 200

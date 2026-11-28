@@ -14,10 +14,60 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import asyncpg
+
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "agents/market_lab"), str(ROOT / "agents/_chassis")]
+from chassis.roles import apply_roles
 from fixture_proof.server import database_url, free_port, wait_ready
 from warning_proof.seed import seed
+
+
+async def proof_logins():
+    target = urlsplit(database_url())
+    password = secrets.token_hex(32)
+    admin_password = secrets.token_hex(32)
+    tank_password = secrets.token_hex(32)
+    conn = await asyncpg.connect(target.geturl())
+    try:
+        async with conn.transaction():
+            await apply_roles(conn, {"AGENT_DB_PASSWORD_TIGER": password})
+        # The pinned migration manages its own transaction.
+        migration = ROOT / "db/migrations/tenant_rls/agent_tiger.sql"
+        await conn.execute(migration.read_text())
+        async with conn.transaction():
+            # Enabling room RLS also requires Tank to separate tenant traffic from bootstrap.
+            await conn.execute("""DO $$ BEGIN
+                IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'warning_proof_tank') THEN
+                    CREATE ROLE warning_proof_tank LOGIN NOBYPASSRLS;
+                END IF;
+                END $$""")
+            for role, secret in (("warning_proof_tank", tank_password), ("agent_tiger_admin", admin_password)):
+                statement = await conn.fetchval(
+                    "SELECT format('ALTER ROLE %I PASSWORD %L', $1::text, $2::text)", role, secret
+                )
+                await conn.execute(statement)
+            await conn.execute((ROOT / "tank/schema.sql").read_text())
+            await conn.execute("""GRANT USAGE ON SCHEMA tank TO warning_proof_tank;
+                GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA tank TO warning_proof_tank;
+                GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA tank TO warning_proof_tank""")
+            bootstrap_role = await conn.fetchval("SELECT current_user")
+            await conn.execute("""DO $$ BEGIN
+                EXECUTE format('GRANT CONNECT ON DATABASE %I TO agent_tiger, agent_tiger_admin, warning_proof_tank', current_database());
+                END $$""")
+    finally:
+        await conn.close()
+    host = target.netloc.rsplit("@", 1)[-1]
+    tank_env = {
+        "DATABASE_URL": target._replace(netloc=f"warning_proof_tank:{tank_password}@{host}").geturl(),
+        "TANK_ADMIN_DATABASE_URL": target.geturl(),
+        "TANK_RLS_ADMIN_ROLE": bootstrap_role,
+    }
+    return tank_env, {
+        "DATABASE_URL": target._replace(netloc=f"agent_tiger:{password}@{host}").geturl(),
+        "CHASSIS_RLS_ADMIN_ROLE": "agent_tiger_admin",
+        "CHASSIS_ADMIN_DATABASE_URL": target._replace(netloc=f"agent_tiger_admin:{admin_password}@{host}").geturl(),
+    }
 
 
 @contextmanager
@@ -25,6 +75,7 @@ def services(*, log=None, api_port=None, seed_data=True):
     database_url()
     if seed_data:
         asyncio.run(seed())
+    tank_logins, tiger_env = asyncio.run(proof_logins())
     ports = {"agent-market-lab:8000": free_port(), "agent-tiger:8000": free_port()}
     api_port = api_port or free_port()
 
@@ -124,6 +175,7 @@ def services(*, log=None, api_port=None, seed_data=True):
                 cwd=ROOT / "agents" / room,
                 env={
                     **env,
+                    **(tiger_env if room == "tiger" else {}),
                     "AGENT_NAME": room,
                     "TANK_KEY": room_key,
                 },
@@ -137,6 +189,7 @@ def services(*, log=None, api_port=None, seed_data=True):
                 wait_ready(f"http://127.0.0.1:{port}/health", child, headers={"X-Tank-Key": room_key})
         tank_env = {
             **env,
+            **tank_logins,
             "HTTP_PROXY": f"http://127.0.0.1:{proxy.server_port}",
             "http_proxy": f"http://127.0.0.1:{proxy.server_port}",
         }
