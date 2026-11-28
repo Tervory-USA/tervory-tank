@@ -63,9 +63,9 @@
     },
     "trigger": {
       "repo": "Tervory-AI/tervory-trigger",
-      "commit": "dd927fc7dc782d5adf17f78c3c3be4b169f3d631",
+      "commit": "20808006389afdd8f1c40f89d5055592859945de",
       "image": "ghcr.io/tervory-ai/trigger",
-      "digest": "sha256:a4046f02e2c988a4bf4d1c6ed1de4bd8a129e05a730562feb782560f15959d9e",
+      "digest": "sha256:29463a47143d79c15544fecfcf3015c2585aba9c76a78c0e264ec2a14c9c16f2",
       "mirror": {
         "path": "agents/trigger",
         "tree": "40076eb173f26f5001885d991786a48d3b81b80d"
