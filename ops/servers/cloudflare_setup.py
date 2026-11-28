@@ -117,7 +117,7 @@ def ingress(role: str, domain: str) -> list[dict]:
 
 
 def public_hosts(domain: str) -> list[str]:
-    return [f"{name}.{domain}" for name in (*WORKSPACE_HOSTS, "rig", "mcp", "tank-api")]
+    return [f"{name}.{domain}" for name in (*WORKSPACE_HOSTS, "rig", "mcp")]
 
 
 def monitor_body(domain: str) -> dict:
@@ -280,7 +280,7 @@ class Plan:
                 {"name": tunnel_name(role), "enabled": True, "minimum_origins": 1, "monitor": monitor,
                  "origins": [{"name": f"server-{role}", "address": f"{tunnel_id}.cfargotunnel.com",
                               "enabled": True, "weight": 1}]})
-        for host in public_hosts(self.domain):
+        for host in (*public_hosts(self.domain), f"tank-api.{self.domain}"):
             self.converge(f"load balancer {host}", f"/zones/{self.zone}/load_balancers", "name", host,
                           {"name": host, "default_pools": [pools["a"], pools["b"]], "fallback_pool": pools["b"],
                            "proxied": True, "steering_policy": self.steering, "session_affinity": "none",
@@ -340,16 +340,16 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_ZONE_ID must be set")
     plan = Plan(Cloudflare(os.environ.get("CLOUDFLARE_API_TOKEN", "")), account, zone,
                 os.environ.get("SERVER_DOMAIN") or "tervory.com", apply=args.command == "apply",
-                steering=os.environ.get("STEERING") or "off", gpu=os.environ.get("TERVOR_GPU_SERVER") == "true",
-                balancers=not args.tunnels_only,
                 tank_app=os.environ.get("TANK_ACCESS_APP_NAME") or TANK_ACCESS_APP,
-                tank_token_id=os.environ.get("TANK_ACCESS_SERVICE_TOKEN_ID", ""))
+                tank_token_id=os.environ.get("TANK_ACCESS_SERVICE_TOKEN_ID", ""),
+                steering=os.environ.get("STEERING") or "off", gpu=os.environ.get("TERVOR_GPU_SERVER") == "true",
+                balancers=not args.tunnels_only)
+    changes = plan.run()
     print(f"app.{plan.domain} owner: {WORKSPACE_WORKER} (Workers Custom Domain)")
     print(f"TANK_URL_US=https://tank-api.{plan.domain} through both server tunnels. "
           f"Access application {plan.tank_app} admits only TANK_ACCESS_SERVICE_TOKEN_ID.")
     print("Worker request headers: CF-Access-Client-Id from TANK_ACCESS_CLIENT_ID and "
           "CF-Access-Client-Secret from TANK_ACCESS_CLIENT_SECRET. Preserve Tank authentication headers.")
-    changes = plan.run()
     print("\n".join(changes) if changes else "Cloudflare already matches the plan.")
     return 0
 

@@ -69,6 +69,54 @@ def run(fake, *, apply=True, steering="off"):
     return cf_setup.Plan(fake, "acc", "zone", DOMAIN, apply=apply, tank_token_id=TOKEN_ID, steering=steering).run()
 
 
+def test_worker_is_the_only_app_owner_and_one_token_precedes_api_publication():
+    fake = FakeCloudflare()
+    balancers = "/zones/zone/load_balancers"
+    apps = "/accounts/acc/access/apps"
+    policies = "/accounts/acc/access/policies"
+    app_host, api_host = f"app.{DOMAIN}", f"tank-api.{DOMAIN}"
+    fake.call("POST", balancers, {"name": app_host})
+    fake.writes.clear()
+    run(fake)
+    assert all(lb["name"] != app_host for lb in fake.items[balancers])
+    assert api_host in {lb["name"] for lb in fake.items[balancers]}
+    for pool in fake.items["/accounts/acc/load_balancers/pools"]:
+        for origin in pool["origins"]:
+            assert origin["address"] != app_host and app_host not in origin.get("header", {}).get("Host", [])
+    for config in fake.configs.values():
+        rules = config["config"]["ingress"]
+        assert all(rule.get("hostname") != app_host for rule in rules)
+        assert any(rule.get("hostname") == api_host and rule["service"] == "http://tank:8000" for rule in rules)
+    app, = fake.items[apps]
+    policy, = fake.items[policies]
+    assert app["domain"] == api_host
+    assert app["policies"] == [{"id": policy["id"], "precedence": 1}]
+    assert policy["decision"] == "non_identity"
+    assert policy["include"] == [{"service_token": {"token_id": TOKEN_ID}}]
+    assert fake.writes.index(("POST", apps)) < fake.writes.index(("POST", "/accounts/acc/cfd_tunnel"))
+    app["policies"].append({"id": "unexpected-policy", "precedence": 2})
+    run(fake)
+    assert app["policies"] == [{"id": policy["id"], "precedence": 1}]
+
+
+def test_missing_token_refuses_to_publish_api_but_plan_is_available():
+    fake = FakeCloudflare()
+    with pytest.raises(SystemExit, match="TANK_ACCESS_SERVICE_TOKEN_ID"):
+        cf_setup.Plan(fake, "acc", "zone", DOMAIN, apply=True).run()
+    assert not fake.writes
+    assert cf_setup.Plan(fake, "acc", "zone", DOMAIN, apply=False).run()
+    assert not fake.writes
+
+
+def test_more_specific_access_app_is_reported_before_any_writes():
+    fake = FakeCloudflare()
+    fake.call("POST", "/accounts/acc/access/apps", {"domain": f"tank-api.{DOMAIN}/v1"})
+    fake.writes.clear()
+    with pytest.raises(SystemExit, match="path-specific"):
+        run(fake)
+    assert not fake.writes
+
+
 def test_ingress_routes_only_what_the_servers_serve():
     rules = cf_setup.ingress("a", DOMAIN)
     assert rules[-1] == {"service": "http_status:404"}, "anything else is a 404"
@@ -100,7 +148,7 @@ def test_apply_builds_two_tunnels_two_pools_and_failover_balancers():
     assert [len(p["origins"]) for p in pools] == [1, 1]
     assert all(p["origins"][0]["address"].endswith(".cfargotunnel.com") for p in pools)
     balancers = fake.items["/zones/zone/load_balancers"]
-    assert sorted(b["name"] for b in balancers) == sorted(cf_setup.public_hosts(DOMAIN))
+    assert sorted(b["name"] for b in balancers) == sorted([*cf_setup.public_hosts(DOMAIN), f"tank-api.{DOMAIN}"])
     for balancer in balancers:
         assert balancer["steering_policy"] == "off" and balancer["session_affinity"] == "none"
         assert balancer["default_pools"][0] == next(p["id"] for p in pools if p["name"] == "tervory-server-a")
@@ -160,54 +208,6 @@ def test_tunnels_only_moves_no_public_host_and_a_later_apply_adds_the_balancers(
     with pytest.raises(SystemExit):
         cf_setup.set_pool_enabled(fake, "acc", "a", False)
     later = run(fake)
-    assert sorted(b["name"] for b in fake.items["/zones/zone/load_balancers"]) == sorted(cf_setup.public_hosts(DOMAIN))
+    assert sorted(b["name"] for b in fake.items["/zones/zone/load_balancers"]) == sorted([*cf_setup.public_hosts(DOMAIN), f"tank-api.{DOMAIN}"])
     assert not any("create tunnel" in c for c in later), "the tunnels are reused"
     assert cf_setup.set_pool_enabled(fake, "acc", "a", True, missing_ok=True) is True
-
-
-def test_worker_is_the_only_app_owner_and_one_token_precedes_api_publication():
-    fake = FakeCloudflare()
-    balancers = "/zones/zone/load_balancers"
-    apps = "/accounts/acc/access/apps"
-    policies = "/accounts/acc/access/policies"
-    app_host, api_host = f"app.{DOMAIN}", f"tank-api.{DOMAIN}"
-    fake.call("POST", balancers, {"name": app_host})
-    fake.writes.clear()
-    run(fake)
-    assert all(lb["name"] != app_host for lb in fake.items[balancers])
-    assert api_host in {lb["name"] for lb in fake.items[balancers]}
-    for pool in fake.items["/accounts/acc/load_balancers/pools"]:
-        for origin in pool["origins"]:
-            assert origin["address"] != app_host and app_host not in origin.get("header", {}).get("Host", [])
-    for config in fake.configs.values():
-        rules = config["config"]["ingress"]
-        assert all(rule.get("hostname") != app_host for rule in rules)
-        assert any(rule.get("hostname") == api_host and rule["service"] == "http://tank:8000" for rule in rules)
-    app, = fake.items[apps]
-    policy, = fake.items[policies]
-    assert app["domain"] == api_host
-    assert app["policies"] == [{"id": policy["id"], "precedence": 1}]
-    assert policy["decision"] == "non_identity"
-    assert policy["include"] == [{"service_token": {"token_id": TOKEN_ID}}]
-    assert fake.writes.index(("POST", apps)) < fake.writes.index(("POST", "/accounts/acc/cfd_tunnel"))
-    app["policies"].append({"id": "unexpected-policy", "precedence": 2})
-    run(fake)
-    assert app["policies"] == [{"id": policy["id"], "precedence": 1}]
-
-
-def test_missing_token_refuses_to_publish_api_but_plan_is_available():
-    fake = FakeCloudflare()
-    with pytest.raises(SystemExit, match="TANK_ACCESS_SERVICE_TOKEN_ID"):
-        cf_setup.Plan(fake, "acc", "zone", DOMAIN, apply=True).run()
-    assert not fake.writes
-    assert cf_setup.Plan(fake, "acc", "zone", DOMAIN, apply=False).run()
-    assert not fake.writes
-
-
-def test_more_specific_access_app_is_reported_before_any_writes():
-    fake = FakeCloudflare()
-    fake.call("POST", "/accounts/acc/access/apps", {"domain": f"tank-api.{DOMAIN}/v1"})
-    fake.writes.clear()
-    with pytest.raises(SystemExit, match="path-specific"):
-        run(fake)
-    assert not fake.writes
