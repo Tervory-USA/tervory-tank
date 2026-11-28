@@ -10,6 +10,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from rigbox.retailer_api import router
+from rigbox.tax_keys import router as tax_keys
+from rigbox.bank_transfer import router as bank_transfer
 from rigbox.service import RigError, Service
 
 
@@ -17,6 +19,8 @@ def create_retailer_app(service: Service) -> FastAPI:
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
     app.state.rig = service
     app.include_router(router)
+    app.include_router(tax_keys)
+    app.include_router(bank_transfer)
 
     @app.exception_handler(RigError)
     async def error(request: Request, exc: RigError) -> JSONResponse:
