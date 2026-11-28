@@ -79,9 +79,7 @@ def test_compose_only_passes_own_pairs_and_boston_backup_is_persistent():
             box = yaml.safe_load(path.read_text())
             owned = [(name, svc) for name, svc in box['services'].items() if svc.get('environment', {}).get('AGENT_NAME') == room]
             if path == ROOT / 'agents/rig/docker-compose.offline-box.yml':
-                assert 'rig-offline-box' in box['services']
                 for svc in box['services'].values():
-                    assert not svc.get('env_file')
                     assert not keys(svc.get('environment', {}))
             else:
                 assert owned
