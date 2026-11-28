@@ -11,6 +11,7 @@ from uuid import UUID
 
 import asyncpg
 import httpx
+from chassis.roles import check_room_login
 from chassis.tank import TankClient
 from dataclasses import dataclass
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
@@ -81,12 +82,17 @@ async def lifespan(app):
     if app.state.missing_settings:
         yield
         return
+    hermes_url = (os.environ.get("HERMES_URL") or "http://hermes:8000").rstrip("/")
+    if "/v1/memory" in hermes_url:
+        raise RuntimeError("Trigger memory must call Hermes directly, not Tank /v1/memory")
     async with AsyncExitStack() as resources:
         app.state.pool = await asyncpg.create_pool(os.environ["DATABASE_URL"], min_size=1, max_size=3,
                                                 timeout=10, command_timeout=30)
         resources.push_async_callback(app.state.pool.close)
         resources.callback(setattr, app.state, "pool", None)
-        await app.state.pool.execute(Path(__file__).with_name("schema.sql").read_text())
+        async with app.state.pool.acquire() as conn:
+            await check_room_login(conn, "trigger", admin=False)
+            await conn.execute(Path(__file__).with_name("schema.sql").read_text())
         app.state.http = httpx.AsyncClient(timeout=60, follow_redirects=False, trust_env=False)
         resources.push_async_callback(app.state.http.aclose)
         app.state.tank = TankClient("http://tank:8000", os.environ.get("TANK_KEY", ""), "trigger", app.state.http)
@@ -95,9 +101,6 @@ async def lifespan(app):
         # Hermes only (HERMES_URL). Never Tank /v1/memory. The room's TANK_KEY is
         # the agent key injected from TANK_KEY_TRIGGER in compose — not the
         # Workspace shared key, which Hermes refuses for writes.
-        hermes_url = (os.environ.get("HERMES_URL") or "http://hermes:8000").rstrip("/")
-        if "/v1/memory" in hermes_url:
-            raise RuntimeError("Trigger memory must call Hermes directly, not Tank /v1/memory")
         app.state.memory = MemoryClient(
             base_url=hermes_url,
             api_key=os.environ.get("TANK_KEY", ""),
