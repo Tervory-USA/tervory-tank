@@ -82,7 +82,7 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
-def wait_ready(url: str, child: subprocess.Popen, *, timeout: float = 45, headers: dict | None = None) -> None:
+def wait_ready(url: str, child: subprocess.Popen, *, timeout: float = 120, headers: dict | None = None) -> None:
     # Loopback service readiness only; never bypass the cloud proxy for egress.
     opener = build_opener(ProxyHandler({}))
     deadline = time.monotonic() + timeout

@@ -841,7 +841,7 @@ def _environment_values(switches: dict[str, bool] | None = None) -> dict[str, st
                  if isinstance(v, (str, int))}
     settings = parse_settings(os.environ.get("SERVER_SETTINGS", ""))
     values = {**variables, **settings}
-    for name in ("RELEASE_SIGNING_KEY", "CLOUDFLARE_API_TOKEN"):
+    for name in ("RELEASE_SIGNING_KEY", "CLOUDFLARE_API_TOKEN", "TANK_READ_TOKEN"):
         if os.environ.get(name):
             values[name] = os.environ[name]
     if switches is not None:

@@ -6,14 +6,10 @@ import os
 import time
 from pathlib import Path
 
-import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
 
 from .enforce_lifecycle import (
-    CoolifyEnforceBackend,
     FixtureComposeBackend,
-    Refused,
-    coolify_configured,
     plan_create,
     plan_destroy,
     receipt_for,
@@ -31,15 +27,6 @@ def register(app, require_tank, bounded_json):
             execute = bool(data.get("execute"))
         except Exception:
             raise HTTPException(422, "Create plan was not understood.") from None
-        if execute and coolify_configured():
-            try:
-                async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as http:
-                    backend = CoolifyEnforceBackend.from_env(http)
-                    plan = await backend.create_plan(tenant_id)
-                    receipt = await backend.create(plan)
-                return {"plan": plan, "receipt": receipt}
-            except (ValueError, RuntimeError) as exc:
-                raise HTTPException(422, str(exc)) from None
         try:
             plan = plan_create(tenant_id, existing_count=existing)
         except (ValueError, RuntimeError) as exc:
@@ -62,13 +49,6 @@ def register(app, require_tank, bounded_json):
             execute = bool(data.get("execute"))
         except Exception:
             raise HTTPException(422, "Destroy plan was not understood.") from None
-        if execute and coolify_configured():
-            try:
-                async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as http:
-                    receipt = await CoolifyEnforceBackend.from_env(http).destroy(plan)
-                return {"plan": plan, "receipt": receipt}
-            except (ValueError, RuntimeError) as exc:
-                raise HTTPException(422, str(exc)) from None
         if execute:
             root = os.environ.get("AUTUMBRA_FIXTURE_COMPOSE_ROOT", "").strip()
             if not root:
@@ -80,14 +60,8 @@ def register(app, require_tank, bounded_json):
 
     @app.get("/ghost/autumbra/enforce/list", dependencies=[Depends(require_tank)])
     async def autumbra_enforce_list():
-        if not coolify_configured():
-            raise HTTPException(422, "Autumbra Coolify settings are not configured.")
-        try:
-            async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as http:
-                rows = await CoolifyEnforceBackend.from_env(http).list()
-                return {"applications": [{key: row[key] for key in ("name", "uuid", "status")} for row in rows]}
-        except Refused as exc:
-            raise HTTPException(422, str(exc)) from None
+        # Live provisioning is unavailable until the new deployment service exists.
+        raise HTTPException(status_code=503)
 
 
 async def verify_lifecycle(request: Request, setting: str):

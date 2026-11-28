@@ -6,6 +6,8 @@
 
 services:
   agent-market-lab:
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     image: ghcr.io/tervory-ai/tervory-tank/market-lab-agent-market-lab:live
     build:
       context: ..
