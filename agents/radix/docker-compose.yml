@@ -28,9 +28,8 @@ services:
     # ZAP's JVM is capped at 512 MiB; one passive scan runs at a time.
     mem_limit: 1g
     cpus: 0.25
-    cap_drop:
-      - NET_ADMIN
-      - NET_RAW
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       AGENT_NAME: radix
       RADIX_BRAIN_ENABLED: ${RADIX_BRAIN_ENABLED:-false}
