@@ -166,6 +166,11 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `TRIGGER_SIGNIN_DIRECTORY_TOKEN` | Yes | Workspace cannot authenticate directory lookups. |
 | `TRIGGER_SIGNIN_LOGIN_CLIENT_PAT_EXPIRATION` | No | The sign-in deployment fails Compose validation. |
 | `TRIGGER_SIGNIN_MACHINE_TOKEN` | Yes | First bootstrap can use its machine key. Completed setup requires the machine credential on subsequent runs. |
+| `IDENTITY_TARGET_DATABASE_URL` | Yes | Organisation secret, set once. Restore requires the dedicated identity database owner URL. |
+| `TRIGGER_SIGNIN_DATABASE` | No | Dedicated identity database name in the shared Neon project, supplied in SERVER_SETTINGS. |
+| `TRIGGER_SIGNIN_DB_HOST` | No | Hostname of the shared Neon endpoint. The internal relay preserves its TLS name. |
+| `TRIGGER_SIGNIN_DB_USER` | No | Identity database owner for the server runtime, supplied in SERVER_SETTINGS. |
+| `TRIGGER_SIGNIN_LOGIN_TOKEN` | Yes | Existing login client token for the restored identity instance, supplied in SERVER_SETTINGS. |
 | `TRIGGER_SIGNIN_MASTERKEY` | Yes | The sign-in deployment fails Compose validation. |
 | `TRIGGER_SIGNIN_POSTGRES_ADMIN_PASSWORD` | Yes | The sign-in deployment fails Compose validation. |
 | `TRIGGER_SIGNIN_PROXY_NETWORK` | No | The sign-in deployment fails Compose validation. |
