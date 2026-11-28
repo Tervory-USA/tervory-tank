@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 from datetime import datetime, timezone
 from urllib.parse import quote
@@ -18,7 +19,8 @@ SCHEMA = "market_lab.ioc.v1"
 PLATFORM = "00000000-0000-0000-0000-000000000001"
 KEV = "https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json"
 OSV = "https://api.osv.dev/v1/querybatch"
-REPO = "https://api.github.com/repos/Tervory-AI/tervory-tank/git/trees/main?recursive=1"
+TANK_API = "https://api.github.com/repos/Tervory-AI/tervory-tank"
+REPO = TANK_API + "/git/trees/main?recursive=1"
 SOURCES = (
     SourceSpec("cisa_kev", "CISA Known Exploited Vulnerabilities", "copy", KEV, CISA_KEV,
                INTEL_CHECKED, "daily", True, True, "intel"),
@@ -64,9 +66,11 @@ def locked_packages(name: str, raw: bytes) -> list[dict]:
 
 
 def dependency_inventory(http: EvidenceClient) -> tuple[list[dict], str]:
-    # The room image does not contain other products' lockfiles. Read our public
-    # repository at one immutable tree SHA, without a GitHub key or a local clone.
-    tree = checked_json(http.get(REPO))
+    token = os.environ.get("TANK_READ_TOKEN")
+    if not token:
+        raise ValueError("TANK_READ_TOKEN is required for the Tank dependency inventory")
+    headers = {"Authorization": "Bearer " + token}
+    tree = checked_json(http.get(REPO, headers=headers))
     revision = tree.get("sha", "")
     if tree.get("truncated") or not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("incomplete repository tree")
@@ -77,7 +81,8 @@ def dependency_inventory(http: EvidenceClient) -> tuple[list[dict], str]:
         raise ValueError("lockfile inventory limit")
     packages = {}
     for path in sorted(paths):
-        raw = http.get(f"https://raw.githubusercontent.com/Tervory-AI/tervory-tank/{revision}/{quote(path, safe='/')}")
+        raw = http.get(f"{TANK_API}/contents/{quote(path, safe='/')}?ref={revision}",
+                       headers={**headers, "Accept": "application/vnd.github.raw+json"})
         for row in locked_packages(path, raw):
             key = (row["ecosystem"], row["name"], row["version"])
             packages.setdefault(key, row)
@@ -129,13 +134,13 @@ def osv_indicators(http: EvidenceClient, packages: list[dict]) -> list[dict]:
     return list(result.values())
 
 
-def produce(http: EvidenceClient | None = None) -> dict:
+def produce(http: EvidenceClient | None = None, *, inventory: tuple[list[dict], str] | None = None) -> dict:
     for source in SOURCES:
         require_commercial_intel(source)
     http = http or EvidenceClient(public_feeds=True, allowed_domains={"github.com", "githubusercontent.com", "osv.dev"})
     # Ensure both GET and POST share the other public feeds' byte bound.
     http.client.max_bytes = MAX_BYTES
-    packages, revision = dependency_inventory(http)
+    packages, revision = dependency_inventory(http) if inventory is None else inventory
     indicators = kev_indicators(checked_json(http.get(KEV))) + osv_indicators(http, packages)
     bundle = {"schema_version": SCHEMA, "bundle_id": str(uuid4()),
               "published_at": datetime.now(timezone.utc).isoformat(), "paid": False,

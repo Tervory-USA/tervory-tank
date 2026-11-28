@@ -16,6 +16,7 @@ services:
     mem_limit: 512m
     cpus: 0.5
     environment:
+      TANK_READ_TOKEN: ${TANK_READ_TOKEN:-}
       AGENT_NAME: market_lab
       MARKET_LAB_BRAIN_ENABLED: ${MARKET_LAB_BRAIN_ENABLED:-false}
       R2_BUCKET: tervory-market-lab
