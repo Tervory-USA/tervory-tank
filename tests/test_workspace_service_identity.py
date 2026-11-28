@@ -45,13 +45,15 @@ async def test_service_only_boundary(boundary, method, path):
         assert response.json() == {"body": body.decode()}
         for name in ("x-tervory-user", "x-tervory-admin", "x-tervory-role", "x-tervory-tenant",
                      "x-tenant-id", "x-tervory-user-assertion"):
-            response = await client.request(method, path, headers=master | {name: ""})
-            assert response.status_code == 403, name
+            for value in ("planted", ""):
+                response = await client.request(method, path, headers=master | {name: value})
+                assert response.status_code == 403, name
         for name in ("tenant", "tenant_id", "tenantId"):
             assert (await client.request(method, path, headers=master, params={name: ""})).status_code == 403
             assert (await client.request(method, path, headers=master, json={"items": [{name: None}]})).status_code == 403
         assert (await client.request(method, path, headers=master, content=b'{"a":{"tenant":"a"},"a":0}')).status_code == 403
         assert (await client.request(method, path, headers={"X-Tank-Key": "fixture-room"})).status_code == 401
+        assert (await client.post("/v1/mobile/handshake", headers=master)).status_code == 401
         assert (await client.request("PUT", path, headers=master)).status_code == 401
         assert (await client.request(method, path + "/child", headers=master)).status_code == 401
         assert (await client.request(method, path + "/", headers=master)).status_code == 401
