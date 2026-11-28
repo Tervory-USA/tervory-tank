@@ -5,6 +5,7 @@ import {
   COST_LINES,
   COST_NOTE,
   FIELD_LABEL,
+  MSG,
   FIELDS,
   autoMap,
   batchName,
@@ -28,7 +29,7 @@ import {
 } from "./csv";
 
 const STEPS = [
-  { id: "organization", label: "Organization" },
+  { id: "organization", label: "Organisation" },
   { id: "industry", label: "Industry" },
   { id: "file", label: "File" },
   { id: "run", label: "Run" },
@@ -117,7 +118,7 @@ export function Wizard({
       setLiveBatch(result.batch);
       setStep("run");
     } catch (err) {
-      setRunError(err instanceof Error ? err.message : "The run did not start. Try again.");
+      setRunError(err instanceof Error ? err.message : MSG.runFailed);
     } finally {
       setBusy(false);
     }
@@ -136,12 +137,12 @@ export function Wizard({
 
       {step === "organization" && (
         <section>
-          <h1>Create or join an organization</h1>
-          <p className="lede">An organization is your company’s workspace. Its records stay separate from every other organization.</p>
+          <h1>Create or join an organisation</h1>
+          <p className="lede">An organisation is your company’s workspace. Its records stay separate from every other organisation.</p>
           {orgName ? (
             <div className="panel">
               <p className="org-name">You are in {orgName}.</p>
-              <p className="lede">Continue with this organization, or create or join a different one below.</p>
+              <p className="lede">Continue with this organisation, or create or join a different one below.</p>
               <div className="actions">
                 <button type="button" className="primary" onClick={() => setStep("industry")}>Continue</button>
               </div>
