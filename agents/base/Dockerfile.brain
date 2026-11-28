@@ -1,0 +1,36 @@
+FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
+# Keep the existing CPython 3.12 dependency set and security overrides in the lock.
+COPY agents/base/requirements.brain.lock agents/base/requirements.hermes.lock /tmp/
+RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.brain.lock
+ARG HERMES_RELEASE=0.23.5
+ARG HERMES_COMMIT=a428f5344f777ccafe389c79d5b09384abef1437
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && git init /opt/hermes && cd /opt/hermes \
+    && git remote add origin https://github.com/NousResearch/hermes-agent.git \
+    && git fetch --depth 1 origin "refs/tags/v$HERMES_RELEASE" && git checkout --detach FETCH_HEAD \
+    && test "$(git rev-parse HEAD)" = "$HERMES_COMMIT" \
+    && SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)" \
+    && export SOURCE_DATE_EPOCH \
+    && sed -i "s/^version = \"0\.0\.0\"$/version = \"$HERMES_RELEASE\"/" pyproject.toml \
+    && python -c 'import sys, tomllib; assert tomllib.load(open("pyproject.toml", "rb"))["project"]["version"] == sys.argv[1]' "$HERMES_RELEASE" \
+    && rm -rf .git \
+    && umask 022 && chmod 0644 LICENSE \
+    && mkdir /wheels \
+    && python -c 'from setuptools.build_meta import build_editable; build_editable("/wheels")' \
+    && pip install --no-index --no-deps --require-hashes --find-links=/wheels -r /tmp/requirements.hermes.lock \
+    && rm -rf /wheels /opt/hermes/skills /opt/hermes/optional-skills \
+    && mkdir -p /opt/empty-skills /data \
+    && useradd --create-home --uid 1000 brain && chown brain:brain /data
+# The upstream MIT LICENSE is retained in /opt/hermes/LICENSE.
+WORKDIR /app
+COPY vendor/tervory-tank/agents/_brain /app/brain
+COPY vendor/tervory-tank/agents/_chassis/chassis /app/chassis
+COPY agents/base/personal_brain.py /app/personal_brain.py
+RUN chmod -R a+rX /app/brain
+ENV PYTHONPATH=/opt/hermes:/app \
+    HERMES_BUNDLED_SKILLS=/opt/empty-skills \
+    HERMES_OPTIONAL_SKILLS=/opt/empty-skills \
+    PYTHONUNBUFFERED=1
+USER brain
+CMD ["uvicorn", "personal_brain:app", "--host", "0.0.0.0", "--port", "8001", "--no-access-log"]

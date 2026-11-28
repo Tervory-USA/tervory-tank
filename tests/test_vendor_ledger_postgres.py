@@ -21,11 +21,6 @@ from sources.vendor_ledger import SCHEMA, TankVendorLedger, flush_pending  # noq
 @pytest.mark.asyncio
 @pytest.mark.parametrize("upgrade", [False, True])
 async def test_schema_and_durable_trial(monkeypatch, upgrade):
-    # This durable-outbox protocol fixture uses an explicit automatic permit;
-    # actual paid-step admission is proved against Postgres in test_paid_steps.
-    from unittest.mock import AsyncMock
-    from sources.context_dev import ContextDev
-    monkeypatch.setattr(ContextDev,"_paid_admission",AsyncMock(return_value={"approval_id":None,"mode":"automatic"}))
     url = os.environ.get("POOL_SCHEMA_DATABASE_URL")
     if not url:
         pytest.skip("POOL_SCHEMA_DATABASE_URL is not set")
@@ -120,14 +115,20 @@ async def test_schema_and_durable_trial(monkeypatch, upgrade):
             return response.json()
 
         async def transport(request):
-            if request.url.host == "tank.test":
-                body = json.loads(request.content)
-                if unavailable:
-                    return httpx.Response(503)
-                assert request.url.path == "/v1/base-product/context-dev"
-                response = await record_through_tank(body)
-                posted.append(body)
-                return httpx.Response(200, json=response)
+            assert request.url.host == "tank.test"
+            if request.url.path in {"/v1/base-product/context-dev/lookup", "/v1/paid-steps/admit"}:
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=tank.app)) as api:
+                    return await api.send(request)
+            assert request.url.path == "/v1/base-product/context-dev"
+            if unavailable:
+                return httpx.Response(503)
+            body = json.loads(request.content)
+            response = await record_through_tank(body)
+            posted.append(body)
+            return httpx.Response(200, json=response)
+
+        async def provider(request):
+            assert request.url.host == "api.context.dev" and request.url.path == "/v1/brand/retrieve"
             assert await conn.fetchval(
                 "SELECT count(*) FROM agent_base.context_dev_calls WHERE tenant_id=$1 AND run_id=$2 AND result IS NULL",
                 tenant, run,
@@ -140,8 +141,16 @@ async def test_schema_and_durable_trial(monkeypatch, upgrade):
 
         tank_pool = await asyncpg.create_pool(url, database=database, min_size=1, max_size=2)
         monkeypatch.setattr(tank, "pool", lambda: tank_pool)
+        import paid_steps
+        await paid_steps.register(conn, "base.context_dev.credit", "base", "context.dev.credit",
+                                  "agents/base/sources/context_dev.py", task="base.context_dev")
+        await conn.execute("INSERT INTO tank.paid_step_settings(tenant_id,step_id,mode,updated_by) "
+                           "VALUES($1,'base.context_dev.credit','auto','fixture')", tenant)
         selected = [{"record_id": str(record), "domain": "stripe.com"} for record in ids]
-        async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http, httpx.AsyncClient(
+            transport=httpx.MockTransport(provider)
+        ) as vendor_http:
+            monkeypatch.setattr(tank, "_http", vendor_http)
             try:
                 with pytest.raises(ValueError):
                     await run_trial(base_pool, http, str(uuid.uuid4()), str(run), selected)
