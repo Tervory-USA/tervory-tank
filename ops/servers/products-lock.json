@@ -89,9 +89,9 @@
     },
     "market-lab-researcher": {
       "repo": "Tervory-AI/tervory-market-lab",
-      "commit": "6db9531a85f0c4585178275833c10b3c56da3caa",
+      "commit": "51b808a28a827e7195ccec4086d393d6de2e7270",
       "image": "ghcr.io/tervory-ai/market-lab-researcher",
-      "digest": "sha256:4430dc0c9a6960747ec205835fb21e505e9f97f9c9354191042b398596520db7"
+      "digest": "sha256:38bc056be374f44806e33c6fe947e826239f809b25b7272630ac8093fe1a3efe"
     },
     "base-brain": {
       "repo": "Tervory-AI/tervory-base",
