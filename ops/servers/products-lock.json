@@ -155,9 +155,9 @@
     },
     "radix": {
       "repo": "Tervory-AI/tervory-radix",
-      "commit": "58fc9362895b9f9bd7f4a885255f187297ac88be",
+      "commit": "db2f418d54b31d438dcb5c18c4a6e51839008ddb",
       "image": "ghcr.io/tervory-ai/radix",
-      "digest": "sha256:effe8df947027285ed9f30570e02fdfd0b8997ea1f14ed392b3af0930c17e79a",
+      "digest": "sha256:ab45b324722396ed7a16c2ecf284fc470d879e22a14163a718953f26e79101ea",
       "mirror": {
         "path": "agents/radix",
         "tree": "f3b1bbbd76e429d9f63a0291aecc1380487d4f4d"
