@@ -12,10 +12,20 @@ from uuid import UUID, uuid5
 from rigbox.feeds import map_google_merchant as _map_google_merchant
 from rigbox.feeds import map_shopify as _map_shopify
 from rigbox.feeds import map_woocommerce as _map_woocommerce
+from rigbox.regulated import regulated_fields
 from rigbox.shopper_attributes import split_private
 
 _NAMESPACE = UUID("11111111-1111-4111-8111-111111111111")
 _REQUIRED = ("sku", "name", "brand", "category", "price", "currency", "image_url", "active")
+# Item classes a store may sell through an ordinary FFL transfer (founder, 25 Nov 2026).
+ITEM_CLASSES = ("none", "suppressor", "sbr", "sbs", "aow")
+# Never sellable through this flow; a row naming one is refused at import.
+REFUSED_ITEM_CLASSES = {"machinegun": "machine guns", "destructivedevice": "destructive devices"}
+_YES, _NO = {"true", "yes", "1"}, {"false", "no", "0"}
+
+
+class FlagError(ValueError):
+    """A requires_ffl or item_class value was refused; the message names the field."""
 
 
 def tenant_id_for(slug: str, declared: str | None) -> str:
@@ -151,7 +161,46 @@ def _product_row(raw: dict[str, str | None], index: int) -> dict[str, Any]:
         "active": _active_value(values["active"]),
         "attributes": attributes,
         "private_attributes": private,
+        **ffl_fields(values),
+        **regulated_fields(values),
     }
+
+
+def ffl_fields(values: dict[str, str]) -> dict[str, Any]:
+    """Read requires_ffl and item_class only when the source has the column.
+
+    Absent columns return nothing, so a feed without them never clears a value
+    the store set earlier. Nothing is inferred from category, name or attributes.
+    """
+    result: dict[str, Any] = {}
+    if "requires_ffl" in values:
+        text = str(values["requires_ffl"] or "").strip().lower()
+        if text not in _YES | _NO:
+            raise FlagError("requires_ffl must be true, false, yes, no, 1 or 0")
+        result["requires_ffl"] = text in _YES
+    if "item_class" in values:
+        text = str(values["item_class"] or "").strip().lower()
+        compact = "".join(ch for ch in text if ch.isalnum())
+        if compact in REFUSED_ITEM_CLASSES:
+            raise FlagError(REFUSED_ITEM_CLASSES[compact] + " are not sellable through this flow")
+        if text not in ITEM_CLASSES:
+            raise FlagError("item_class must be none, suppressor, sbr, sbs or aow")
+        result["item_class"] = text
+        if text != "none" and result.get("requires_ffl") is not True:
+            raise FlagError("item_class " + text + " needs requires_ffl true on the same row")
+    return result
+
+
+def merged_ffl(existing: dict[str, Any] | None, row: dict[str, Any]) -> tuple[bool, str]:
+    """The values a product ends with after this write, refused if they disagree."""
+    before = existing or {}
+    requires = row["requires_ffl"] if "requires_ffl" in row else before.get("requires_ffl") is True
+    item_class = row["item_class"] if "item_class" in row else str(before.get("item_class") or "none")
+    if item_class not in ITEM_CLASSES or type(requires) is not bool:
+        raise FlagError("item_class must be none, suppressor, sbr, sbs or aow")
+    if item_class != "none" and not requires:
+        raise FlagError("item_class " + item_class + " needs requires_ffl true")
+    return requires, item_class
 
 
 def _fit_row(raw: dict[str, str | None], index: int) -> dict[str, Any]:

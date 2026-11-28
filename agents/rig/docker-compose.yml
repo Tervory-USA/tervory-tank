@@ -25,6 +25,8 @@ services:
       CHASSIS_RLS_ADMIN_ROLE: ${CHASSIS_RLS_ADMIN_ROLE:-}
       TANK_URL: http://tank:8000
       TANK_KEY: ${TANK_KEY_RIG:-}
+      ACCESS_BROWSER_KEY_RIG: ${ACCESS_BROWSER_KEY_RIG:-}
+      RIG_TAX_REPORTS: ${RIG_TAX_REPORTS:-}
       # Controls listen on 8003, which has no Traefik route or published port.
       RIG_RETAILER_KEY: ${RIG_RETAILER_KEY:-}
       TANK_REGION: ${TANK_REGION:-us-east}

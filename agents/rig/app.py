@@ -22,6 +22,7 @@ from chassis.tenant_db import activate_tenant, tenant_scope
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
+from rigbox.tax_keys import mount_store_room, room_key_ok as _room_key_ok
 from rigbox.api import mount
 from rigbox.page_route import mount_page
 from rigbox.retailer_server import serve_retailer
@@ -125,8 +126,14 @@ app = create_app(
 mount(app)
 from rigbox.cart_api import mount as mount_cart
 mount_cart(app)
+mount_store_room(app)
+from rigbox.bank_transfer import mount_store_room as mount_bank_transfer
+mount_bank_transfer(app)
 mount_quotes(app)
 mount_widget(app)
+# Offline box sync receiver: mounted only when RIG_OFFLINE_BOX_ENABLED is literally true.
+from rigbox.offline_box.receiver import mount as mount_offline_box
+mount_offline_box(app)
 app.add_middleware(RoomGateway)
 
 # Chassis job intake and the generated docs are not part of the shopper API.
@@ -213,15 +220,6 @@ _ROOM_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _ROOM_DROP = frozenset({
     "key", "keys", "key_hash", "secret", "password", "token", "webhook", "email", "origins",
 })
-
-
-def _room_key_ok(request: Request) -> bool:
-    key = os.environ.get("TANK_KEY", "")
-    presented = request.headers.get("x-tank-key") or ""
-    try:
-        return bool(key) and bool(presented) and hmac.compare_digest(key.encode(), presented.encode())
-    except (AttributeError, TypeError, UnicodeError):
-        return False
 
 
 def _room_error(status: int, code: str, message: str) -> JSONResponse:
@@ -436,6 +434,11 @@ async def _lifespan(app: FastAPI):
         app.state.rig = service
         from rigbox.cart_runtime import install as install_cart
         cart_worker = install_cart(service, app.state.http, app.state.tank)
+        if cart_worker is not None:
+            service.cart.paid_review = getattr(app.state, 'zinzan_paid_order_review', None)
+            # Zin.Zan's dealer step subscribes to Tank's signed bank-transfer events.
+            service.cart.bank_paid = getattr(app.state, 'zinzan_bank_paid', None)
+            service.cart.bank_expired = getattr(app.state, 'zinzan_bank_expired', None)
         with tenant_scope(None, administrative=True):
             tenants = await store.tenant_ids()
         nightly = [
@@ -579,6 +582,27 @@ def _public_report(report: dict) -> dict:
         "keys": report.get("keys", 0),
         "keys_rejected": report.get("keys_rejected", []),
     }
+
+
+@app.post("/internal/zinzan/{tenant_id}/orders/{checkout}/jurisdiction")
+async def jurisdiction_result(tenant_id: str, checkout: str, request: Request):
+    from rigbox.cart_api import body, cart
+    from rigbox.commerce import CommerceError
+    from rigbox.jurisdiction import apply_result
+    if not _room_key_ok(request):
+        return JSONResponse({'error': {'code': 'unauthorized'}}, status_code=401)
+    tenant, error = _room_tenant([str(tenant_id), *_query_tenants(request)])
+    if error is not None:
+        return error
+    activate_tenant(tenant)
+    try:
+        data = await body(request)
+        if set(data) != {'order_id', 'result'} or not checkout.startswith('co_') or not isinstance(data['result'], dict):
+            raise CommerceError('invalid')
+        row = await apply_result(cart(request), tenant, checkout, data['order_id'], data['result'])
+        return JSONResponse({'state': row['state']}, headers={'Cache-Control': 'no-store'})
+    except CommerceError as exc:
+        return JSONResponse({'error': {'code': str(exc)}}, status_code=409)
 
 
 @app.post("/internal/trigger/bot-quote")
