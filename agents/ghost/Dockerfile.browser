@@ -7,7 +7,6 @@ RUN pip install --no-cache-dir --require-hashes -r requirements.browser.lock \
 # The browser imports Watch authentication and its SMTP helper.
 COPY _chassis/chassis /app/chassis
 COPY rig/rigbox/reserve.py /app/agents/rig/rigbox/reserve.py
-COPY tisan/promotion.py /app/enforce_coolify.py
 COPY ghost /app/ghost
 USER pwuser
 ENV DATA_DIR=/data PYTHONUNBUFFERED=1
