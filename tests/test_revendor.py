@@ -35,6 +35,7 @@ class RevendorTest(unittest.TestCase):
             ("room-c", "vendor/tervory-tank/PATHS.txt", "agents/_brain\n"),
         ):
             product = self.manifest(repo, manifest, value)
+            self.manifest(repo, "scripts/vendor.py", 'OPTION = "--refresh"')
             output = io.StringIO()
             with patch.object(sys, "argv", ["revendor", "plan", "--product", str(product),
                                             "--changed", "agents/_chassis/chassis/app.py"]):

@@ -81,6 +81,19 @@ def affected(product, changed):
     return any(path == root or path.startswith(root.rstrip("/") + "/") for path in changed for root in roots)
 
 
+def snapshot_tool(product):
+    if (product / "scripts/vendor_snapshot.py").is_file() and (product / "scripts/check_vendor.py").is_file():
+        return "scripts/vendor_snapshot.py"
+    if (product / "cli-source.json").is_file() and (product / "build/vendor-cli.mjs").is_file():
+        return "build/vendor-cli.mjs"
+    for name in ("scripts/vendor.py", "scripts/verify_vendor.py", "scripts/check_vendor.py",
+                 "scripts/check-vendor.py", "scripts/check.py"):
+        tool = product / name
+        if tool.is_file() and "--refresh" in tool.read_text():
+            return name
+    return None
+
+
 def prepare(tank, product, commit, patch):
     env = dict(os.environ, TANK_SOURCE_DIR=str(tank), TANK_SOURCE_REPO=str(tank))
     vendor = product / VENDOR
@@ -88,13 +101,14 @@ def prepare(tank, product, commit, patch):
     def run(*command):
         subprocess.run(command, cwd=product, env=env, check=True)
 
-    if (product / "scripts/vendor_snapshot.py").is_file():
+    tool = snapshot_tool(product)
+    if tool == "scripts/vendor_snapshot.py":
         # Rig deliberately requires an empty destination for a fresh object proof.
         with tempfile.TemporaryDirectory(dir=product.parent) as scratch:
             vendor.rename(Path(scratch) / "previous")
             run(sys.executable, "scripts/vendor_snapshot.py", tank, commit)
             run(sys.executable, "scripts/check_vendor.py")
-    elif (product / "cli-source.json").is_file() and (product / "build/vendor-cli.mjs").is_file():
+    elif tool == "build/vendor-cli.mjs":
         pin = product / "cli-source.json"
         original = pin.read_text()
         old = json.loads(original)["commit"]
@@ -102,19 +116,14 @@ def prepare(tank, product, commit, patch):
             raise ValueError("Invalid CLI source pin")
         pin.write_text(original.replace(old, commit))
         run("node", "build/vendor-cli.mjs", tank)
-    else:
-        for name in ("scripts/vendor.py", "scripts/verify_vendor.py", "scripts/check_vendor.py",
-                     "scripts/check-vendor.py", "scripts/check.py"):
-            tool = product / name
-            if tool.is_file() and "--refresh" in tool.read_text():
-                run(sys.executable, name, "--refresh", commit)
-                if (product / "scripts/verify_vendor.py") == tool and product.name == "tervory-workspace":
-                    run(sys.executable, name, tank)
-                else:
-                    run(sys.executable, name)
-                break
+    elif tool:
+        run(sys.executable, tool, "--refresh", commit)
+        if product.name == "tervory-workspace" and tool == "scripts/verify_vendor.py":
+            run(sys.executable, tool, tank)
         else:
-            raise ValueError("Product needs its own snapshot command before its verified PR can be opened")
+            run(sys.executable, tool)
+    else:
+        raise ValueError("Product needs its own snapshot command before its verified PR can be opened")
     if vendor.exists() and (vendor / "SOURCE").exists() and (vendor / "SOURCE").read_text().strip() != commit:
         raise ValueError("Snapshot tool did not advance SOURCE")
     git(product, "add", "-A", "--", *output_paths(product, product.name))
@@ -140,7 +149,13 @@ def main():
         changed = args.changed
         if changed is None:
             changed = git(tank, "diff", "--no-renames", "--name-only", "-z", args.before, args.head).decode().split("\0")
-        print(json.dumps([{"repo": product.name, "branch": BRANCH}] if affected(product, changed) else []))
+        plan = []
+        if affected(product, changed):
+            entry = {"repo": product.name, "branch": BRANCH}
+            if snapshot_tool(product) is None:
+                entry["blocked"] = "Missing product snapshot command"
+            plan.append(entry)
+        print(json.dumps(plan))
     else:
         commit = git(tank, "rev-parse", "--verify", f"{args.head}^{{commit}}").decode().strip()
         prepare(tank, product, commit, args.patch)
