@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -114,3 +115,65 @@ def test_bump_of_a_product_without_a_mirror_writes_only_its_line(repos):
     data = json.loads((tank / lock.LOCK).read_text())["products"]
     assert data["skala"]["commit"] is None and data["tiger"]["commit"] == commit
     assert _git(tank, "diff", "--cached", "--name-only") == lock.LOCK
+
+
+def test_first_bump_of_a_moved_mirror_replaces_tanks_copy(repos, monkeypatch):
+    # A product's first lock line has no "mirror" yet: the path comes from MOVED-PATHS.txt, so the
+    # bump cannot move the commit and digest while Tank keeps its own copy (Base, Market Lab, Rig).
+    skala, commit, tank, _ = repos
+    data = json.loads((tank / lock.LOCK).read_text())
+    del data["products"]["skala"]
+    base = _write(tank, {lock.LOCK: json.dumps(data)})
+    tree = _git(skala, "rev-parse", f"{commit}:tank/skills")
+    entry = lock.bump(tank, "skala", "Tervory-AI/tervory-skala", commit, DIGEST, source=skala, tree=tree)
+    assert entry["mirror"] == {"path": "tank/skills", "tree": tree}
+    _git(tank, "commit", "-q", "-m", "bump")
+    head = _git(tank, "rev-parse", "HEAD")
+    assert _git(tank, "rev-parse", "HEAD:tank/skills") == tree
+    assert not (tank / "tank/skills/old").exists()
+    monkeypatch.chdir(tank)
+    assert not gate.check(base, head).blocks
+
+
+def test_first_bump_of_a_moved_mirror_needs_its_tree(repos):
+    _, commit, tank, _ = repos
+    data = json.loads((tank / lock.LOCK).read_text())
+    del data["products"]["skala"]
+    _write(tank, {lock.LOCK: json.dumps(data)})
+    with pytest.raises(SystemExit, match="keeps a mirror at tank/skills: pass --source and --tree"):
+        lock.bump(tank, "skala", "Tervory-AI/tervory-skala", commit, DIGEST)
+    assert "skala" not in json.loads((tank / lock.LOCK).read_text())["products"]
+
+
+def test_bump_refuses_a_mirror_tree_tank_does_not_keep(repos):
+    skala, commit, tank, _ = repos
+    tree = _git(skala, "rev-parse", f"{commit}:tank/skills")
+    with pytest.raises(SystemExit, match="Tank keeps no mirror of it"):
+        lock.bump(tank, "tiger", "Tervory-AI/tervory-tiger", commit, DIGEST, source=skala, tree=tree)
+    assert "tiger" not in json.loads((tank / lock.LOCK).read_text())["products"]
+
+
+def test_bump_refuses_a_lock_mirror_that_moved_paths_disagrees_with(repos):
+    skala, commit, tank, _ = repos
+    _write(tank, {"MOVED-PATHS.txt": "skala Tervory-AI/tervory-skala tank/other/ mirror\n"})
+    tree = _git(skala, "rev-parse", f"{commit}:tank/skills")
+    with pytest.raises(SystemExit, match="lock mirrors tank/skills but MOVED-PATHS.txt mirrors tank/other"):
+        lock.bump(tank, "skala", "Tervory-AI/tervory-skala", commit, DIGEST, source=skala, tree=tree)
+
+
+def test_bump_rehashes_files_whose_size_and_mtime_look_unchanged(repos, monkeypatch):
+    # tar keeps the archive's mtimes. A product file of the same size as Tank's copy, extracted with
+    # the mtime Tank's index already records, must still replace Tank's blob (no stale bytes kept).
+    skala, _, tank, _ = repos
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
+    commit = _write(skala, {"tank/skills/a/run.py": "x = 3\n"})
+    monkeypatch.delenv("GIT_COMMITTER_DATE")
+    stamp = int(_git(skala, "show", "-s", "--format=%ct", commit))
+    _git(tank, "config", "core.checkStat", "minimal")
+    _git(tank, "config", "core.trustctime", "false")
+    os.utime(tank / "tank/skills/a/run.py", (stamp, stamp))
+    _git(tank, "update-index", "--refresh")
+    tree = _git(skala, "rev-parse", f"{commit}:tank/skills")
+    lock.bump(tank, "skala", "Tervory-AI/tervory-skala", commit, DIGEST, source=skala, tree=tree)
+    assert (tank / "tank/skills/a/run.py").read_text() == "x = 3\n"
+    assert _git(tank, "write-tree", "--prefix=tank/skills/") == tree
