@@ -81,7 +81,6 @@ def services(*, log=None, api_port=None, seed_data=True):
         ),
         "TANK_API_KEY": secrets.token_hex(32),
         "TANK_KEY_MARKET_LAB": secrets.token_hex(32),
-        "TANK_KEY_TIGER": secrets.token_hex(32),
         "LITELLM_MASTER_KEY": secrets.token_hex(32),
         "REDIS_URL": "redis://127.0.0.1:1/0",
         "TANK_URL": f"http://127.0.0.1:{api_port}",
@@ -117,15 +116,16 @@ def services(*, log=None, api_port=None, seed_data=True):
             ]
             if room == "market_lab":
                 cmd += ["--lifespan", "off"]
+            room_key = env["TANK_KEY_MARKET_LAB"] if room == "market_lab" else secrets.token_hex(32)
+            if room == "tiger":
+                env["TANK_KEY_TIGER"] = room_key
             child = subprocess.Popen(
                 cmd,
                 cwd=ROOT / "agents" / room,
                 env={
                     **env,
                     "AGENT_NAME": room,
-                    "TANK_KEY": env["TANK_KEY_MARKET_LAB"]
-                    if room == "market_lab"
-                    else env["TANK_KEY_TIGER"],
+                    "TANK_KEY": room_key,
                 },
                 stdout=log,
                 stderr=log,
@@ -134,7 +134,7 @@ def services(*, log=None, api_port=None, seed_data=True):
             if room == 'market_lab':
                 wait_ready(f"http://127.0.0.1:{port}/market/settings", child, headers={'X-Tank-Key': env['TANK_KEY_MARKET_LAB']})
             else:
-                wait_ready(f"http://127.0.0.1:{port}/health", child, headers={"X-Tank-Key": env["TANK_KEY_TIGER"]})
+                wait_ready(f"http://127.0.0.1:{port}/health", child, headers={"X-Tank-Key": room_key})
         tank_env = {
             **env,
             "HTTP_PROXY": f"http://127.0.0.1:{proxy.server_port}",
