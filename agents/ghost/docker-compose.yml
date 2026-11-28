@@ -57,6 +57,7 @@ services:
     build:
       context: ..
       dockerfile: ghost/Dockerfile
+      target: rig-lifecycle
     command: [uvicorn, ghost.enforce_api:create_app, --factory, --host, 0.0.0.0, --port, "8000", --no-access-log]
     restart: unless-stopped
     mem_limit: 256m
@@ -75,12 +76,6 @@ services:
       RIG_COOLIFY_ENVIRONMENT: ${RIG_COOLIFY_ENVIRONMENT:-}
       RIG_COOLIFY_GITHUB_APP_UUID: ${RIG_COOLIFY_GITHUB_APP_UUID:-}
       PYTHONDONTWRITEBYTECODE: "1"
-      AUTUMBRA_COOLIFY_URL: ${AUTUMBRA_COOLIFY_URL:-}
-      AUTUMBRA_COOLIFY_TOKEN: ${AUTUMBRA_COOLIFY_TOKEN:-}
-      AUTUMBRA_COOLIFY_PROJECT_UUID: ${AUTUMBRA_COOLIFY_PROJECT_UUID:-}
-      AUTUMBRA_COOLIFY_SERVER_UUID: ${AUTUMBRA_COOLIFY_SERVER_UUID:-}
-      AUTUMBRA_COOLIFY_ENVIRONMENT: ${AUTUMBRA_COOLIFY_ENVIRONMENT:-}
-      AUTUMBRA_COOLIFY_GITHUB_APP_UUID: ${AUTUMBRA_COOLIFY_GITHUB_APP_UUID:-}
     networks: [gw]
   ghost-browser:
     image: ghcr.io/tervory-ai/tervory-tank/ghost-ghost-browser:live
