@@ -36,16 +36,13 @@ release = _load("servers_release", ROOT / "ops/servers/release.py")
 ROUTE_OUT = {"cloudflared", "crawler-egress", "postgres", "tank", "litellm", "hermes", "workspace", "mcp",
              "Ferry", "searxng", "agent-roles", "radix-egress-proxy", "passive-egress", "figma-egress-proxy",
              "rig-forge-egress",
-             # Room corridors keep today's reach (pull request: room crawlers get the proxy settings).
-             "agent-base", "base-brain", "base-browser-gateway", "agent-ghost", "ghost-browser",
-             "agent-market-lab", "agent-rig", "rig-browser-gateway", "agent-tiger", "tiger-browser-gateway",
-             "agent-tisan", "agent-trigger", "agent-zenas",
              # Monitoring: ships to Grafana Cloud (dials out only).
              "alloy"}
 # The only host folders any service may read, and only read-only: monitoring's journal and the
 # numbers the host's metrics writer leaves (ops/servers/monitoring/host_metrics.py).
 HOST_READS = {"alloy": {"/var/log/journal": "/var/log/journal",
                         "/var/lib/tervory-metrics": "/host/tervory-metrics"}}
+ROOMS = {"base", "tiger", "rig", "market_lab", "tisan", "trigger", "zenas", "ghost"}
 CRAWLERS_SEALED = {"tiger", "market-research"}
 CRAWLERS_WITH_PROXY = {"tiger", "market-research", "base-browser-gateway", "ghost-browser",
                        "rig-browser-gateway", "tiger-browser-gateway"}
@@ -143,7 +140,19 @@ def test_only_listed_services_have_a_route_out(rendered):
 def test_crawlers_leave_only_through_the_egress_proxy(rendered):
     networks, services = rendered["networks"], rendered["services"]
     assert networks["crawl"].get("internal") is True
-    assert set(services["crawler-egress"]["networks"]) == {"crawl", "default"}
+    assert set(services["crawler-egress"]["networks"]) == {"crawl", "default", *(f"tervory-gw-{room}" for room in ROOMS)}
+    for room in ROOMS:
+        corridor = f"tervory-gw-{room}"
+        assert networks[corridor]["internal"] is True
+        names = ["agent-" + room.replace("_", "-")]
+        if room == "base":
+            names.append("base-brain")
+        for name in names:
+            room_service = services[name]
+            assert corridor in room_service["networks"]
+            assert all(networks[net].get("internal") for net in room_service["networks"])
+            for key in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+                assert room_service["environment"][key] == "http://crawler-egress:3128"
     for name in CRAWLERS_SEALED:
         assert all(networks[n].get("internal") for n in services[name]["networks"]), f"{name} has a route out"
         assert "crawl" in services[name]["networks"]
@@ -232,3 +241,24 @@ def test_monitoring_reads_only_what_it_needs_and_publishes_nothing(rendered):
                  "GRAFANA_CLOUD_LOKI_USER", "GRAFANA_CLOUD_ALLOY_TOKEN"):
         assert env[name] == f"placeholder-{name.lower()}", f"{name} comes from the server's settings by name"
     assert "ops/servers/monitoring/config.alloy" in release.bundle_files(), "the Alloy config ships in the signed release"
+
+
+def test_room_cannot_make_a_direct_outside_connection(rendered, tmp_path):
+    import uuid
+
+    room_networks = list(rendered["services"]["agent-rig"]["networks"])
+    fixture = {
+        "services": {"room": {"image": "postgres:16", "networks": room_networks}},
+        "networks": {name: {"internal": rendered["networks"][name].get("internal", False)}
+                     for name in room_networks},
+    }
+    file = tmp_path / "compose.json"
+    file.write_text(json.dumps(fixture))
+    compose = ["docker", "compose", "-p", "room-egress-" + uuid.uuid4().hex, "-f", str(file)]
+    try:
+        # No default route, and an actual TCP connect to a documentation address fails.
+        subprocess.run([*compose, "run", "--rm", "--no-deps", "room", "bash", "-ec",
+                        """awk '$2 == "00000000" { found=1 } END { exit found }' /proc/net/route
+if timeout 3 bash -c 'exec 3<>/dev/tcp/192.0.2.1/443'; then exit 1; fi"""], check=True)
+    finally:
+        subprocess.run([*compose, "down", "--volumes"], check=True)

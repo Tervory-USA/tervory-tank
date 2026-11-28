@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 import asyncpg
-import httpx
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
@@ -23,6 +22,7 @@ from chassis.files import read_file, save_file
 from chassis.jobs import JobContext, timeout_for
 from chassis.job_contract import Job
 from chassis.logs import log_line
+from chassis.public_urls import room_http_client
 from chassis.memory import MemoryClient
 from chassis.tank import TankClient
 from chassis.storage_api import storage_router
@@ -93,7 +93,7 @@ def create_app(
                 role = await conn.fetchrow("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user")
                 if role["rolsuper"] or role["rolbypassrls"] or admin_pool is None:
                     raise RuntimeError("RLS requires a non-bypass room role and a separate admin pool")
-        http = httpx.AsyncClient(timeout=60)
+        http = room_http_client()
         app.state.pool = pool
         app.state.health_pool = health_pool
         app.state.admin_pool = admin_pool

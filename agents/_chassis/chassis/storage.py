@@ -18,6 +18,8 @@ from xml.etree import ElementTree as ET
 
 import httpx
 
+from chassis.public_urls import CRAWLER_PROXY
+
 ROOMS = frozenset({'base', 'tiger', 'market_lab', 'radix', 'tisan', 'rig', 'zenas', 'ghost'})
 CATEGORIES = frozenset({'datasets', 'work', 'screenshots', 'gold', 'bench', 'training', 'backups', 'uploads'})
 CAPACITY_BYTES = 1_000_000_000_000  # Display reference, not a provisioned quota per bucket.
@@ -93,6 +95,8 @@ class Storage:
             if env.get('RADIX_EGRESS_PROXY') != ROOM_PROXY:
                 raise StorageError('Radix storage requires the room egress proxy')
             proxy = ROOM_PROXY
+        elif owner in ROOMS and env.get('HTTPS_PROXY') == CRAWLER_PROXY:
+            proxy = CRAWLER_PROXY
         # Proxy byte/time caps apply per tunnel; never reuse a Radix tunnel.
         limits = httpx.Limits(max_keepalive_connections=0) if owner == 'radix' else httpx.Limits()
         self._http = httpx.AsyncClient(transport=transport, proxy=proxy if transport is None else None, limits=limits,

@@ -115,12 +115,11 @@ class Gate:
 
 def public_address(raw: str) -> bool:
     try:
-        address = ipaddress.ip_address(raw.split("%", 1)[0])
+        address = ipaddress.ip_address(raw)
     except ValueError:
         return False
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
-        address = address.ipv4_mapped
-    return address.is_global and not address.is_multicast
+    return (address.is_global and not address.is_multicast and not address.is_reserved
+            and getattr(address, "ipv4_mapped", None) is None and "%" not in raw)
 
 
 def valid_host(host: str) -> bool:
