@@ -1,5 +1,7 @@
 // CSV intake for client onboarding. Runs in the browser. Nothing here talks to Tank.
 
+import industryData from "./industries.json";
+
 export const MAX_BYTES = 10 * 1024 * 1024;
 
 export const FIELDS = ["name", "address", "city", "state", "zip", "phone", "website"] as const;
@@ -9,8 +11,8 @@ export const FIELD_LABEL: Record<Field, string> = {
   name: "Business name",
   address: "Street address",
   city: "City",
-  state: "State",
-  zip: "ZIP",
+  state: "Region",
+  zip: "Postcode",
   phone: "Phone",
   website: "Website, optional",
 };
@@ -19,7 +21,7 @@ const SYNONYMS: Record<Field, string[]> = {
   name: ["name", "business_name", "business", "company", "company_name", "license_name", "licence_name", "licensee", "licensee_name", "organization", "organisation", "trade_name", "dealer"],
   address: ["address", "street", "street_address", "address_1", "address1", "premise_street", "addr", "address_line_1"],
   city: ["city", "town", "premise_city"],
-  state: ["state", "st", "province", "premise_state"],
+  state: ["region", "state", "st", "province", "premise_state"],
   zip: ["zip", "zipcode", "zip_code", "postal", "postal_code", "postcode", "premise_zip", "premise_zip_code"],
   phone: ["phone", "telephone", "tel", "phone_number", "voice", "voice_phone", "mobile"],
   website: ["website", "url", "site", "web", "homepage", "home_page"],
@@ -33,8 +35,8 @@ export const MSG = {
   noHeader: "The first row should be the column names.",
   noRows: "There are no records under the column names.",
   needName: "Choose which column is the business name.",
-  needPlace: "Map a column for the street, city, state, or ZIP so we know where the business is.",
-  runFailed: "The run did not start. Try again.",
+  needPlace: "Map a column for the street, city, region or postcode, so we know where the business is.",
+  runFailed: "The run didn't start. Please try again.",
 } as const;
 
 export type CostLine = { id: string; title: string; cost: string };
@@ -42,7 +44,7 @@ export type CostLine = { id: string; title: string; cost: string };
 export const COST_LINES: CostLine[] = [
   { id: "1a", title: "Clean names and addresses", cost: "Free" },
   { id: "1b", title: "Match records you already have", cost: "Free" },
-  { id: "2a", title: "Find each website", cost: "Free. If our own search is not enough, we use the cheapest paid search available." },
+  { id: "2a", title: "Find each website", cost: "Our own search runs first at no cost. If it isn't enough, a paid search runs, at the lowest price available." },
   { id: "2b", title: "Read the website", cost: "Free" },
   { id: "2c", title: "Pick out what the business does", cost: "Free" },
   { id: "3", title: "Find contacts", cost: "Free" },
@@ -53,7 +55,7 @@ export const COST_LINES: CostLine[] = [
 ];
 
 export const COST_NOTE =
-  "Most steps are free. A paid step uses the cheapest option available.";
+  "Most steps make no paid call. A paid step uses the lowest-priced option available.";
 
 export type Issue = { level: "error" | "note"; message: string };
 export type Table = { headers: string[]; rows: string[][] };
@@ -71,15 +73,18 @@ export function normalizeHeader(value: string): string {
   return value.trim().toLowerCase().replace(/['’.]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 }
 
+type Industry = { label: string; hint?: string };
+const industries = new Map<string, Industry>(Object.entries(industryData));
+
 export function industryLabel(id: string): string {
-  if (id === "ffl") return "Firearms dealers";
+  const industry = industries.get(id);
+  if (industry) return industry.label;
   const words = id.replace(/[_-]+/g, " ").trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : id;
 }
 
 export function industryHint(id: string): string | null {
-  if (id === "ffl") return "Licensed firearms dealers.";
-  return null;
+  return industries.get(id)?.hint ?? null;
 }
 
 export function emptyMapping(): Mapping {
@@ -200,7 +205,7 @@ export function issuesFor(table: Table | null, mapping: Mapping | null): Issue[]
       else if (PLACE.every((field) => !row.values[field])) placeless.push(row.line);
     }
     if (nameless.length) issues.push({ level: "error", message: nameless.length === 1 ? `Row ${nameless[0]} has no business name.` : `Rows ${listLines(nameless)} have no business name.` });
-    if (placeless.length) issues.push({ level: "error", message: placeless.length === 1 ? `Row ${placeless[0]} has no street, city, state, or ZIP.` : `Rows ${listLines(placeless)} have no street, city, state, or ZIP.` });
+    if (placeless.length) issues.push({ level: "error", message: placeless.length === 1 ? `Row ${placeless[0]} has no street, city, region or postcode.` : `Rows ${listLines(placeless)} have no street, city, region or postcode.` });
   }
   return issues;
 }

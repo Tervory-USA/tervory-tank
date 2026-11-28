@@ -488,13 +488,15 @@ def test_cloudflare_gpu_plan_routes_health_and_serving_paths_behind_access_only(
     without = cf_setup.Plan(fake, "acc", "zone", "tervory.com", apply=False).run()
     assert not any("gpu" in change for change in without), "no GPU server unless TERVOR_GPU_SERVER is true"
     fake = test_cloudflare.FakeCloudflare()
-    changes = cf_setup.Plan(fake, "acc", "zone", "tervory.com", apply=True, gpu=True).run()
+    changes = cf_setup.Plan(fake, "acc", "zone", "tervory.com", apply=True, gpu=True,
+                            tank_token_id=test_cloudflare.TOKEN_ID).run()
     assert "create tunnel tervory-server-gpu" in changes
     assert "create Access application tervor-gpu.tervory.com" in changes
     assert "create Access policy of tervory-gpu" in changes
     pools = fake.items.get("/accounts/acc/load_balancers/pools", [])
     assert all("gpu" not in p["name"] for p in pools), "the GPU server is in no load balancer"
-    again = cf_setup.Plan(fake, "acc", "zone", "tervory.com", apply=True, gpu=True).run()
+    again = cf_setup.Plan(fake, "acc", "zone", "tervory.com", apply=True, gpu=True,
+                            tank_token_id=test_cloudflare.TOKEN_ID).run()
     assert again == [], "a second run changes nothing"
 
 
