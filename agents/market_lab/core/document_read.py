@@ -5,7 +5,7 @@ import csv
 import io
 import re
 import zipfile
-from xml.etree import ElementTree as ET
+from defusedxml import ElementTree as ET
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -37,7 +37,7 @@ def bounded_sheets(data: bytes) -> list[tuple[str, list[list[str]], list[int]]]:
             raw = book.read(name)
             if b'<!DOCTYPE' in raw or b'<!ENTITY' in raw:
                 raise ReadError('This spreadsheet contains unsupported document features.')
-            root = ET.fromstring(raw)
+            root = ET.fromstring(raw, forbid_dtd=True)
             sheet_rows = root.findall('.//m:sheetData/m:row', ns)
             if len(sheet_rows) > MAX_ROWS:
                 raise ReadError('Use up to 20,000 rows per sheet.')
@@ -57,7 +57,7 @@ def bounded_sheets(data: bytes) -> list[tuple[str, list[list[str]], list[int]]]:
         # A literal Date column identifies serial Excel dates unambiguously.
         epoch = date(1899, 12, 30)
         if 'xl/workbook.xml' in book.namelist():
-            props = ET.fromstring(book.read('xl/workbook.xml')).find('m:workbookPr', ns)
+            props = ET.fromstring(book.read('xl/workbook.xml'), forbid_dtd=True).find('m:workbookPr', ns)
             if props is not None and props.get('date1904') in {'1', 'true'}:
                 epoch = date(1904, 1, 1)
     result = []
@@ -126,7 +126,7 @@ def extract(name: str, data: bytes) -> dict:
                 raw = book.read('word/document.xml')
                 if b'<!DOCTYPE' in raw.upper() or b'<!ENTITY' in raw.upper():
                     raise ValueError('unsupported XML declaration')
-                body = ET.fromstring(raw).find('w:body', ns)
+                body = ET.fromstring(raw, forbid_dtd=True).find('w:body', ns)
                 if body is None:
                     raise ValueError('missing document body')
                 paragraph = table_number = rows = 0
