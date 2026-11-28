@@ -2,9 +2,9 @@ FROM python:3.12-slim
 WORKDIR /app
 COPY _chassis/requirements.txt /tmp/chassis-requirements.txt
 COPY market_lab/feeds/requirements.txt /tmp/feeds-requirements.txt
-COPY market_lab/feeds/requirements.xml.lock /tmp/xml.lock
-RUN pip install --no-cache-dir --require-hashes -r /tmp/xml.lock \
-    && pip install --no-cache-dir -r /tmp/chassis-requirements.txt -r /tmp/feeds-requirements.txt \
+COPY market_lab/feeds/requirements.lock /tmp/requirements.lock
+COPY market_lab/feeds/requirements.xml.lock /tmp/requirements.xml.lock
+RUN pip install --no-cache-dir --only-binary=:all: --require-hashes -r /tmp/requirements.lock -r /tmp/requirements.xml.lock \
     && useradd --create-home --uid 1000 agent \
     && mkdir -p /data \
     && chown agent:agent /data
