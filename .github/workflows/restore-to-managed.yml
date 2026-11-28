@@ -111,6 +111,25 @@ jobs:
           R2_ACCESS_KEY_ID_UPLOADS: ${{ secrets.R2_ACCESS_KEY_ID_UPLOADS }}
           R2_SECRET_ACCESS_KEY_UPLOADS: ${{ secrets.R2_SECRET_ACCESS_KEY_UPLOADS }}
         run: python ops/restore_target.py list
+      - name: List identity backups and sizes
+        if: inputs.backup == 'list'
+        env:
+          TANK_REGION: us-east
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID_ZENAS: ${{ secrets.R2_ACCESS_KEY_ID_ZENAS }}
+          R2_SECRET_ACCESS_KEY_ZENAS: ${{ secrets.R2_SECRET_ACCESS_KEY_ZENAS }}
+        run: python ops/restore_target.py list-identity
+      - name: Validate separate database targets before either restore
+        if: inputs.backup != 'list'
+        env:
+          TARGET_DATABASE_URL: ${{ secrets.TARGET_DATABASE_URL }}
+          IDENTITY_TARGET_DATABASE_URL: ${{ secrets.IDENTITY_TARGET_DATABASE_URL }}
+        run: |
+          python - <<'PYTHON'
+          import os
+          from ops.restore_target import identity_environment
+          identity_environment(os.environ['IDENTITY_TARGET_DATABASE_URL'], os.environ['TARGET_DATABASE_URL'])
+          PYTHON
       - name: Restore and verify
         if: inputs.backup != 'list'
         env:
@@ -134,6 +153,17 @@ jobs:
           if [ "$INPUT_REPLACE" = "true" ]; then args+=(--replace); fi
           if [ "$INPUT_QDRANT" = "skip" ]; then args+=(--skip-qdrant); fi
           python ops/restore_target.py "${args[@]}"
+      - name: Restore and verify the dedicated identity database
+        if: inputs.backup != 'list'
+        env:
+          INPUT_BACKUP: ${{ inputs.backup }}
+          TANK_REGION: us-east
+          TARGET_DATABASE_URL: ${{ secrets.TARGET_DATABASE_URL }}
+          IDENTITY_TARGET_DATABASE_URL: ${{ secrets.IDENTITY_TARGET_DATABASE_URL }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID_ZENAS: ${{ secrets.R2_ACCESS_KEY_ID_ZENAS }}
+          R2_SECRET_ACCESS_KEY_ZENAS: ${{ secrets.R2_SECRET_ACCESS_KEY_ZENAS }}
+        run: python ops/restore_target.py restore-identity --backup "$INPUT_BACKUP" --identity-file "$RUNNER_TEMP/backup-age-key"
       - name: Remove the key file
         if: always()
         run: rm -f "$RUNNER_TEMP/backup-age-key"

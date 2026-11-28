@@ -93,7 +93,11 @@ ACCESS_POLICY = {"name": "service tokens only", "decision": "non_identity",
 def ingress(role: str, domain: str) -> list[dict]:
     if role == "gpu":
         return gpu_ingress(domain)
+    auth = f"auth.{domain}"
     rules: list[dict] = [
+        {"hostname": auth, "path": BLOCKED_PATHS, "service": "http_status:404"},
+        {"hostname": auth, "path": "^/ui/v2/login(/.*)?$", "service": "http://trigger-signin-login:3000"},
+        {"hostname": auth, "service": "http://trigger-signin-api:8080"},
         {"hostname": f"health-{role}.{domain}", "path": "^/health$", "service": "http://tank:8000"},
         {"hostname": f"health.{domain}", "path": "^/health$", "service": "http://server-health:8081"},
         {"hostname": f"rig.{domain}", "path": RIG_PATHS, "service": "http://agent-rig:8000"},
@@ -108,7 +112,7 @@ def ingress(role: str, domain: str) -> list[dict]:
 
 
 def public_hosts(domain: str) -> list[str]:
-    return [f"{name}.{domain}" for name in (*WORKSPACE_HOSTS, "rig", "mcp")]
+    return [f"{name}.{domain}" for name in (*WORKSPACE_HOSTS, "rig", "mcp", "auth")]
 
 
 def monitor_body(domain: str) -> dict:
@@ -275,6 +279,7 @@ def main(argv: list[str] | None = None) -> int:
                 os.environ.get("SERVER_DOMAIN") or "tervory.com", apply=args.command == "apply",
                 steering=os.environ.get("STEERING") or "off", gpu=os.environ.get("TERVOR_GPU_SERVER") == "true",
                 balancers=not args.tunnels_only)
+    print(f"auth.{plan.domain} -> Trigger sign-in on both server tunnels")
     changes = plan.run()
     print("\n".join(changes) if changes else "Cloudflare already matches the plan.")
     return 0

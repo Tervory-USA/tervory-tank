@@ -157,3 +157,12 @@ def test_tunnels_only_moves_no_public_host_and_a_later_apply_adds_the_balancers(
     assert sorted(b["name"] for b in fake.items["/zones/zone/load_balancers"]) == sorted(cf_setup.public_hosts(DOMAIN))
     assert not any("create tunnel" in c for c in later), "the tunnels are reused"
     assert cf_setup.set_pool_enabled(fake, "acc", "a", True, missing_ok=True) is True
+
+
+@pytest.mark.parametrize("role", ["a", "b"])
+def test_auth_routes_to_the_local_signin_stack(role):
+    rules = [r for r in cf_setup.ingress(role, DOMAIN) if r.get("hostname") == f"auth.{DOMAIN}"]
+    assert rules[-1]["service"] == "http://trigger-signin-api:8080"
+    assert any(r.get("path") == "^/ui/v2/login(/.*)?$" and
+               r["service"] == "http://trigger-signin-login:3000" for r in rules)
+    assert f"auth.{DOMAIN}" in cf_setup.public_hosts(DOMAIN)

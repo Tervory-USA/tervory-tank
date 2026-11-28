@@ -28,7 +28,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable
 
 DEFAULT_CHECKS = ("tank=http://tank:8000/health,workspace=http://workspace:3000/api/health,"
-                  "mcp=http://mcp:8000/health,rig=http://agent-rig:8000/health")
+                  "mcp=http://mcp:8000/health,rig=http://agent-rig:8000/health,"
+                  "signin=http://trigger-signin-api:8080/debug/ready,"
+                  "login=http://trigger-signin-login:3000/ui/v2/login/healthy")
 # Only names whose answer must say "ok": true; the others need a 2xx.
 JSON_OK = frozenset({"tank"})
 CACHE_S = 5.0

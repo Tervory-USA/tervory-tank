@@ -244,7 +244,9 @@ def test_server_health_is_ok_only_while_every_backend_a_public_host_reaches_is()
 
 def test_server_health_defaults_cache_and_refuses_bad_settings():
     checks = server_health.parse_checks(server_health.DEFAULT_CHECKS)
-    assert checks == {"tank": "http://tank:8000/health", "workspace": "http://workspace:3000/api/health",
+    assert checks == {"signin": "http://trigger-signin-api:8080/debug/ready",
+                      "login": "http://trigger-signin-login:3000/ui/v2/login/healthy",
+                      "tank": "http://tank:8000/health", "workspace": "http://workspace:3000/api/health",
                       "mcp": "http://mcp:8000/health", "rig": "http://agent-rig:8000/health"}
     for bad in ("", "tank", "tank=https://tank/health", "no name=http://x/health"):
         with pytest.raises(SystemExit):
