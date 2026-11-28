@@ -391,6 +391,8 @@ services:
     image: ${IMAGE_PRODUCT_BASE:?release sets the image}
     environment:
       DATABASE_URL: postgresql://agent_base:${AGENT_DB_PASSWORD_BASE}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_BASE:-}
+      CHASSIS_RLS_ADMIN_ROLE: agent_base_admin
     networks: !override [tervory-gw-base]
   base-brain:
     extends: {file: ../../agents/base/docker-compose.yml, service: base-brain}
@@ -439,6 +441,8 @@ services:
     image: ${IMAGE_PRODUCT_MARKET_LAB:?release sets the image}
     environment:
       DATABASE_URL: postgresql://agent_market_lab:${AGENT_DB_PASSWORD_MARKET_LAB}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_MARKET_LAB:-}
+      CHASSIS_RLS_ADMIN_ROLE: agent_market_lab_admin
     networks: !override [tervory-gw-market_lab]
 
   # Radix moved to Tervory-AI/tervory-radix (MOVED-PATHS.txt): agent-radix, radix-egress-proxy and
@@ -452,6 +456,8 @@ services:
     image: ${IMAGE_PRODUCT_RADIX:?release sets the image}
     environment:
       DATABASE_URL: postgresql://agent_radix:${AGENT_DB_PASSWORD_RADIX}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_RADIX:-}
+      CHASSIS_RLS_ADMIN_ROLE: agent_radix_admin
     networks: !override [tervory-gw-radix, radix-proxy-link]
   # The room dials http://egress-proxy:8080 (baked into the chassis): the alias keeps that name.
   radix-egress-proxy:
@@ -485,6 +491,8 @@ services:
     labels: !reset []
     environment:
       DATABASE_URL: postgresql://agent_rig:${AGENT_DB_PASSWORD_RIG}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_RIG:-}
+      CHASSIS_RLS_ADMIN_ROLE: agent_rig_admin
     networks: !override [tervory-gw-rig, edge]
   rig-browser:
     extends: {file: ../../agents/rig/docker-compose.yml, service: rig-browser}
@@ -519,6 +527,8 @@ services:
     image: ${IMAGE_PRODUCT_TIGER_ROOM:?release sets the image}
     environment:
       DATABASE_URL: postgresql://agent_tiger:${AGENT_DB_PASSWORD_TIGER}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_TIGER:-}
+      CHASSIS_RLS_ADMIN_ROLE: agent_tiger_admin
     networks: !override [tervory-gw-tiger, tiger-control]
   tiger-browser:
     extends: {file: ../../agents/tiger/docker-compose.yml, service: tiger-browser}
@@ -544,6 +554,8 @@ services:
     image: ${IMAGE_PRODUCT_TISAN:?release sets the image}
     environment:
       DATABASE_URL: postgresql://agent_tisan:${AGENT_DB_PASSWORD_TISAN}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_TISAN:-}
+      CHASSIS_RLS_ADMIN_ROLE: agent_tisan_admin
     networks: !override [tervory-gw-tisan, tisan-figma-internal]
   figma-egress-proxy:
     extends: {file: ../../agents/tisan/docker-compose.yml, service: figma-egress-proxy}
@@ -562,6 +574,8 @@ services:
     image: ${IMAGE_PRODUCT_TRIGGER:?release sets the image}
     environment:
       DATABASE_URL: postgresql://agent_trigger:${AGENT_DB_PASSWORD_TRIGGER}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_TRIGGER:-}
+      CHASSIS_RLS_ADMIN_ROLE: agent_trigger_admin
     networks: !override [tervory-gw-trigger, trigger-checkers]
   trigger-languagetool:
     extends: {file: ../../agents/trigger/docker-compose.yml, service: trigger-languagetool}
@@ -587,8 +601,8 @@ services:
       R2_ACCESS_KEY_ID_ZENAS: ${R2_ACCESS_KEY_ID_ZENAS:-}
       R2_SECRET_ACCESS_KEY_ZENAS: ${R2_SECRET_ACCESS_KEY_ZENAS:-}
       DATABASE_URL: postgresql://agent_zenas:${AGENT_DB_PASSWORD_ZENAS}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
-      CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL:-}
-      CHASSIS_RLS_ADMIN_ROLE: ${CHASSIS_RLS_ADMIN_ROLE:-}
+      CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_ZENAS:-}
+      CHASSIS_RLS_ADMIN_ROLE: agent_zenas_admin
       TANK_URL: http://tank:8000
       ZENAS_SMTP_HOST: ${ZENAS_SMTP_HOST:-}
       ZENAS_SMTP_PORT: ${ZENAS_SMTP_PORT:-}
