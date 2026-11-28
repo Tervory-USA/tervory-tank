@@ -1,4 +1,4 @@
-import { tankFetchWithDeadline as fetch } from "./request";
+import { serviceFetch as fetch } from "./tank-service-fetch";
 import "server-only";
 import { workspaceSetupMessage } from "./workspace-setup";
 import { edgeContext } from "../edge/runtime";
