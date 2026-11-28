@@ -48,6 +48,7 @@ function showProgress(build) {
   $('receipt-date').textContent = receipt ? new Date(receipt.approved_at).toISOString() : '';
   $('receipt-id').textContent = receipt?.job_id || '';
   $('receipt-hash').textContent = receipt?.sha256 || '';
+  $('receipt-comparison').textContent = money({amount: receipt?.would_have_cost, currency: 'USD'});
   $('receipt-entries').replaceChildren(...(receipt?.receipt_ids || []).map(id => {
     const item = document.createElement('li'); item.textContent = id; return item;
   }));

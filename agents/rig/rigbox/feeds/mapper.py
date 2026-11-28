@@ -8,7 +8,9 @@ row rejects the whole feed. Nothing here fetches a URL or schedules a run.
 from __future__ import annotations
 
 import json
-import xml.etree.ElementTree as ET
+from xml.etree.ElementTree import Element
+
+from defusedxml import ElementTree as ET
 from typing import Any
 from urllib.parse import urlparse
 
@@ -164,7 +166,7 @@ def map_google_merchant(text: str | bytes) -> dict[str, Any]:
     if "\x00" in raw or "<!DOCTYPE" in raw.upper() or "<!ENTITY" in raw.upper():
         return _feed_error("merchant feed declarations are not allowed")
     try:
-        root = ET.fromstring(raw.lstrip("\ufeff").strip())
+        root = ET.fromstring(raw.lstrip("\ufeff").strip(), forbid_dtd=True)
     except ET.ParseError:
         return _feed_error("merchant feed is not XML")
     items = [element for element in root.iter() if _local(element.tag) == "item"]
@@ -380,7 +382,7 @@ def _split_price(value: str) -> tuple[str, str]:
     return value, ""
 
 
-def _item_fields(item: ET.Element) -> dict[str, str]:
+def _item_fields(item: Element) -> dict[str, str]:
     fields: dict[str, str] = {}
     for child in list(item):
         name = _local(child.tag)

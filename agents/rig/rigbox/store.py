@@ -14,6 +14,8 @@ from uuid import UUID
 
 from chassis.tenant_db import TenantPool
 
+from rigbox.catalogue import merged_ffl
+from rigbox.regulated import merged_regulated
 from rigbox.logic import public_product
 from rigbox.recall import SEARCH_RECALL_CAP
 from rigbox.retailer_store import RetailerMemoryStore, RetailerPgStore
@@ -27,14 +29,14 @@ SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schema.sql"
 
 _PRODUCTS = """
 SELECT sku, gtin, mpn, supply_eligible, name, brand, category, price, currency, image_url, url, family,
-       attributes, active
+       attributes, active, requires_ffl, item_class, regulated_class, min_age
 FROM agent_rig.products
 WHERE tenant_id = $1
 """
 
 _SEARCH_TEMPLATE = """
 SELECT sku, gtin, mpn, supply_eligible, name, brand, category, price, currency, image_url, url, family,
-       attributes, active
+       attributes, active, requires_ffl, item_class, regulated_class, min_age
 FROM agent_rig.products
 WHERE tenant_id = $1
   AND active = true
@@ -56,7 +58,7 @@ LIMIT $3
 
 _SEARCH_FTS_TEMPLATE = """
 SELECT sku, gtin, mpn, supply_eligible, name, brand, category, price, currency, image_url, url, family,
-       attributes, active
+       attributes, active, requires_ffl, item_class, regulated_class, min_age
 FROM agent_rig.products
 WHERE tenant_id = $1
   AND active = true
@@ -110,7 +112,8 @@ def _lock_not_available(exc: BaseException) -> bool:
 
 
 def schema_statements() -> list[str]:
-    return [part.strip() for part in schema_sql().split(";") if part.strip()]
+    return [part.strip() for part in schema_sql().split(";") if part.strip()] + [
+        Path(__file__).with_name("exchange_policy.sql").read_text(encoding="utf-8")]
 
 
 def _classified_sql(statement: str) -> str:
@@ -337,8 +340,12 @@ class MemoryStore(RetailerMemoryStore):
         if key in self.deleted_products:
             return "skipped"
         action = "updated" if key in self._products else "added"
+        requires_ffl, item_class = merged_ffl(self._products.get(key), row)
+        regulated_class, min_age = merged_regulated(self._products.get(key), row)
         public = {name: value for name, value in row.items() if name != "private_attributes"}
-        self._products[key] = {**public, "tenant_id": str(tenant_id), "sku": str(row["sku"])}
+        self._products[key] = {**public, "tenant_id": str(tenant_id), "sku": str(row["sku"]),
+                               "requires_ffl": requires_ffl, "item_class": item_class,
+                               "regulated_class": regulated_class, "min_age": min_age}
         if "private_attributes" in row:
             if row["private_attributes"]:
                 self.private_attributes[key] = dict(row["private_attributes"])
@@ -709,6 +716,10 @@ def _record_product(row: Any) -> dict[str, Any]:
         "family": row["family"] or "",
         "attributes": attributes or {},
         "active": row["active"],
+        "requires_ffl": row["requires_ffl"] is True,
+        "item_class": row["item_class"] or "none",
+        "regulated_class": row["regulated_class"] or None,
+        "min_age": row["min_age"],
     }
 
 
@@ -876,15 +887,29 @@ class PgStore(RetailerPgStore):
             deleted = await conn.fetchval("SELECT 1 FROM agent_rig.deleted_products WHERE tenant_id=$1 AND sku=$2", _uuid(tenant_id), str(row["sku"]))
         if deleted:
             return "skipped"
-        existed = await self.product_exists(tenant_id, str(row["sku"]))
+        async with self.pool.acquire() as conn:
+            before = await conn.fetchrow(
+                "SELECT requires_ffl, item_class, regulated_class, min_age FROM agent_rig.products"
+                " WHERE tenant_id = $1 AND sku = $2",
+                _uuid(tenant_id), str(row["sku"]))
+        existed = before is not None
+        # A source without the columns keeps the store's earlier values.
+        requires_ffl, item_class = merged_ffl(dict(before) if before else None, row)
+        regulated_class, min_age = merged_regulated(dict(before) if before else None, row)
         async with self.pool.acquire() as conn:
             await conn.execute(
                 """
                 INSERT INTO agent_rig.products
                     (tenant_id, id, sku, gtin, name, brand, category, price, currency,
-                     image_url, url, family, attributes, active, updated_at, mpn, supply_eligible)
-                VALUES ($1, $2, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, now(), $14, $15)
+                     image_url, url, family, attributes, active, updated_at, mpn, supply_eligible,
+                     requires_ffl, item_class, regulated_class, min_age)
+                VALUES ($1, $2, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, now(), $14, $15, $16, $17,
+                        $18, $19)
                 ON CONFLICT (tenant_id, sku) DO UPDATE SET
+                    requires_ffl = EXCLUDED.requires_ffl,
+                    item_class = EXCLUDED.item_class,
+                    regulated_class = EXCLUDED.regulated_class,
+                    min_age = EXCLUDED.min_age,
                     gtin = EXCLUDED.gtin,
                     mpn = EXCLUDED.mpn,
                     supply_eligible = EXCLUDED.supply_eligible,
@@ -915,6 +940,10 @@ class PgStore(RetailerPgStore):
                 bool(row.get("active", True)),
                 _optional_text(row.get("mpn")),
                 bool(row.get("supply_eligible", False)),
+                requires_ffl,
+                item_class,
+                regulated_class,
+                min_age,
             )
             if "private_attributes" in row:
                 private = row.get("private_attributes") or {}
