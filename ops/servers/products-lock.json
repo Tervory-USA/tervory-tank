@@ -23,12 +23,12 @@
     },
     "skala": {
       "repo": "Tervory-AI/tervory-skala",
-      "commit": "8f2c751fca9f1984d327891b22ae9ccc3e89d006",
+      "commit": "575f6a521593b19be423ef1ca4bc7febf968a1db",
       "image": "ghcr.io/tervory-ai/skala",
-      "digest": "sha256:6b4ac6381ab4f43e2dc213948b87c25a7b4a984663862b50927a35175691d58a",
+      "digest": "sha256:2fca8341d59d626f4f75639468e68dc9912c49780efd041e0eccd7e1feff3f4f",
       "mirror": {
         "path": "tank/skills",
-        "tree": "3ce8d85e5385d0ad0979ef5054b21c13575406db"
+        "tree": "01d55571e193d9ed6ce03c8d0e4335ef6b0fb30a"
       }
     },
     "tervor": {
@@ -117,12 +117,12 @@
     },
     "market-lab": {
       "repo": "Tervory-AI/tervory-market-lab",
-      "commit": "ab92ccc1386f8a3626e743170ba4f104aa434bed",
+      "commit": "04a726b1cce5f37e81a2bf5b71ea6684a287de97",
       "image": "ghcr.io/tervory-ai/market-lab",
-      "digest": "sha256:fe072d0bc77571e6cdb2f5486c7017e29719b47078716bf0baabfc8245febbd2",
+      "digest": "sha256:8a7a443a4283d132b5c7b2898a2e9fd0d67a60688d0195ae1e8148ff217c27cb",
       "mirror": {
         "path": "agents/market_lab",
-        "tree": "b985b6baab21f79b35b4ad142939dc9461f39106"
+        "tree": "3e3e52832d4c3a4bcab57e0014a585a63714a3dd"
       }
     },
     "base-browser-gateway": {
