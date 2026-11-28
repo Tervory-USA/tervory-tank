@@ -27,7 +27,7 @@ permissions:
 # Cancel superseded runs (CI-2). A newer push to the same pull request cancels the
 # older run. Merge-queue and manual runs are never cancelled: each gets its own group
 # (run_id), so it never waits behind or gets replaced by another run. Since
-# 27 Oct the deploy no longer waits for CI (deploy-on-merge runs on the push). (With a shared group, GitHub cancels a *pending*
+# 27 Oct the deploy no longer waits for CI (server-engine-images runs on the push). (With a shared group, GitHub cancels a *pending*
 # run when a newer one queues, even with cancel-in-progress false.)
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
@@ -127,67 +127,10 @@ jobs:
           DIFF_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
         run: python3 .github/scripts/ci_scope.py
 
-  # Picks where the real jobs run. It only runs when the founder has switched the
-  # self-hosted runner on (repository variable SELF_HOSTED_RUNNER_ONLINE=true) and
-  # the change is not from a fork. Otherwise it is skipped and the jobs below fall
-  # back to ubuntu-latest. See docs/ops/self-hosted-runner.md.
-  runner:
-    name: pick runner
-    if: >-
-      inputs.nightly != true &&
-      vars.SELF_HOSTED_RUNNER_ONLINE == 'true' &&
-      (github.event_name != 'pull_request' ||
-       github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    outputs:
-      runner: ${{ steps.pick.outputs.runner }}
-    steps:
-      - name: Pick runner
-        id: pick
-        env:
-          SELF_HOSTED_ONLINE: ${{ vars.SELF_HOSTED_RUNNER_ONLINE }}
-          EVENT_NAME: ${{ github.event_name }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          THIS_REPO: ${{ github.repository }}
-          # Optional. A fine-grained token that can only read this repository's
-          # runner list (Administration: read-only). Never a Coolify or Tank key.
-          RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
-        run: |
-          runner='"ubuntu-latest"'
-          if [ "$EVENT_NAME" = "pull_request" ] && [ "$HEAD_REPO" != "$THIS_REPO" ]; then
-            echo "Pull request from a fork: GitHub-hosted runner only."
-          elif [ "${SELF_HOSTED_ONLINE:-}" != "true" ]; then
-            echo "SELF_HOSTED_RUNNER_ONLINE is not true: GitHub-hosted runner."
-          elif [ -z "${RUNNER_STATUS_TOKEN:-}" ]; then
-            echo "Switch is on and there is no status token: trusting the switch."
-            runner='["self-hosted","linux"]'
-          else
-            online=$(curl -fsS --max-time 10 \
-              -H "Authorization: Bearer $RUNNER_STATUS_TOKEN" \
-              -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/$THIS_REPO/actions/runners?per_page=100" \
-              | jq '[.runners[]
-                     | select(.status == "online")
-                     | select([.labels[].name | ascii_downcase]
-                              | (index("self-hosted") != null and index("linux") != null))]
-                    | length') || online=0
-            case "$online" in ''|*[!0-9]*) online=0 ;; esac
-            if [ "$online" -gt 0 ]; then
-              echo "$online self-hosted runner(s) online."
-              runner='["self-hosted","linux"]'
-            else
-              echo "No self-hosted runner online (or the check failed): GitHub-hosted runner."
-            fi
-          fi
-          echo "runner=$runner" >> "$GITHUB_OUTPUT"
-
   tank:
-    needs: [changes, runner]
-    # Run even when "pick runner" was skipped; then the runner falls back to ubuntu-latest.
+    needs: changes
     if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.changes.result == 'success' && needs.changes.outputs.run == 'true' }}
-    # Self-hosted only when "pick runner" chose it and the change is not from a fork.
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.runner.outputs.runner && fromJSON(needs.runner.outputs.runner) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     # Full suite: about 14 minutes on the hosted 4-core runner (run 41229068797: 808 s of tests in
     # the main pass, 834 s for the whole suite, 15 min for the job); the per-test timeout is 5 minutes.
     # 3 Nov 2026: the main pass reached about 1065 s, so the job allows 36 minutes. The main pass
@@ -281,10 +224,6 @@ jobs:
         run: |
           npm ci --prefix cli --ignore-scripts --no-audit --no-fund
           if ! command -v bwrap >/dev/null; then
-            if [ "$RUNNER_ENVIRONMENT" != github-hosted ]; then
-              echo "Self-hosted CLI acceptance needs preinstalled Bubblewrap."
-              exit 1
-            fi
             sudo apt-get update
             sudo apt-get install -y bubblewrap
           fi

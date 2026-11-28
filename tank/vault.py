@@ -17,12 +17,32 @@ from fastapi import HTTPException
 def key(name: str = "TANK_VAULT_KEY") -> bytes:
     if not os.environ.get(name):
         raise HTTPException(503, {"missing_settings": [name]})
+    return _decode_key(os.environ[name])
+
+
+def _decode_key(encoded: str) -> bytes:
     try:
-        value = base64.urlsafe_b64decode(os.environ.get(name, ""))
+        value = base64.b64decode(encoded, altchars=b"-_", validate=True)
         if len(value) != 32:
             raise ValueError()
         return value
     except (ValueError, TypeError):
+        raise HTTPException(503, "Secure connections are not configured.") from None
+
+
+def _rotation_keys() -> dict[int, bytes]:
+    try:
+        entries = json.loads(os.environ.get("TANK_VAULT_KEY_VERSIONS") or "{}")
+        if not isinstance(entries, dict):
+            raise ValueError()
+        keys = {}
+        for label, encoded in entries.items():
+            version = int(label)
+            if version < 2 or label != str(version) or not isinstance(encoded, str):
+                raise ValueError()
+            keys[version] = _decode_key(encoded)
+        return keys
+    except (TypeError, ValueError):
         raise HTTPException(503, "Secure connections are not configured.") from None
 
 
@@ -33,8 +53,12 @@ def seal(value: dict, context: str, *, key_name: str = "TANK_VAULT_KEY") -> str:
         raise HTTPException(503, "Secure connections are not installed on this server.") from None
     nonce = os.urandom(12)
     data = json.dumps(value, separators=(",", ":")).encode()
-    encrypted = AESGCM(key(key_name)).encrypt(nonce, data, context.encode())
-    return base64.urlsafe_b64encode(nonce + encrypted).decode()
+    keys = _rotation_keys() if key_name == "TANK_VAULT_KEY" else {}
+    version = max(keys, default=1)
+    prefix = f"v{version}:" if key_name == "TANK_VAULT_KEY" else ""
+    encryption_key = keys[version] if version in keys else key(key_name)
+    encrypted = AESGCM(encryption_key).encrypt(nonce, data, (prefix + context).encode())
+    return prefix + base64.urlsafe_b64encode(nonce + encrypted).decode()
 
 
 def open_seal(value: str, context: str, *, key_name: str = "TANK_VAULT_KEY") -> dict:
@@ -43,8 +67,18 @@ def open_seal(value: str, context: str, *, key_name: str = "TANK_VAULT_KEY") -> 
     except ImportError:
         raise HTTPException(503, "Secure connections are not installed on this server.") from None
     try:
-        raw = base64.urlsafe_b64decode(value)
-        data = AESGCM(key(key_name)).decrypt(raw[:12], raw[12:], context.encode())
+        label, separator, payload = value.partition(":")
+        if separator and key_name == "TANK_VAULT_KEY":
+            version = int(label.removeprefix("v"))
+            if label != f"v{version}":
+                raise ValueError()
+            decryption_key = key(key_name) if version == 1 else _rotation_keys()[version]
+            context = label + separator + context
+        else:
+            payload = value
+            decryption_key = key(key_name)
+        raw = base64.b64decode(payload, altchars=b"-_", validate=True)
+        data = AESGCM(decryption_key).decrypt(raw[:12], raw[12:], context.encode())
         result = json.loads(data)
         if not isinstance(result, dict):
             raise ValueError()

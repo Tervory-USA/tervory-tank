@@ -1,4 +1,4 @@
-# Deploys to the two servers without Coolify (founder, 25 Nov 2026). Runs in the production
+# Deploys to the two servers (founder, 25 Nov 2026). Runs in the production
 # environment, so every run waits for the founder's approval before any step.
 #
 # Pull, not push: no SSH key for the servers exists in GitHub and no port is open on them. This
@@ -20,7 +20,7 @@
 # The GPU server (role gpu) is in the Cloudflare plan and in each release only while the
 # variable TERVOR_GPU_SERVER is true; it is deployed on its own (servers: gpu), never by the
 # automatic deploy after a merge, and it is in no load balancer.
-# After a deploy merged to main builds its images (deploy-on-merge), a deploy of that commit is
+# After a deploy merged to main builds its images (server-engine-images), a deploy of that commit is
 # queued here and waits for approval. Once both servers report the new release healthy, the
 # engine's live proof runs against production. Engine switches: ops/servers/engine-switches.json
 # (switch-ons only through engine-rollout).
@@ -44,7 +44,7 @@ on:
         options: ["a b", "a", "b", "gpu"]
         default: "a b"
   workflow_run:
-    workflows: [deploy-on-merge]
+    workflows: [server-engine-images]
     types: [completed]
     branches: [main]
 
@@ -202,8 +202,6 @@ jobs:
       contents: read
       issues: write
     uses: ./.github/workflows/live-check.yml
-    with:
-      server_release_healthy: true
 
   # The engine's live 20-run proof (engine-live-proof.yml), once both servers run the new release.
   # A failure opens the "Engine live proof failed" incident; a later pass closes it.

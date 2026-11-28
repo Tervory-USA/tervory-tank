@@ -819,3 +819,13 @@ def test_workflows_use_the_org_secret_for_product_reads_and_the_job_token_for_ta
             assert writer["env"]["HAS_PULL_TOKEN"] == "${{ secrets.GHCR_PULL_TOKEN != '' }}"
             assert writer["run"].index("GHCR_PULL_TOKEN is missing") < writer["run"].index("docker login")
             assert config["permissions"]["packages"] == "write"
+
+
+def test_release_check_requires_search_secret(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(release, "_environment_values", lambda switches: {})
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"sha": C[0], "images": {}}))
+    assert release.main(["check", "--plan", str(plan)]) == 1
+    output = capsys.readouterr().out.splitlines()
+    for role in release.ROLES:
+        assert any(f"server {role}: required settings not set:" in line and "SEARXNG_SECRET" in line for line in output)
