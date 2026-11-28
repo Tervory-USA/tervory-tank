@@ -10,10 +10,13 @@ import io
 import json
 import re
 import zipfile
-import xml.etree.ElementTree as ET
+from xml.etree.ElementTree import Element
+
+from defusedxml import ElementTree as ET
 from typing import Any
 
-from rigbox.catalogue import _product_row
+from rigbox.catalogue import FlagError, _product_row
+from rigbox.regulated import RegulatedError
 
 LIMIT = 8_000_000
 ROW_LIMIT = 50_000
@@ -34,16 +37,20 @@ ALIASES = {
     "gtin": ("gtin", "upc", "upccode", "barcode"),
     "family": ("family",),
     "fits_sku": ("fitssku",), "fits_family": ("fitsfamily",), "fit_evidence": ("fitevidence",),
+    # Explicit store columns only (founder, 25 Nov 2026); never guessed from other fields.
+    "requires_ffl": ("requiresffl",), "item_class": ("itemclass",),
+    # Explicit store column, Shopify metafield or WooCommerce meta key only (founder, 26 Nov 2026).
+    "regulated_class": ("regulatedclass",), "min_age": ("minage",),
 }
 REQUIRED = ("sku", "name", "brand", "category", "price", "image_url")
 
 
-def safe_xml(raw: bytes | str) -> ET.Element:
+def safe_xml(raw: bytes | str) -> Element:
     # Reject UTF-16/32 and declarations before invoking an XML parser.
     text = raw.decode("utf-8-sig") if isinstance(raw, bytes) else raw.lstrip("\ufeff")
     if "\x00" in text or "<!DOCTYPE" in text.upper() or "<!ENTITY" in text.upper():
         raise ValueError("XML declarations are not allowed.")
-    return ET.fromstring(text.strip())
+    return ET.fromstring(text.strip(), forbid_dtd=True)
 
 
 def flatten(value: dict, prefix: str = "", depth: int = 0) -> dict:
@@ -61,7 +68,7 @@ def flatten(value: dict, prefix: str = "", depth: int = 0) -> dict:
     return result
 
 
-def xml_fields(node: ET.Element, depth: int = 0) -> dict:
+def xml_fields(node: Element, depth: int = 0) -> dict:
     if depth > 12:
         raise ValueError("XML fields are nested too deeply.")
     result = {"@" + key.rsplit("}", 1)[-1]: value for key, value in node.attrib.items()}
@@ -185,14 +192,16 @@ def source_rows(record: dict, contents: str | bytes) -> tuple[list[dict], dict]:
             rows = [{**item, "brand": item.get("vendor", ""), "name": item.get("title", ""),
                      "category": item.get("product_type", ""), "image_url": _variant_image(variant) or _first_image(item.get("images")),
                      "url": item.get("handle", ""), **variant,
-                     "active": _flag(item.get("status"), default="active", yes={"active", "publish", "yes"}) and variant.get("available") is not False}
+                     "active": _flag(item.get("status"), default="active", yes={"active", "publish", "yes"}) and variant.get("available") is not False,
+                     **store_fields(record, "metafields", item, variant)}
                     for item in rows for variant in item.get("variants", [])]
         elif kind == "woocommerce":
             from .mapper import _first_image, _woo_brand, _woo_category, _woo_price, _flag
             rows = [{**item, "brand": _woo_brand(item), "category": _woo_category(item),
                      "image_url": _first_image(item.get("images")), "url": item.get("permalink", ""), "price": _woo_price(item),
                      "gtin": item.get("global_unique_id") or item.get("gtin", ""),
-                     "active": _flag(item.get("status"), default="publish", yes={"publish", "active", "yes"}) and item.get("stock_status") != "outofstock"}
+                     "active": _flag(item.get("status"), default="publish", yes={"publish", "active", "yes"}) and item.get("stock_status") != "outofstock",
+                     **store_fields(record, "meta_data", item)}
                     for item in rows]
     elif kind == "xml":
         root = safe_xml(raw)
@@ -215,6 +224,47 @@ def source_rows(record: dict, contents: str | bytes) -> tuple[list[dict], dict]:
     if not isinstance(rows, list) or not rows or len(rows) > ROW_LIMIT or any(not isinstance(row, dict) for row in rows):
         raise ValueError("A bounded list of products is required.")
     return [flatten(row) for row in rows], metadata
+
+
+def store_fields(record: dict, prefix: str, *items: dict) -> dict:
+    """Lift the store's named Shopify metafields or WooCommerce meta keys into fields.
+
+    Only names the store set in its confirmed columns are read, written as
+    ``metafields.<namespace>.<key>`` (Shopify) or ``meta_data.<key>`` (WooCommerce),
+    so feeds without them parse exactly as before. Later items (a variant) win.
+    """
+    wanted = {value[len(prefix) + 1:] for value in (record.get("columns") or {}).values()
+              if isinstance(value, str) and value.startswith(prefix + ".")}
+    if not wanted:
+        return {}
+    found: dict[str, str] = {}
+    for item in items:
+        entries = item.get(prefix)
+        if entries is None:
+            continue
+        if not isinstance(entries, list) or len(entries) > 1000:
+            raise ValueError("Store fields must be a bounded list.")
+        own: dict[str, str] = {}
+        for entry in entries:
+            if not isinstance(entry, dict):
+                raise ValueError("Store fields must be objects.")
+            name = (str(entry.get("namespace") or "") + "." if prefix == "metafields" else "") + str(entry.get("key") or "")
+            if name not in wanted or entry.get("value") is None:
+                continue
+            value = entry["value"]
+            if isinstance(value, bool) or not isinstance(value, (str, int)):
+                raise ValueError("A named store field must be text or a whole number.")
+            if name in own and own[name] != str(value):
+                raise ValueError("A named store field is repeated with different values.")
+            own[name] = str(value)
+        found.update(own)
+    if prefix == "metafields":
+        lifted: dict = {}
+        for name, value in found.items():
+            namespace, _, key = name.partition(".")
+            lifted.setdefault(namespace, {})[key] = value
+        return {prefix: lifted}
+    return {prefix: found}
 
 
 def suggest_mapping(record: dict, contents: str | bytes) -> dict:
@@ -282,8 +332,9 @@ def map_catalogue(record: dict, contents: str | bytes) -> dict[str, Any]:
             products.append(product)
             if values.get("fits_sku") or values.get("fits_family"):
                 fits.append({"part_sku": product["sku"], "fits_sku": values.get("fits_sku"), "fits_family": values.get("fits_family"), "note": values.get("fit_evidence", "")})
-        except (ValueError, TypeError):
-            rejected.append({"row": index, "reason": "Check the confirmed product fields."})
+        except (ValueError, TypeError) as exc:
+            reason = str(exc) if isinstance(exc, (FlagError, RegulatedError)) else "Check the confirmed product fields."
+            rejected.append({"row": index, "reason": reason})
     if not isinstance(metadata, dict):
         raise ValueError("Invalid catalogue metadata.")
     return {"rows": [] if rejected else products, "rejected": rejected, "metadata": {**metadata, "fits": [*metadata.get("fits", []), *fits]}}

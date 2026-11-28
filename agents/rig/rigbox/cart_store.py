@@ -71,6 +71,26 @@ class CartStore:
                                     UUID(str(tenant)))
         return [json.loads(row['payload']) if isinstance(row['payload'], str) else row['payload'] for row in rows]
 
+    async def prefixed(self, tenant, prefix):
+        """Rows of one internal kind (for example tax reports); prefix is a constant."""
+        if self.pool is None:
+            return [copy.deepcopy(v) for (t, k), v in self.store._commerce_rows.items()
+                    if t == str(tenant) and k.startswith(prefix)]
+        async with self.pool.acquire() as conn:
+            rows = await conn.fetch('SELECT payload FROM agent_rig.commerce_state WHERE tenant_id=$1 AND starts_with(id, $2)',
+                                    UUID(str(tenant)), prefix)
+        return [json.loads(row['payload']) if isinstance(row['payload'], str) else row['payload'] for row in rows]
+
+    async def delete(self, tenant, identity):
+        if self.pool is None:
+            self.store._commerce_rows.pop((str(tenant), identity), None)
+        elif self.conn is None:
+            async with self.lock(tenant, identity) as locked:
+                await locked.delete(tenant, identity)
+        else:
+            await self.conn.execute('DELETE FROM agent_rig.commerce_state WHERE tenant_id=$1 AND id=$2',
+                                    UUID(str(tenant)), identity)
+
     async def release(self, tenant, lines, now):
         """Consume price holds only, never a card authorization or payment."""
         from rigbox.locate_live import Holds

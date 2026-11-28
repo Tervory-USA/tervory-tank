@@ -12,6 +12,8 @@ from collections.abc import AsyncIterator
 class ConnectionPool:
     def __init__(self, conn: Any) -> None:
         self.conn = conn
+        self.execute = conn.execute
+        self.fetch = conn.fetch
 
     @asynccontextmanager
     async def acquire(self) -> AsyncIterator[Any]:
