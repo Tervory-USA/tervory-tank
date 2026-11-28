@@ -263,6 +263,15 @@ async def step(conn: Any, row: dict, state: dict, payload: dict) -> None:
 
 
 def receipt_row(ledger: dict, step_id: str) -> dict:
+    summary = ledger.get("skala_receipt")
+    if isinstance(summary, str):
+        summary = unpack(summary)
+    if summary and summary.get("tenant_id") == str(ledger.get("tenant_id")):
+        ledger = {**ledger, "cost_usd": summary["cost"],
+                  "cost_status": "not_set" if summary["cost"] is None else "set",
+                  "baseline_cost_usd": summary["would_have_cost"],
+                  "baseline_model": summary["comparison_model"],
+                  "tokens_in": summary["tokens_in"], "tokens_out": summary["tokens_out"]}
     baseline = ledger.get("baseline_cost_usd")
     baseline_model = ledger.get("baseline_model")
     pending = baseline is None or baseline_model is None
@@ -275,7 +284,7 @@ def receipt_row(ledger: dict, step_id: str) -> dict:
         "baseline_cost_usd": float(baseline) if baseline is not None else None,
         "saved_usd": float(baseline) - cost if not pending and cost is not None else None,
         "cost_status": "price not set" if ledger.get("cost_status") == "not_set" else "pending" if cost is None else "recorded",
-        "baseline_status": "baseline pending" if pending else "estimated" if ledger.get("baseline_status") == "estimated" else "recorded",
+        "baseline_status": "baseline pending" if pending else "estimated" if (summary or ledger.get("baseline_status") == "estimated") else "recorded",
         **({"paid_step_id": ledger["paid_step_id"], "paid_step_mode": ledger.get("paid_step_mode"),
             "paid_step_approval_id": str(ledger["paid_step_approval_id"])} if ledger.get("paid_step_approval_id") else {}),
     }
@@ -1829,6 +1838,9 @@ def adapter_request(action: PlannedAction, actor: Actor) -> tuple[str, str, dict
         args["enabled"] = action.tool == "zenas.watch.enable"
     if action.tool.startswith("zenas."):
         scope["home_region"] = box_region()
+    if action.tool in {"skala.run", "skala.rollback", "skala.approve"}:
+        from command_tools.skala import request_for
+        return request_for(action, actor, adapter, box_region())
     if "{skill_id}" in path:
         path = path.format(skill_id=args["skill_id"], version=args["version"])
         return adapter.method, path, scope, {"by": actor.user_id}
@@ -1965,6 +1977,9 @@ async def dispatch_action(action: PlannedAction, actor: Actor, *, paid_run_id=No
                   if isinstance(row, dict) and isinstance(row.get("profile"), dict)
                   and isinstance(row["profile"].get("products"), dict) and row["profile"]["products"].get("value")
                   else row for row in result]
+    if action.tool.startswith("skala.") and 200 <= response.status_code < 300:
+        from command_tools.skala import receipt_result
+        result = await receipt_result(action, actor, result)
     return response.status_code, result
 
 
@@ -1996,7 +2011,9 @@ async def record_receipts(conn: Any, row: dict, state: dict, step_id: str, ids: 
     ids = sorted(set(ids), key=str)
     if not ids:
         return []
-    records = await conn.fetch("SELECT to_jsonb(l) AS data FROM tank.ledger l WHERE tenant_id=$1 AND id=ANY($2::uuid[])",
+    records = await conn.fetch("SELECT to_jsonb(l)||jsonb_build_object('skala_receipt',(SELECT r.receipt FROM tank.agent_receipts r "
+                               "WHERE r.ledger_id=l.id AND r.tenant_id=l.tenant_id AND r.room='skala')) AS data "
+                               "FROM tank.ledger l WHERE tenant_id=$1 AND id=ANY($2::uuid[])",
                                row["tenant_id"], ids)
     if len(records) != len(ids):
         raise HTTPException(409, "Receipt evidence is missing or outside this tenant")

@@ -3804,7 +3804,9 @@ async def list_skills(
             costs = await skill_costs.fetch_call_costs(conn, PLATFORM_TENANT, box_region())
         else:
             costs = await skill_costs.fetch_call_costs(conn, tenant_id, box_region())
-    return skill_costs.attach_call_costs([dict(r) for r in rows], costs)
+        receipts = await __import__("skala_savings").latest(conn, tenant_id or PLATFORM_TENANT, box_region())
+    return [{**row, "receipt": receipts.get(f"{row['id']}@{row['version']}")}
+            for row in skill_costs.attach_call_costs([dict(r) for r in rows], costs)]
 
 
 class EvalRun(BaseModel):
@@ -3846,6 +3848,14 @@ async def run_skill_evals(skill_id: str, version: str, body: EvalRun | None = No
             make_ctx(pkg, PLATFORM_TENANT, preview=True, home_region=here)),
         execute=run_room_eval if pkg.id in {"tisan.figma", "tisan.scaffold", "tisan.build", "scan.iac"} else None,
     )
+    result["receipt"] = await __import__("skala_savings").record(
+        __import__("sys").modules[__name__], tenant=PLATFORM_TENANT, skill=pkg.ref,
+        payload=[case["input"] for case in pkg.cases],
+        output=[{key: value for key, value in detail.get("result", {}).items() if not key.startswith('_')}
+                for detail in result["details"]],
+        ledger_ids=[value for detail in result["details"] for value in detail.get("ledger_ids", [])],
+        outcome="unverified")
+    result["ledger_id"] = result["receipt"]["ledger_id"]
     if __import__("skala_revalidation").ACTIVE.get() is not None:
         return await __import__("skala_revalidation").record(
             __import__("sys").modules[__name__], result, body.by if body else None)
@@ -4036,22 +4046,32 @@ async def _run_one_skill(
             raise
         receipt_policy = {"priority": "standard", "acceptance_window_s": 86400}
     await _preflight_mask(request, receipt_policy, [m.model_dump() for m in request.messages], ctx.task_id)
+    local_receipt = None
     try:
         if caller == "tiger":
             out = await __import__('tiger_savings').cached_extract(__import__('sys').modules[__name__], pkg, body, ctx)
         else:
             out = await skala.run_skill(pkg, body.input, ctx)
     except Exception:
-        if pkg.task_type is None and not ctx.calls and not ctx.cost_usd:
-            await _record_local(request, receipt_policy, model="skill:"+pkg.ref, rung=3,
-                                content="", outcome="failed", error="skill_error", task_id=ctx.task_id)
+        await __import__("skala_savings").record(__import__("sys").modules[__name__],
+            tenant=body.tenant_id, skill=pkg.ref, payload=body.input, output={}, outcome="failed",
+            ledger_ids=__import__("skala_savings").ledger_ids(ctx.receipts))
         raise
     if not ctx.calls and not ctx.cost_usd:
         receipt = await _record_local(request, receipt_policy, model="skill:"+pkg.ref, rung=4 if getattr(ctx, "_tiger_cache_hit", False) else 3,
                                       content=json.dumps(out), outcome="unverified" if body.preview else "delivered", task_id=ctx.task_id)
+        local_receipt = receipt
         out["_ledger_id"] = str(receipt.ledger_id)
         out["_receipt"] = receipt.model_dump(mode="json")
-    out["_cost_usd"] = round(ctx.cost_usd, 6)
+    summary = await __import__("skala_savings").record(__import__("sys").modules[__name__],
+        tenant=body.tenant_id, skill=pkg.ref, payload=body.input,
+        output={key: value for key, value in out.items() if not key.startswith('_')},
+        ledger_ids=([local_receipt.ledger_id] if local_receipt else
+                    __import__("skala_savings").ledger_ids(ctx.receipts)),
+        outcome="unverified" if body.preview else "delivered")
+    out["_ledger_id"] = out["ledger_id"] = summary["ledger_id"]
+    out["_receipt"] = out["receipt"] = summary
+    out["_cost_usd"] = summary["cost"]
     if caller == "zenas": out["_ledger_ids"] = zenas_ledgers
     if caller == "tiger" and not body.preview:
         out['_savings'] = await __import__('tiger_savings').skill_receipt(__import__('sys').modules[__name__], pkg, body, ctx, out)

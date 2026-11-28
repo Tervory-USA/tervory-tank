@@ -209,16 +209,25 @@ class SkillContext:
     _model: ModelFn
     http: httpx.AsyncClient
     env: dict[str, str] = field(default_factory=dict)   # optional provider keys a skill may use
+    receipts: list[dict[str, Any]] = field(default_factory=list)
     calls: int = 0
     cost_usd: float = 0.0
     memory_receipts: list[dict[str, Any]] = field(default_factory=list)
+    evaluation_case: int = 0
     live_evaluation: bool = False  # B3 must test the new model, not saved fixture output.
 
     async def model(self, messages: list[dict[str, str]], task_type: str, max_tokens: int | None = None) -> str:
-        res = await self._model(
-            tenant_id=self.tenant_id, agent=self.agent, task_type=task_type, skill=self.skill_ref,
-            messages=messages, task_id=self.task_id, max_tokens=max_tokens,
-        )
+        try:
+            res = await self._model(
+                tenant_id=self.tenant_id, agent=self.agent, task_type=task_type, skill=self.skill_ref,
+                messages=messages, task_id=self.task_id, max_tokens=max_tokens,
+            )
+        except Exception as error:
+            detail = getattr(error, "detail", None)
+            if isinstance(detail, dict) and detail.get("ledger_id"):
+                self.receipts.append(detail)
+            raise
+        self.receipts.append(dict(res))
         self.calls += 1
         self.cost_usd += float(res.get("cost_usd") or 0)
         return str(res.get("content") or "")
@@ -457,6 +466,7 @@ async def run_evals(pkg: SkillPackage, make_ctx: Callable[[], SkillContext],
                 return {"content": case["model"], "cost_usd": 0}
 
             ctx = replace(ctx, _model=saved_model)
+        ctx.evaluation_case = i
         goal = case.get("expected", {})
         try:
             out = await (execute or run_skill)(pkg, copy.deepcopy(case["input"]), ctx)
@@ -483,6 +493,7 @@ async def run_evals(pkg: SkillPackage, make_ctx: Callable[[], SkillContext],
             "result": out,
             "case_hash": evidence_hash(case),
             "package_hash": source_fingerprint,
+            "ledger_ids": __import__("skala_savings").ledger_ids(getattr(ctx, "receipts", [])),
             "used_model": getattr(ctx, "calls", 0) > 0,
             "recorded_model": recorded_model and getattr(ctx, "calls", 0) > 0,
         })
