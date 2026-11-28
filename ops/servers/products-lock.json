@@ -127,9 +127,9 @@
     },
     "base-browser-gateway": {
       "repo": "Tervory-AI/tervory-base",
-      "commit": "fdaffbed033b521ed6bf6f26b4744178b4575d56",
+      "commit": "23e32a527adfea0b8e09275b6e68671a20c56170",
       "image": "ghcr.io/tervory-ai/base-browser-gateway",
-      "digest": "sha256:faef73ce0c6352ae5857b0dc1db32c61fcbc8e2523aa4e38364ee98742ffe50a"
+      "digest": "sha256:6da08308818dd5c7300a51df2399d9faaf93cfd9c7334a459a75a4407b8a3f51"
     },
     "base-sandbox": {
       "repo": "Tervory-AI/tervory-base",
