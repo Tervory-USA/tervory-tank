@@ -154,6 +154,7 @@ jobs:
         if: ${{ env.OP == 'release-plan' }}
         env:
           SERVER_SETTINGS: ${{ secrets.SERVER_SETTINGS }}
+          TANK_READ_TOKEN: ${{ secrets.TANK_READ_TOKEN }}
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
           VARS_JSON: ${{ toJSON(vars) }}
         run: python3 ops/servers/release.py check --plan "$RUNNER_TEMP/release/plan.json"
@@ -166,6 +167,7 @@ jobs:
           # step never receives every secret of the repository. Engine switches come only from
           # ops/servers/engine-switches.json (refused here by name if SERVER_SETTINGS has one).
           SERVER_SETTINGS: ${{ secrets.SERVER_SETTINGS }}
+          TANK_READ_TOKEN: ${{ secrets.TANK_READ_TOKEN }}
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           VARS_JSON: ${{ toJSON(vars) }}

@@ -5,7 +5,7 @@
 #     image:
 #       uses: Tervory-AI/tervory-tank/.github/workflows/product-image.yml@<tank commit sha>
 #       with: { product: skala, mirror: tank/skills }
-#       secrets: { TANK_LOCK_PR_TOKEN: "${{ secrets.TANK_LOCK_PR_TOKEN }}" }
+#       secrets: { TANK_READ_TOKEN: "${{ secrets.TANK_READ_TOKEN }}", TANK_LOCK_PR_TOKEN: "${{ secrets.TANK_LOCK_PR_TOKEN }}" }
 #       permissions: { contents: read, packages: write }
 #
 # 1. check, then image: the product's own check (scripts/check.sh, Tank's hash-locked
@@ -18,12 +18,14 @@
 #    Tank's copy with the product's tree at that commit). Nothing reaches production until the
 #    founder merges it; release.py refuses a digest the lock does not name.
 #
-# TANK_LOCK_PR_TOKEN is the one secret: a product repo's GITHUB_TOKEN cannot push a branch or
+# TANK_READ_TOKEN reads Tank source. TANK_LOCK_PR_TOKEN publishes lock PRs: a product repo's GITHUB_TOKEN cannot push a branch or
 # open a pull request in another repo. It needs contents and pull requests (write) on
 # Tervory-AI/tervory-tank only (a GitHub App installation token or a fine-grained token).
 name: product-image
 
 on:
+  pull_request:
+    paths: ['.github/workflows/product-image.yml']
   workflow_call:
     inputs:
       product:
@@ -38,6 +40,8 @@ on:
         type: string
         default: ""
     secrets:
+      TANK_READ_TOKEN:
+        required: true
       TANK_LOCK_PR_TOKEN:
         required: true
     outputs:
@@ -52,6 +56,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  read-proof:
+    if: github.event_name == 'pull_request' && github.repository == 'Tervory-AI/tervory-tank'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Tervory-AI/tervory-tank
+          ref: ${{ github.event.pull_request.base.sha }}
+          token: ${{ secrets.TANK_READ_TOKEN }}
+          persist-credentials: false
+
   check:
     # Only the default branch builds production images. The product's own check runs here with
     # read-only permissions; the job that can push images installs nothing.
@@ -74,13 +89,30 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: "22"
-      - name: Tank source at the vendored commit
+      - name: Read the vendored Tank commit
+        id: tank-source
+        shell: bash
         run: |
-          src=$(tr -d '[:space:]' < vendor/tervory-tank/SOURCE)
-          git init -q "$RUNNER_TEMP/tank-src"
-          git -C "$RUNNER_TEMP/tank-src" fetch -q --depth 1 https://github.com/Tervory-AI/tervory-tank.git "$src"
-          git -C "$RUNNER_TEMP/tank-src" checkout -q FETCH_HEAD
+          sha=$(tr -d '[:space:]' < vendor/tervory-tank/SOURCE)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Check out Tank with the organisation read token
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Tervory-AI/tervory-tank
+          ref: ${{ steps.tank-source.outputs.sha }}
+          token: ${{ secrets.TANK_READ_TOKEN }}
+          path: .tank-source-checkout
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Stage the pinned Tank source outside the product checkout
+        env:
+          SOURCE_SHA: ${{ steps.tank-source.outputs.sha }}
+        run: |
+          test "$(git -C .tank-source-checkout rev-parse HEAD)" = "$SOURCE_SHA"
+          mv .tank-source-checkout "$RUNNER_TEMP/tank-src"
           echo "TANK_SOURCE_REPO=$RUNNER_TEMP/tank-src" >> "$GITHUB_ENV"
+          echo "TANK_SOURCE_DIR=$RUNNER_TEMP/tank-src" >> "$GITHUB_ENV"
       - name: Install Tank's hash-locked dependencies at that commit
         working-directory: ${{ runner.temp }}/tank-src
         # The two locks are separate closures and may pin a shared package differently (at

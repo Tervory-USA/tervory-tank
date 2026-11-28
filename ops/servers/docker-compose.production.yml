@@ -492,6 +492,7 @@ services:
     x-product: market-lab
     image: ${IMAGE_PRODUCT_MARKET_LAB:?release sets the image}
     environment:
+      TANK_READ_TOKEN: ${TANK_READ_TOKEN:-}
       <<: *crawler-proxy
       TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
       DATABASE_URL: postgresql://agent_market_lab:${AGENT_DB_PASSWORD_MARKET_LAB}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
