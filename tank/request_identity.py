@@ -30,6 +30,10 @@ def enabled():
     return os.environ.get("TANK_REQUIRE_ASSERTION", "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def build_router():
+    return router if enabled() else APIRouter()
+
+
 def equal(a, b):
     return bool(a and b and hmac.compare_digest(a.encode(), b.encode()))
 

@@ -5441,8 +5441,7 @@ bind_tenant_endpoints(app)
 # Queued-action replay (idempotency.py): inert unless ENGINE_IDEMPOTENCY_ENABLED=true.
 __import__("idempotency").bind(app)
 app.add_middleware(__import__("idempotency").IdempotencyMiddleware)
-from request_identity import AssertionMiddleware, router as assertion_router
-app.include_router(assertion_router)
+from request_identity import AssertionMiddleware
 app.add_middleware(AssertionMiddleware)
 
 __import__('skala_runtime').install(app, lambda: {
