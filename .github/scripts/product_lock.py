@@ -10,7 +10,10 @@ so every production image change is reviewed; release.py then pins that digest.
 With --source (a checkout of the product repo at C), a path Tank keeps as a mirror of that
 product (MOVED-PATHS.txt "mirror", e.g. tank/skills for Skala) is replaced by the product's tree
 at C, and the bump is refused unless the staged tree is exactly T (git tree ids compare every
-file's bytes and mode). Exit 0 = the lock (and mirror) were written and staged.
+file's bytes and mode). The mirror path comes from the product's lock line or, for a line that has
+none yet (a product's first bump), from its MOVED-PATHS.txt "mirror" line, so a bump never moves
+the commit and digest while leaving Tank's own copy and an older tree behind. Exit 0 = the lock
+(and mirror) were written and staged.
 """
 from __future__ import annotations
 
@@ -24,12 +27,26 @@ from pathlib import Path
 
 ROOT = Path.cwd()
 LOCK = "ops/servers/products-lock.json"
+MOVED = "MOVED-PATHS.txt"
 SHA = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 
 
 def git(*args: str, cwd: Path) -> str:
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def moved_mirror(root: Path, product: str, repo: str) -> str:
+    """The path MOVED-PATHS.txt keeps in Tank as a mirror of this product, or ""."""
+    moved = root / MOVED
+    paths = set()
+    for line in (moved.read_text().splitlines() if moved.exists() else []):
+        parts = line.split("#", 1)[0].split()
+        if len(parts) == 4 and parts[3] == "mirror" and parts[0] == product and parts[1] == repo:
+            paths.add(parts[2].rstrip("/"))
+    if len(paths) > 1:
+        raise SystemExit(f"{MOVED} names more than one mirror for {product}: {', '.join(sorted(paths))}")
+    return paths.pop() if paths else ""
 
 
 def sync_mirror(root: Path, source: Path, path: str, commit: str, tree: str) -> None:
@@ -42,6 +59,10 @@ def sync_mirror(root: Path, source: Path, path: str, commit: str, tree: str) -> 
     archive = subprocess.run(["git", "archive", "--format=tar", commit, path], cwd=source,
                              capture_output=True, check=True).stdout
     subprocess.run(["tar", "-x", "-C", str(root)], input=archive, check=True)
+    # tar keeps the archive's mtimes, so a rewritten file of the same size can look unchanged to
+    # git's stat check and keep Tank's old blob staged. Drop the path from the index and re-add it,
+    # which hashes every file again.
+    git("rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", path, cwd=root)
     git("add", "-A", "--", path, cwd=root)
     staged = git("write-tree", f"--prefix={path}/", cwd=root)
     if staged != tree:
@@ -63,12 +84,18 @@ def bump(root: Path, product: str, repo: str, commit: str, digest: str, *,
     if entry.get("repo") not in (None, repo):
         raise SystemExit(f"{product} belongs to {entry['repo']}, not {repo}")
     entry.update({"repo": repo, "commit": commit, "image": f"ghcr.io/tervory-ai/{product}", "digest": digest})
-    mirror = entry.get("mirror")
+    locked = str((entry.get("mirror") or {}).get("path") or "").rstrip("/")
+    declared = moved_mirror(root, product, repo)
+    if locked and declared and locked != declared:
+        raise SystemExit(f"{product}'s lock mirrors {locked} but {MOVED} mirrors {declared}")
+    mirror = locked or declared
     if mirror:
         if source is None or not SHA.fullmatch(tree or ""):
-            raise SystemExit(f"{product} keeps a mirror at {mirror['path']}: pass --source and --tree")
-        sync_mirror(root, source, mirror["path"], commit, tree)
-        entry["mirror"] = {"path": mirror["path"], "tree": tree}
+            raise SystemExit(f"{product} keeps a mirror at {mirror}: pass --source and --tree")
+        sync_mirror(root, source, mirror, commit, tree)
+        entry["mirror"] = {"path": mirror, "tree": tree}
+    elif tree:
+        raise SystemExit(f"a mirror tree was passed for {product}, but Tank keeps no mirror of it")
     products[product] = entry
     path.write_text(json.dumps(data, indent=2) + "\n")
     git("add", "--", LOCK, cwd=root)
