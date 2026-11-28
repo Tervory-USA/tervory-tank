@@ -450,6 +450,14 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `RIG_LOCATE_HOLD_SECRET` | Yes | Locate refuses to confirm a hold. |
 | `RIG_LOCATE_ORDER_MODE` | No | Locate records no supplier order. |
 | `RIG_MEMORY_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
+| `RIG_OFFLINE_BOX_DATA_DIR` | No | The box uses its default local journal directory. |
+| `RIG_OFFLINE_BOX_ENABLED` | No | The offline box and its cloud sync receiver stay off. |
+| `RIG_OFFLINE_BOX_ID` | No | An enabled offline box cannot start without its identity. |
+| `RIG_OFFLINE_BOX_KEY_DIR` | No | The box cannot sign store updates without its mounted key directory. |
+| `RIG_OFFLINE_BOX_MANIFEST` | No | The box cannot load its configured stores. |
+| `RIG_OFFLINE_BOX_REGISTRY` | Yes | The receiver has no registered boxes and refuses their uploads. |
+| `RIG_OFFLINE_BOX_SYNC_URL` | No | The box keeps updates locally without sending them. |
+| `RIG_TAX_REPORTS` | No | Rig leaves paid-order tax reporting off. |
 | `RIG_RETAILER_KEY` | Yes | Retailer requests cannot authenticate. The store Compose template requires it. |
 | `RIG_ROOM_DB_PASSWORD` | Yes | Compose rejects the store deployment. Supply a unique credential for each store. |
 | `RIG_SUPPLY_API_KEY_*` | Yes | Authenticated access to the matching source or room browser is unavailable. |
