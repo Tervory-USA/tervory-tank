@@ -107,9 +107,9 @@
     },
     "rig": {
       "repo": "Tervory-AI/tervory-rig",
-      "commit": "1b7a27244833924fd42b6e4d99433ca447359faf",
+      "commit": "72150ade014091a5d10a4e9b8baec6f18b3890e8",
       "image": "ghcr.io/tervory-ai/rig",
-      "digest": "sha256:787b79723e6030675f0f7b2b21ae325dea0742d7f9217c7d3d460695e25502c9",
+      "digest": "sha256:1d7e0d058e5f52aa43292cb4e1d8f55e6c8f1ddaf0610232d22f8f9ec3fd88a5",
       "mirror": {
         "path": "agents/rig",
         "tree": "4030986b52b119b24be956dfbf3c0aeede85a3de"
