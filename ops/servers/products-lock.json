@@ -13,9 +13,9 @@
     },
     "opli": {
       "repo": "Tervory-AI/tervory-opli",
-      "commit": "2e37b2763995aea11ad5f7acd481fde2160c7919",
+      "commit": "3b8eccd8f8b634e3cb82b717dad58f4a454371a3",
       "image": "ghcr.io/tervory-ai/opli",
-      "digest": "sha256:a5818ae5b7821eeeb2d270ad0edae0176cde8a927a54de24ee414df21d4026af",
+      "digest": "sha256:f6a42542a2a48cae25eb2678ca480644aa3cf4845ba90fd732599e8af2d129cd",
       "mirror": {
         "path": "cli",
         "tree": "b038ca9840d4a1e7463bdf549b0baf08ecd858bb"
