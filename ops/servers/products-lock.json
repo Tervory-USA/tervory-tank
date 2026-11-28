@@ -3,12 +3,12 @@
   "products": {
     "autumbra": {
       "repo": "Tervory-AI/tervory-autumbra",
-      "commit": "0faf8dd8e543f97337e6edf7e97e551dd014f047",
+      "commit": "e97044b89da56d6f2d27cef586670d94eb427e52",
       "image": "ghcr.io/tervory-ai/autumbra",
-      "digest": "sha256:1e638600a162b9a54159d0a9e52036b69333360da4c37efb6da75395a05cb2b0",
+      "digest": "sha256:eb3db95a9ce4c08fdb44377adcd88ac35390ddb83c45f5a62e5ecbd47030b0e9",
       "mirror": {
         "path": "agents/ghost",
-        "tree": "ecf0fc7f657cdb6b47dd090727626857aa52d83d"
+        "tree": "ca15be8428899073d8f6e15d26ad62b7cb023487"
       }
     },
     "opli": {
