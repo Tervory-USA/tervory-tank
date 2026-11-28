@@ -1,3 +1,5 @@
+import securityHeaders from "./security-headers.json";
+import { makeTankFetch, type TankSettings } from "./tank-transport";
 import next from "../.open-next/worker.js";
 import { registrationHeaders } from "./registration";
 import { requestPrincipal } from "./principal";
@@ -17,7 +19,7 @@ export { WorkspaceState, TenantQueue };
 
 type Stub = { fetch(input: string, init?: RequestInit): Promise<Response> };
 type Namespace = { idFromName(name: string): { toString(): string }; idFromString(id: string): unknown; get(id: unknown): Stub };
-export type EdgeEnv = {
+export type EdgeEnv = TankSettings & {
   WORKSPACE_STATE: Namespace;
   WORKSPACE_TENANTS: Namespace;
   WORKSPACE_UPLOADS: {
@@ -30,7 +32,6 @@ export type EdgeEnv = {
   CLIENT_SIGNON_INGRESS_KEY?: string;
   TRIGGER_SIGNIN_WORKSPACE_SECRET?: string;
   TRIGGER_SIGNIN_ORG_TENANTS?: string;
-  TANK_URL?: string;
 };
 type Context = { waitUntil(promise: Promise<unknown>): void; passThroughOnException(): void; props?: unknown; workspaceEdge?: EdgeObservation };
 type FetchHandler = (request: Request, env: EdgeEnv, ctx: Context) => Promise<Response>;
@@ -87,7 +88,7 @@ async function saveWaiting(request: Request, payload: ArrayBuffer | StagedBody, 
 
 /** Exported for workerd tests; production always uses the signed OIDC resolver. */
 export function createEdgeHandler(fetchNext: FetchHandler, resolve: typeof requestPrincipal = requestPrincipal) {
-  return async (incoming: Request, env: EdgeEnv, ctx: Context): Promise<Response> => {
+  const handle: FetchHandler = async (incoming, env, ctx) => {
     const url = new URL(incoming.url);
     const headers = new Headers(incoming.headers);
     registrationHeaders(incoming, headers, env.CLIENT_SIGNON_INGRESS_KEY);
@@ -99,6 +100,7 @@ export function createEdgeHandler(fetchNext: FetchHandler, resolve: typeof reque
     headers.set("host", url.host);
     let request = new Request(incoming, { headers });
     const principal: SigninPrincipal | null = await resolve(request, env);
+    const tankFetch = makeTankFetch(env, principal);
     const scope = principal ? await digest(JSON.stringify([principal.tenantId, principal.userId])) : null;
     const tenantKey = principal ? await digest(principal.tenantId) : null;
     if (url.pathname === "/api/edge/work") {
@@ -124,7 +126,7 @@ export function createEdgeHandler(fetchNext: FetchHandler, resolve: typeof reque
       // A cookie proves identity, not current membership. Resolve access through
       // Tank now, before claiming or executing any deferred business request.
       let access: Response;
-      try { access = await fetchNext(new Request(new URL("/api/edge/access", url), { headers: request.headers }), env, ctx); }
+      try { access = await fetchNext(new Request(new URL("/api/edge/access", url), { headers: request.headers }), env, { waitUntil: promise => ctx.waitUntil(promise), passThroughOnException: () => ctx.passThroughOnException(), props: ctx.props, workspaceEdge: { unavailable: false, tankFetch } }); }
       catch { await controller.fetch("https://tenant/release", { method: "POST", body: permitBody }); return waiting(); }
       if (!access.ok) { await controller.fetch("https://tenant/release", { method: "POST", body: permitBody }); return access; }
       const claimed = await stub.fetch(`https://state/claim/${resend[1]}`, { method: "POST" });
@@ -146,7 +148,7 @@ export function createEdgeHandler(fetchNext: FetchHandler, resolve: typeof reque
       // Only this explicit, current authenticated user request can resend.
       // The exclusive claim is never released on an uncertain outcome.
       const replayContext: Context = { waitUntil: promise => ctx.waitUntil(promise), passThroughOnException: () => ctx.passThroughOnException(),
-        props: ctx.props, workspaceEdge: { unavailable: false, idempotencyKey: attemptKey } };
+        props: ctx.props, workspaceEdge: { unavailable: false, tankFetch, idempotencyKey: attemptKey } };
       let result: Response;
       try { result = await fetchNext(new Request(new URL(item.path, url), { method: item.method, headers: replayHeaders, body: payload.body }), env, replayContext); }
       catch { return waiting(); }
@@ -175,7 +177,7 @@ export function createEdgeHandler(fetchNext: FetchHandler, resolve: typeof reque
         if (!streaming) await controller.fetch("https://tenant/release", { method: "POST", body: permitBody });
       }
     }
-    const observation: EdgeObservation = { unavailable: false, idempotencyKey: headers.get("idempotency-key") ?? undefined };
+    const observation: EdgeObservation = { unavailable: false, tankFetch, idempotencyKey: headers.get("idempotency-key") ?? undefined };
     if (scope && tenantKey && request.method === "POST" && request.headers.get("origin") === url.origin) {
       observation.defer = async intent => {
         if (!waitingContract(intent.method, new URL(intent.url).pathname)) throw new Error("Unknown workspace endpoint.");
@@ -213,7 +215,7 @@ export function createEdgeHandler(fetchNext: FetchHandler, resolve: typeof reque
             // Avoid entering the Node CSV parser while Tank is down. The body
             // is already retained durably, with bounded multipart memory.
             let available = false;
-            try { available = (await fetch(new URL("/health", env.TANK_URL), { signal: AbortSignal.timeout(30000), redirect: "manual" })).ok; }
+            try { available = (await tankFetch(new URL("/health", env.TANK_URL), { signal: AbortSignal.timeout(30000), redirect: "manual" })).ok; }
             catch { /* Keep the staged input waiting. */ }
             if (!available) { await saveWaiting(request, payload, scope!, tenantKey!, env); return waiting(); }
           }
@@ -300,6 +302,16 @@ export function createEdgeHandler(fetchNext: FetchHandler, resolve: typeof reque
     const resultHeaders = new Headers(response.headers);
     resultHeaders.set("cache-control", "private, no-store");
     return new Response(body, { status: response.status, headers: resultHeaders });
+  };
+  return async (request: Request, env: EdgeEnv, ctx: Context) => {
+    const response = await handle(request, env, ctx).catch(() => new Response(null, { status: 500 }));
+    const result = new Response(response.body, response);
+    for (const [name, value] of Object.entries(securityHeaders)) result.headers.set(name, value);
+    if (new URL(request.url).pathname === "/cli/device") {
+      result.headers.set("Referrer-Policy", "no-referrer");
+      result.headers.set("Cache-Control", "no-store");
+    }
+    return result;
   };
 }
 
