@@ -8,12 +8,10 @@ except ModuleNotFoundError:  # package imports in offline and shared callers
     from agents.base.network import BoundedHTTP, paid_post
 
 import asyncio
-import ipaddress
 import hashlib
 import json
 import math
 import os
-import re
 import uuid
 from datetime import date
 from typing import Any, Protocol
@@ -21,7 +19,11 @@ from urllib.parse import urlsplit
 
 import httpx
 
-ENDPOINT = "https://api.context.dev/v1/brand/retrieve"
+try:
+    from recovery import lookup_body, public_domain
+except ModuleNotFoundError:
+    from agents.base.recovery import lookup_body, public_domain
+
 BRAND_CREDITS = 10
 
 
@@ -33,36 +35,6 @@ class Ledger(Protocol):
 
 class CreditLimit(Exception):
     pass
-
-
-def public_domain(value: str) -> str:
-    parsed = urlsplit(value if "://" in value else f"https://{value}")
-    host = (parsed.hostname or "").lower().removeprefix("www.")
-    if parsed.scheme not in ("http", "https") or parsed.username or parsed.password:
-        raise ValueError("a public business domain is required")
-    if parsed.query or parsed.fragment or parsed.port not in (None, 80, 443):
-        raise ValueError("URL credentials, queries and fragments are not accepted")
-    try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        pass
-    else:
-        raise ValueError("IP addresses are not business domains")
-    if (
-        not re.fullmatch(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", host)
-        or host.endswith((".local", ".internal", ".localhost", ".test", ".invalid"))
-    ):
-        raise ValueError("a public business domain is required")
-    return host
-
-
-def lookup_body(*, name: str = "", domain: str = "", url: str = "") -> dict[str, str]:
-    if domain or url:
-        return {"type": "by_domain", "domain": public_domain(domain or url)}
-    name = name.strip()
-    if not 3 <= len(name) <= 30 or not re.fullmatch(r"[\w &'’().,-]+", name):
-        raise ValueError("a public business name of 3–30 characters is required")
-    return {"type": "by_name", "name": name}
 
 
 def candidate_fields(body: dict[str, Any]) -> dict[str, Any]:
@@ -166,7 +138,9 @@ class ContextDev:
                                       "observed_on": date.today().isoformat()}
             try:
                 response = await self.http.post(
-                    ENDPOINT, json=payload, headers={"Authorization": f"Bearer {key}"},
+                    os.environ.get("TANK_URL", "http://tank:8000").rstrip("/") + "/v1/base-product/context-dev/lookup",
+                    json=payload, headers={"Authorization": f"Bearer {key}", "X-Tank-Key": os.environ.get("TANK_KEY", ""),
+                        "X-Context-Run": self.run_id, "X-Context-Record": str(record_id), "X-Context-Call": str(reservation)},
                     timeout=70, follow_redirects=False,
                 )
                 try:
