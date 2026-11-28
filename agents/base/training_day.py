@@ -29,6 +29,7 @@ from pipeline import order_states
 from room import SkillClient, _run_batch, ensure_tables, insert_batch
 from sources.vendor_ledger import PLATFORM_TENANT, decoded
 from configuration import missing_settings, not_configured
+from savings import record_run
 
 
 def local_service(url):
@@ -163,6 +164,10 @@ async def execute(pool, skills, snapshot, directory, *, states=None, today=None)
     run = plan(snapshot, today=today)
     if states is not None and (not states or not states <= {state['state'] for state in run['states']}):
         raise ValueError('A selected state has no official records')
+    if states is not None:
+        for state in run['states']:
+            if state['state'] not in states:
+                state.pop('rows', None)  # Keep counts/identity; release unselected record copies.
     directory = Path(directory) / run['id']
     async with pool.acquire() as owner:
         locked = await owner.fetchval('SELECT pg_try_advisory_lock(hashtextextended($1,0))', 'base-training:' + run['id'])
@@ -197,6 +202,7 @@ async def execute(pool, skills, snapshot, directory, *, states=None, today=None)
                         return await direct(skill, {**payload, '_base_brain_free': True})
 
                     await _run_batch(pool, identity, cfg, code_only)
+                await record_run(pool, identity, cfg, getattr(skills, "_http", None))
                 async with pool.acquire() as conn:
                     task = await conn.fetchrow('SELECT status,input FROM agent_base.tasks WHERE id=$1 AND tenant_id=$2',
                                                identity, uuid.UUID(PLATFORM_TENANT))
@@ -206,7 +212,8 @@ async def execute(pool, skills, snapshot, directory, *, states=None, today=None)
                         identity, uuid.UUID(PLATFORM_TENANT))
                 final = decoded(task['input'])
                 receipt = {'state': state['state'], 'task_id': str(identity), 'source_sha256': run['sha256'],
-                           'status': task['status'], **dict(counts), 'model_spend': final.get('model_spend'), 'refs': refs}
+                           'status': task['status'], **dict(counts), 'model_spend': final.get('model_spend'), 'refs': refs,
+                           'savings_receipt': final.get('savings_receipt')}
                 write_receipt(directory / (state['state'] + '.json'), receipt)
                 if counts['total'] != state['count'] or counts['done'] + counts['failed'] != counts['total'] or task['status'] != 'done':
                     raise RuntimeError('State is not complete; restart this command to resume its queued records')
