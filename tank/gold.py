@@ -65,6 +65,11 @@ async def require_reviewer(
     if not expected or not hmac.compare_digest(expected, x_tank_key) or not x_tervory_user:
         raise HTTPException(404, "not found")
     founder = x_tervory_user in founders
+    if founder:
+        from request_identity import accepted, enabled
+        if enabled():
+            signed = accepted.get()
+            founder = signed is not None and signed.role == "founder" and signed.user_id == x_tervory_user
     if not founder and x_tervory_role != "reviewer":
         raise HTTPException(404, "not found")
     if x_tervory_tenant is None:
