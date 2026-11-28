@@ -4789,13 +4789,39 @@ CREATE TABLE IF NOT EXISTS tank.zinzan_tracking_jobs (
 CREATE TABLE IF NOT EXISTS tank.zinzan_tracking_days (
     day date PRIMARY KEY, cost bigint NOT NULL CHECK(cost>=0)
 );
+CREATE TABLE IF NOT EXISTS tank.zinzan_live_runs (
+    tenant_id uuid NOT NULL, run_id uuid NOT NULL, show_id text NOT NULL, quote_id text NOT NULL,
+    flavor text NOT NULL, rate_micros bigint NOT NULL CHECK(rate_micros>0),
+    cap_micros bigint NOT NULL CHECK(cap_micros>=rate_micros), deadline_ms bigint NOT NULL,
+    started_ms bigint NOT NULL, heartbeat_ms bigint NOT NULL, stopped_ms bigint,
+    state text NOT NULL DEFAULT 'starting' CHECK(state IN ('starting','running','stopping','stopped')),
+    stop_reason text, namespace text NOT NULL, provider_job_id text, token_sha256 text NOT NULL,
+    cards jsonb NOT NULL, sample_sequence bigint NOT NULL DEFAULT 0, paid_step_id text NOT NULL,
+    billed_minutes integer NOT NULL DEFAULT 0 CHECK(billed_minutes>=0 AND billed_minutes*rate_micros<=cap_micros),
+    reserved_on date NOT NULL DEFAULT ((now() AT TIME ZONE 'UTC')::date),
+    PRIMARY KEY(tenant_id,run_id), UNIQUE(tenant_id,show_id)
+);
+CREATE INDEX IF NOT EXISTS zinzan_live_runs_open ON tank.zinzan_live_runs(heartbeat_ms) WHERE state<>'stopped';
+CREATE TABLE IF NOT EXISTS tank.zinzan_live_samples (
+    tenant_id uuid NOT NULL, run_id uuid NOT NULL, sequence bigint NOT NULL, samples jsonb NOT NULL,
+    PRIMARY KEY(tenant_id,run_id,sequence)
+);
+CREATE TABLE IF NOT EXISTS tank.zinzan_live_receipts (
+    tenant_id uuid NOT NULL, run_id uuid NOT NULL, show_id text NOT NULL,
+    kind text NOT NULL CHECK(kind IN ('start','minute','stop')), minute integer NOT NULL,
+    micros bigint NOT NULL CHECK(micros>=0), recorded_ms bigint NOT NULL, detail jsonb NOT NULL,
+    PRIMARY KEY(tenant_id,run_id,kind,minute)
+);
+CREATE TABLE IF NOT EXISTS tank.zinzan_live_days (
+    day date PRIMARY KEY, reserved bigint NOT NULL CHECK(reserved>=0)
+);
 DO $$
 DECLARE relation text;
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid=to_regclass('tank.command_threads') AND relrowsecurity) THEN
         RETURN;
     END IF;
-    FOREACH relation IN ARRAY ARRAY['zinzan_grants','zinzan_deliveries','zinzan_tracking_jobs','zinzan_channels','zinzan_link_codes','zinzan_channel_notices'] LOOP
+    FOREACH relation IN ARRAY ARRAY['zinzan_grants','zinzan_deliveries','zinzan_tracking_jobs','zinzan_channels','zinzan_link_codes','zinzan_channel_notices','zinzan_live_runs','zinzan_live_samples','zinzan_live_receipts'] LOOP
         EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY',relation);
         EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY',relation);
         IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename=relation AND policyname='tenant_access') THEN
