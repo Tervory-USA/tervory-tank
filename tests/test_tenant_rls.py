@@ -693,10 +693,25 @@ async def test_tank_signed_identity_and_task_issuance(database, monkeypatch):
             room_headers = {"X-Tank-Key":room, "X-Tervory-Tenant":str(tenant), identity.TASK_HEADER:str(task)}
             assert (await client.post(identity.ISSUER, json=spec | {"tenant_id":str(other)}, headers=room_headers)).status_code == 403
             assert (await client.post(identity.ISSUER, json=spec | {"task_id":str(uuid4())}, headers=room_headers)).status_code == 403
-            issued = await client.post(identity.ISSUER, json=spec, headers=room_headers)
-            assert issued.status_code == 200
-            room_note = room_headers | {identity.ROOM_NOTE:issued.json()["assertion"]}
-            assert (await client.post("/room", content=wire, headers=room_note)).json() == user.user_id
+            from chassis import task_identity
+            monkeypatch.setenv("TANK_URL", "http://fixture")
+            monkeypatch.setenv("TANK_KEY", room)
+            transport = httpx.ASGITransport(app=app)
+            def issuer_client(**kwargs):
+                return httpx.AsyncClient(transport=transport, **kwargs)
+            monkeypatch.setattr(task_identity, "httpx", SimpleNamespace(URL=httpx.URL, AsyncClient=issuer_client))
+            job_context = task_identity.current_job.set((str(task), str(tenant)))
+            try:
+                callback = client.build_request("POST", "/room", content=wire, headers={"X-Tank-Key": room})
+                await task_identity.attach(callback)
+                room_note = dict(callback.headers)
+                assert (await client.send(callback)).json() == user.user_id
+                redirected = httpx.Request("POST", "http://elsewhere.invalid/", headers=room_note)
+                await task_identity.attach(redirected)
+                assert identity.ROOM_NOTE not in redirected.headers
+                assert "X-Tank-Key" not in redirected.headers
+            finally:
+                task_identity.current_job.reset(job_context)
             assert (await client.post("/room", content=wire, headers=room_note)).status_code == 401
             other_wire = json.dumps({"tenant_id": str(other)}).encode()
             wrong_body = spec | {"body": base64.b64encode(other_wire).decode()}

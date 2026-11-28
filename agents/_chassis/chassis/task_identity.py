@@ -18,8 +18,10 @@ async def attach(request):
         return
     base = httpx.URL(os.environ.get("TANK_URL", "http://tank:8000"))
     if (request.url.scheme, request.url.netloc) != (base.scheme, base.netloc):
-        request.headers.pop("X-Tank-Task-Assertion", None)
-        request.headers.pop("X-Tank-Task-Id", None)
+        if "X-Tank-Task-Assertion" in request.headers:
+            for header in ("X-Tank-Task-Assertion", "X-Tank-Task-Id", "X-Tank-Key",
+                           "X-Tervory-User-Assertion", "X-Tervory-Tenant"):
+                request.headers.pop(header, None)
         return
     task_id, tenant = job
     target = request.url.raw_path.decode("ascii")
