@@ -71,6 +71,9 @@ def install(service, http, tank):
         return None
     service.cart = Cart(service, Platforms(http, tank))
 
+    service.cart.alert_http = PublicCommerceHTTP(http)
+    service.cart.tank = tank
+
     async def sweep_tenant(tenant):
         with tenant_scope(tenant):
             try:
@@ -90,4 +93,12 @@ def install(service, http, tank):
                 logging.getLogger(__name__).warning('Cart tenant discovery will retry')
             await asyncio.sleep(1)
 
-    return asyncio.create_task(loop())
+    from rigbox import tax_reports
+    if not tax_reports.enabled():
+        return asyncio.create_task(loop())
+
+    async def both():
+        # A separate task: a slow Tank never delays the cart sweep or fulfilment.
+        await asyncio.gather(loop(), tax_reports.worker(service, tank))
+
+    return asyncio.create_task(both())

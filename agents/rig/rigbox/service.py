@@ -499,14 +499,22 @@ class Service:
         if shop.get("search"):
             from rigbox.guided_search import present_detail
 
-            return present_detail(
+            detail = present_detail(
                 detail,
                 await self._active(tenant_id),
                 await self._approved_fits(tenant_id),
                 str(shop.get("centre_sku") or ""),
                 vocabulary=shop.get("vocabulary"),
             )
-        return detail
+        return {**detail, **await self._ffl(tenant_id, product_id)}
+
+    async def _ffl(self, tenant_id: str, product_id: str) -> dict[str, Any]:
+        """The store's explicit FFL flag and item class, from its own catalogue row only."""
+        row = next((p for p in await self.store.products(tenant_id) if str(p.get("sku")) == product_id), {})
+        from rigbox.regulated import public_fields
+
+        return {"requires_ffl": row.get("requires_ffl") is True, "item_class": str(row.get("item_class") or "none"),
+                **public_fields(row)}
 
     async def setups(self, tenant_id: str, product_id: str) -> dict[str, Any]:
         version = await self._catalogue_version(tenant_id)

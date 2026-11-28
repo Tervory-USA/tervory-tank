@@ -15,7 +15,7 @@ from rigbox.service import RigError
 from rigbox.quotes.senders import DeliveryError
 
 router = APIRouter()
-OPERATIONS = {"room-archive", "commerce-connect", "commerce-orders", "store-delivery", "confirm-store-payment", "panel", "settings", "embed-keys", "import", "delete-products", "mapping", "price-rule", "exchange-rate", "templates", "approve", "reject", "suggest", "tiger", "watch-tenants", "watch-products", "watch-context"}
+OPERATIONS = {"exchange-validate", "exchange-page", "exchange-row", "room-archive", "commerce-connect", "commerce-orders", "jurisdiction-timeout", "bank-transfer-surcharge", "store-delivery", "confirm-store-payment", "panel", "settings", "embed-keys", "import", "delete-products", "mapping", "price-rule", "exchange-rate", "templates", "approve", "reject", "suggest", "tiger", "watch-tenants", "watch-products", "watch-context"}
 
 
 @router.post("/internal/retailer/{operation}")
@@ -50,7 +50,7 @@ async def retailer_operation(operation: str, request: Request) -> JSONResponse:
         if operation == "room-archive":
             from rigbox.rooms import archive
             result = await archive(service, tenant)
-        elif operation in {"commerce-connect", "commerce-orders", "store-delivery"}:
+        elif operation in {"commerce-connect", "commerce-orders", "jurisdiction-timeout", "bank-transfer-surcharge", "store-delivery"}:
             from rigbox.cart_api import cart, commerce_operation
             from rigbox.commerce import CommerceError
             try:
@@ -95,7 +95,7 @@ async def retailer_operation(operation: str, request: Request) -> JSONResponse:
         elif operation == "mapping":
             import csv
             import zipfile
-            import xml.etree.ElementTree as ET
+            from defusedxml.ElementTree import ParseError
             from rigbox.feeds.catalogue import suggest_mapping
             kind = data.get("provider")
             if kind == "google":
@@ -104,8 +104,21 @@ async def retailer_operation(operation: str, request: Request) -> JSONResponse:
                 kind = data.get("format")
             try:
                 result = suggest_mapping({**data, "format": kind}, data["contents"])
-            except (ValueError, TypeError, KeyError, IndexError, AttributeError, RecursionError, UnicodeError, csv.Error, ET.ParseError, zipfile.BadZipFile, RuntimeError):
+            except (ValueError, TypeError, KeyError, IndexError, AttributeError, RecursionError, UnicodeError, csv.Error, ParseError, zipfile.BadZipFile, RuntimeError):
                 raise ValueError("Check the file format and product list path.") from None
+        elif operation == "exchange-page":
+            from rigbox.exchange import page
+            result = await page(service.store, tenant, data.get("after"))
+        elif operation == "exchange-validate":
+            from rigbox.exchange import Product, feed
+            from rigbox.retailer import map_import
+            mapped, _ = map_import(feed(Product.model_validate(data)))
+            if mapped["rejected"]:
+                raise ValueError("Invalid product")
+            result = {"valid": True}
+        elif operation == "exchange-row":
+            from rigbox.exchange import mutate
+            result = await mutate(service, tenant, data)
         elif operation == "import":
             result = await retailer.import_file(tenant, data)
         elif operation == "delete-products":

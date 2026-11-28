@@ -3,19 +3,19 @@
   "products": {
     "autumbra": {
       "repo": "Tervory-AI/tervory-autumbra",
-      "commit": "0faf8dd8e543f97337e6edf7e97e551dd014f047",
+      "commit": "4110f0a313b2b88a0107b969981a99dcc07b1613",
       "image": "ghcr.io/tervory-ai/autumbra",
-      "digest": "sha256:1e638600a162b9a54159d0a9e52036b69333360da4c37efb6da75395a05cb2b0",
+      "digest": "sha256:37b6e1069190aeca2ecab6b84ed00e242cfc6080c59cc424832ebe8669e7934b",
       "mirror": {
         "path": "agents/ghost",
-        "tree": "ecf0fc7f657cdb6b47dd090727626857aa52d83d"
+        "tree": "ca15be8428899073d8f6e15d26ad62b7cb023487"
       }
     },
     "opli": {
       "repo": "Tervory-AI/tervory-opli",
-      "commit": "ba9fc07791cb37dcd3a69882f30e3eb30105bbf9",
+      "commit": "2e37b2763995aea11ad5f7acd481fde2160c7919",
       "image": "ghcr.io/tervory-ai/opli",
-      "digest": "sha256:8086f70752e0e2302df3d2ec5517367d5c6e2176a6a4070549bd92ddf24d0e66",
+      "digest": "sha256:a5818ae5b7821eeeb2d270ad0edae0176cde8a927a54de24ee414df21d4026af",
       "mirror": {
         "path": "cli",
         "tree": "b038ca9840d4a1e7463bdf549b0baf08ecd858bb"
@@ -33,9 +33,9 @@
     },
     "tervor": {
       "repo": "Tervory-AI/tervory-tervor",
-      "commit": "58f0d4c2bffad71b5586077b8d37bf1252c1d062",
+      "commit": "9caafc19bf0fe574e0ad63ad9a1dcb9820372b4e",
       "image": "ghcr.io/tervory-ai/tervor",
-      "digest": "sha256:119767cec95961ef4b3a1cf4ab523c0b8f2583f440f8d70e2d8ded3c55ee4651",
+      "digest": "sha256:ec0040b9089f3bf60ce3a0728586cedbf7cdc1b4949398d1d122695264c38ae5",
       "mirror": {
         "path": "tank/training_jobs",
         "tree": "952646ca514186665d0479522f635cad2ec77faf"
@@ -53,19 +53,19 @@
     },
     "tisan": {
       "repo": "Tervory-AI/tervory-tisan",
-      "commit": "349c9ef723035e5bde76a4c4114a88a4603c8834",
+      "commit": "50ad93be080e140eae5a61ffc06618fd103e0261",
       "image": "ghcr.io/tervory-ai/tisan",
-      "digest": "sha256:733af0d978dd5f30eb3d5793fadf0cf2013c321b5b78f87f12eb10864b99140a",
+      "digest": "sha256:d456a8d91ce5e80f429ca0ffc905773cf1c28a7c8816face2b43afd123df8601",
       "mirror": {
         "path": "agents/tisan",
-        "tree": "bf22401a64e6245a9b604aeb280e5f7e91e37d5f"
+        "tree": "42de5d3309ae6f2658fb78fd4a3cdc7e457c5d38"
       }
     },
     "trigger": {
       "repo": "Tervory-AI/tervory-trigger",
-      "commit": "c58747c3b9ad5e5ae5f1a1436bb809b39b9d4207",
+      "commit": "dd927fc7dc782d5adf17f78c3c3be4b169f3d631",
       "image": "ghcr.io/tervory-ai/trigger",
-      "digest": "sha256:b6d3e385a811490fd8478515a0e955c04b72e7badba1b8d8d2b8d2a575f78a2f",
+      "digest": "sha256:a4046f02e2c988a4bf4d1c6ed1de4bd8a129e05a730562feb782560f15959d9e",
       "mirror": {
         "path": "agents/trigger",
         "tree": "40076eb173f26f5001885d991786a48d3b81b80d"
@@ -83,65 +83,65 @@
     },
     "zenas": {
       "repo": "Tervory-AI/tervory-zenas",
-      "commit": "5c42df1283af1f615930f92d80a5cfae81107347",
+      "commit": "789045df6d3dc14b57ec045dcff41e93c35f9708",
       "image": "ghcr.io/tervory-ai/zenas",
-      "digest": "sha256:23a04213d65881e46abbace5afa2e8b90aff9f0bbff9dd0699a0119f9085f50a"
+      "digest": "sha256:5de609026932ff82eecef833faa42f7023981efeb01b9640262d513a726394ba"
     },
     "market-lab-researcher": {
       "repo": "Tervory-AI/tervory-market-lab",
-      "commit": "6c069372427706255327e913aceccf583d43b837",
+      "commit": "6db9531a85f0c4585178275833c10b3c56da3caa",
       "image": "ghcr.io/tervory-ai/market-lab-researcher",
-      "digest": "sha256:edf86a5a62e70a3d4b1ce7baee47315dc2a3c732c889ef132cfd8cface6de8aa"
+      "digest": "sha256:4430dc0c9a6960747ec205835fb21e505e9f97f9c9354191042b398596520db7"
     },
     "base-brain": {
       "repo": "Tervory-AI/tervory-base",
-      "commit": "23e32a527adfea0b8e09275b6e68671a20c56170",
+      "commit": "ec317c22aadf17b91e2248a16b2a7ae3aaf89a1b",
       "image": "ghcr.io/tervory-ai/base-brain",
-      "digest": "sha256:012c0491947875612d792084f24b5364f7fd9fbeafc537649addd647abf6d2ee"
+      "digest": "sha256:40160bbe0140ffac9b41ebb96a651880722449b8ef466d540a34817f38af7e2c"
     },
     "rig-forge": {
       "repo": "Tervory-AI/tervory-rig",
-      "commit": "605597fd16369deb62a587398b209e26425bfaec",
+      "commit": "1b7a27244833924fd42b6e4d99433ca447359faf",
       "image": "ghcr.io/tervory-ai/rig-forge",
-      "digest": "sha256:c349708ac5b9b126d9aa99ca08b10e1ef55f1e321766506daf3101e6b90cf1c3"
+      "digest": "sha256:a85c213132245457e71c14955cf83b6397cb691be99d6e7747d0e7f00f0e17fc"
     },
     "rig": {
       "repo": "Tervory-AI/tervory-rig",
-      "commit": "a5058f2a31d24d56e497bb3ecd3a209e786967ed",
+      "commit": "1b7a27244833924fd42b6e4d99433ca447359faf",
       "image": "ghcr.io/tervory-ai/rig",
-      "digest": "sha256:eabcc7e5818fbaba8d048e348971f0d1c2f9ffffdb12368c6e5f3d6c1e92687c",
+      "digest": "sha256:787b79723e6030675f0f7b2b21ae325dea0742d7f9217c7d3d460695e25502c9",
       "mirror": {
         "path": "agents/rig",
-        "tree": "542e0bdb56c5f67231f99dc98476c27c615dfc43"
+        "tree": "4030986b52b119b24be956dfbf3c0aeede85a3de"
       }
     },
     "market-lab": {
       "repo": "Tervory-AI/tervory-market-lab",
-      "commit": "ab92ccc1386f8a3626e743170ba4f104aa434bed",
+      "commit": "04a726b1cce5f37e81a2bf5b71ea6684a287de97",
       "image": "ghcr.io/tervory-ai/market-lab",
-      "digest": "sha256:fe072d0bc77571e6cdb2f5486c7017e29719b47078716bf0baabfc8245febbd2",
+      "digest": "sha256:8a7a443a4283d132b5c7b2898a2e9fd0d67a60688d0195ae1e8148ff217c27cb",
       "mirror": {
         "path": "agents/market_lab",
-        "tree": "b985b6baab21f79b35b4ad142939dc9461f39106"
+        "tree": "3e3e52832d4c3a4bcab57e0014a585a63714a3dd"
       }
     },
     "base-browser-gateway": {
       "repo": "Tervory-AI/tervory-base",
-      "commit": "5b3a658e9fe263b286b0ae10e4e5cf1a325a0d66",
+      "commit": "87e22c8a9d04b827b8ac57a5115af7554afa902a",
       "image": "ghcr.io/tervory-ai/base-browser-gateway",
-      "digest": "sha256:1df5daf99fb7b9ba2b60ebc2a208999ec54dd51f7fba84bd7cd3347bf735828d"
+      "digest": "sha256:bc4b97793d3c67007d79cfbd9fe884452a7b77388908d57a16a6a2792d6360a5"
     },
     "base-sandbox": {
       "repo": "Tervory-AI/tervory-base",
-      "commit": "5b3a658e9fe263b286b0ae10e4e5cf1a325a0d66",
+      "commit": "87e22c8a9d04b827b8ac57a5115af7554afa902a",
       "image": "ghcr.io/tervory-ai/base-sandbox",
-      "digest": "sha256:06f609d02a12cc6f33b350d6762e9f1f4883c7e940fbe20d9a243f47bf3cef1a"
+      "digest": "sha256:776256a964fa7f5bfc90ebc9d22e245f288c09f68f178a0fb4b25bdd6a5ce97d"
     },
     "base-browser": {
       "repo": "Tervory-AI/tervory-base",
-      "commit": "5b3a658e9fe263b286b0ae10e4e5cf1a325a0d66",
+      "commit": "87e22c8a9d04b827b8ac57a5115af7554afa902a",
       "image": "ghcr.io/tervory-ai/base-browser",
-      "digest": "sha256:1495a2f9923643aacb7fb901a86804447d2a79ded9970bdfef046272c74b6f9e"
+      "digest": "sha256:bcc22ba9f515fadd1ef64cdc816fbe9df87a330e8ac78467e5eeffb6b520cd80"
     },
     "base": {
       "repo": "Tervory-AI/tervory-base",
@@ -165,15 +165,15 @@
     },
     "autumbra-room": {
       "repo": "Tervory-AI/tervory-autumbra",
-      "commit": "ad7d94c80a74af458d38dee7b28d6890c1fbe403",
+      "commit": "4110f0a313b2b88a0107b969981a99dcc07b1613",
       "image": "ghcr.io/tervory-ai/autumbra-room",
-      "digest": "sha256:c7cdc2592947444ce6971974ee22ad7584fd6602f3b4ca66f1471585214dca50"
+      "digest": "sha256:6372dbc2d47b0b9818e05d02c642e3e7f85081a34a7eceb20860863066fae6bd"
     },
     "autumbra-browser": {
       "repo": "Tervory-AI/tervory-autumbra",
-      "commit": "ad7d94c80a74af458d38dee7b28d6890c1fbe403",
+      "commit": "4110f0a313b2b88a0107b969981a99dcc07b1613",
       "image": "ghcr.io/tervory-ai/autumbra-browser",
-      "digest": "sha256:3e6ee2e901281c911928f23e55a530636a546a6e21e7a95fcf4a616191543b75"
+      "digest": "sha256:afdc285b210943cfd60dc99923e18be8ec8cf3bce1d4c37c3bd3e2d796c50e29"
     },
     "tiger-room": {
       "repo": "Tervory-AI/tervory-tiger",

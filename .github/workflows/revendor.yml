@@ -36,11 +36,12 @@ jobs:
           persist-credentials: false
       - id: list
         env:
-          GH_TOKEN: ${{ secrets.TANK_LOCK_PR_TOKEN }}
+          GH_TOKEN: ${{ secrets.TANK_REVENDOR_TOKEN }}
         run: echo "repos=$(python3 .github/scripts/revendor.py products)" >> "$GITHUB_OUTPUT"
 
   product:
     needs: [products, dry-run-test]
+    if: needs.products.outputs.repos != '[]'
     strategy:
       fail-fast: false
       matrix:
@@ -51,4 +52,4 @@ jobs:
       before: ${{ github.event.before || github.sha }}
       changed: ${{ inputs.changed || '' }}
     secrets:
-      product-token: ${{ secrets.TANK_LOCK_PR_TOKEN }}
+      product-token: ${{ secrets.TANK_REVENDOR_TOKEN }}

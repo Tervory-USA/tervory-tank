@@ -1,3 +1,2 @@
-# Install the complete fixture environment with verified distribution hashes.
 --require-hashes
 -r requirements.lock

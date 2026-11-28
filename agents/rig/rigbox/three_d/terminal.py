@@ -37,7 +37,8 @@ def public_build(value, row, today):
         'events': events, 'cost': amount,
         'today': approved and row['approved_at'].astimezone(timezone.utc).date() == today,
         'receipt': {'job_id': str(row['id']), 'approved_at': row['approved_at'].isoformat(),
-                    'sha256': report['sha256'], 'receipt_ids': report.get('receipt_ids', []), 'cost': amount} if approved else None}
+                    'sha256': report['sha256'], 'receipt_ids': report.get('receipt_ids', []), 'cost': amount,
+                    'would_have_cost': None, 'baseline_status': 'not_comparable'} if approved else None}
 
 
 async def snapshot(value, tenant):

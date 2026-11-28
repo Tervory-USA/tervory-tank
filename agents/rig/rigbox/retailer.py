@@ -222,7 +222,7 @@ class Retailer:
                 await store.set_template(tenant, category, roles)
         return {"saved": True}
 
-    async def import_file(self, tenant: str, data: dict[str, Any]) -> dict[str, Any]:
+    async def import_file(self, tenant: str, data: dict[str, Any], *, suggest_fits: bool = True) -> dict[str, Any]:
         receipt = {"id": str(uuid4()), "provider": data["provider"], "site": data["site"], "feed_id": data.get("feed_id", ""), "added": 0, "updated": 0, "rejected": 0}
         problems = []
         try:
@@ -309,7 +309,7 @@ class Retailer:
             await self.store.save_feed_receipt(tenant, receipt)
             return {"receipt": receipt, "ok": False, "message": "Nothing was imported. Check the file, private price rule and founder-set exchange rate."}
         result = {"receipt": receipt, "ok": True}
-        if not metadata.get("fits"):
+        if suggest_fits and not metadata.get("fits"):
             if self.service.models is None:
                 result["suggestions"] = "unavailable"
             else:
