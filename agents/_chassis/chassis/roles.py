@@ -157,3 +157,44 @@ async def apply_roles(conn: Any, env: Mapping[str, str]) -> list[str]:
                 raise RoleProvisionError(f"could not provision {role_name(agent)}") from None
         applied.append(agent)
     return applied
+
+
+async def check_room_login(conn: Any, agent: str, *, admin: bool) -> None:
+    """Reject powerful logins before any room initialization or worker runs."""
+    schema = role_name(agent)
+    permitted_schemas = [schema]
+    if not admin:
+        permitted_schemas.extend(EXTRA_SCHEMAS.get(agent, ()))
+    unsafe = await conn.fetchval("""
+        WITH reachable AS (
+            SELECT oid, rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication
+            FROM pg_roles WHERE pg_has_role(session_user, oid, 'MEMBER')
+        )
+        SELECT current_user <> session_user
+            OR ($2 AND current_user <> ($1::text || '_admin'))
+            OR ($2 AND has_database_privilege(current_database(), 'CREATE'))
+            OR EXISTS (
+                SELECT FROM reachable r JOIN pg_database d ON d.datname = current_database()
+                WHERE r.rolsuper OR r.rolbypassrls OR r.rolcreaterole OR r.rolcreatedb
+                   OR r.rolreplication OR r.oid = d.datdba
+                   OR ($2 AND r.rolname NOT IN ($1, $1 || '_admin'))
+                   OR (NOT $2 AND r.rolname = $1 || '_admin')
+            )
+            OR ($2 AND EXISTS (
+                SELECT FROM pg_namespace n WHERE n.nspname <> $1
+                  AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+                  AND (has_schema_privilege(n.oid, 'CREATE') OR
+                       (n.nspname <> 'public' AND has_schema_privilege(n.oid, 'USAGE')))
+            ))
+            OR EXISTS (
+                SELECT FROM reachable r CROSS JOIN pg_namespace n
+                JOIN pg_class c ON c.relnamespace = n.oid
+                WHERE n.nspname <> ALL($3::text[]) AND n.nspname !~ '^pg_'
+                  AND n.nspname <> 'information_schema'
+                  AND c.relkind IN ('r','p','v','m','f')
+                  AND has_schema_privilege(r.oid, n.oid, 'USAGE')
+                  AND has_any_column_privilege(r.oid, c.oid, 'SELECT')
+            )
+    """, schema, admin, permitted_schemas)
+    if unsafe:
+        raise RuntimeError("Room database login exceeds its permitted access")

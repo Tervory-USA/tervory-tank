@@ -613,3 +613,59 @@ async def test_radix_gateway_scopes_lease_and_admin_reaps_expired_owner(database
         assert await app.state.pool.fetchval("SELECT count(*) FROM agent_radix.passive_scans") == 0
         await app.state.lease.release(b, pending)
         assert await database.owner.fetchval("SELECT status FROM agent_radix.passive_scans WHERE id=$1", pending) == "error"
+
+
+@pytest.mark.asyncio
+async def test_room_admin_isolation_and_queue_claims(database):
+    from chassis.roles import check_room_login
+    from chassis.worker import claim_next
+
+    parts = urlsplit(database.tenant_url)
+    conn = await asyncpg.connect(url_for(database.tenant_url, parts.path[1:], "agent_rig_admin"))
+    try:
+        await check_room_login(conn, "rig", admin=True)
+        for table in ("agent_tiger.jobs", "tank.batches"):
+            with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                await conn.fetch(f"SELECT * FROM {table}")
+        tenants = [uuid4(), uuid4()]
+        for tenant in tenants:
+            await database.owner.execute(
+                "INSERT INTO agent_rig.jobs(tenant_id,kind) VALUES ($1,'offline')", tenant
+            )
+        claimed = [await claim_next(conn, "rig") for _ in tenants]
+        assert {job["tenant_id"] for job in claimed} == set(tenants)
+        await database.owner.execute("GRANT USAGE ON SCHEMA tank TO agent_rig_admin")
+        await database.owner.execute("GRANT SELECT ON tank.batches TO agent_rig_admin")
+        with pytest.raises(RuntimeError, match="permitted access"):
+            await check_room_login(conn, "rig", admin=True)
+    finally:
+        await conn.close()
+
+
+@pytest.mark.asyncio
+async def test_room_startup_refuses_database_owner(database, monkeypatch):
+    from chassis.app import create_app
+
+    # A plain login that owns the database must also be rejected.
+    from chassis.roles import check_room_login
+
+    name = await database.owner.fetchval("SELECT current_database()")
+    role = name + "_owner_check"
+    await database.owner.execute(f'CREATE ROLE "{role}" LOGIN')
+    owner_url = url_for(database.tenant_url, name, role)
+    login = await asyncpg.connect(owner_url)
+    try:
+        await check_room_login(login, "rig", admin=False)
+    finally:
+        await login.close()
+    await database.owner.execute(f'ALTER DATABASE "{name}" OWNER TO "{role}"')
+    monkeypatch.setenv("DATABASE_URL", owner_url)
+    app = create_app("rig", {})
+    try:
+        with pytest.raises(RuntimeError, match="permitted access"):
+            async with app.router.lifespan_context(app):
+                pytest.fail("Owner login reached application startup")
+    finally:
+        original = await database.owner.fetchval("SELECT current_user")
+        await database.owner.execute(f'ALTER DATABASE "{name}" OWNER TO "{original}"')
+        await database.owner.execute(f'DROP ROLE "{role}"')

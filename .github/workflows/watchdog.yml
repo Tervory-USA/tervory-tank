@@ -5,7 +5,6 @@
 # A later green check comments "recovered" and closes that issue. It never opens a second one.
 #
 # Rules:
-# - COOLIFY_TOKEN is read from the repo secret and is never printed.
 # - Logs are status codes and names only. Response bodies are not printed.
 # - force_fail is a drill. Leave it empty for a real run.
 name: watchdog
@@ -33,9 +32,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      COOLIFY_URL: ${{ vars.COOLIFY_URL || 'https://coolify.tervory.com' }}
-      COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
-      ZA_OFFLINE: ${{ vars.ZA_OFFLINE || '' }}
       FORCE_FAIL: ${{ github.event_name == 'workflow_dispatch' && inputs.force_fail || '' }}
       GITHUB_TOKEN: ${{ github.token }}
       GITHUB_REPOSITORY: ${{ github.repository }}

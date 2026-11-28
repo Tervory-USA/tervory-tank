@@ -441,3 +441,23 @@ async def test_handed_back_content_is_only_returned_for_its_requested_page(keys,
     else:
         with pytest.raises(NewPageRequested): await browser.visit(body, tenant, "", site)
     assert disposed == [handle]
+
+
+def test_vault_reads_legacy_records_after_rotation(monkeypatch):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    original = bytes(range(32))
+    monkeypatch.setenv("TANK_VAULT_KEY", base64.urlsafe_b64encode(original).decode())
+    monkeypatch.delenv("TANK_VAULT_KEY_VERSIONS", raising=False)
+    scope = "legacy-test-context"
+    nonce = bytes(range(12))
+    legacy = base64.urlsafe_b64encode(nonce + AESGCM(original).encrypt(nonce, b'{"id":1}', scope.encode())).decode()
+    first = vault.seal({"id": 1}, scope)
+    assert first.startswith("v1:")
+    monkeypatch.setenv("TANK_VAULT_KEY_VERSIONS", json.dumps({"2": base64.urlsafe_b64encode(original[::-1]).decode()}))
+    second = vault.seal({"id": 1}, scope)
+    assert second.startswith("v2:")
+    for record in (legacy, first, second):
+        assert vault.open_seal(record, scope) == {"id": 1}
+    with pytest.raises(HTTPException):
+        vault.open_seal(first.removeprefix("v1:"), scope)
