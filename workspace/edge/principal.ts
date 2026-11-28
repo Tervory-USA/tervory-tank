@@ -4,7 +4,7 @@ import { WORKSPACE_SESSION_COOKIE } from "../lib/signin-cookies";
 
 type SessionSettings = { TRIGGER_SIGNIN_WORKSPACE_SECRET?: string; TRIGGER_SIGNIN_ORG_TENANTS?: string };
 
-export async function requestPrincipal(request: Request, env: SessionSettings): Promise<SigninPrincipal | null> {
+export async function requestPrincipal(request: Request, env: SessionSettings): Promise<(SigninPrincipal & { idToken: string }) | null> {
   if (!env.TRIGGER_SIGNIN_WORKSPACE_SECRET) return null;
   try {
     // Match NextAuth's chunked HttpOnly session cookie, without importing the
@@ -37,6 +37,6 @@ export async function requestPrincipal(request: Request, env: SessionSettings): 
     if (!principal || typeof principal.userId !== "string" || !/^[A-Za-z0-9_-]{1,200}$/.test(principal.userId)
       || typeof principal.orgId !== "string" || !Number.isSafeInteger(principal.expiresAt) || principal.expiresAt <= Date.now()
       || tenantBindings(env.TRIGGER_SIGNIN_ORG_TENANTS)[principal.orgId] !== principal.tenantId) return null;
-    return principal;
+    return typeof token?.idToken === "string" && token.idToken ? { ...principal, idToken: token.idToken } : null;
   } catch { return null; }
 }

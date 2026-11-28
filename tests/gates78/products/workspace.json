@@ -191,7 +191,7 @@
     "workspace/app/feedback-buttons.tsx": "028722c4759f0ea93659ee805248b552b8494098",
     "workspace/app/globals.css": "5a85761e55412c10476a5fa81eb569a8e1b75760",
     "workspace/app/squad-links.tsx": "fa0df9382a69ad862e3a26feb2c29ecd49be69e4",
-    "workspace/app/tasks/page.tsx": "75bc4b2d98fe5c62004ac695d9dc0e168493801e",
+    "workspace/app/tasks/page.tsx": "6ac9d5a9d244985aba549827c5b7ee5d85aabdf8",
     "workspace/app/tasks/receipt.tsx": "28f3c6f5e500e0c5e613f1c27125dc35f947b64e",
     "workspace/app/tasks/tasks.css": "4d9febed1e22b92a77ba1fbd45ec4d61ec87d354",
     "workspace/lib/request.ts": "4f33830c60237b9f9956823c9cf688cd4287d136",
@@ -211,8 +211,8 @@
       "proof": "tests/workspace_request_cancel.cjs (PASS: 401 cancellation, single attempt, genuine error propagation); tests/test_workspace_request_cancel.py; tests/test_gate5.py; tests/edge/*.test.mjs; tests/gates78/products/test_workspace.py::test_legacy_requirements_and_product_browser_entrypoints_are_retained"
     },
     "workspace/app/tasks/page.tsx": {
-      "tank_commit": "049b7bb7c0164f69b507add1a601fe384ab3291b",
-      "reason": "Render only real delivered/unverified ledger results and correction notes, follow tenant-bound cursor pages, and keep existing Confirm/idempotent submission and personal-memory gates unchanged. The approved empty/loading/error states, keyboard focus, server-authorized feedback and no invented download links are preserved.",
+      "tank_commit": "2374e34bc018a812357b15c36191c94ae8321dfb",
+      "reason": "Tervory-AI/tervory-workspace#16 (687f85e7dc62) moved the loading, empty and unconfirmed-submission states below the task form. The Workspace #17 signer merge (4afc3fae21fd) preceded #16; Workspace #19 (3d855949e1ca) retains the exact #16 task page. Prior review at 049b7bb7c0164f69b507add1a601fe384ab3291b: Render only real delivered/unverified ledger results and correction notes, follow tenant-bound cursor pages, and keep existing Confirm/idempotent submission and personal-memory gates unchanged. The approved empty/loading/error states, keyboard focus, server-authorized feedback and no invented download links are preserved.",
       "proof": "tests/test_task_board_client.py::test_task_board_browser; tests/test_platform_workspace.py::test_board_states_results_and_feedback_are_tenant_bound; tests/acceptance/test_platform.py::test_p17_task_board; tests/acceptance/test_platform.py::test_p18_wrong_with_note; tests/acceptance/test_platform.py::test_p19_recorded_results; tests/gates78/products/test_workspace.py::test_legacy_requirements_and_product_browser_entrypoints_are_retained; tests/test_platform_workspace.py::test_running_task_is_not_completed_by_an_intermediate_receipt"
     },
     "workspace/app/tasks/tasks.css": {

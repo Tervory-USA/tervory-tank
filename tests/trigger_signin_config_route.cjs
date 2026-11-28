@@ -8,12 +8,8 @@ async function run() {
   const calls = [];
   const body = { regions: { 'us-east': { issuer: 'https://auth.tervory.com' } } };
   const load = workspace({ env: { TRIGGER_SIGNIN_CONFIG_TOKEN: 'offline-read-only' },
-    mocks: { 'next/server': next }, fetch: async (url, init) => {
-      calls.push({ url, init });
-      assert.equal(url, 'http://tank:8000/v1/trigger-signin/config');
-      assert.equal(init.headers['x-trigger-signin-config'], 'offline-read-only');
-      assert.equal(init.headers['x-trigger-signin-setup'], undefined);
-      assert.equal(init.redirect, 'error');
+    mocks: { 'next/server': next }, fetch: async request => {
+      calls.push(request);
       return Response.json(body);
     } });
   const route = load('app/api/trigger-signin/config/route.ts');
@@ -31,7 +27,13 @@ async function run() {
   assert.equal(response.headers.get('cache-control'), 'private, no-store');
   assert.deepEqual(await response.json(), body);
   assert.equal(calls.length, 1);
-  assert.equal(route.PUT, undefined);
+  const [request] = calls;
+  assert.equal(request.url, 'http://tank:8000/v1/trigger-signin/config');
+  assert.equal(request.method, 'GET');
+  assert.equal(request.redirect, 'error');
+  assert.equal(request.cache, 'no-store');
+  assert.deepEqual([...request.headers], [['x-trigger-signin-config', 'offline-read-only']]);
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) assert.equal(route[method], undefined);
   console.log('Global Trigger sign-in configuration boundary passed');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });
