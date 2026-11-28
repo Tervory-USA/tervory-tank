@@ -208,7 +208,7 @@ class AssertionMiddleware(BaseHTTPMiddleware):
             caller = principal(request)
             if caller is None or (request.method == "POST" and request.url.path == ISSUER):
                 return await call_next(request)
-            if caller == WORKSPACE and (request.method, request.scope["raw_path"]) in WORKSPACE_SERVICE_CALLS:
+            if caller == WORKSPACE and (request.method, request.scope.get("raw_path")) in WORKSPACE_SERVICE_CALLS:
                 await require_service_only(request)
                 return await call_next(request)
             actor = await authenticate(request, caller)
