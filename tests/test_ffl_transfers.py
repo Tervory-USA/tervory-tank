@@ -142,7 +142,8 @@ async def test_email_matches_frame_f_and_the_lifecycle_holds(journey, monkeypatc
     assert limit.status_code == 429 and limit.json()["detail"] == "resend_limit"
     # Tampered, then accepted once, then reused.
     accept, decline = links(Mailer.sent[-1])
-    assert (await journey.client.post("/v1/access/ffl/transfers/decision", json={"token": accept[:-2] + "AA"})).status_code == 403
+    tampered = accept[:-1] + ("A" if accept[-1] != "A" else "B")
+    assert (await journey.client.post("/v1/access/ffl/transfers/decision", json={"token": tampered})).status_code == 403
     accepted = await journey.client.post("/v1/access/ffl/transfers/decision", json={"token": accept},
                                          headers={"user-agent": "placeholder-mail-client", "x-forwarded-for": "8.8.8.8"})
     assert accepted.json() == {"status": "accepted"}
