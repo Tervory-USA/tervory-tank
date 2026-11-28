@@ -109,6 +109,9 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 
 | Name | Secret | When unset |
 | --- | --- | --- |
+| `TANK_REQUIRE_ASSERTION` | No | Defaults off. Enable after Workspace and the room images support signed requests. |
+| `TANK_WORKSPACE_ASSERTION_KEY` | Yes | Workspace and Tank share this organisation setting for Workspace assertions. Required when enforcement is on. |
+| `TANK_ROOM_ASSERTION_KEY` | Yes | Tank alone uses this organisation setting to sign per-task room notes. Required when enforcement is on. |
 | `TANK_API_KEY` | Yes | Workspace requests cannot authenticate to Tank. |
 | `TANK_REGION` | No | Confirm the region of each deployment. Compose supplies regional defaults in the shared stacks. |
 | `TANK_VAULT_KEY` | Yes | Tank cannot seal or open stored credentials. |

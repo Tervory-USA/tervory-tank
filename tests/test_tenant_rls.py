@@ -613,3 +613,104 @@ async def test_radix_gateway_scopes_lease_and_admin_reaps_expired_owner(database
         assert await app.state.pool.fetchval("SELECT count(*) FROM agent_radix.passive_scans") == 0
         await app.state.lease.release(b, pending)
         assert await database.owner.fetchval("SELECT status FROM agent_radix.passive_scans WHERE id=$1", pending) == "error"
+
+
+@pytest.mark.asyncio
+async def test_tank_signed_identity_and_task_issuance(database, monkeypatch):
+    import base64
+    import secrets
+    import time
+    from fastapi import Depends, FastAPI, Request
+    import command
+    import product_identity
+    import request_identity as identity
+    from chassis.user_assertion import SignedUser, sign_assertion
+
+    tenant, other = uuid4(), uuid4()
+    workspace, room, ws_signer, tank_signer = (secrets.token_hex() for _ in range(4))
+    monkeypatch.setenv("TANK_REQUIRE_ASSERTION", "true")
+    monkeypatch.setenv("TANK_WORKSPACE_ASSERTION_KEY", ws_signer)
+    monkeypatch.setenv("TANK_ROOM_ASSERTION_KEY", tank_signer)
+    monkeypatch.setenv("TANK_KEY_RIG", room)
+    url = url_for(os.environ["RLS_TEST_DATABASE_URL"], await database.owner.fetchval("SELECT current_database()"))
+    pool = await asyncpg.create_pool(url, min_size=1, max_size=3)
+    monkeypatch.setitem(sys.modules, "main", SimpleNamespace(pool=lambda: database.pool, TANK_API_KEY=workspace,
+                                                           box_region=lambda: "us-east"))
+    monkeypatch.setattr(command, "db", lambda: pool)
+    app = FastAPI()
+    app.add_middleware(identity.AssertionMiddleware)
+    app.include_router(identity.router)
+
+    @app.post("/actor")
+    async def read_actor(actor=Depends(command.identity)):
+        return [str(actor.tenant_id), actor.user_id, actor.tenant_admin]
+
+    @app.post("/room")
+    async def read_room(request: Request):
+        return request.state.tank_signed_actor.user_id
+
+    wire = json.dumps({"tenant_id": str(tenant)}).encode()
+    user = SignedUser(str(tenant), "fixture-user", "member")
+    headers = {"X-Tank-Key": workspace, "X-Tervory-Tenant": str(tenant),
+               "X-Tervory-User": user.user_id, "Content-Type": "application/json"}
+
+    def signed(path="/actor", **kwargs):
+        return headers | {identity.HEADER: sign_assertion("tank-workspace", user, "POST", path,
+                                                          wire, key=ws_signer, **kwargs)}
+
+    try:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://fixture") as client:
+            assert (await client.post("/actor", content=wire, headers=headers)).status_code == 401
+            note = signed()
+            response = await client.post("/actor", content=wire, headers=note)
+            assert response.json() == [str(tenant), user.user_id, False]
+            assert (await client.post("/actor", content=wire, headers=note)).status_code == 401
+            assert (await client.post("/actor", content=wire, headers=signed(now=int(time.time())-60))).status_code == 401
+            assert (await client.post("/actor", content=wire, headers=signed("/other"))).status_code == 401
+            assert (await client.post("/actor?x=1", content=wire, headers=signed())).status_code == 401
+            assert (await client.get("/actor", headers=signed())).status_code == 401
+            assert (await client.post("/actor", content=wire+b" ", headers=signed())).status_code == 401
+            assert (await client.post("/actor", content=wire, headers=signed() | {"X-Tervory-Tenant":str(other)})).status_code == 401
+            assert (await client.post("/actor", content=wire, headers=signed() | {"X-Tervory-Role":"org:admin"})).status_code == 403
+
+            dispatch = httpx.Request("POST", "http://agent-rig:8000/jobs", json={"tenant_id":str(tenant)})
+            with product_identity.actor_scope(command.Actor(tenant, user.user_id, False)):
+                await product_identity.request_hook(dispatch)
+            task = UUID(dispatch.headers[identity.TASK_HEADER])
+            from chassis.app import create_app
+            from chassis.worker import claim_next
+            room_app = create_app("rig", {})
+            room_app.state.pool = pool
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=room_app), base_url="http://room") as room_client:
+                created = await room_client.post("/jobs", json={"tenant_id":str(tenant), "kind":"fixture"},
+                                                 headers={identity.TASK_HEADER:str(task)})
+                assert created.status_code == 201
+                assert created.json()["id"] == str(task)
+            async with pool.acquire() as conn:
+                assert (await claim_next(conn, "rig"))["id"] == task
+            spec = {"task_id":str(task), "tenant_id":str(tenant), "target":"/room", "method":"POST",
+                    "body":base64.b64encode(wire).decode()}
+            room_headers = {"X-Tank-Key":room, "X-Tervory-Tenant":str(tenant), identity.TASK_HEADER:str(task)}
+            assert (await client.post(identity.ISSUER, json=spec | {"tenant_id":str(other)}, headers=room_headers)).status_code == 403
+            assert (await client.post(identity.ISSUER, json=spec | {"task_id":str(uuid4())}, headers=room_headers)).status_code == 403
+            issued = await client.post(identity.ISSUER, json=spec, headers=room_headers)
+            assert issued.status_code == 200
+            room_note = room_headers | {identity.ROOM_NOTE:issued.json()["assertion"]}
+            assert (await client.post("/room", content=wire, headers=room_note)).json() == user.user_id
+            assert (await client.post("/room", content=wire, headers=room_note)).status_code == 401
+            other_wire = json.dumps({"tenant_id": str(other)}).encode()
+            wrong_body = spec | {"body": base64.b64encode(other_wire).decode()}
+            issued = await client.post(identity.ISSUER, json=wrong_body, headers=room_headers)
+            assert issued.status_code == 200
+            wrong_note = room_headers | {identity.ROOM_NOTE: issued.json()["assertion"]}
+            assert (await client.post("/room", content=other_wire, headers=wrong_note)).status_code == 403
+            monkeypatch.setenv("TANK_KEY_TIGER", secrets.token_hex())
+            other_room = {"X-Tank-Key": os.environ["TANK_KEY_TIGER"]}
+            assert (await client.post(identity.ISSUER, json=spec, headers=other_room)).status_code == 403
+            await pool.execute("UPDATE agent_rig.jobs SET status='done' WHERE id=$1", task)
+            assert (await client.post(identity.ISSUER, json=spec, headers=room_headers)).status_code == 403
+
+            monkeypatch.setenv("TANK_REQUIRE_ASSERTION", "false")
+            assert (await client.post("/actor", content=wire, headers=headers)).json() == [str(tenant), user.user_id, False]
+    finally:
+        await pool.close()

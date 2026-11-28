@@ -102,6 +102,13 @@ def bind_tenant_endpoints(app):
                     except ValueError:
                         from fastapi import HTTPException
                         raise HTTPException(422, "A workspace is required.") from None
+                from request_identity import accepted, check_tenant
+                signed = accepted.get()
+                if signed is not None:
+                    if tenant is not None:
+                        check_tenant(tenant, signed.tenant_id)
+                    else:
+                        tenant = signed.tenant_id
                 with tenant_scope(tenant, administrative=admin), actor_scope(actor):
                     response = await function(**kwargs)
                 # StreamingResponse runs after endpoint return; preserve its scope.

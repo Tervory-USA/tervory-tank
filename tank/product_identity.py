@@ -106,6 +106,8 @@ def attach(request):
 
 
 async def request_hook(request):
+    from request_identity import assign
+    await assign(request)
     attach(request)
     # Product rooms only: a claimed Idempotency-Key travels end to end (idempotency.py).
     __import__("idempotency").forward(request, product_for_request(request))

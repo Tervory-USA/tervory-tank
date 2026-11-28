@@ -16,6 +16,7 @@ import httpx
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+from chassis import task_identity
 from chassis.browser import BrowserClient
 from chassis.db import as_json, ensure_schedules, ensure_schema, schema_for
 from chassis.tenant_db import TenantPool, tenant_path, tenant_scope, bind_tenant_endpoints, TenantContextMiddleware
@@ -93,7 +94,7 @@ def create_app(
                 role = await conn.fetchrow("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user")
                 if role["rolsuper"] or role["rolbypassrls"] or admin_pool is None:
                     raise RuntimeError("RLS requires a non-bypass room role and a separate admin pool")
-        http = httpx.AsyncClient(timeout=60)
+        http = httpx.AsyncClient(timeout=60, event_hooks={"request": [task_identity.attach]} if task_identity.enabled() else None)
         app.state.pool = pool
         app.state.health_pool = health_pool
         app.state.admin_pool = admin_pool
@@ -171,6 +172,11 @@ def create_app(
         if run_at.tzinfo is None:
             run_at = run_at.replace(tzinfo=timezone.utc)
         schema = schema_for(agent)
+        assigned = request.headers.get("x-tank-task-id") if task_identity.enabled() else None
+        try:
+            assigned_id = uuid.UUID(assigned) if assigned else None
+        except ValueError:
+            raise HTTPException(422) from None
         timeout_s = timeout_for(body.kind, app.state.job_timeouts)
         actor_hook = getattr(app.state, 'job_actor', None)
         actor = await actor_hook(request, body) if actor_hook else None
@@ -178,20 +184,21 @@ def create_app(
             if timeout_s is None:
                 row = await conn.fetchrow(
                     f"""
-                    INSERT INTO {schema}.jobs (tenant_id, kind, input, status, run_at)
-                    VALUES ($1, $2, $3::jsonb, 'queued', $4)
+                    INSERT INTO {schema}.jobs (tenant_id, kind, input, status, run_at, id)
+                    VALUES ($1, $2, $3::jsonb, 'queued', $4, COALESCE($5, gen_random_uuid()))
                     RETURNING id, tenant_id, kind, status
                     """,
                     body.tenant_id,
                     body.kind,
                     json.dumps(body.input),
                     run_at,
+                    assigned_id,
                 )
             else:
                 row = await conn.fetchrow(
                     f"""
-                    INSERT INTO {schema}.jobs (tenant_id, kind, input, status, run_at, timeout_s)
-                    VALUES ($1, $2, $3::jsonb, 'queued', $4, $5)
+                    INSERT INTO {schema}.jobs (tenant_id, kind, input, status, run_at, timeout_s, id)
+                    VALUES ($1, $2, $3::jsonb, 'queued', $4, $5, COALESCE($6, gen_random_uuid()))
                     RETURNING id, tenant_id, kind, status
                     """,
                     body.tenant_id,
@@ -199,6 +206,7 @@ def create_app(
                     json.dumps(body.input),
                     run_at,
                     timeout_s,
+                    assigned_id,
                 )
             persist_actor = getattr(app.state, 'persist_job_actor', None)
             if persist_actor:

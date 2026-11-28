@@ -261,6 +261,9 @@ services:
     cpus: 4
     ports: !reset []
     environment:
+      TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
+      TANK_WORKSPACE_ASSERTION_KEY: ${TANK_WORKSPACE_ASSERTION_KEY:-}
+      TANK_ROOM_ASSERTION_KEY: ${TANK_ROOM_ASSERTION_KEY:-}
       DATABASE_URL: postgresql://${POSTGRES_USER:-tervory}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
       REDIS_URL: ${REDIS_URL:?managed or paired-server Redis}
       QDRANT_URL: ${QDRANT_URL:?managed or paired-server Qdrant}
@@ -332,6 +335,9 @@ services:
     mem_limit: 2g
     cpus: 2
     labels: !reset {}
+    environment:
+      TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
+      TANK_WORKSPACE_ASSERTION_KEY: ${TANK_WORKSPACE_ASSERTION_KEY:-}
     networks: !override [default, edge]
 
   mcp:
@@ -390,6 +396,7 @@ services:
     x-product: base
     image: ${IMAGE_PRODUCT_BASE:?release sets the image}
     environment:
+      TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
       DATABASE_URL: postgresql://agent_base:${AGENT_DB_PASSWORD_BASE}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
     networks: !override [tervory-gw-base]
   base-brain:
@@ -438,6 +445,7 @@ services:
     x-product: market-lab
     image: ${IMAGE_PRODUCT_MARKET_LAB:?release sets the image}
     environment:
+      TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
       DATABASE_URL: postgresql://agent_market_lab:${AGENT_DB_PASSWORD_MARKET_LAB}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
     networks: !override [tervory-gw-market_lab]
 
@@ -451,6 +459,7 @@ services:
     x-product: radix
     image: ${IMAGE_PRODUCT_RADIX:?release sets the image}
     environment:
+      TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
       DATABASE_URL: postgresql://agent_radix:${AGENT_DB_PASSWORD_RADIX}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
     networks: !override [tervory-gw-radix, radix-proxy-link]
   # The room dials http://egress-proxy:8080 (baked into the chassis): the alias keeps that name.
@@ -484,6 +493,7 @@ services:
     image: ${IMAGE_PRODUCT_RIG:?release sets the image}
     labels: !reset []
     environment:
+      TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
       DATABASE_URL: postgresql://agent_rig:${AGENT_DB_PASSWORD_RIG}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
     networks: !override [tervory-gw-rig, edge]
   rig-browser:
@@ -518,6 +528,7 @@ services:
     x-product: tiger-room
     image: ${IMAGE_PRODUCT_TIGER_ROOM:?release sets the image}
     environment:
+      TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
       DATABASE_URL: postgresql://agent_tiger:${AGENT_DB_PASSWORD_TIGER}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
     networks: !override [tervory-gw-tiger, tiger-control]
   tiger-browser:
@@ -543,6 +554,7 @@ services:
     x-product: tisan
     image: ${IMAGE_PRODUCT_TISAN:?release sets the image}
     environment:
+      TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
       DATABASE_URL: postgresql://agent_tisan:${AGENT_DB_PASSWORD_TISAN}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
     networks: !override [tervory-gw-tisan, tisan-figma-internal]
   figma-egress-proxy:
@@ -561,6 +573,7 @@ services:
     build: !reset null
     image: ${IMAGE_PRODUCT_TRIGGER:?release sets the image}
     environment:
+      TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
       DATABASE_URL: postgresql://agent_trigger:${AGENT_DB_PASSWORD_TRIGGER}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
     networks: !override [tervory-gw-trigger, trigger-checkers]
   trigger-languagetool:
@@ -577,6 +590,7 @@ services:
     mem_limit: 2g
     cpus: 0.5
     environment:
+      TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
       AGENT_NAME: zenas
       COURTLISTENER_API_TOKEN: ${COURTLISTENER_API_TOKEN:-}
       ZENAS_EXTERNAL_CITATOR_ENABLED: ${ZENAS_EXTERNAL_CITATOR_ENABLED:-}
