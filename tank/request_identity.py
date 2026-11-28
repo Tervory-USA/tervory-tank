@@ -26,6 +26,17 @@ TASK_HEADER = "X-Tank-Task-Id"
 ROOM_NOTE = "X-Tank-Task-Assertion"
 ISSUER = "/v1/room-task-assertions"
 WORKSPACE = "@workspace"
+WORKSPACE_SERVICE_CALLS = frozenset({
+    ("GET", b"/v1/trigger-signin/config"),
+    ("POST", b"/v1/mobile/session/exchange"),
+    ("POST", b"/v1/mobile/session/resolve"),
+    ("POST", b"/v1/workspace/registration"),
+})
+TENANT_FIELDS = frozenset({"tenant", "tenant_id", "tenantId"})
+SERVICE_IDENTITY_HEADERS = (
+    "x-tervory-user", "x-tervory-admin", "x-tervory-role", "x-tervory-tenant", "x-tenant-id",
+    HEADER, "x-trigger-signin-token", "x-mobile-session",
+)
 accepted: ContextVar[SignedUser | None] = ContextVar("tank_request_identity", default=None)
 
 
@@ -88,10 +99,32 @@ def check_payload(value, actor):
             check_payload(item, actor)
     elif isinstance(value, dict):
         for name, item in value.items():
-            if name in {"tenant", "tenant_id", "tenantId"}:
+            if name in TENANT_FIELDS:
                 check_tenant(item, actor.tenant_id)
             elif isinstance(item, (dict, list)):
                 check_payload(item, actor)
+
+
+async def require_service_only(request: Request) -> None:
+    if any(header in request.headers for header in SERVICE_IDENTITY_HEADERS):
+        raise HTTPException(403)
+    if TENANT_FIELDS.intersection(request.query_params):
+        raise HTTPException(403)
+
+    def reject_tenant(pairs):
+        # Inspect each object before duplicate keys can overwrite nested claims.
+        if any(name in TENANT_FIELDS for name, _ in pairs):
+            raise HTTPException(403)
+
+    body = await request.body()
+    if body:
+        try:
+            json.loads(body, object_pairs_hook=reject_tenant)
+        except ValueError:
+            # The route owns validation of non-JSON and malformed bodies.
+            pass
+        except RecursionError:
+            raise HTTPException(422) from None
 
 
 def target(request):
@@ -148,7 +181,7 @@ async def authenticate(request, caller):
         for value in request.headers.getlist(name):
             check_tenant(value, actor.tenant_id)
     for name, value in request.query_params.multi_items():
-        if name in {"tenant", "tenant_id", "tenantId"}:
+        if name in TENANT_FIELDS:
             check_tenant(value, actor.tenant_id)
     if room and request.headers.get("x-task-id", task) != task:
         raise HTTPException(403)
@@ -174,6 +207,9 @@ class AssertionMiddleware(BaseHTTPMiddleware):
         try:
             caller = principal(request)
             if caller is None or (request.method == "POST" and request.url.path == ISSUER):
+                return await call_next(request)
+            if caller == WORKSPACE and (request.method, request.scope["raw_path"]) in WORKSPACE_SERVICE_CALLS:
+                await require_service_only(request)
                 return await call_next(request)
             actor = await authenticate(request, caller)
         except HTTPException as exc:
