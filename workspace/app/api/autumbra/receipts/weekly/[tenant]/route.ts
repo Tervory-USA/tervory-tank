@@ -1,4 +1,4 @@
-import { tankFetchWithDeadline as fetch } from "../../../../../../lib/request";
+import { signinFetch as fetch } from "../../../../../../lib/trigger-signin-fetch";
 import { NextResponse } from "next/server";
 import { mayReadWeeklyReceipts } from "@/lib/autumbra-receipts-access";
 

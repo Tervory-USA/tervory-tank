@@ -1,4 +1,4 @@
-import { tankFetchWithDeadline as fetch } from "../../../../lib/request";
+import { serviceFetch as fetch } from "../../../../lib/tank-service-fetch";
 /** Public bot transport only. No page, widget, SigninDirectory role or Workspace key. */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
