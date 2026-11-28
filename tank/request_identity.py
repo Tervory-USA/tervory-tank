@@ -59,7 +59,7 @@ def principal(request):
     matches = {room for room in PRODUCTS if any(
         equal(key, os.environ.get("TANK_KEY_" + room.upper(), "").strip()) for key in credentials
     )}
-    if equal(presented, TANK_API_KEY):
+    if any(equal(key, TANK_API_KEY) for key in credentials):
         matches.add(WORKSPACE)
     if len(matches) > 1:
         raise HTTPException(401)
@@ -124,6 +124,8 @@ async def authenticate(request, caller):
         )
     except PermissionError:
         raise HTTPException(401) from None
+    if not room and actor.role not in {"member", "org:admin", "founder"} and request.headers.get("x-tervory-role") != actor.role:
+        raise HTTPException(403)
     if not room and request.headers.get("x-tervory-user") != actor.user_id:
         raise HTTPException(403)
     if room and actor.role != "member":

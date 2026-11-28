@@ -1775,7 +1775,12 @@ async def propose_action(conn: Any, row: dict, state: dict, action: PlannedActio
 
 def current_actor(actor: Actor) -> Actor:
     admins = __import__("trigger_signin_config").founders()
-    return replace(actor, founder=actor.user_id in admins)
+    from request_identity import accepted
+    signed = accepted.get()
+    founder = actor.user_id in admins
+    if signed is not None:
+        founder = founder and signed.role == "founder" and signed.user_id == actor.user_id
+    return replace(actor, founder=founder)
 
 
 @tenant_path("actor")
