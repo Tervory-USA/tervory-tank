@@ -125,7 +125,7 @@ def check_zenas_text(case: dict, document: dict) -> dict | None:
     if not isinstance(expected, dict):
         return None
     if case.get('task_type') == 'zenas.court_outcome':
-        from agents.zenas.core.judgment_split import outcome_label
+        from training_jobs.judgment_split import outcome_label
         order = str(expected.get('order') or '')
         label = outcome_label(order)
         if not order or squash(order) not in squash(text) or not label or label['outcome'] != expected.get('outcome'):
