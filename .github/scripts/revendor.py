@@ -11,6 +11,18 @@ import tempfile
 
 VENDOR = Path("vendor/tervory-tank")
 BRANCH = "automation/tank-revendor"
+INVENTORY_QUERY = """query($endCursor: String) {
+  organization(login: "Tervory-AI") {
+    repositories(first: 100, after: $endCursor, isArchived: false, isFork: false) {
+      nodes {
+        nameWithOwner
+        tank: object(expression: "HEAD:vendor/tervory-tank/SOURCE") { __typename }
+        cli: object(expression: "HEAD:cli-source.json") { ... on Blob { text } }
+      }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}"""
 
 
 def git(root, *args):
@@ -19,8 +31,14 @@ def git(root, *args):
 
 def products(tank):
     lock = json.loads((tank / "ops/servers/products-lock.json").read_text())
-    # Window packages Tank's CLI at build time and has no server image.
-    repos = {item["repo"] for item in lock["products"].values()} | {"Tervory-AI/tervory-window"}
+    repos = {item["repo"] for item in lock["products"].values()}
+    # Split products can vendor Tank before their first server image exists.
+    select = ('.data.organization.repositories.nodes[] | select(.tank.__typename == "Blob" or '
+              '((.cli.text // "{}" | fromjson).repository == "https://github.com/Tervory-AI/tervory-tank.git")) '
+              '| .nameWithOwner')
+    discovered = subprocess.check_output(["gh", "api", "graphql", "--paginate", "-f",
+                                          "query=" + INVENTORY_QUERY, "--jq", select], text=True)
+    repos.update(discovered.splitlines())
     if any(not re.fullmatch(r"Tervory-AI/tervory-[a-z0-9-]+", repo) for repo in repos):
         raise ValueError("Invalid product repository")
     return sorted(repos)
@@ -33,7 +51,11 @@ def paths(product):
         if path.exists():
             if path.suffix == ".json":
                 data = json.loads(path.read_text())
-                return data["files"] if isinstance(data, dict) else data
+                if isinstance(data, dict):
+                    if name == "scripts/vendor-paths.json":
+                        return data["tervory-tank"]
+                    return data["files"]
+                return data
             return path.read_text().splitlines()
     if (product / "cli-source.json").is_file() and (product / "build/vendor-cli.mjs").is_file():
         script = (product / "build/vendor-cli.mjs").read_text()
@@ -103,11 +125,15 @@ def prepare(tank, product, commit, patch):
 
     tool = snapshot_tool(product)
     if tool == "scripts/vendor_snapshot.py":
-        # Rig deliberately requires an empty destination for a fresh object proof.
-        with tempfile.TemporaryDirectory(dir=product.parent) as scratch:
-            vendor.rename(Path(scratch) / "previous")
-            run(sys.executable, "scripts/vendor_snapshot.py", tank, commit)
-            run(sys.executable, "scripts/check_vendor.py")
+        manifest = json.loads((product / "scripts/vendor-paths.json").read_text())
+        if isinstance(manifest, dict):
+            run(sys.executable, tool, "--refresh", "tervory-tank", tank, commit)
+        else:
+            # Rig requires an empty destination to construct a fresh object proof.
+            with tempfile.TemporaryDirectory(dir=product.parent) as scratch:
+                vendor.rename(Path(scratch) / "previous")
+                run(sys.executable, tool, tank, commit)
+        run(sys.executable, "scripts/check_vendor.py")
     elif tool == "build/vendor-cli.mjs":
         pin = product / "cli-source.json"
         original = pin.read_text()

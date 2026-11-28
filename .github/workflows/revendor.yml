@@ -35,6 +35,8 @@ jobs:
         with:
           persist-credentials: false
       - id: list
+        env:
+          GH_TOKEN: ${{ secrets.TANK_LOCK_PR_TOKEN }}
         run: echo "repos=$(python3 .github/scripts/revendor.py products)" >> "$GITHUB_OUTPUT"
 
   product:

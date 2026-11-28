@@ -45,6 +45,41 @@ class RevendorTest(unittest.TestCase):
         self.assertEqual(selected, [{"repo": repo, "branch": revendor.BRANCH} for repo in ("room-a", "room-b")])
         print("Dry-run PRs for agents/_chassis/chassis/app.py:", json.dumps(selected))
 
+    def test_discovers_product_outside_server_lock_and_uses_its_tank_paths(self):
+        server_lock = {"products": {"rig": {"repo": "Tervory-AI/tervory-rig"}}}
+        tank = self.manifest("tank", "ops/servers/products-lock.json", json.dumps(server_lock))
+        discovered = "Tervory-AI/tervory-zinzan\nTervory-AI/tervory-rig\n"
+        with patch.object(subprocess, "check_output", return_value=discovered):
+            self.assertEqual(revendor.products(tank), ["Tervory-AI/tervory-rig", "Tervory-AI/tervory-zinzan"])
+        manifest = {"tervory-rig": ["agents/rig/app.py"], "tervory-tank": ["agents/_chassis/chassis/app.py"]}
+        product = self.manifest("tervory-zinzan", "scripts/vendor-paths.json", json.dumps(manifest))
+        self.assertTrue(revendor.affected(product, ["agents/_chassis/chassis/app.py"]))
+        self.assertFalse(revendor.affected(product, ["agents/rig/app.py"]))
+
+    def test_multisource_refresh_updates_only_tank(self):
+        name = "tervory-zinzan"
+        product = self.manifest(name, "scripts/vendor-paths.json", '{"tervory-tank": ["shared.py"]}')
+        self.manifest(name, "vendor/tervory-tank/SOURCE", "0" * 40)
+        self.manifest(name, "vendor/tervory-rig/SOURCE", "1" * 40)
+        self.manifest(name, "scripts/vendor_snapshot.py", """
+import sys
+from pathlib import Path
+flag, source, upstream, commit = sys.argv[1:]
+assert flag == '--refresh' and source == 'tervory-tank' and Path(upstream).exists()
+(Path('vendor') / source / 'SOURCE').write_text(commit)
+""")
+        self.manifest(name, "scripts/check_vendor.py", """
+from pathlib import Path
+assert Path('vendor/tervory-rig/SOURCE').read_text() == '1' * 40
+assert Path('vendor/tervory-tank/SOURCE').read_text() == 'a' * 40
+""")
+        revendor.git(product, "init", "-b", "main")
+        revendor.git(product, "add", ".")
+        revendor.git(product, "-c", "user.name=Fixture", "-c", "user.email=test@example.org", "commit", "-qm", "fixture")
+        revendor.prepare(self.root, product, "a" * 40, self.root / "snapshot.patch")
+        self.assertEqual(revendor.git(product, "diff", "--cached", "--name-only").splitlines(),
+                         [b"vendor/tervory-tank/SOURCE"])
+
     def test_missing_product_snapshot_tool_stops_before_publication(self):
         product = self.manifest("verify-only", "scripts/vendor.py", "print('verified')")
         with self.assertRaisesRegex(ValueError, "own snapshot"):
@@ -88,8 +123,9 @@ else:
         original = subprocess.check_output
 
         def capture(command, *args, **kwargs):
-            if command[:3] == ["gh", "pr", "list"]:
-                return b'[{"number":1}]'
+            if command[:2] == ["gh", "api"]:
+                self.assertIn("head=Tervory-AI:" + revendor.BRANCH, command)
+                return b"[1]"
             return original(command, *args, **kwargs)
 
         with patch.object(subprocess, "check_output", side_effect=capture):

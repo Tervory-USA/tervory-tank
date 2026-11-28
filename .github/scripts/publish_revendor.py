@@ -49,7 +49,9 @@ def publish(product, repo, base, commit, patch):
                   "user.email=41898282+github-actions[bot]@users.noreply.github.com",
                   "commit-tree", tree, *parents, "-m", "Re-vendor Tank " + commit).decode().strip()
         git(product, "push", "origin", new + ":refs/heads/" + BRANCH)
-    query = ["gh", "pr", "list", "--repo", repo, "--base", default, "--head", BRANCH, "--state", "open", "--json", "number"]
+    owner = repo.split("/")[0]
+    query = ["gh", "api", "--method", "GET", f"repos/{repo}/pulls", "-f", "state=open",
+             "-f", "base=" + default, "-f", f"head={owner}:{BRANCH}", "--jq", "map(.number)"]
     if subprocess.check_output(query).strip() == b"[]":
         subprocess.run(["gh", "pr", "create", "--repo", repo, "--head", BRANCH, "--base", default,
                         "--title", "Re-vendor Tank shared files",
