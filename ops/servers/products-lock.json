@@ -145,12 +145,12 @@
     },
     "base": {
       "repo": "Tervory-AI/tervory-base",
-      "commit": "fdaffbed033b521ed6bf6f26b4744178b4575d56",
+      "commit": "e3f833b28b65caf004cdcadb2a1cad5a6b2f8bcb",
       "image": "ghcr.io/tervory-ai/base",
-      "digest": "sha256:d2d627f2294f1b4d29fa30438f2910d3bf60e27564f989bdd8fb3458b0a77eb5",
+      "digest": "sha256:87a1f650396cbfd61b4492a20d63f8b5e83bc45c706e7240cd3c7846398d23c1",
       "mirror": {
         "path": "agents/base",
-        "tree": "c730376ab4694b25bd97fa9269a6e797c0a689a5"
+        "tree": "c1deb851ac89e0a94194a914fd7c9ccf5541aee8"
       }
     },
     "radix": {

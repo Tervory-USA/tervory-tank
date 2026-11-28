@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS agent_base.context_dev_calls (
     UNIQUE (tenant_id, run_id, record_id)
 );
 ALTER TABLE agent_base.context_dev_calls ADD COLUMN IF NOT EXISTS paid_step_approval_id uuid;
+ALTER TABLE agent_base.context_dev_calls ADD COLUMN IF NOT EXISTS proxy_started boolean NOT NULL DEFAULT false;
+ALTER TABLE agent_base.context_dev_calls ADD COLUMN IF NOT EXISTS proxy_result jsonb;
 """
 
 
