@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import itertools
+import re
 import sys
 from pathlib import Path
 
@@ -21,6 +22,7 @@ def _load(name: str, path: Path):
 
 cf_setup = _load("servers_cloudflare", ROOT / "ops/servers/cloudflare_setup.py")
 DOMAIN = "tervory.com"
+TOKEN_ID = "00000000-0000-4000-8000-000000000001"
 
 
 class FakeCloudflare:
@@ -56,28 +58,88 @@ class FakeCloudflare:
         collection, _, item_id = base.rpartition("/")
         for item in self.items.get(collection, []):
             if item["id"] == item_id:
+                if method == "DELETE":
+                    self.items[collection].remove(item)
+                    return {}
                 item.update(body)
                 return item
         raise AssertionError(f"no item {base}")
 
 
 def run(fake, *, apply=True, steering="off"):
-    return cf_setup.Plan(fake, "acc", "zone", DOMAIN, apply=apply, steering=steering).run()
+    return cf_setup.Plan(fake, "acc", "zone", DOMAIN, apply=apply, tank_token_id=TOKEN_ID, steering=steering).run()
+
+
+def test_worker_is_the_only_app_owner_and_one_token_precedes_api_publication():
+    fake = FakeCloudflare()
+    balancers = "/zones/zone/load_balancers"
+    apps = "/accounts/acc/access/apps"
+    policies = "/accounts/acc/access/policies"
+    app_host, api_host = f"app.{DOMAIN}", f"tank-api.{DOMAIN}"
+    fake.call("POST", balancers, {"name": app_host})
+    fake.writes.clear()
+    run(fake)
+    assert all(lb["name"] != app_host for lb in fake.items[balancers])
+    assert api_host in {lb["name"] for lb in fake.items[balancers]}
+    for pool in fake.items["/accounts/acc/load_balancers/pools"]:
+        for origin in pool["origins"]:
+            assert origin["address"] != app_host and app_host not in origin.get("header", {}).get("Host", [])
+    for config in fake.configs.values():
+        rules = config["config"]["ingress"]
+        assert all(rule.get("hostname") != app_host for rule in rules)
+        assert any(rule.get("hostname") == api_host and rule["service"] == "http://tank:8000" for rule in rules)
+    app, = fake.items[apps]
+    policy, = fake.items[policies]
+    assert app["domain"] == api_host
+    assert app["policies"] == [{"id": policy["id"], "precedence": 1}]
+    assert policy["decision"] == "non_identity"
+    assert policy["include"] == [{"service_token": {"token_id": TOKEN_ID}}]
+    assert fake.writes.index(("POST", apps)) < fake.writes.index(("POST", "/accounts/acc/cfd_tunnel"))
+    app["policies"].append({"id": "unexpected-policy", "precedence": 2})
+    run(fake)
+    assert app["policies"] == [{"id": policy["id"], "precedence": 1}]
+
+
+def test_missing_token_refuses_to_publish_api_but_plan_is_available():
+    fake = FakeCloudflare()
+    with pytest.raises(SystemExit, match="TANK_ACCESS_SERVICE_TOKEN_ID"):
+        cf_setup.Plan(fake, "acc", "zone", DOMAIN, apply=True).run()
+    assert not fake.writes
+    assert cf_setup.Plan(fake, "acc", "zone", DOMAIN, apply=False).run()
+    assert not fake.writes
+
+
+def test_more_specific_access_app_is_reported_before_any_writes():
+    fake = FakeCloudflare()
+    fake.call("POST", "/accounts/acc/access/apps", {"domain": f"tank-api.{DOMAIN}/v1"})
+    fake.writes.clear()
+    with pytest.raises(SystemExit, match="path-specific"):
+        run(fake)
+    assert not fake.writes
 
 
 def test_ingress_routes_only_what_the_servers_serve():
     rules = cf_setup.ingress("a", DOMAIN)
+    root_redirect = {"hostname": f"auth.{DOMAIN}", "path": "^/$", "service": "http://server-health:8081"}
+    assert rules.count(root_redirect) == 1
+    rules.remove(root_redirect)
     assert rules[-1] == {"service": "http_status:404"}, "anything else is a 404"
     hosts = [r.get("hostname") for r in rules]
     assert f"health-a.{DOMAIN}" in hosts and f"health-b.{DOMAIN}" not in hosts
     for rule in rules:
-        if rule.get("service") in ("http://tank:8000", "http://server-health:8081"):
+        if rule.get("hostname") == f"tank-api.{DOMAIN}" and rule["service"] == "http://tank:8000":
+            assert "path" not in rule
+        elif rule.get("service") in ("http://tank:8000", "http://server-health:8081"):
             assert rule["path"] == "^/health$", "only health is reachable from outside"
     by_host = {r.get("hostname"): r["service"] for r in rules if r.get("path") == "^/health$"}
     assert by_host[f"health-a.{DOMAIN}"] == "http://tank:8000", "the release watches Tank's own release id"
     assert by_host[f"health.{DOMAIN}"] == "http://server-health:8081", \
         "the load balancers fail over when the Workspace, MCP or Rig is down, not only Tank"
     for host in cf_setup.public_hosts(DOMAIN):
+        if host == f"auth.{DOMAIN}":
+            assert next(r for r in rules if r.get("hostname") == host) == {
+                "hostname": host, "service": "http_status:404", "path": "^/debug(/.*)?$"}
+            continue
         first = next(i for i, r in enumerate(rules) if r.get("hostname") == host and r["service"] != "http://agent-rig:8000")
         assert rules[first]["service"] == "http_status:404" and rules[first]["path"] == cf_setup.BLOCKED_PATHS, host
     rig = [r for r in rules if r.get("hostname") == f"rig.{DOMAIN}"]
@@ -94,7 +156,7 @@ def test_apply_builds_two_tunnels_two_pools_and_failover_balancers():
     assert [len(p["origins"]) for p in pools] == [1, 1]
     assert all(p["origins"][0]["address"].endswith(".cfargotunnel.com") for p in pools)
     balancers = fake.items["/zones/zone/load_balancers"]
-    assert sorted(b["name"] for b in balancers) == sorted(cf_setup.public_hosts(DOMAIN))
+    assert sorted(b["name"] for b in balancers) == sorted([*cf_setup.public_hosts(DOMAIN), f"tank-api.{DOMAIN}"])
     for balancer in balancers:
         assert balancer["steering_policy"] == "off" and balancer["session_affinity"] == "none"
         assert balancer["default_pools"][0] == next(p["id"] for p in pools if p["name"] == "tervory-server-a")
@@ -141,7 +203,7 @@ def test_tunnel_token_and_pool_drain():
 
 def test_tunnels_only_moves_no_public_host_and_a_later_apply_adds_the_balancers():
     fake = FakeCloudflare()
-    changes = cf_setup.Plan(fake, "acc", "zone", DOMAIN, apply=True, balancers=False).run()
+    changes = cf_setup.Plan(fake, "acc", "zone", DOMAIN, apply=True, tank_token_id=TOKEN_ID, balancers=False).run()
     assert sorted(t["name"] for t in fake.items["/accounts/acc/cfd_tunnel"]) == ["tervory-server-a", "tervory-server-b"]
     assert sorted(d["name"] for d in fake.items["/zones/zone/dns_records"]) == [f"health-a.{DOMAIN}", f"health-b.{DOMAIN}"]
     for collection in ("/zones/zone/load_balancers", "/accounts/acc/load_balancers/pools",
@@ -154,7 +216,7 @@ def test_tunnels_only_moves_no_public_host_and_a_later_apply_adds_the_balancers(
     with pytest.raises(SystemExit):
         cf_setup.set_pool_enabled(fake, "acc", "a", False)
     later = run(fake)
-    assert sorted(b["name"] for b in fake.items["/zones/zone/load_balancers"]) == sorted(cf_setup.public_hosts(DOMAIN))
+    assert sorted(b["name"] for b in fake.items["/zones/zone/load_balancers"]) == sorted([*cf_setup.public_hosts(DOMAIN), f"tank-api.{DOMAIN}"])
     assert not any("create tunnel" in c for c in later), "the tunnels are reused"
     assert cf_setup.set_pool_enabled(fake, "acc", "a", True, missing_ok=True) is True
 
@@ -166,3 +228,15 @@ def test_auth_routes_to_the_local_signin_stack(role):
     assert any(r.get("path") == "^/ui/v2/login(/.*)?$" and
                r["service"] == "http://trigger-signin-login:3000" for r in rules)
     assert f"auth.{DOMAIN}" in cf_setup.public_hosts(DOMAIN)
+
+    def first_service(path):
+        return next(r["service"] for r in rules if re.search(r.get("path", ""), path))
+
+    for path in ("/debug", "/debug/", "/debug/ready", "/debug/nested/path"):
+        assert first_service(path) == "http_status:404"
+    assert first_service("/") == "http://server-health:8081"
+    for path in ("/ui/v2/login", "/ui/v2/login/", "/ui/v2/login/login"):
+        assert first_service(path) == "http://trigger-signin-login:3000"
+    for path in ("/admin/v1/members/_search", "/internal", "/internal/example",
+                 "/ui/console", "/oauth/v2/token", "/debugging"):
+        assert first_service(path) == "http://trigger-signin-api:8080"

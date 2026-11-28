@@ -98,6 +98,13 @@ def body(data: dict) -> bytes:
 def handler(state: Cached):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
+            if self.path.partition("?")[0] == "/":
+                # Only the auth host's exact root reaches this route through the tunnels.
+                self.send_response(302)
+                self.send_header("Location", "/ui/v2/login/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if self.path == "/live":
                 data, code = {"ok": True}, 200
             elif self.path == "/health":

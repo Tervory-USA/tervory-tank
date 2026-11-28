@@ -678,6 +678,10 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `TANK_CONTENT_API_KEY_US` | Yes | The corresponding regional content, homes or feeds connection is unavailable. |
 | `TANK_CONTENT_API_KEY_ZA` | Yes | The corresponding regional content, homes or feeds connection is unavailable. |
 | `TANK_HOMES_KEY` | Yes | Home-region assignment requests cannot authenticate. |
+| `TANK_ACCESS_APP_NAME` | No | Organisation variable. Defaults to tervory-tank-api. |
+| `TANK_ACCESS_SERVICE_TOKEN_ID` | No | Organisation variable. UUID of the one Workspace service token admitted at the Tank API host. Required to apply. |
+| `TANK_ACCESS_CLIENT_ID` | Yes | Organisation credential bound to the Workspace Worker. Send as CF-Access-Client-Id. |
+| `TANK_ACCESS_CLIENT_SECRET` | Yes | Organisation secret bound to the Workspace Worker. Send as CF-Access-Client-Secret. |
 | `TANK_URL_US` | No | The corresponding regional content, homes or feeds connection is unavailable. |
 | `TANK_URL_ZA` | No | The corresponding regional content, homes or feeds connection is unavailable. |
 | `WORKSPACE_MEMORY_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
