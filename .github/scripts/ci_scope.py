@@ -34,7 +34,7 @@ SAFETY = (
     "test_secrets.py", "test_agent_chassis.py", "test_agent_roles.py",
     "test_c10_rooms.py", "test_tenant_scoping.py", "test_bf2_tank_guards.py",
     "test_*region*.py", "test_*schema*.py",
-    "test_deploy_changed.py", "test_train1.py",
+    "test_train1.py",
     "test_tank_one_door.py",
 )
 

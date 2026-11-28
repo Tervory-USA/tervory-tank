@@ -488,7 +488,7 @@ def test_record_opens_one_pull_request_with_the_step_reached():
 def test_workflows_run_the_proof_after_both_servers_nightly_and_behind_founder_approval():
     import yaml
     flows = {name: yaml.safe_load((ROOT / '.github/workflows' / f'{name}.yml').read_text())
-             for name in ('engine-live-proof', 'engine-side-by-side', 'engine-rollout', 'deploy-on-merge', 'server-release')}
+             for name in ('engine-live-proof', 'engine-side-by-side', 'engine-rollout', 'server-engine-images', 'server-release')}
     after = flows['server-release']['jobs']['engine-live-proof']
     assert after['needs'] == 'release' and after['uses'] == './.github/workflows/engine-live-proof.yml'
     assert after['with'] == {'trigger': 'deploy', 'commit': '${{ needs.release.outputs.sha }}'}
@@ -498,7 +498,7 @@ def test_workflows_run_the_proof_after_both_servers_nightly_and_behind_founder_a
     # promoted is written only after the loop promoted every server without a failure.
     assert promote['run'].index('release.py promote') < promote['run'].index('promoted=$SERVERS')
     assert '--release-id "$RELEASE_ID"' in promote['run']
-    assert 'engine-live-proof' not in flows['deploy-on-merge']['jobs'], 'not after a Coolify deploy any more'
+    assert 'engine-live-proof' not in flows['server-engine-images']['jobs'], 'not after a Coolify deploy any more'
     triggers = flows['engine-live-proof'][True]  # YAML reads the bare key "on" as True
     assert {'schedule', 'workflow_call', 'workflow_dispatch'} <= set(triggers)
     assert 'schedule' in flows['engine-side-by-side'][True]

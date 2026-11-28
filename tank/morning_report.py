@@ -67,7 +67,7 @@ async def deployment_checks(tank, since, until):
     checks = []
     try:
         response = await tank._http.get(
-            "https://api.github.com/repos/Tervory-AI/tervory-tank/actions/workflows/deploy-on-merge.yml/runs",
+            "https://api.github.com/repos/Tervory-AI/tervory-tank/actions/workflows/server-engine-images.yml/runs",
             headers={
                 "Authorization": "Bearer " + token,
                 "Accept": "application/vnd.github+json",
