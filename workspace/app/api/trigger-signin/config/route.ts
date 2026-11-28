@@ -1,4 +1,4 @@
-import { tankFetchWithDeadline as fetch } from "../../../../lib/request";
+import { serviceFetch as fetch } from "../../../../lib/tank-service-fetch";
 import { timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { NextRequest, NextResponse } from "next/server";
