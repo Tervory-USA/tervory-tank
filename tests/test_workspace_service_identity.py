@@ -1,6 +1,7 @@
 """Workspace bootstrap exemptions at the outer Tank request boundary."""
+import secrets
 import sys
-from types import SimpleNamespace
+from types import ModuleType
 
 import httpx
 import pytest
@@ -19,8 +20,11 @@ SERVICE_CALLS = (
 @pytest.fixture
 def boundary(monkeypatch):
     monkeypatch.setenv("TANK_REQUIRE_ASSERTION", "true")
-    monkeypatch.setenv("TANK_KEY_RIG", "fixture-room")
-    monkeypatch.setitem(sys.modules, "main", SimpleNamespace(TANK_API_KEY="fixture-workspace"))
+    workspace_key, room_key = secrets.token_hex(), secrets.token_hex()
+    monkeypatch.setenv("TANK_KEY_RIG", room_key)
+    runtime = ModuleType("main")
+    monkeypatch.setattr(runtime, "TANK_API_KEY", workspace_key, raising=False)
+    monkeypatch.setitem(sys.modules, "main", runtime)
     app = FastAPI()
     app.add_middleware(request_identity.AssertionMiddleware)
 
@@ -31,15 +35,17 @@ def boundary(monkeypatch):
 
     for method, path in SERVICE_CALLS:
         app.add_api_route(path, endpoint, methods=[method])
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://offline")
+    client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://offline")
+    return client, workspace_key, room_key
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("method,path", SERVICE_CALLS)
 async def test_service_only_boundary(boundary, method, path):
-    master = {"X-Tank-Key": "fixture-workspace"}
+    client, workspace_key, room_key = boundary
+    master = {"X-Tank-Key": workspace_key}
     body = b'{"code":"fixture"}' if method == "POST" else b""
-    async with boundary as client:
+    async with client:
         response = await client.request(method, path, headers=master, content=body)
         assert response.status_code == 200
         assert response.json() == {"body": body.decode()}
@@ -52,7 +58,7 @@ async def test_service_only_boundary(boundary, method, path):
             assert (await client.request(method, path, headers=master, params={name: ""})).status_code == 403
             assert (await client.request(method, path, headers=master, json={"items": [{name: None}]})).status_code == 403
         assert (await client.request(method, path, headers=master, content=b'{"a":{"tenant":"a"},"a":0}')).status_code == 403
-        assert (await client.request(method, path, headers={"X-Tank-Key": "fixture-room"})).status_code == 401
+        assert (await client.request(method, path, headers={"X-Tank-Key": room_key})).status_code == 401
         assert (await client.post("/v1/mobile/handshake", headers=master)).status_code == 401
         assert (await client.request("PUT", path, headers=master)).status_code == 401
         assert (await client.request(method, path + "/child", headers=master)).status_code == 401
@@ -75,17 +81,18 @@ async def test_gold_founder_access_needs_registry_and_signed_role(monkeypatch, r
     from trigger_signin_fakes import set_founders
 
     tenant = UUID(int=1)
-    monkeypatch.setenv("TANK_API_KEY", "fixture-workspace")
+    workspace_key = secrets.token_hex()
+    monkeypatch.setenv("TANK_API_KEY", workspace_key)
     monkeypatch.setenv("TANK_REQUIRE_ASSERTION", "true")
     set_founders(monkeypatch, "subject" if listed else "another")
     token = request_identity.accepted.set(SignedUser(str(tenant), "subject", role))
     try:
         if allowed:
-            reviewer = await require_reviewer("fixture-workspace", "subject", tenant, "org:admin")
+            reviewer = await require_reviewer(workspace_key, "subject", tenant, "org:admin")
             assert reviewer.founder
         else:
             with pytest.raises(HTTPException) as refused:
-                await require_reviewer("fixture-workspace", "subject", tenant, "org:admin")
+                await require_reviewer(workspace_key, "subject", tenant, "org:admin")
             assert refused.value.status_code == 404
     finally:
         request_identity.accepted.reset(token)
