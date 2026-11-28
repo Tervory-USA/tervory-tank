@@ -1,4 +1,4 @@
-export type EdgeObservation = { unavailable: boolean; denied?: boolean; idempotencyKey?: string; defer?: (request: Request) => Promise<void> };
+export type EdgeObservation = { unavailable: boolean; tankFetch?: typeof fetch; denied?: boolean; idempotencyKey?: string; defer?: (request: Request) => Promise<void> };
 type EdgeContext = { env: Record<string, unknown>; ctx: { workspaceEdge?: EdgeObservation } };
 
 /** OpenNext's request-local context; absent in Node and the public site.
@@ -22,7 +22,11 @@ export function noteDenied() {
 /** One attempt only. Reads can be retried explicitly; writes may already have succeeded. */
 export const requestBudget = { milliseconds: 30_000, streamMilliseconds: 15 * 60_000 };
 
-export async function fetchWithDeadline(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+export function tankFetchWithDeadline(input: RequestInfo | URL, init: RequestInit = {}) {
+  return fetchWithDeadline(input, init, edgeContext()?.ctx.workspaceEdge?.tankFetch);
+}
+
+export async function fetchWithDeadline(input: RequestInfo | URL, init: RequestInit = {}, send: typeof fetch = globalThis.fetch): Promise<Response> {
   const controller = new AbortController();
   const caller = init.signal ?? (input instanceof Request ? input.signal : undefined);
   const signal = caller ? AbortSignal.any([caller, controller.signal]) : controller.signal;
@@ -53,7 +57,7 @@ export async function fetchWithDeadline(input: RequestInfo | URL, init: RequestI
         outgoing = { ...init, headers };
       }
     }
-    const response = await Promise.race([globalThis.fetch(input, { ...outgoing, signal }), expired]);
+    const response = await Promise.race([send(input, { ...outgoing, signal }), expired]);
     if (response.status >= 500) noteUnavailable();
     if ([401, 403].includes(response.status)) noteDenied();
     if (!response.body) { finish(); return response; }

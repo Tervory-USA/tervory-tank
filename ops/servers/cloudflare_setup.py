@@ -98,7 +98,12 @@ ACCESS_POLICY = {"name": "service tokens only", "decision": "non_identity",
 def ingress(role: str, domain: str) -> list[dict]:
     if role == "gpu":
         return gpu_ingress(domain)
+    auth = f"auth.{domain}"
     rules: list[dict] = [
+        {"hostname": auth, "path": "^/debug(/.*)?$", "service": "http_status:404"},
+        {"hostname": auth, "path": "^/$", "service": "http://server-health:8081"},
+        {"hostname": auth, "path": "^/ui/v2/login(/.*)?$", "service": "http://trigger-signin-login:3000"},
+        {"hostname": auth, "service": "http://trigger-signin-api:8080"},
         {"hostname": f"health-{role}.{domain}", "path": "^/health$", "service": "http://tank:8000"},
         {"hostname": f"health.{domain}", "path": "^/health$", "service": "http://server-health:8081"},
         {"hostname": f"rig.{domain}", "path": RIG_PATHS, "service": "http://agent-rig:8000"},
@@ -117,7 +122,7 @@ def ingress(role: str, domain: str) -> list[dict]:
 
 
 def public_hosts(domain: str) -> list[str]:
-    return [f"{name}.{domain}" for name in (*WORKSPACE_HOSTS, "rig", "mcp")]
+    return [f"{name}.{domain}" for name in (*WORKSPACE_HOSTS, "rig", "mcp", "auth")]
 
 
 def monitor_body(domain: str) -> dict:
@@ -344,6 +349,7 @@ def main(argv: list[str] | None = None) -> int:
                 tank_token_id=os.environ.get("TANK_ACCESS_SERVICE_TOKEN_ID", ""),
                 steering=os.environ.get("STEERING") or "off", gpu=os.environ.get("TERVOR_GPU_SERVER") == "true",
                 balancers=not args.tunnels_only)
+    print(f"auth.{plan.domain} -> Trigger sign-in on both server tunnels")
     changes = plan.run()
     print(f"app.{plan.domain} owner: {WORKSPACE_WORKER} (Workers Custom Domain)")
     print(f"TANK_URL_US=https://tank-api.{plan.domain} through both server tunnels. "

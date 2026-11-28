@@ -127,7 +127,7 @@ def qdrant_target(url: str, api_key: str) -> tuple[str, dict[str, str]]:
 
 # ---------- backup catalogue ----------
 
-def catalogue(rows: list[dict], prefix: str) -> list[dict]:
+def catalogue(rows: list[dict], prefix: str, pattern: re.Pattern = MANIFEST) -> list[dict]:
     """Completed archives (manifest present) with the size of their encrypted parts."""
     sizes: dict[str, int] = {}
     manifests = []
@@ -136,7 +136,7 @@ def catalogue(rows: list[dict], prefix: str) -> list[dict]:
         if not key.startswith(prefix):
             raise RestoreError('Archive listing crossed the regional prefix')
         name = key[len(prefix):]
-        match = MANIFEST.fullmatch(name)
+        match = pattern.fullmatch(name)
         if match:
             manifests.append((name, match))
         folder, _, leaf = name.rpartition('/')
@@ -146,7 +146,7 @@ def catalogue(rows: list[dict], prefix: str) -> list[dict]:
     for name, match in manifests:
         folder = name.removesuffix('manifest.json')
         entries.append({'name': name, 'date': match['date'], 'stamp': f"{match['date']}/{match['time']}",
-                        'label': match['label'], 'collection': match['collection'],
+                        'label': match['label'], 'collection': match.groupdict().get('collection'),
                         'size_bytes': sizes.get(folder, 0)})
     return sorted(entries, key=lambda e: (e['stamp'], e['name']))
 
@@ -468,6 +468,52 @@ async def list_backups(store) -> list[dict]:
     return catalogue(await store.objects(PLATFORM_TENANT, 'backups', public=False), prefix)
 
 
+IDENTITY_MANIFEST = re.compile(
+    r'^(?P<date>\d{4}-\d{2}-\d{2})/(?P<time>\d{6})-[a-f0-9]{32}/'
+    r'(?P<label>identity/database\.dump\.age)/manifest\.json$')
+
+
+async def identity_backups(store) -> list[dict]:
+    if store.region != 'us-east' or store.owner != 'zenas':
+        raise RestoreError('Identity restore requires the us-east identity backup bucket')
+    prefix = store._prefix(PLATFORM_TENANT, 'backups', public=True)
+    return catalogue(await store.objects(PLATFORM_TENANT, 'backups', public=True), prefix, IDENTITY_MANIFEST)
+
+
+def identity_environment(identity_url: str, tank_url: str) -> dict[str, str]:
+    env = target_environment(identity_url)
+    if env['PGDATABASE'] == target_environment(tank_url)['PGDATABASE']:
+        raise RestoreError('Identity and Tank require distinct database names')
+    return env
+
+
+async def restore_identity(store, backup: str, env: dict[str, str], identity: Path) -> dict:
+    if backup != 'latest' and not DATE.fullmatch(backup):
+        raise RestoreError('Invalid identity backup date')
+    entries = [e for e in await identity_backups(store) if backup in ('latest', e['date'])]
+    if not entries:
+        raise RestoreError('No completed identity backup for ' + backup)
+    entry = entries[-1]
+    target = Target(env)
+    version = server_facts(target)['version']
+    if version < MIN_SERVER or user_objects(target):
+        raise RestoreError('Identity restore requires an empty PostgreSQL 16 or newer database')
+    env = match_client(env, version // 10000)
+    with tempfile.TemporaryDirectory(prefix='restore-identity-') as directory:
+        encrypted = Path(directory) / 'identity.age'
+        dump = Path(directory) / 'identity.dump'
+        await restore_archive(store, entry['name'], encrypted, 'backups', tenant_id=PLATFORM_TENANT, public=True)
+        decrypt(encrypted, dump, identity)
+        expected = dump_counts(dump, env)
+        if not expected:
+            raise RestoreError('Identity dump contains no table data sections')
+        _run(['pg_restore', '--exit-on-error', '--single-transaction', '--no-owner', '--no-privileges',
+              '--dbname', env['PGDATABASE'], str(dump)], env, what='Restoring identity database')
+        if table_counts(Target(env), sorted(expected)) != expected:
+            raise RestoreError('Identity row counts differ from the backup')
+    return {'identity_archive': entry['name'], 'tables': len(expected), 'rows': sum(expected.values())}
+
+
 async def restore(*, store, backup: str, target_name: str, target_url: str, identity: Path,
                   tenant_role: str, replace: bool = False, qdrant_url: str = '', qdrant_key: str = '',
                   qdrant_verify_url: str = '', skip_qdrant: bool = False) -> dict:
@@ -631,8 +677,10 @@ def summary(report: dict) -> str:
                           f"- Backup asked for: `{report.get('backup', '?')}`",
                           f"- Reason: {report['error']}", '',
                           'Nothing after the failed step ran. Fix the cause and run the workflow again.', ''])
+    if 'identity_archive' in report:
+        return f"## Restore verified — Trigger sign-in\n\n{report['tables']} tables and {report['rows']} rows verified."
     if 'backups' in report:
-        lines = ['## Backups in R2 (us-east UPLOADS)', '', '| Date | Archive | Encrypted size |', '| --- | --- | --- |']
+        lines = ['## Backups in R2 (' + report.get('scope', 'us-east UPLOADS') + ')', '', '| Date | Archive | Encrypted size |', '| --- | --- | --- |']
         for entry in report['backups']:
             lines.append(f"| {entry['date']} | {entry['label']} | {_size(entry['size_bytes'])} |")
         return '\n'.join(lines + [''])
@@ -671,8 +719,15 @@ def write_summary(text: str) -> None:
 
 
 async def _main(args) -> dict:
-    store = Storage('uploads')
+    identity_command = args.command in ('list-identity', 'restore-identity')
+    store = Storage('zenas' if identity_command else 'uploads')
     try:
+        if args.command == 'list-identity':
+            return {'backups': await identity_backups(store), 'scope': 'us-east identity'}
+        if args.command == 'restore-identity':
+            env = identity_environment(os.environ.get('IDENTITY_TARGET_DATABASE_URL', ''),
+                                       os.environ.get('TARGET_DATABASE_URL', ''))
+            return await restore_identity(store, args.backup, env, args.identity_file)
         if args.command == 'list':
             return {'backups': await list_backups(store)}
         return await restore(store=store, backup=args.backup, target_name=args.target_name,
@@ -689,6 +744,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('list')
+    sub.add_parser('list-identity')
+    identity = sub.add_parser('restore-identity')
+    identity.add_argument('--backup', required=True)
+    identity.add_argument('--identity-file', required=True, type=Path)
     run = sub.add_parser('restore')
     run.add_argument('--backup', required=True)
     run.add_argument('--target-name', required=True)

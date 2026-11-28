@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import itertools
+import re
 import sys
 from pathlib import Path
 
@@ -119,6 +120,9 @@ def test_more_specific_access_app_is_reported_before_any_writes():
 
 def test_ingress_routes_only_what_the_servers_serve():
     rules = cf_setup.ingress("a", DOMAIN)
+    root_redirect = {"hostname": f"auth.{DOMAIN}", "path": "^/$", "service": "http://server-health:8081"}
+    assert rules.count(root_redirect) == 1
+    rules.remove(root_redirect)
     assert rules[-1] == {"service": "http_status:404"}, "anything else is a 404"
     hosts = [r.get("hostname") for r in rules]
     assert f"health-a.{DOMAIN}" in hosts and f"health-b.{DOMAIN}" not in hosts
@@ -132,6 +136,10 @@ def test_ingress_routes_only_what_the_servers_serve():
     assert by_host[f"health.{DOMAIN}"] == "http://server-health:8081", \
         "the load balancers fail over when the Workspace, MCP or Rig is down, not only Tank"
     for host in cf_setup.public_hosts(DOMAIN):
+        if host == f"auth.{DOMAIN}":
+            assert next(r for r in rules if r.get("hostname") == host) == {
+                "hostname": host, "service": "http_status:404", "path": "^/debug(/.*)?$"}
+            continue
         first = next(i for i, r in enumerate(rules) if r.get("hostname") == host and r["service"] != "http://agent-rig:8000")
         assert rules[first]["service"] == "http_status:404" and rules[first]["path"] == cf_setup.BLOCKED_PATHS, host
     rig = [r for r in rules if r.get("hostname") == f"rig.{DOMAIN}"]
@@ -211,3 +219,24 @@ def test_tunnels_only_moves_no_public_host_and_a_later_apply_adds_the_balancers(
     assert sorted(b["name"] for b in fake.items["/zones/zone/load_balancers"]) == sorted([*cf_setup.public_hosts(DOMAIN), f"tank-api.{DOMAIN}"])
     assert not any("create tunnel" in c for c in later), "the tunnels are reused"
     assert cf_setup.set_pool_enabled(fake, "acc", "a", True, missing_ok=True) is True
+
+
+@pytest.mark.parametrize("role", ["a", "b"])
+def test_auth_routes_to_the_local_signin_stack(role):
+    rules = [r for r in cf_setup.ingress(role, DOMAIN) if r.get("hostname") == f"auth.{DOMAIN}"]
+    assert rules[-1]["service"] == "http://trigger-signin-api:8080"
+    assert any(r.get("path") == "^/ui/v2/login(/.*)?$" and
+               r["service"] == "http://trigger-signin-login:3000" for r in rules)
+    assert f"auth.{DOMAIN}" in cf_setup.public_hosts(DOMAIN)
+
+    def first_service(path):
+        return next(r["service"] for r in rules if re.search(r.get("path", ""), path))
+
+    for path in ("/debug", "/debug/", "/debug/ready", "/debug/nested/path"):
+        assert first_service(path) == "http_status:404"
+    assert first_service("/") == "http://server-health:8081"
+    for path in ("/ui/v2/login", "/ui/v2/login/", "/ui/v2/login/login"):
+        assert first_service(path) == "http://trigger-signin-login:3000"
+    for path in ("/admin/v1/members/_search", "/internal", "/internal/example",
+                 "/ui/console", "/oauth/v2/token", "/debugging"):
+        assert first_service(path) == "http://trigger-signin-api:8080"
