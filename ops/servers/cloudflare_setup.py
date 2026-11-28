@@ -5,7 +5,7 @@ Idempotent: every run converges Cloudflare on the plan below and changes nothing
 already matches. Settings by name only: CLOUDFLARE_API_TOKEN (secret), CLOUDFLARE_ACCOUNT_ID
 and CLOUDFLARE_ZONE_ID (variables), SERVER_DOMAIN (variable, default tervory.com).
 The token needs: Account > Cloudflare Tunnel: Edit, Account > Load Balancing: Monitors and
-Pools: Edit, Zone > Load Balancers: Edit, Zone > DNS: Edit.
+Pools: Edit, Account > Access: Apps and Policies: Edit, Zone > Load Balancers: Edit, Zone > DNS: Edit.
 
 The plan:
   tunnels     tervory-server-a and tervory-server-b, configured from Cloudflare (remotely
@@ -17,6 +17,8 @@ The plan:
               agent-rig:8000, Tank's /health only on health-<role> (that server's tunnel alone,
               for the release), the server's combined health on health.<domain> (server-health:
               ok only while Tank, the Workspace, MCP and Rig all are), everything else 404.
+  Workspace   app.<domain> is the Workspace Worker's Custom Domain. The worker calls tank-api
+              through the two tunnels and presents its one Access service token.
   health DNS  health-a and health-b point straight at their own tunnel, so the deploy can
               watch one server at a time.
   monitor     HTTPS GET /health with Host health.<domain>, expects 200 and "ok":true
@@ -50,11 +52,12 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from typing import Callable
 
 API = "https://api.cloudflare.com/client/v4"
 ROLES = ("a", "b")
-WORKSPACE_HOSTS = ("app", "base", "tiger", "market-lab", "tisan", "radix", "skala", "tank", "zenas",
+WORKSPACE_HOSTS = ("base", "tiger", "market-lab", "tisan", "radix", "skala", "tank", "zenas",
                    "autumbra", "protect", "opli", "window", "mobile")
 RIG_PATHS = r"^/(v1/rig|widget|3d|page|product|v5|storage)(/.*)?$|^/(cn-classic|house|health)$"
 BLOCKED_PATHS = r"^/(admin|internal)(/.*)?$"
@@ -62,6 +65,8 @@ BLOCKED_PATHS = r"^/(admin|internal)(/.*)?$"
 
 GPU_PATHS = r"^/v1/(chat/completions|completions|models)$"
 ACCESS_APP = "tervory-gpu"
+TANK_ACCESS_APP = "tervory-tank-api"
+WORKSPACE_WORKER = "tervory-workspace-edge"
 
 
 def tunnel_name(role: str) -> str:
@@ -100,6 +105,10 @@ def ingress(role: str, domain: str) -> list[dict]:
     ]
     for host in (f"{name}.{domain}" for name in (*WORKSPACE_HOSTS, "rig", "mcp")):
         rules.append({"hostname": host, "path": BLOCKED_PATHS, "service": "http_status:404"})
+    rules.extend([
+        {"hostname": f"tank-api.{domain}", "path": BLOCKED_PATHS, "service": "http_status:404"},
+        {"hostname": f"tank-api.{domain}", "service": "http://tank:8000"},
+    ])
     rules.append({"hostname": f"mcp.{domain}", "service": "http://mcp:8000"})
     for host in (f"{name}.{domain}" for name in (*WORKSPACE_HOSTS, "rig")):
         rules.append({"hostname": host, "service": "http://workspace:3000"})
@@ -125,6 +134,16 @@ class Cloudflare:
         self.token, self.opener = token, opener
 
     def call(self, method: str, path: str, body: dict | None = None) -> object:
+        data = self._page(method, path, body)
+        result = data.get("result")
+        if method == "GET" and isinstance(result, list):
+            pages = (data.get("result_info") or {}).get("total_pages", 1)
+            for page in range(2, pages + 1):
+                separator = "&" if "?" in path else "?"
+                result.extend(self._page("GET", f"{path}{separator}page={page}", None)["result"])
+        return result
+
+    def _page(self, method: str, path: str, body: dict | None) -> dict:
         request = urllib.request.Request(API + path, method=method,
                                          data=None if body is None else json.dumps(body).encode(),
                                          headers={"Authorization": f"Bearer {self.token}",
@@ -137,21 +156,24 @@ class Cloudflare:
         if not data.get("success", False):
             codes = [e.get("code") for e in data.get("errors") or []]
             raise SystemExit(f"Cloudflare {method} {path.split('?')[0]} failed: codes {codes}")
-        return data.get("result")
+        return data
 
 
 class Plan:
     """Collects the writes; apply=False only records them."""
 
     def __init__(self, cf: Cloudflare, account: str, zone: str, domain: str, *, apply: bool,
-                 steering: str = "off", gpu: bool = False, balancers: bool = True) -> None:
+                 steering: str = "off", gpu: bool = False, balancers: bool = True,
+                 tank_app: str = TANK_ACCESS_APP, tank_token_id: str = "") -> None:
         if steering not in {"off", "random"}:
             raise SystemExit("STEERING must be off (failover) or random")
         self.cf, self.account, self.zone, self.domain, self.apply = cf, account, zone, domain, apply
         self.steering, self.gpu, self.balancers = steering, gpu, balancers
+        self.tank_app = tank_app
+        self.tank_token_id = tank_token_id
         self.changes: list[str] = []
 
-    def write(self, label: str, method: str, path: str, body: dict) -> object:
+    def write(self, label: str, method: str, path: str, body: dict | None = None) -> object:
         self.changes.append(label)
         if not self.apply:
             return {"id": f"planned-{len(self.changes)}"}
@@ -195,7 +217,51 @@ class Plan:
             return current["id"]
         return self.write(f"create {label}", "POST", list_path, want)["id"]
 
+    def tank_access(self) -> None:
+        # Attach the one Service Auth policy atomically, before publishing either tunnel route.
+        host = f"tank-api.{self.domain}"
+        token = self.tank_token_id
+        if token or self.apply:
+            try:
+                token = str(uuid.UUID(token))
+            except ValueError:
+                raise SystemExit("TANK_ACCESS_SERVICE_TOKEN_ID must be the server-day token UUID") from None
+        access = f"/accounts/{self.account}/access"
+        apps = f"{access}/apps"
+        matches = []
+        for app in self.cf.call("GET", apps) or []:
+            domains = {app.get("domain", ""), *(app.get("self_hosted_domains") or [])}
+            domains.update(d.get("uri", "") for d in app.get("destinations") or [])
+            if any(domain.startswith(host + "/") for domain in domains):
+                raise SystemExit(f"Review the path-specific Access application on {host} before publishing")
+            if host in domains:
+                if app.get("type") != "self_hosted" or domains - {host, ""} or matches:
+                    raise SystemExit(f"Ambiguous Access ownership for {host}")
+                matches.append(app)
+        policy_name = f"{WORKSPACE_WORKER} to {host}"
+        policy = self.converge(f"Service Auth policy for {host}", f"{access}/policies", "name", policy_name,
+                               {"name": policy_name, "decision": "non_identity", "require": [], "exclude": [],
+                                "include": [{"service_token": {"token_id": token or "TANK_ACCESS_SERVICE_TOKEN_ID"}}]})
+        want = {"type": "self_hosted", "name": self.tank_app, "domain": host, "app_launcher_visible": False,
+                "policies": [{"id": policy, "precedence": 1}]}
+        if matches:
+            app = matches[0]
+            attached = [(p.get("id"), p.get("precedence")) for p in app.get("policies") or []]
+            if attached == [(policy, 1)] and all(app.get(k) == v for k, v in want.items() if k != "policies"):
+                return
+            self.write(f"restrict {host} to its Workspace token", "PUT", f"{apps}/{app['id']}", want)
+        else:
+            self.write(f"create Access application {host} with its Workspace token", "POST", apps, want)
+
+    def retire_workspace_balancer(self) -> None:
+        path = f"/zones/{self.zone}/load_balancers"
+        host = f"app.{self.domain}"
+        for balancer in self.cf.call("GET", path) or []:
+            if balancer.get("name") == host:
+                self.write(f"remove obsolete load balancer {host}", "DELETE", f"{path}/{balancer['id']}")
+
     def run(self) -> list[str]:
+        self.tank_access()
         tunnels = {role: self.tunnel(role) for role in ROLES}
         for role, tunnel_id in tunnels.items():
             self.health_dns(role, tunnel_id)
@@ -214,11 +280,12 @@ class Plan:
                 {"name": tunnel_name(role), "enabled": True, "minimum_origins": 1, "monitor": monitor,
                  "origins": [{"name": f"server-{role}", "address": f"{tunnel_id}.cfargotunnel.com",
                               "enabled": True, "weight": 1}]})
-        for host in public_hosts(self.domain):
+        for host in (*public_hosts(self.domain), f"tank-api.{self.domain}"):
             self.converge(f"load balancer {host}", f"/zones/{self.zone}/load_balancers", "name", host,
                           {"name": host, "default_pools": [pools["a"], pools["b"]], "fallback_pool": pools["b"],
                            "proxied": True, "steering_policy": self.steering, "session_affinity": "none",
                            "enabled": True})
+        self.retire_workspace_balancer()
         if self.gpu:
             self.gpu_server()
         return self.changes
@@ -273,9 +340,16 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_ZONE_ID must be set")
     plan = Plan(Cloudflare(os.environ.get("CLOUDFLARE_API_TOKEN", "")), account, zone,
                 os.environ.get("SERVER_DOMAIN") or "tervory.com", apply=args.command == "apply",
+                tank_app=os.environ.get("TANK_ACCESS_APP_NAME") or TANK_ACCESS_APP,
+                tank_token_id=os.environ.get("TANK_ACCESS_SERVICE_TOKEN_ID", ""),
                 steering=os.environ.get("STEERING") or "off", gpu=os.environ.get("TERVOR_GPU_SERVER") == "true",
                 balancers=not args.tunnels_only)
     changes = plan.run()
+    print(f"app.{plan.domain} owner: {WORKSPACE_WORKER} (Workers Custom Domain)")
+    print(f"TANK_URL_US=https://tank-api.{plan.domain} through both server tunnels. "
+          f"Access application {plan.tank_app} admits only TANK_ACCESS_SERVICE_TOKEN_ID.")
+    print("Worker request headers: CF-Access-Client-Id from TANK_ACCESS_CLIENT_ID and "
+          "CF-Access-Client-Secret from TANK_ACCESS_CLIENT_SECRET. Preserve Tank authentication headers.")
     print("\n".join(changes) if changes else "Cloudflare already matches the plan.")
     return 0
 
