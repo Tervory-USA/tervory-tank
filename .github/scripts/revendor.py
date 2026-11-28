@@ -11,18 +11,25 @@ import tempfile
 
 VENDOR = Path("vendor/tervory-tank")
 BRANCH = "automation/tank-revendor"
+REFRESH_SCRIPTS = ("scripts/vendor.py", "scripts/verify_vendor.py", "scripts/check_vendor.py",
+                   "scripts/check-vendor.py", "scripts/check.py")
+TOOL_PATHS = (*REFRESH_SCRIPTS, "scripts/vendor_snapshot.py", "cli-source.json", "build/vendor-cli.mjs")
 INVENTORY_QUERY = """query($endCursor: String) {
   organization(login: "Tervory-AI") {
     repositories(first: 100, after: $endCursor, isArchived: false, isFork: false) {
       nodes {
         nameWithOwner
+        TOOL_FIELDS
         tank: object(expression: "HEAD:vendor/tervory-tank/SOURCE") { __typename }
         cli: object(expression: "HEAD:cli-source.json") { ... on Blob { text } }
       }
       pageInfo { hasNextPage endCursor }
     }
   }
-}"""
+}""".replace("TOOL_FIELDS", "\n".join(
+    f'tool{i}: object(expression: "HEAD:{path}") {{ ... on Blob {{ {"text" if path in REFRESH_SCRIPTS else "__typename"} }} }}'
+    for i, path in enumerate(TOOL_PATHS)
+))
 
 
 def git(root, *args):
@@ -33,15 +40,28 @@ def products(tank):
     lock = json.loads((tank / "ops/servers/products-lock.json").read_text())
     repos = {item["repo"] for item in lock["products"].values()}
     # Split products can vendor Tank before their first server image exists.
-    select = ('.data.organization.repositories.nodes[] | select(.tank.__typename == "Blob" or '
-              '((.cli.text // "{}" | fromjson).repository == "https://github.com/Tervory-AI/tervory-tank.git")) '
-              '| .nameWithOwner')
-    discovered = subprocess.check_output(["gh", "api", "graphql", "--paginate", "-f",
-                                          "query=" + INVENTORY_QUERY, "--jq", select], text=True)
-    repos.update(discovered.splitlines())
-    if any(not re.fullmatch(r"Tervory-AI/tervory-[a-z0-9-]+", repo) for repo in repos):
-        raise ValueError("Invalid product repository")
-    return sorted(repos)
+    records = subprocess.check_output(["gh", "api", "graphql", "--paginate", "-f", "query=" + INVENTORY_QUERY,
+                                       "--jq", ".data.organization.repositories.nodes[] | @json"], text=True)
+    eligible = set()
+    visible = set()
+    for line in records.splitlines():
+        node = json.loads(line)
+        repo = node["nameWithOwner"]
+        visible.add(repo)
+        cli = json.loads((node["cli"] or {}).get("text") or "{}")
+        if repo not in repos and not node["tank"] and cli.get("repository") != "https://github.com/Tervory-AI/tervory-tank.git":
+            continue
+        if not re.fullmatch(r"Tervory-AI/tervory-[a-z0-9-]+", repo):
+            raise ValueError("Invalid product repository")
+        scripts = {path: blob.get("text", "") for i, path in enumerate(TOOL_PATHS)
+                   if (blob := node[f"tool{i}"]) is not None}
+        if choose_tool(scripts):
+            eligible.add(repo)
+    if missing := repos - visible:
+        print("Product inventory cannot read: " + ", ".join(sorted(missing)), file=sys.stderr)
+        if not eligible:
+            raise ValueError("No readable product with a supported refresh command")
+    return sorted(eligible)
 
 
 def paths(product):
@@ -103,17 +123,17 @@ def affected(product, changed):
     return any(path == root or path.startswith(root.rstrip("/") + "/") for path in changed for root in roots)
 
 
-def snapshot_tool(product):
-    if (product / "scripts/vendor_snapshot.py").is_file() and (product / "scripts/check_vendor.py").is_file():
+def choose_tool(scripts):
+    if "scripts/vendor_snapshot.py" in scripts and "scripts/check_vendor.py" in scripts:
         return "scripts/vendor_snapshot.py"
-    if (product / "cli-source.json").is_file() and (product / "build/vendor-cli.mjs").is_file():
+    if "cli-source.json" in scripts and "build/vendor-cli.mjs" in scripts:
         return "build/vendor-cli.mjs"
-    for name in ("scripts/vendor.py", "scripts/verify_vendor.py", "scripts/check_vendor.py",
-                 "scripts/check-vendor.py", "scripts/check.py"):
-        tool = product / name
-        if tool.is_file() and "--refresh" in tool.read_text():
-            return name
-    return None
+    return next((name for name in REFRESH_SCRIPTS if "--refresh" in scripts.get(name, "")), None)
+
+
+def snapshot_tool(product):
+    return choose_tool({name: (product / name).read_text() if name in REFRESH_SCRIPTS else ""
+                        for name in TOOL_PATHS if (product / name).is_file()})
 
 
 def prepare(tank, product, commit, patch):
@@ -143,11 +163,9 @@ def prepare(tank, product, commit, patch):
         pin.write_text(original.replace(old, commit))
         run("node", "build/vendor-cli.mjs", tank)
     elif tool:
-        run(sys.executable, tool, "--refresh", commit)
-        if product.name == "tervory-workspace" and tool == "scripts/verify_vendor.py":
-            run(sys.executable, tool, tank)
-        else:
-            run(sys.executable, tool)
+        source_args = [tank] if product.name == "tervory-workspace" and tool == "scripts/verify_vendor.py" else []
+        run(sys.executable, tool, "--refresh", commit, *source_args)
+        run(sys.executable, tool, *source_args)
     else:
         raise ValueError("Product needs its own snapshot command before its verified PR can be opened")
     if vendor.exists() and (vendor / "SOURCE").exists() and (vendor / "SOURCE").read_text().strip() != commit:

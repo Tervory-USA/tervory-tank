@@ -202,6 +202,7 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `GHCR_PULL_TOKEN` | Yes | Required organisation secret, set once in Tervory-AI → Settings → Secrets and variables → Actions with repository access covering Tank. Use a classic PAT with only `read:packages`, owned by the organisation owner used for server pulls. Product image checks stop and name this secret if missing. Enter the same PAT once per server at the masked `sudo tervory-settings ghcr` prompt. |
 | `GHCR_PULL_USER` | No | Set the bootstrap username to the GitHub login of the PAT owner. Actions discovers this login from the PAT unless the organisation variable supplies it. |
 | `TANK_LOCK_PR_TOKEN` | Yes | Secret in each product repo (tervory-tiger, -tisan, -skala, -tervor, -trigger, -zenas, -autumbra, -zinzan, -market-lab): opens Tank's products-lock pull request after an image builds. The image is built but no lock pull request opens. |
+| `TANK_REVENDOR_TOKEN` | Yes | Organization Actions secret available to Tank. Grants Contents and Pull requests read/write on product repositories for verified snapshot PRs. |
 
 ### Monitoring (Grafana Cloud, off the servers)
 
