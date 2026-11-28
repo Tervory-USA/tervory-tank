@@ -674,6 +674,9 @@ async def require_key(request: Request, x_tank_key: str = Header(default="")) ->
                 break
     if matched is None:
         raise HTTPException(status_code=401, detail="missing or invalid X-Tank-Key")
+    import request_identity
+    if request_identity.enabled() and not getattr(request.state, "tank_signed_actor", None):
+        raise HTTPException(401)
     path = request.url.path
     skill_run = path.startswith("/v1/skala/") and path.endswith("/run") and path.count("/") == 4
     ghost_route = matched == "ghost" and __import__("ghost_routes").room_method(request.method, path)
@@ -5442,6 +5445,8 @@ bind_tenant_endpoints(app)
 # Queued-action replay (idempotency.py): inert unless ENGINE_IDEMPOTENCY_ENABLED=true.
 __import__("idempotency").bind(app)
 app.add_middleware(__import__("idempotency").IdempotencyMiddleware)
+from request_identity import AssertionMiddleware
+app.add_middleware(AssertionMiddleware)
 
 __import__('skala_runtime').install(app, lambda: {
     'DATABASE_URL': DATABASE_URL, 'TANK_API_KEY': TANK_API_KEY,

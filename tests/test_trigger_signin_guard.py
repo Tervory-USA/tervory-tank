@@ -170,3 +170,18 @@ async def test_personal_token_wrong_region_keeps_forbidden_status(boundary, monk
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://offline') as client:
         result = await client.get('/', headers={**headers, 'authorization': 'Bearer dummy-wrong-region'})
     assert result.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_member_assertion_caps_native_admin_role(boundary):
+    from command_tools._user_assertion import SignedUser
+    app, provider, _, headers = boundary
+
+    async def with_assertion(scope, receive, send):
+        scope.setdefault("state", {})["tank_signed_actor"] = SignedUser(TENANT, SUB, "member")
+        await app(scope, receive, send)
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=with_assertion), base_url="http://offline") as client:
+        response = await client.get("/", headers={**headers, "x-trigger-signin-token": provider.token()})
+    assert response.status_code == 200
+    assert response.json() == {"user_id": SUB, "tenant_id": TENANT, "tenant_admin": False, "role": ""}

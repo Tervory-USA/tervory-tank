@@ -10,6 +10,7 @@ from typing import Any, Awaitable, Callable
 
 from asyncpg.utils import _quote_ident
 
+from chassis.task_identity import current_job
 from chassis.cron import is_due
 from chassis.db import as_json, schema_for
 from chassis.tenant_db import tenant_scope
@@ -188,7 +189,11 @@ async def run_claimed(conn: Any, agent: str, job: Any, handlers: dict[str, Handl
     try:
         if handler is None:
             raise RuntimeError("unknown job kind")
-        result = await run_with_timeout(handler, ctx_for(job), int(job["timeout_s"]))
+        token = current_job.set((str(job_id), str(tenant_id)))
+        try:
+            result = await run_with_timeout(handler, ctx_for(job), int(job["timeout_s"]))
+        finally:
+            current_job.reset(token)
         await _finish(conn, agent, job_id, tenant_id, result, int(job["attempts"]))
         log_line(agent, "job done", tenant_id=str(tenant_id), job_id=str(job_id))
     except Exception as exc:  # noqa: BLE001 — record the failure; do not log secrets from the message

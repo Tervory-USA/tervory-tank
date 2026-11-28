@@ -303,6 +303,9 @@ services:
     cpus: 4
     ports: !reset []
     environment:
+      TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
+      TANK_WORKSPACE_ASSERTION_KEY: ${TANK_WORKSPACE_ASSERTION_KEY:-}
+      TANK_ROOM_ASSERTION_KEY: ${TANK_ROOM_ASSERTION_KEY:-}
       DATABASE_URL: postgresql://${POSTGRES_USER:-tervory}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
       REDIS_URL: ${REDIS_URL:?managed or paired-server Redis}
       QDRANT_URL: ${QDRANT_URL:?managed or paired-server Qdrant}
@@ -374,6 +377,9 @@ services:
     mem_limit: 2g
     cpus: 2
     labels: !reset {}
+    environment:
+      TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
+      TANK_WORKSPACE_ASSERTION_KEY: ${TANK_WORKSPACE_ASSERTION_KEY:-}
     networks: !override [default, edge]
 
   mcp:
@@ -433,6 +439,7 @@ services:
     image: ${IMAGE_PRODUCT_BASE:?release sets the image}
     environment:
       <<: *crawler-proxy
+      TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
       DATABASE_URL: postgresql://agent_base:${AGENT_DB_PASSWORD_BASE}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
       CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_BASE:-}
       CHASSIS_RLS_ADMIN_ROLE: agent_base_admin
@@ -486,6 +493,7 @@ services:
     image: ${IMAGE_PRODUCT_MARKET_LAB:?release sets the image}
     environment:
       <<: *crawler-proxy
+      TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
       DATABASE_URL: postgresql://agent_market_lab:${AGENT_DB_PASSWORD_MARKET_LAB}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
       CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_MARKET_LAB:-}
       CHASSIS_RLS_ADMIN_ROLE: agent_market_lab_admin
@@ -501,6 +509,7 @@ services:
     x-product: radix
     image: ${IMAGE_PRODUCT_RADIX:?release sets the image}
     environment:
+      TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
       DATABASE_URL: postgresql://agent_radix:${AGENT_DB_PASSWORD_RADIX}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
       CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_RADIX:-}
       CHASSIS_RLS_ADMIN_ROLE: agent_radix_admin
@@ -537,6 +546,7 @@ services:
     labels: !reset []
     environment:
       <<: *crawler-proxy
+      TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
       DATABASE_URL: postgresql://agent_rig:${AGENT_DB_PASSWORD_RIG}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
       CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_RIG:-}
       CHASSIS_RLS_ADMIN_ROLE: agent_rig_admin
@@ -574,6 +584,7 @@ services:
     image: ${IMAGE_PRODUCT_TIGER_ROOM:?release sets the image}
     environment:
       <<: *crawler-proxy
+      TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
       DATABASE_URL: postgresql://agent_tiger:${AGENT_DB_PASSWORD_TIGER}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
       CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_TIGER:-}
       CHASSIS_RLS_ADMIN_ROLE: agent_tiger_admin
@@ -602,6 +613,7 @@ services:
     image: ${IMAGE_PRODUCT_TISAN:?release sets the image}
     environment:
       <<: *crawler-proxy
+      TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
       DATABASE_URL: postgresql://agent_tisan:${AGENT_DB_PASSWORD_TISAN}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
       CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_TISAN:-}
       CHASSIS_RLS_ADMIN_ROLE: agent_tisan_admin
@@ -623,6 +635,7 @@ services:
     image: ${IMAGE_PRODUCT_TRIGGER:?release sets the image}
     environment:
       <<: *crawler-proxy
+      TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
       DATABASE_URL: postgresql://agent_trigger:${AGENT_DB_PASSWORD_TRIGGER}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
       CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_TRIGGER:-}
       CHASSIS_RLS_ADMIN_ROLE: agent_trigger_admin
@@ -642,6 +655,7 @@ services:
     cpus: 0.5
     environment:
       <<: *crawler-proxy
+      TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
       AGENT_NAME: zenas
       COURTLISTENER_API_TOKEN: ${COURTLISTENER_API_TOKEN:-}
       ZENAS_EXTERNAL_CITATOR_ENABLED: ${ZENAS_EXTERNAL_CITATOR_ENABLED:-}

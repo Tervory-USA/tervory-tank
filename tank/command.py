@@ -92,6 +92,23 @@ async def identity(request: Request) -> Actor:
 async def signed_in_actor(request: Request) -> Actor:
     """The Trigger sign-in-derived user and tenant headers. Call only after the service key is checked."""
     from main import box_region
+    import request_identity
+    if request_identity.enabled() and request_identity.principal(request) is not None:
+        actor = getattr(request.state, "tank_signed_actor", None)
+        if not actor:
+            raise HTTPException(401)
+        if request.headers.get("x-tervory-home-region", box_region()) != box_region():
+            raise HTTPException(403)
+        founder = actor.role == "founder" and actor.user_id in __import__("trigger_signin_config").founders()
+        if actor.role == "founder" and not founder:
+            raise HTTPException(403)
+        tenant_admin = actor.role in {"org:admin", "founder"}
+        native = getattr(request.state, "trigger_signin", None)
+        if native and (str(native["tenant_id"]) != actor.tenant_id or native["user_id"] != actor.user_id
+                       or (tenant_admin and not native["tenant_admin"])):
+            raise HTTPException(403)
+        return await authorized_actor(Actor(uuid.UUID(actor.tenant_id), actor.user_id, founder,
+                                           tenant_admin=tenant_admin))
     user = request.headers.get("x-tervory-user", "").strip()
     tenant = request.headers.get("x-tervory-tenant")
     if not user:
@@ -1758,7 +1775,12 @@ async def propose_action(conn: Any, row: dict, state: dict, action: PlannedActio
 
 def current_actor(actor: Actor) -> Actor:
     admins = __import__("trigger_signin_config").founders()
-    return replace(actor, founder=actor.user_id in admins)
+    from request_identity import accepted
+    signed = accepted.get()
+    founder = actor.user_id in admins
+    if signed is not None:
+        founder = founder and signed.role == "founder" and signed.user_id == actor.user_id
+    return replace(actor, founder=founder)
 
 
 @tenant_path("actor")

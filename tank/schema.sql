@@ -4895,6 +4895,43 @@ BEGIN
 END $$;
 -- END assistant_import
 
+-- BEGIN tank_request_identity
+-- Only Tank writes the assignment used to issue signed room callbacks.
+CREATE TABLE IF NOT EXISTS tank.room_identity_tasks (
+    id uuid PRIMARY KEY,
+    room text NOT NULL,
+    origin text NOT NULL,
+    tenant_id uuid NOT NULL,
+    user_id text NOT NULL,
+    expires_at timestamptz
+);
+CREATE TABLE IF NOT EXISTS tank.request_identity_nonces (
+    tenant_id uuid NOT NULL,
+    digest bytea NOT NULL,
+    expires_at timestamptz NOT NULL,
+    PRIMARY KEY (tenant_id, digest)
+);
+CREATE INDEX IF NOT EXISTS request_identity_nonce_expiry ON tank.request_identity_nonces(tenant_id, expires_at);
+DO $$
+DECLARE
+    relation text;
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_class WHERE oid=to_regclass('tank.command_threads') AND relrowsecurity) THEN
+        RETURN;
+    END IF;
+    FOREACH relation IN ARRAY ARRAY['room_identity_tasks','request_identity_nonces'] LOOP
+        EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY', relation);
+        EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY', relation);
+        IF NOT EXISTS (SELECT FROM pg_policies WHERE schemaname='tank' AND tablename=relation AND policyname='tenant_access') THEN
+            EXECUTE format($policy$CREATE POLICY tenant_access ON tank.%I
+                USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)$policy$, relation);
+        END IF;
+    END LOOP;
+END
+$$;
+-- END tank_request_identity
+
 -- BEGIN GENERATED AGENT MEMORY (hermes/record_schema.py)
 CREATE SCHEMA IF NOT EXISTS agent_tank;
 CREATE TABLE IF NOT EXISTS agent_tank.memory_records (

@@ -34,7 +34,19 @@ class TriggerSigninMiddleware:
         verified = scope.get("state", {}).get("trigger_signin")
         actor = None
         if verified:
-            actor = SimpleNamespace(**verified, founder=verified["user_id"] in registry.founders(),
+            signed = scope["state"].get("tank_signed_actor")
+            if signed is not None:
+                admin = signed.role in {"org:admin", "founder"}
+                if (str(verified["tenant_id"]) != signed.tenant_id or verified["user_id"] != signed.user_id
+                        or (admin and not verified["tenant_admin"])
+                        or (signed.role == "founder" and signed.user_id not in registry.founders())):
+                    return await JSONResponse({}, status_code=403)(scope, receive, send)
+                verified["tenant_admin"] = admin
+                role = b"org:admin" if admin else b"" if signed.role == "member" else signed.role.encode()
+                scope["headers"] = [(key, value) for key, value in scope["headers"] if key.lower() != b"x-tervory-role"]
+                scope["headers"].append((b"x-tervory-role", role))
+            actor = SimpleNamespace(**verified, founder=verified["user_id"] in registry.founders() and
+                                    (signed is None or signed.role == "founder"),
                                     role=Headers(scope=scope).get("x-tervory-role") or "member")
         token = current.set(user_from_actor(actor))
         try:
