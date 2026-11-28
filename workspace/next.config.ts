@@ -1,5 +1,7 @@
 import type { NextConfig } from "next";
 
+import securityHeaders from "./edge/security-headers.json";
+
 const nextConfig: NextConfig = {
   output: "standalone",
   // Bound build workers under CI so trace collection cannot hang the check harness.
@@ -10,7 +12,8 @@ const nextConfig: NextConfig = {
     // The CLI approval page grants a credential: never framed, never cached.
     return [{
       source: "/:path*",
-      headers: [{ key: "X-Content-Type-Options", value: "nosniff" }, { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" }],
+      // Next emits inline hydration data and the dashboard uses inline styles.
+      headers: Object.entries(securityHeaders).map(([key, value]) => ({ key, value })),
     }, {
       source: "/sw.js",
       headers: [{ key: "Cache-Control", value: "no-cache, no-store" }, { key: "Service-Worker-Allowed", value: "/" }, { key: "X-Content-Type-Options", value: "nosniff" }],
@@ -30,7 +33,6 @@ const nextConfig: NextConfig = {
       source: "/cli/device",
       headers: [
         { key: "X-Frame-Options", value: "DENY" },
-        { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
         { key: "Cache-Control", value: "no-store" },
         { key: "Referrer-Policy", value: "no-referrer" },
       ],
