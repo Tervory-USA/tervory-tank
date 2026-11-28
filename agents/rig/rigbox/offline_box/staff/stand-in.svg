@@ -1,0 +1,20 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="600" height="300" viewBox="0 0 600 300" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Stand-in centre + two fitted parts &#194;&#183; offline">
+<path id="Vector" d="M300 268C403.83 268 488 259.046 488 248C488 236.954 403.83 228 300 228C196.17 228 112 236.954 112 248C112 259.046 196.17 268 300 268Z" fill="#E8E4DA"/>
+<g id="Group">
+<path id="Vector_2" d="M190 110L360 65L470 105L300 150L190 110Z" fill="#F2EFE7" stroke="#686B60"/>
+<path id="Vector_3" d="M190 110V205L300 245V150L190 110Z" fill="#E8E4DA" stroke="#686B60"/>
+<path id="Vector_4" d="M300 150L470 105V200L300 245V150Z" fill="#D5D0C3" stroke="#686B60"/>
+</g>
+<g id="Group_2">
+<path id="Vector_5" d="M130 158L178 144L216 184L168 198L130 158Z" fill="#B3B09A" stroke="#686B60"/>
+<path id="Vector_6" d="M130 158V253L168 293V198L130 158Z" fill="#E8E4DA" stroke="#686B60"/>
+<path id="Vector_7" d="M168 198L216 184V279L168 293V198Z" fill="#D5D0C3" stroke="#686B60"/>
+</g>
+<g id="Group_3">
+<path id="Vector_8" d="M430 106L478 92L516 132L468 146L430 106Z" fill="#B3B09A" stroke="#686B60"/>
+<path id="Vector_9" d="M430 106V201L468 241V146L430 106Z" fill="#E8E4DA" stroke="#686B60"/>
+<path id="Vector_10" d="M468 146L516 132V227L468 241V146Z" fill="#D5D0C3" stroke="#686B60"/>
+</g>
+</g>
+</svg>

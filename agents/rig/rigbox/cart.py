@@ -8,12 +8,14 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
+from rigbox import bank_transfer, jurisdiction, tax_reports
 from rigbox.cart_store import CartStore
 from rigbox.fulfilment import RigOrders
 from rigbox.quotes.senders import DeliveryError
 from rigbox.commerce import CommerceError, event_digest, money
 from rigbox.locate import locate, stamp
 from rigbox.locate_live import Holds, confirm, hold_secret
+from rigbox.regulated import public_fields, strictest_age
 
 WINDOW = 300
 
@@ -26,11 +28,19 @@ def session_id(token):
 
 def public_line(line):
     result = {k: line[k] for k in ('id', 'product_id', 'title', 'quantity', 'price', 'currency', 'kind', 'delivery')}
+    result['requires_ffl'] = line.get('requires_ffl') is True
+    result['item_class'] = line.get('item_class') or 'none'
+    result.update(public_fields(line))
     if line.get('unavailable'):
         result['unavailable'] = True
     if line.get('previous'):
         result['previous'] = {key: line['previous'][key] for key in ('price', 'delivery')}
     return result
+
+
+def ffl_required(lines):
+    """A cart or order needs the FFL step when any one of its lines does."""
+    return any(line.get('requires_ffl') is True for line in lines)
 
 
 def public_checkout(row):
@@ -43,6 +53,11 @@ def public_checkout(row):
                       number=row.get('paid_order_number', row['remote']['id']))
     if row.get('late_payment'):
         result['late_payment'] = True
+    if row.get('payment') == 'bank_transfer':
+        bank = row.get('bank_transfer') or {}
+        result['payment'] = 'bank_transfer'
+        result['holds'] = sorted(row.get('holds') or {})
+        result.update({key: bank[key] for key in ('payment_reference', 'due_at') if bank.get(key)})
     return result
 
 
@@ -65,6 +80,12 @@ class Cart:
     def __init__(self, service, platforms, *, clock=lambda: datetime.now(timezone.utc)):
         self.service, self.store, self.platforms, self.clock = service, service.store, platforms, clock
         self.rows = CartStore(self.store)
+        self.paid_review = None
+        self.alert_http = None
+        # Pay by bank transfer: Tank's client and the subscribers to the signed paid/expired events.
+        self.tank = None
+        self.bank_paid = None
+        self.bank_expired = None
         self.fulfilment = RigOrders(self.store)
         from rigbox.savings import measured
         for name in ('add', 'remove', 'checkout', 'order', 'webhook', 'sweep'):
@@ -84,14 +105,23 @@ class Cart:
 
     async def connect(self, tenant, config):
         allowed = {'mode', 'region', 'delivery', 'platform', 'site', 'vault_name', 'store_hash',
-                   'checkout_hosts', 'products'}
+                   'checkout_hosts', 'products', 'store_id', 'jurisdiction_timeout_seconds'}
         if set(config) - allowed or config.get('mode') not in ('quote', 'cart'):
             raise CommerceError('config')
+        if 'jurisdiction_timeout_seconds' in config:
+            timeout = config['jurisdiction_timeout_seconds']
+            if type(timeout) is not int or timeout <= 0:
+                raise CommerceError('config')
         if config['mode'] == 'quote':
             previous = await self.store.commerce_config(tenant)
             await self.store.save_commerce_config(tenant, {**previous, 'mode': 'quote'})
             return {'saved': True}
         previous = await self.store.commerce_config(tenant)
+        if 'store_id' in config and (not isinstance(config['store_id'], str) or not config['store_id']):
+            raise CommerceError('config')
+        if 'store_id' not in config and any(k in config and config[k] != previous.get(k)
+                                           for k in ('site', 'store_hash', 'platform')):
+            previous = {k: v for k, v in previous.items() if k != 'store_id'}
         config = {'products': {}, 'delivery': {}, **previous, **config}
         if config.get('region') != 'US' or not config.get('vault_name') or not isinstance(config.get('products'), dict):
             raise CommerceError('config')
@@ -122,7 +152,8 @@ class Cart:
                         fresh = await self._line(tenant, config, platform, line['product_id'], line['quantity'],
                                                  line['kind'] == 'back_order')
                         fresh['id'] = line['id']
-                        if any(fresh[key] != line[key] for key in ('price', 'delivery', 'kind')):
+                        if any(fresh[key] != line.get(key) for key in ('price', 'delivery', 'kind', 'requires_ffl', 'item_class',
+                                                                       'regulated_class', 'min_age')):
                             fresh['previous'] = {key: line[key] for key in ('price', 'delivery')}
                             if state != 'unavailable':
                                 state = 'changed'
@@ -136,7 +167,8 @@ class Cart:
                 row.update(lines=updated, checkout=None, recheck_state=state)
                 await rows.put(tenant, identity, row)
         result = {'lines': [public_line(line) for line in row['lines']], 'checkout_id': row.get('checkout'),
-                  'recheck_state': row.get('recheck_state')}
+                  'recheck_state': row.get('recheck_state'), 'requires_ffl': ffl_required(row['lines']),
+                  'min_age': strictest_age(row['lines'])}
         if product_id is not None:
             preview = await self._line(tenant, config, await self.platform(tenant, config), product_id, 1, True)
             result['product'] = public_line(preview)
@@ -152,7 +184,10 @@ class Cart:
             raise CommerceError('product')
         moment = self.clock()
         line = {'id': 'li_' + secrets.token_hex(16), 'product_id': sku, 'title': product['name'],
-                'quantity': quantity, 'currency': product['currency']}
+                'quantity': quantity, 'currency': product['currency'],
+                'requires_ffl': product.get('requires_ffl') is True,
+                'item_class': product.get('item_class') or 'none',
+                **public_fields(product)}
         mapping = config['products'].get(sku)
         if mapping is None and hasattr(platform, 'product_mapping'):
             mapping = await platform.product_mapping(sku)
@@ -243,9 +278,44 @@ class Cart:
             await rows.put(tenant, identity, row)
         return await self.view(tenant, token)
 
-    async def checkout(self, tenant, token):
+    async def checkout_with_fulfilment_hold(self, tenant, token, preview):
+        if not isinstance(preview, dict):
+            raise CommerceError('recheck_changed')
+        return await self.checkout(tenant, token, preview=preview)
+
+    async def bank_transfer_option(self, tenant, token):
+        """Shown beside the store's own checkout only when the store turned it on and its payee
+        is effective (Tank decides both). The saving comes only from the store's surcharge setting."""
+        config = await self.config(tenant)
+        cart = await self.rows.get(tenant, session_id(token)) or {'lines': []}
+        if not await bank_transfer.available(self, tenant, config):
+            return {'available': False}
+        lines = cart['lines']
+        currencies = {line['currency'] for line in lines}
+        result = {'available': True}
+        if len(currencies) == 1:
+            total = sum(Decimal(line['price']) * line['quantity'] for line in lines)
+            found = bank_transfer.saving(config, total, currencies.pop())
+            if found:
+                result['saving'] = found
+        return result
+
+    async def checkout_bank_transfer(self, tenant, token, buyer, *, preview=None):
+        config = await self.config(tenant)
+        buyer = bank_transfer.buyer_fields(buyer, config.get('platform'))
+        if not await bank_transfer.available(self, tenant, config):
+            raise CommerceError('bank_transfer_unavailable')
+        result = await self.checkout(tenant, token, preview=preview, buyer=buyer)
+        if result['state'] == bank_transfer.STATE:
+            await bank_transfer.request_invoice(self, tenant, result['id'])
+            row = await self.rows.get(tenant, result['id'])
+            result = public_checkout(row)
+        return result
+
+    async def checkout(self, tenant, token, *, preview=None, buyer=None):
         config = await self.config(tenant)
         identity = session_id(token)
+        payment = 'bank_transfer' if buyer is not None else None
         async with self.rows.lock(tenant, identity) as rows:
             cart = await rows.get(tenant, identity)
             if not cart or not cart['lines']:
@@ -253,6 +323,10 @@ class Cart:
             if cart.get('checkout'):
                 old = await self.rows.get(tenant, cart['checkout'])
                 if old and old['state'] != 'expired':
+                    if preview is not None and old.get('jurisdiction_preview') != preview:
+                        raise CommerceError('recheck_changed')
+                    if old.get('payment') != payment:
+                        raise CommerceError('recheck_changed')
                     return public_checkout(old)
                 cart['checkout'] = None
                 expired = True
@@ -265,17 +339,26 @@ class Cart:
                     raise CommerceError('hold_expired')
                 fresh = await self._line(tenant, config, platform, line['product_id'], line['quantity'],
                                          line['kind'] == 'back_order')
-                if any(fresh[k] != line[k] for k in ('price', 'currency', 'kind', 'delivery')):
+                if any(fresh[k] != line.get(k) for k in ('price', 'currency', 'kind', 'delivery', 'requires_ffl', 'item_class',
+                                                         'regulated_class', 'min_age')):
                     await self.rows.release(tenant, [fresh], self.clock())
                     raise CommerceError('recheck_changed')
                 fresh['id'] = line['id']
                 checked.append(fresh)
+            if preview is not None:
+                jurisdiction.check_preview(checked, preview)
             if len({line['currency'] for line in checked}) != 1:
                 raise CommerceError('currency')
             moment = self.clock()
             checkout = {'id': 'co_' + secrets.token_hex(16), 'session': identity, 'state': 'creating',
                         'started_at': moment.isoformat(), 'expires_at': (moment + timedelta(seconds=WINDOW)).isoformat(),
                         'config': config, 'lines': checked, 'events': []}
+            if preview is not None:
+                checkout['jurisdiction_preview'] = preview
+            if payment:
+                # Held from the start: nothing ships until Tank's signed paid event clears this reason.
+                checkout.update(payment=payment, holds={bank_transfer.HOLD: {'held_at': moment.isoformat()}},
+                                bank_transfer={'buyer': {'email': buyer['email']}})
             # Reservation is committed before the external create. A crash or
             # lost response leaves creating/create_unknown, never a second order.
             await self.rows.put(tenant, checkout['id'], checkout)
@@ -283,9 +366,14 @@ class Cart:
             await rows.put(tenant, identity, cart)
         async with self.rows.lock(tenant, checkout['id']) as rows:
             try:
-                checkout['remote'] = await platform.create(checkout['id'], checked, checked[0]['currency'])
-                checkout['remote']['reference'] = checkout['id']
-                checkout['state'] = 'pending'
+                if payment:
+                    checkout['remote'] = await platform.create_unpaid(checkout['id'], checked, checked[0]['currency'], buyer)
+                    checkout['remote']['reference'] = checkout['id']
+                    checkout['state'] = bank_transfer.STATE
+                else:
+                    checkout['remote'] = await platform.create(checkout['id'], checked, checked[0]['currency'])
+                    checkout['remote']['reference'] = checkout['id']
+                    checkout['state'] = 'pending'
             except Exception:
                 checkout['state'] = 'create_unknown'
             await rows.put(tenant, checkout['id'], checkout)
@@ -297,9 +385,10 @@ class Cart:
         if not row or row['session'] != session_id(token):
             raise CommerceError('not_found')
         row = await self._fulfil(tenant, row)
-        return {**public_checkout(row), 'lines': [public_line(line) for line in row['lines']]}
+        return {**public_checkout(row), 'lines': [public_line(line) for line in row['lines']],
+                'requires_ffl': ffl_required(row['lines']), 'min_age': strictest_age(row['lines'])}
 
-    async def _paid(self, tenant, row, order):
+    async def _paid(self, tenant, row, order, restricted):
         if (not order.get('paid') or order.get('totals_valid') is not True
                 or money(order['merchandise']) != row['remote']['merchandise']
                 or order['currency'] != row['remote']['currency']):
@@ -307,6 +396,28 @@ class Cart:
         row.update(state='paid_pending', paid_order_id=order['order_id'],
                    paid_order_number=order.get('number', order['order_id']), paid_total=money(order['total']),
                    late_payment=self.clock() >= stamp(row['expires_at']))
+
+        row['jurisdiction_checked'] = True
+        if await self._needs_review(tenant, row, restricted, order):
+            jurisdiction.hold(row, self.clock())
+
+    async def restricted_skus(self, tenant):
+        return {p['sku'] for p in await self.store.products(tenant) if jurisdiction.restricted(p)}
+
+    async def _needs_review(self, tenant, row, restricted, order=None):
+        if row.get('jurisdiction_preview') or any(map(jurisdiction.restricted, row['lines'])):
+            return True
+        if not restricted:
+            return False
+        if any(line['product_id'] in restricted for line in row['lines']):
+            return True
+        # A signed payment can represent an edited store cart. In a regulated catalogue
+        # verify actual store lines before treating the payment as wholly ordinary.
+        try:
+            platform = await self.platform(tenant, row['config'])
+            return not await platform.ordinary_lines(row, order, restricted)
+        except Exception:
+            return True
 
     async def _fulfil(self, tenant, row):
         # One bounded CAS lease covers all lines. External work holds no DB lock.
@@ -316,7 +427,14 @@ class Cart:
                 return row
         elif row['state'] != 'paid_pending':
             return row
-        leased = {**row, 'state': 'placing', 'attempted_at': now.isoformat(),
+        if row.get('holds'):
+            return row  # Any open hold reason, such as awaiting_payment, stops fulfilment.
+        if not row.get('jurisdiction_checked') and await self._needs_review(tenant, row, await self.restricted_skus(tenant)):
+            held = copy.deepcopy(row)
+            jurisdiction.hold(held, now)
+            await self.rows.swap(tenant, row['id'], row, held)
+            return await self.rows.get(tenant, row['id'])
+        leased = {**row, 'jurisdiction_checked': True, 'state': 'placing', 'attempted_at': now.isoformat(),
                   'attempt_id': secrets.token_hex(16)}
         if not await self.rows.swap(tenant, row['id'], row, leased):
             return await self.rows.get(tenant, row['id'])
@@ -359,6 +477,7 @@ class Cart:
         platform = await self.platform(tenant, config)
         event = platform.verify(raw, headers, now=self.clock().timestamp())
         digest = event_digest(raw)
+        restricted = await self.restricted_skus(tenant)
         matched = 0
         for candidate in await self.rows.checkouts(tenant):
             if candidate['config']['platform'] != config['platform'] or not candidate.get('remote'):
@@ -369,7 +488,9 @@ class Cart:
                 continue
             async with self.rows.lock(tenant, candidate['id']) as rows:
                 row = await rows.get(tenant, candidate['id'])
-                if row['state'] in {'placed', 'needs_person'}:
+                if row['state'] in {'placed', 'needs_person', jurisdiction.HELD, bank_transfer.STATE}:
+                    continue  # A bank-transfer order is released only by Tank's signed paid event.
+                if row.get('payment') == 'bank_transfer':
                     continue
                 if row['state'] in {'paid_pending', 'placing'}:
                     continue
@@ -379,11 +500,14 @@ class Cart:
                 order = await platform.read(row['remote'], event)
                 if not order.get('paid'):
                     continue
-                await self._paid(tenant, row, order)
+                await self._paid(tenant, row, order, restricted)
                 row['events'] = (row['events'] + [digest])[-100:]
                 # Persist paid evidence before fulfilment. Its shared idempotent
                 # step can be retried after a process crash, exactly once per line.
                 await rows.put(tenant, row['id'], row)
+                if tax_reports.enabled():
+                    # Same transaction as the paid write; sent later by its own worker.
+                    await tax_reports.enqueue(rows, tenant, row, config['platform'], now=self.clock())
             await self._fulfil(tenant, row)
             matched += 1
         return {'accepted': True, 'matched': matched}
@@ -391,6 +515,19 @@ class Cart:
     async def sweep(self, tenant):
         """Called every second on the US box; only tenant-scoped reads/writes."""
         for candidate in await self.rows.checkouts(tenant):
+            if candidate['state'] == bank_transfer.STATE:
+                try:
+                    await bank_transfer.advance(self, tenant, candidate)
+                except Exception:
+                    continue  # The hold stays; Tank's signed event alone ends it.
+                continue
+            if candidate['state'] == jurisdiction.HELD:
+                try:
+                    await jurisdiction.advance(self, tenant, candidate)
+                except Exception:
+                    # A failed store read or unavailable reviewer leaves the durable hold in place.
+                    continue
+                continue
             if candidate['state'] in {'paid_pending', 'placing'}:
                 await self._fulfil(tenant, candidate)
                 continue

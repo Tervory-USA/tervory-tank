@@ -1,0 +1,54 @@
+# coolify: raw compose
+# Rig offline box (founder, 6 Nov 2026): the whole shopper journey on one machine
+# with no internet, for an in-store terminal or an expo. Not part of the Coolify stack.
+#
+#   RIG_OFFLINE_BOX_ENABLED=true docker compose -f docker-compose.offline-box.yml --profile offline-box up
+#
+# Sized for the box: 4 CPU and 8 GB. Its only network is internal (no outside route).
+# ./offline-box holds box.json, each store's catalogue file and 3D pack (read-only).
+# ./offline-box-keys holds one signing-key file per store, named by tenant ID.
+# Syncing needs a route out: attach an outbound network only when the store chooses to.
+services:
+  rig-offline-box:
+    profiles: [offline-box]
+    image: ghcr.io/tervory-ai/tervory-tank/rig-offline-box-rig-offline-box:live
+    build:
+      context: ..
+      dockerfile: rig/Dockerfile
+    command: ["uvicorn", "rigbox.offline_box.app:app", "--host", "0.0.0.0", "--port", "8000",
+              "--no-proxy-headers", "--no-access-log"]
+    restart: unless-stopped
+    cpus: 4
+    mem_limit: 8g
+    pids_limit: 256
+    environment:
+      RIG_OFFLINE_BOX_ENABLED: ${RIG_OFFLINE_BOX_ENABLED:-}
+      RIG_OFFLINE_BOX_ID: ${RIG_OFFLINE_BOX_ID:-}
+      RIG_OFFLINE_BOX_MANIFEST: /box/box.json
+      RIG_OFFLINE_BOX_DATA_DIR: /data/offline-box
+      RIG_OFFLINE_BOX_KEY_DIR: /run/rig-offline-box-keys
+      RIG_OFFLINE_BOX_SYNC_URL: ${RIG_OFFLINE_BOX_SYNC_URL:-}
+    volumes:
+      - rig_offline_box_data:/data
+      - ./offline-box:/box:ro
+      - ./offline-box-keys:/run/rig-offline-box-keys:ro
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    networks: [offline-box]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+volumes:
+  rig_offline_box_data:
+    name: tervory-rig-offline-box-data
+
+networks:
+  offline-box:
+    internal: true

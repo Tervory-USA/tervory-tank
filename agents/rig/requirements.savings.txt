@@ -1,1 +1,2 @@
 tiktoken==0.14.0
+cryptography==50.0.2
