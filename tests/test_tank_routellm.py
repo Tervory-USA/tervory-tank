@@ -3,8 +3,10 @@ import asyncio
 from trigger_signin_fakes import set_founders, native_provider, ORG
 from datetime import datetime, timezone
 from decimal import Decimal
+from importlib.util import module_from_spec, spec_from_file_location
 import json
 import os
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit, urlunsplit
@@ -65,10 +67,14 @@ async def real_tank(monkeypatch):
                        "LITELLM_MASTER_KEY": "local-provider-stub", "TANK_REGION": "us-east",
                        "TERVORY_ADMIN_USER_IDS": "local-founder", "REDIS_URL": "redis://127.0.0.1:1/0"}.items():
         monkeypatch.setenv(key, value)
-    import main as tank
+    # Startup snapshots settings at import. Give this disposable app its own
+    # module, even when an earlier test imported Tank in diagnostic mode.
+    spec = spec_from_file_location("main", Path(__file__).resolve().parents[1] / "tank/main.py")
+    tank = module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "main", tank)
+    spec.loader.exec_module(tank)
     monkeypatch.setattr(tank, "DATABASE_URL", target)
     monkeypatch.setattr(tank, "TANK_API_KEY", "local-routellm-test")
-    monkeypatch.setattr(tank, "LITELLM_MASTER_KEY", os.environ["LITELLM_MASTER_KEY"])
     monkeypatch.setattr(tank, "REDIS_URL", "redis://127.0.0.1:1/0")
     set_founders(monkeypatch, 'local-founder')
     signin = native_provider(monkeypatch, {ORG: str(tank.PLATFORM_TENANT)})
