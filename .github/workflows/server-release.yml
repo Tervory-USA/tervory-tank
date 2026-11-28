@@ -114,6 +114,8 @@ jobs:
       - name: Cloudflare tunnels and load balancing
         if: ${{ startsWith(env.OP, 'cloudflare-') }}
         env:
+          TANK_ACCESS_APP_NAME: ${{ vars.TANK_ACCESS_APP_NAME }}
+          TANK_ACCESS_SERVICE_TOKEN_ID: ${{ vars.TANK_ACCESS_SERVICE_TOKEN_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           if [ "$OP" = cloudflare-tunnels ]; then
