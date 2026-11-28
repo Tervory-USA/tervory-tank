@@ -1,5 +1,5 @@
 -- OPT-IN ONLY. Never included by service startup or schema.sql.
--- Run after the founder provisions distinct tenant and BYPASSRLS roles.
+-- Apply as the migration owner after the room schema is initialized.
 BEGIN;
 DO $rls$
 DECLARE
@@ -8,6 +8,16 @@ DECLARE
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'agent_market_lab') THEN
         RAISE EXCEPTION 'Required schema agent_market_lab does not exist';
+    END IF;
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'agent_market_lab_admin') THEN
+        CREATE ROLE agent_market_lab_admin LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+    END IF;
+    GRANT USAGE ON SCHEMA agent_market_lab TO agent_market_lab_admin;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA agent_market_lab TO agent_market_lab_admin;
+    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA agent_market_lab TO agent_market_lab_admin;
+    -- Existing room initialization also runs DDL on room-owned tables.
+    IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'agent_market_lab') THEN
+        GRANT agent_market_lab TO agent_market_lab_admin;
     END IF;
     FOR target IN
         SELECT c.oid, c.relname, a.atttypid
@@ -26,14 +36,14 @@ BEGIN
         FOREACH policy_name IN ARRAY ARRAY['tenant_access', 'tenant_boundary'] LOOP
             IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = target.oid AND polname = policy_name) THEN
                 EXECUTE format($policy$CREATE POLICY %I ON %I.%I AS %s FOR ALL TO PUBLIC
-                    USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
-                    WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)$policy$,
+                    USING (current_user = 'agent_market_lab_admin' OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+                    WITH CHECK (current_user = 'agent_market_lab_admin' OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)$policy$,
                     policy_name, 'agent_market_lab', target.relname,
                     CASE WHEN policy_name = 'tenant_boundary' THEN 'RESTRICTIVE' ELSE 'PERMISSIVE' END);
             ELSE
                 EXECUTE format($policy$ALTER POLICY %I ON %I.%I
-                    USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
-                    WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)$policy$,
+                    USING (current_user = 'agent_market_lab_admin' OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+                    WITH CHECK (current_user = 'agent_market_lab_admin' OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)$policy$,
                     policy_name, 'agent_market_lab', target.relname);
             END IF;
         END LOOP;

@@ -31,6 +31,8 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `ZINZAN_TANK_GRANTS_URL` | No | The Worker cannot refresh the signed tenant grant snapshot from /v1/agents/zinzan/grants. |
 | `ZINZAN_TRACKING_JOB_CAP_MICROS` | No | Tracking is disabled until a positive per-job maximum in micro-USD is configured. |
 | `ZINZAN_TRACKING_DAY_CAP_MICROS` | No | Tracking is disabled until a positive account-wide UTC daily maximum in micro-USD is configured. |
+| `ZINZAN_LIVE_GPU_FLAVOR` | No | Live GPU tracking is off: Tank answers the live routes exactly as for an unknown path. Set it to a Hugging Face Jobs GPU flavour name such as t4-small or l4x1. |
+| `ZINZAN_LIVE_GPU_HARD_CAP_MICROS` | No | Live GPU tracking cannot quote or start. It is the account-wide UTC daily maximum in micro-USD across every store's live shows, with no default value. |
 
 ### Autumbra
 
@@ -460,6 +462,14 @@ Configure only the integrations you plan to run. In particular, each model provi
 | Name | Secret | When unset |
 | --- | --- | --- |
 | `CHASSIS_ADMIN_DATABASE_URL` | Yes | Room readiness requires this connection when the RLS admin role is configured. |
+| `CHASSIS_ADMIN_DATABASE_URL_BASE` | Yes | Organisation secret, set once for base. Required when room RLS is enabled. |
+| `CHASSIS_ADMIN_DATABASE_URL_MARKET_LAB` | Yes | Organisation secret, set once for market_lab. Required when room RLS is enabled. |
+| `CHASSIS_ADMIN_DATABASE_URL_RADIX` | Yes | Organisation secret, set once for radix. Required when room RLS is enabled. |
+| `CHASSIS_ADMIN_DATABASE_URL_RIG` | Yes | Organisation secret, set once for rig. Required when room RLS is enabled. |
+| `CHASSIS_ADMIN_DATABASE_URL_TIGER` | Yes | Organisation secret, set once for tiger. Required when room RLS is enabled. |
+| `CHASSIS_ADMIN_DATABASE_URL_TISAN` | Yes | Organisation secret, set once for tisan. Required when room RLS is enabled. |
+| `CHASSIS_ADMIN_DATABASE_URL_TRIGGER` | Yes | Organisation secret, set once for trigger. Required when room RLS is enabled. |
+| `CHASSIS_ADMIN_DATABASE_URL_ZENAS` | Yes | Organisation secret, set once for zenas. Required when room RLS is enabled. |
 | `CHASSIS_RLS_ADMIN_ROLE` | No | Room readiness requires this role when the admin database connection is configured. |
 | `REDIS_URL` | Yes | Operations that require this credential cannot authenticate. |
 
@@ -1733,3 +1743,5 @@ DECISION Reuse each product's existing room key with a separate signing purpose.
 Tank setting names: TANK_KEY_GHOST (Autumbra's existing Ghost room), TANK_KEY_BASE, TANK_KEY_MARKET_LAB, TANK_KEY_RADIX, TANK_KEY_RIG, TANK_KEY_SKALA, TANK_KEY_TIGER, TANK_KEY_TISAN, TANK_KEY_WORKSPACE, TANK_KEY_ZENAS, TANK_KEY_TRIGGER, TANK_KEY_OPLI.
 
 Each owning product references only its matching Tank setting through its existing TANK_KEY setting (or its product-specific TANK_KEY name). Replay protection reuses that product's DATABASE_URL. Setting names only; no values belong here.
+
+On server day, provision the ordinary room role first, then apply the corresponding room migration in `db/migrations/tenant_rls/` after its schema is initialized. Provision login authentication for the resulting `agent_<room>_admin` through the organisation secret manager. Supply that room’s connection in its organisation setting. Reapply the room migration after introducing tenant tables. Retire the shared room credential after all rooms have transitioned and the coordinator has verified its other consumers.

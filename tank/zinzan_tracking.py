@@ -17,15 +17,11 @@ IMAGE = "ghcr.io/tervory-ai/zinzan-tracking"
 DIGEST = re.compile(r"[0-9a-f]{64}")
 
 
-def configured(lock_path=None):
+def reviewed(lock_path=None):
+    """The reviewed image lock alone; the live GPU path has its own caps."""
     lock = json.loads((lock_path or LOCK).read_text())
-    caps = [
-        os.environ.get("ZINZAN_TRACKING_JOB_CAP_MICROS", ""),
-        os.environ.get("ZINZAN_TRACKING_DAY_CAP_MICROS", ""),
-    ]
     if (
-        not all(v.isascii() and v.isdecimal() and int(v) > 0 for v in caps)
-        or lock.get("image") != IMAGE
+        lock.get("image") != IMAGE
         or not DIGEST.fullmatch(str(lock.get("digest", "")).removeprefix("sha256:"))
         or not str(lock["digest"]).startswith("sha256:")
         or not all(
@@ -33,6 +29,17 @@ def configured(lock_path=None):
             for k in ("tracker_sha256", "runner_sha256", "manifest_sha256")
         )
     ):
+        raise HTTPException(503, "not configured")
+    return lock
+
+
+def configured(lock_path=None):
+    lock = reviewed(lock_path)
+    caps = [
+        os.environ.get("ZINZAN_TRACKING_JOB_CAP_MICROS", ""),
+        os.environ.get("ZINZAN_TRACKING_DAY_CAP_MICROS", ""),
+    ]
+    if not all(v.isascii() and v.isdecimal() and int(v) > 0 for v in caps):
         raise HTTPException(503, "not configured")
     return lock, int(caps[0]), int(caps[1])
 
