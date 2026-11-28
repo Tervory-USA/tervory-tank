@@ -1,4 +1,4 @@
-# Guided switch-on of the engine settings on the two servers (no Coolify, founder 25 Nov 2026).
+# Guided switch-on of the engine settings on the two servers (founder 25 Nov 2026).
 # Runs in the production environment, so the founder approves every run before any step.
 # One step at a time in the agreed order: LEDGER, STATUS_NUMBERS; C1, C4, C5_ALL_PROVIDERS,
 # SHARED_WORK; IDEMPOTENCY; CODE_GATE ... CODE_ADMISSION; ROUTER_LATENCY then ROUTER;

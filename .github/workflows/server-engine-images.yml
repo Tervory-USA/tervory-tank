@@ -1,5 +1,5 @@
 # Publish the engine images for server-release. The server composes select the builds.
-name: deploy-on-merge
+name: server-engine-images
 
 on:
   push:
@@ -42,7 +42,7 @@ jobs:
         run: |
           # Bound the settle window from the last successful main build.
           prev=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" \
-            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/deploy-on-merge.yml/runs?branch=main&event=push&status=success&per_page=20" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/server-engine-images.yml/runs?branch=main&event=push&status=success&per_page=20" \
             | jq -r '[.workflow_runs[] | select(.conclusion == "success")][0].head_sha // empty')
           if [ -n "$prev" ] && git cat-file -e "$prev^{commit}" 2>/dev/null; then
             echo "before=$prev" >> "$GITHUB_OUTPUT"

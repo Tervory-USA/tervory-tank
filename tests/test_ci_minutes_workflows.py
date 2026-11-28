@@ -1,13 +1,6 @@
-"""CI minutes: docs-only changes skip CI, and ci.yml can use a self-hosted runner.
-
-See docs/ops/self-hosted-runner.md. These tests read the workflow YAML and run the
-"pick runner" script with a fake curl, so they need no network and no token.
-"""
+"""CI job selection, hosted runners and concurrency."""
 import json
-import os
 import re
-import shutil
-import stat
 import subprocess
 from pathlib import Path
 
@@ -17,11 +10,6 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 CI = WORKFLOWS / "ci.yml"
-DOC = ROOT / "docs" / "ops" / "self-hosted-runner.md"
-
-FORK_GUARD = "github.event.pull_request.head.repo.full_name == github.repository"
-SELF_HOSTED = '["self-hosted","linux"]'
-HOSTED = '"ubuntu-latest"'
 
 
 def _load(path: Path) -> dict:
@@ -58,7 +46,7 @@ def test_no_workflow_uses_pull_request_target(path: Path) -> None:
 def test_ci_keeps_job_names_and_no_main_push_trigger() -> None:
     text = CI.read_text(encoding="utf-8")
     jobs = _load(CI)["jobs"]
-    assert set(jobs) == {"security", "lint", "routing", "changes", "runner", "tank", "command-acceptance", "savings-page", "gates78", "ci-ok"}
+    assert set(jobs) == {"security", "lint", "routing", "changes", "tank", "command-acceptance", "savings-page", "gates78", "ci-ok"}
     # Routing always runs, including docs-only edits to the ingress authority.
     routing = jobs["routing"]
     assert "if" not in routing and "needs" not in routing
@@ -66,7 +54,7 @@ def test_ci_keeps_job_names_and_no_main_push_trigger() -> None:
     assert any(step.get("run") == "python3 tests/test_routing.py" for step in routing["steps"])
     # ci-ok is the one check the merge queue requires: it waits for every other job.
     assert jobs["ci-ok"]["if"] == "always()"
-    assert set(jobs["ci-ok"]["needs"]) == set(jobs) - {"runner", "ci-ok"}
+    assert set(jobs["ci-ok"]["needs"]) == set(jobs) - {"ci-ok"}
     assert "push" not in _triggers(_load(CI)) and "branches: [main]" not in text
     assert _load(CI)["permissions"] == {"contents": "read"}
     canonical = jobs["gates78"]
@@ -76,31 +64,9 @@ def test_ci_keeps_job_names_and_no_main_push_trigger() -> None:
     assert "gates78" in jobs["ci-ok"]["needs"]
 
 
-def test_preflight_is_cheap_hosted_and_guarded() -> None:
-    job = _load(CI)["jobs"]["runner"]
-    assert job["runs-on"] == "ubuntu-latest"
-    assert job["timeout-minutes"] <= 2
-    assert job["outputs"]["runner"] == "${{ steps.pick.outputs.runner }}"
-    # One shell step: no checkout, no setup actions.
-    assert len(job["steps"]) == 1 and "uses" not in job["steps"][0]
-    # Skipped (zero minutes) unless the founder switched the runner on, and never for forks.
-    assert "vars.SELF_HOSTED_RUNNER_ONLINE == 'true'" in job["if"]
-    assert FORK_GUARD in job["if"]
-
-
-@pytest.mark.parametrize("name", ["tank"])
-def test_main_jobs_fall_back_to_ubuntu_latest(name: str) -> None:
-    job = _load(CI)["jobs"][name]
-    assert job["needs"] == ["changes", "runner"]
-    # Still runs when "pick runner" was skipped.
-    assert "!cancelled()" in job["if"]
-    runs_on = job["runs-on"]
-    assert "fromJSON(needs.runner.outputs.runner)" in runs_on
-    assert runs_on.rstrip(" }").endswith("|| 'ubuntu-latest'")
-    # Second fork guard on the job itself, in case the preflight is ever changed.
-    assert FORK_GUARD in runs_on
-    # An empty output (preflight skipped) must short-circuit before fromJSON.
-    assert runs_on.index("needs.runner.outputs.runner &&") < runs_on.index("fromJSON(")
+def test_ci_jobs_use_github_hosted_runners():
+    for job in _load(CI)["jobs"].values():
+        assert job["runs-on"] in {"ubuntu-latest", "ubuntu-24.04"}
 
 
 def test_ci_carries_no_production_secrets() -> None:
@@ -109,101 +75,7 @@ def test_ci_carries_no_production_secrets() -> None:
         assert banned not in text
     # Only ${{ secrets.NAME }} expressions; the file name tests/test_secrets.py is not a secret.
     secrets = set(re.findall(r"\$\{\{\s*secrets\.([A-Z0-9_]+)\s*\}\}", text))
-    assert secrets == {"RUNNER_STATUS_TOKEN"}
-
-
-def _pick_script() -> str:
-    return _load(CI)["jobs"]["runner"]["steps"][0]["run"]
-
-
-def _run_pick(tmp_path: Path, *, event="push", head="", switch="true", token="", api=None, curl_fails=False) -> str:
-    if shutil.which("jq") is None:
-        pytest.skip("jq not installed")
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir(exist_ok=True)
-    fake = bin_dir / "curl"
-    body = json.dumps(api if api is not None else {"total_count": 0, "runners": []})
-    fake.write_text(
-        "#!/bin/sh\n" + ("exit 22\n" if curl_fails else f"cat <<'JSON'\n{body}\nJSON\n"),
-        encoding="utf-8",
-    )
-    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
-    out = tmp_path / "output"
-    out.write_text("", encoding="utf-8")
-    env = {
-        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
-        "GITHUB_OUTPUT": str(out),
-        "SELF_HOSTED_ONLINE": switch,
-        "EVENT_NAME": event,
-        "HEAD_REPO": head,
-        "THIS_REPO": "Tervory-AI/tervory-tank",
-        "RUNNER_STATUS_TOKEN": token,
-    }
-    subprocess.run(["bash", "-e", "-c", _pick_script()], env=env, check=True, capture_output=True)
-    lines = [line for line in out.read_text(encoding="utf-8").splitlines() if line.startswith("runner=")]
-    assert len(lines) == 1
-    return lines[0].removeprefix("runner=")
-
-
-def _runner(status: str, labels: list[str]) -> dict:
-    return {"status": status, "busy": False, "labels": [{"name": label} for label in labels]}
-
-
-def test_pick_switch_off_uses_hosted(tmp_path: Path) -> None:
-    assert _run_pick(tmp_path, switch="") == HOSTED
-    assert _run_pick(tmp_path, switch="false") == HOSTED
-
-
-def test_pick_fork_pull_request_uses_hosted(tmp_path: Path) -> None:
-    online = {"runners": [_runner("online", ["self-hosted", "Linux"])]}
-    assert _run_pick(tmp_path, event="pull_request", head="someone/tervory-tank", token="t", api=online) == HOSTED
-    assert _run_pick(tmp_path, event="pull_request", head="someone/tervory-tank") == HOSTED
-
-
-def test_pick_same_repo_pull_request_can_self_host(tmp_path: Path) -> None:
-    assert _run_pick(tmp_path, event="pull_request", head="Tervory-AI/tervory-tank") == SELF_HOSTED
-
-
-def test_pick_switch_on_without_token_trusts_switch(tmp_path: Path) -> None:
-    assert _run_pick(tmp_path) == SELF_HOSTED
-
-
-def test_pick_with_token_needs_an_online_linux_runner(tmp_path: Path) -> None:
-    online = {"runners": [_runner("online", ["self-hosted", "Linux", "X64"])]}
-    offline = {"runners": [_runner("offline", ["self-hosted", "Linux"])]}
-    wrong_os = {"runners": [_runner("online", ["self-hosted", "macOS"])]}
-    assert _run_pick(tmp_path, token="t", api=online) == SELF_HOSTED
-    assert _run_pick(tmp_path, token="t", api=offline) == HOSTED
-    assert _run_pick(tmp_path, token="t", api=wrong_os) == HOSTED
-    assert _run_pick(tmp_path, token="t", api={"runners": []}) == HOSTED
-
-
-def test_pick_api_failure_falls_back_to_hosted(tmp_path: Path) -> None:
-    assert _run_pick(tmp_path, token="t", curl_fails=True) == HOSTED
-    assert _run_pick(tmp_path, token="t", api={"message": "Bad credentials"}) == HOSTED
-
-
-def test_runner_outputs_are_valid_json_labels() -> None:
-    assert json.loads(SELF_HOSTED) == ["self-hosted", "linux"]
-    assert json.loads(HOSTED) == "ubuntu-latest"
-    assert SELF_HOSTED in _pick_script() and HOSTED in _pick_script()
-
-
-def test_founder_doc_covers_setup_and_security() -> None:
-    doc = DOC.read_text(encoding="utf-8")
-    lowered = doc.lower()
-    for needle in (
-        "SELF_HOSTED_RUNNER_ONLINE",
-        "RUNNER_STATUS_TOKEN",
-        "--ephemeral",
-        "--labels self-hosted,linux",
-        FORK_GUARD,
-        "paths-ignore",
-        "required status check",
-    ):
-        assert needle in doc, needle
-    for needle in ("unprivileged", "boston", "docker socket", "coolify", "tank key", "rootless"):
-        assert needle in lowered, needle
+    assert secrets == set()
 
 
 def _scope_module():
@@ -226,7 +98,7 @@ def test_room_changes_keep_safety_without_unrelated_room_tests(room):
     assert scope["tisan"] == (room == "tisan")
     for required in ("test_secrets.py", "test_agent_roles.py", "test_c10_rooms.py",
                      "test_tenant_scoping.py", "test_za_region.py", "test_zenas_schema_apply.py",
-                     "test_deploy_changed.py", "test_train1.py"):
+                     "test_train1.py"):
         assert f"tests/{required}" in scope["tests"]
     if room == "market_lab":
         assert "tests/test_candidate_eval_runtime.py" in scope["tests"]
@@ -340,8 +212,7 @@ def test_reference_selection_is_recursive_and_independent_of_filename(tmp_path, 
 def test_review_reported_cross_room_tests_are_selected():
     module = _scope_module()
     for room, path in (("market_lab", "tests/test_candidate_eval_runtime.py"),
-                       ("rig", "tests/test_train1.py"), ("zenas", "tests/test_train1.py"),
-                       ("zenas", "tests/test_deploy_changed.py")):
+                       ("rig", "tests/test_train1.py"), ("zenas", "tests/test_train1.py")):
         assert path in module.select([f"agents/{room}/app.py"])["tests"]
 
 
@@ -427,32 +298,6 @@ def test_main_runs_are_never_cancelled_or_replaced(path: Path, event: str) -> No
     assert _group(path, first) != _group(path, second)
     # A pull request can never share a group with one of them.
     assert _group(path, _github("pull_request", pr=1)) not in {_group(path, first), _group(path, second)}
-
-
-def _runs_on(job: str, github: dict, runner_output: str) -> object:
-    return _eval(_load(CI)["jobs"][job]["runs-on"], github=github,
-                 needs={"runner": {"outputs": {"runner": runner_output}}})
-
-
-@pytest.mark.parametrize("job", ["tank"])
-def test_runs_on_switch_off_falls_back_to_github_hosted(job: str) -> None:
-    # "pick runner" skipped: its output is empty.
-    assert _runs_on(job, _github("push"), "") == "ubuntu-latest"
-    assert _runs_on(job, _github("pull_request", pr=3), "") == "ubuntu-latest"
-    # Switch on but no runner online: pick runner hands back ubuntu-latest.
-    assert _runs_on(job, _github("push"), HOSTED) == "ubuntu-latest"
-
-
-@pytest.mark.parametrize("job", ["tank"])
-def test_runs_on_switch_on_uses_our_runner(job: str) -> None:
-    assert _runs_on(job, _github("push"), SELF_HOSTED) == ["self-hosted", "linux"]
-    assert _runs_on(job, _github("pull_request", pr=3), SELF_HOSTED) == ["self-hosted", "linux"]
-
-
-@pytest.mark.parametrize("job", ["tank"])
-def test_runs_on_fork_guard_holds_even_if_pick_runner_says_self_hosted(job: str) -> None:
-    fork = _github("pull_request", pr=3, head_repo="someone/tervory-tank")
-    assert _runs_on(job, fork, SELF_HOSTED) == "ubuntu-latest"
 
 
 def test_savings_page_limit_and_caches() -> None:

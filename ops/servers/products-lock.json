@@ -95,15 +95,15 @@
     },
     "base-brain": {
       "repo": "Tervory-AI/tervory-base",
-      "commit": "fdaffbed033b521ed6bf6f26b4744178b4575d56",
+      "commit": "23e32a527adfea0b8e09275b6e68671a20c56170",
       "image": "ghcr.io/tervory-ai/base-brain",
-      "digest": "sha256:9582f740075c439fa59bba475e428d9720ac5eb9a80785cb6b38ca3084ff2136"
+      "digest": "sha256:012c0491947875612d792084f24b5364f7fd9fbeafc537649addd647abf6d2ee"
     },
     "rig-forge": {
       "repo": "Tervory-AI/tervory-rig",
-      "commit": "bbeae15af63ed4e349b8ecf44f709cd8a48c584d",
+      "commit": "17d7bdc46d33cbe6fad1f094e1e47c0f66de0223",
       "image": "ghcr.io/tervory-ai/rig-forge",
-      "digest": "sha256:397bc856b8d159f7d356d3e415f09199f9ed95bdbd6f4b58557701e340b517c5"
+      "digest": "sha256:31f2a354dd8c70252b62e41bfdb4d7ccabf57e71234d909b433154dcc937fe32"
     },
     "rig": {
       "repo": "Tervory-AI/tervory-rig",
@@ -127,21 +127,21 @@
     },
     "base-browser-gateway": {
       "repo": "Tervory-AI/tervory-base",
-      "commit": "fdaffbed033b521ed6bf6f26b4744178b4575d56",
+      "commit": "23e32a527adfea0b8e09275b6e68671a20c56170",
       "image": "ghcr.io/tervory-ai/base-browser-gateway",
-      "digest": "sha256:faef73ce0c6352ae5857b0dc1db32c61fcbc8e2523aa4e38364ee98742ffe50a"
+      "digest": "sha256:6da08308818dd5c7300a51df2399d9faaf93cfd9c7334a459a75a4407b8a3f51"
     },
     "base-sandbox": {
       "repo": "Tervory-AI/tervory-base",
-      "commit": "fdaffbed033b521ed6bf6f26b4744178b4575d56",
+      "commit": "23e32a527adfea0b8e09275b6e68671a20c56170",
       "image": "ghcr.io/tervory-ai/base-sandbox",
-      "digest": "sha256:aed652bf069c7910b7c4cd885f2ad3e2360c5705f9f9ffc4fdd94ede55bcad50"
+      "digest": "sha256:8f724c9ac730de9ca33f431255126a93870628ec2e23bc730d6843c6ee790e00"
     },
     "base-browser": {
       "repo": "Tervory-AI/tervory-base",
-      "commit": "fdaffbed033b521ed6bf6f26b4744178b4575d56",
+      "commit": "23e32a527adfea0b8e09275b6e68671a20c56170",
       "image": "ghcr.io/tervory-ai/base-browser",
-      "digest": "sha256:e7cdd18c968987139c6dc622e965ef5c903aee00a7d6bee728821d832a95ee8e"
+      "digest": "sha256:f87d2d7f99478d272aa2fdd98619aef0cf8a7eb90b6bbc08deb1ed952a6ae404"
     },
     "base": {
       "repo": "Tervory-AI/tervory-base",

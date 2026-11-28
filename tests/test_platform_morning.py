@@ -241,7 +241,7 @@ async def test_deploy_history_is_read_only_night_scoped_and_marks_truncation(
     def feed(request):
         requests.append(request)
         assert request.method == "GET" and request.url.host == "api.github.com"
-        assert request.url.path.endswith("/actions/workflows/deploy-on-merge.yml/runs")
+        assert request.url.path.endswith("/actions/workflows/server-engine-images.yml/runs")
         return httpx.Response(
             200,
             json={
