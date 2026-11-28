@@ -13,7 +13,7 @@ from html.parser import HTMLParser
 from collections.abc import Iterator
 from typing import Any
 from urllib.parse import urljoin, urlsplit
-from xml.etree import ElementTree
+from defusedxml import ElementTree
 
 
 class Tables(HTMLParser):
@@ -65,13 +65,13 @@ def xlsx_tables(body: bytes) -> Iterator[list[list[str]]]:
             raise ValueError("spreadsheet is too large")
         shared = []
         if "xl/sharedStrings.xml" in book.namelist():
-            root = ElementTree.fromstring(book.read("xl/sharedStrings.xml"))
+            root = ElementTree.fromstring(book.read("xl/sharedStrings.xml"), forbid_dtd=True)
             shared = ["".join(item.itertext()) for item in root]
         for name in sorted(book.namelist()):
             if not re.fullmatch(r"xl/worksheets/sheet\d+\.xml", name):
                 continue
             table = []
-            for row in ElementTree.fromstring(book.read(name)).findall(".//m:sheetData/m:row", ns):
+            for row in ElementTree.fromstring(book.read(name), forbid_dtd=True).findall(".//m:sheetData/m:row", ns):
                 values = []
                 for cell in row.findall("m:c", ns):
                     letters = re.match(r"[A-Z]+", cell.get("r", "A1")).group()
