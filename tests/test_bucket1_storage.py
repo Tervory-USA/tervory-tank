@@ -519,3 +519,106 @@ def test_compose_r2_backup_depends_on_qdrant():
     assert worker['environment']['QDRANT_API_KEY'] == '${QDRANT_API_KEY}'
     assert worker['depends_on']['qdrant']['condition'] == 'service_healthy'
     assert 'qdrant_configuration' in worker['healthcheck']['test'][-1]
+
+
+@pytest.mark.parametrize("ip", [
+    "10.1.2.3", "127.0.0.1", "169.254.1.2", "169.254.169.254", "100.64.1.1",
+    "::1", "fe80::1", "fc00::2", "::ffff:127.0.0.1", "::ffff:8.8.8.8", "ff02::1",
+])
+def test_room_public_url_requires_every_answer_to_be_public(monkeypatch, ip):
+    import socket
+    from chassis.public_urls import is_public_url
+
+    def answers(*args, **kwargs):
+        return [(None, None, None, None, (addr, 443)) for addr in ["8.8.8.8", ip]]
+    monkeypatch.setattr(socket, "getaddrinfo", answers)
+    assert not is_public_url("https://supplier.example/feed")
+
+
+def test_r2_and_supplier_https_through_crawler_proxy(monkeypatch, tmp_path):
+    import ssl
+    from datetime import datetime, timedelta, timezone
+
+    import certifi
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.x509.oid import NameOID
+    from httpcore._backends.auto import AutoBackend
+    from ops.servers.edge.egress_proxy import Limits, Proxy
+    from chassis.public_urls import CRAWLER_PROXY, room_http_client
+    monkeypatch.syspath_prepend(str(ROOT / "agents/rig"))
+    from rigbox.feed_runtime import fetch
+
+    config = environment(HTTPS_PROXY=CRAWLER_PROXY)
+    host = config["R2_ACCOUNT_ID"] + ".r2.cloudflarestorage.com"
+    supplier = "supplier.example"
+    # Public, deterministic test material. Trust is confined to these two fixture names.
+    signer = Ed25519PrivateKey.from_private_bytes(bytes(range(32)))
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, supplier)])
+    now = datetime.now(timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(signer.public_key())
+            .serial_number(1).not_valid_before(now - timedelta(days=1)).not_valid_after(now + timedelta(days=1))
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName(host), x509.DNSName(supplier)]), False)
+            .sign(signer, None))
+    certfile, keyfile = tmp_path / "fixture.crt", tmp_path / "fixture.key"
+    certfile.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    keyfile.write_bytes(signer.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                             serialization.NoEncryption()))
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(certfile, keyfile)
+    monkeypatch.setattr(certifi, "where", lambda: str(certfile))
+    monkeypatch.setenv("SSL_CERT_FILE", str(certfile))
+    monkeypatch.setenv("HTTPS_PROXY", CRAWLER_PROXY)
+    monkeypatch.setenv("https_proxy", CRAWLER_PROXY)
+    monkeypatch.setenv("NO_PROXY", "localhost")
+    monkeypatch.setenv("no_proxy", "localhost")
+
+    async def scenario():
+        resolved, requests = [], []
+
+        async def serve(reader, writer):
+            header = await reader.readuntil(b"\r\n\r\n")
+            requests.append(header)
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+            await writer.drain()
+            writer.close()
+
+        async def resolve(hostname, port):
+            assert port == 443
+            resolved.append(hostname)
+            return "93.184.216.34"
+
+        upstream = await asyncio.start_server(serve, "127.0.0.1", 0, ssl=tls)
+        async def open_fixture(ip, port):
+            assert (ip, port) == ("93.184.216.34", 443)
+            return await asyncio.open_connection("127.0.0.1", upstream.sockets[0].getsockname()[1])
+
+        proxy = Proxy(Limits(), resolver=resolve, opener=open_fixture)
+        listener = await asyncio.start_server(proxy.handle, "127.0.0.1", 0)
+        connect = AutoBackend.connect_tcp
+        async def room_connect(backend, host, port, **kwargs):
+            assert (host, port) == ("crawler-egress", 3128)
+            return await connect(backend, "127.0.0.1", listener.sockets[0].getsockname()[1], **kwargs)
+        monkeypatch.setattr(AutoBackend, "connect_tcp", room_connect)
+        loop = asyncio.get_running_loop()
+        getaddrinfo = loop.getaddrinfo
+
+        async def room_dns(name, port, *args, **kwargs):
+            if name == supplier:
+                return [(None, None, None, None, ("93.184.216.34", port))]
+            return await getaddrinfo(name, port, *args, **kwargs)
+
+        monkeypatch.setattr(loop, "getaddrinfo", room_dns)
+        async with upstream, listener, room_http_client() as client:
+            store = Storage("base", environ=config)
+            try:
+                assert await store.get(PLATFORM_TENANT, "datasets", "sample") == b"ok"
+            finally:
+                await store.close()
+            assert await fetch(client, f"https://{supplier}/catalogue") == b"ok"
+        assert resolved == [host, supplier]
+        assert b"authorization: aws4-hmac-sha256 " in requests[0].lower()
+        assert requests[1].startswith(b"GET /catalogue HTTP/1.1")
+
+    asyncio.run(scenario())

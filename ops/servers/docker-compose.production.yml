@@ -35,8 +35,8 @@ x-crawler-proxy: &crawler-proxy
   HTTPS_PROXY: http://crawler-egress:3128
   http_proxy: http://crawler-egress:3128
   https_proxy: http://crawler-egress:3128
-  NO_PROXY: localhost,127.0.0.1,tank,hermes,searxng,postgres
-  no_proxy: localhost,127.0.0.1,tank,hermes,searxng,postgres
+  NO_PROXY: &internal-http-hosts localhost,127.0.0.1,tank,hermes,searxng,postgres,agent-base,base-brain,base-sandbox,base-browser-gateway,rig-browser-gateway,tiger-browser-gateway,ghost-browser,trigger-languagetool,rig-forge,figma-egress-proxy
+  no_proxy: *internal-http-hosts
 
 
 services:
@@ -155,7 +155,9 @@ services:
       interval: 15s
       timeout: 5s
       retries: 10
-    networks: [default, crawl]
+    # Attach the proxy to each private room corridor without joining rooms to one another.
+    networks: [default, crawl, tervory-gw-base, tervory-gw-tiger, tervory-gw-rig, tervory-gw-market_lab,
+               tervory-gw-tisan, tervory-gw-trigger, tervory-gw-zenas, tervory-gw-ghost]
 
   # Named postgres so every service and room keeps its postgres:5432 address.
   postgres:
@@ -430,6 +432,7 @@ services:
     x-product: base
     image: ${IMAGE_PRODUCT_BASE:?release sets the image}
     environment:
+      <<: *crawler-proxy
       DATABASE_URL: postgresql://agent_base:${AGENT_DB_PASSWORD_BASE}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
       CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_BASE:-}
       CHASSIS_RLS_ADMIN_ROLE: agent_base_admin
@@ -439,6 +442,7 @@ services:
     build: !reset null
     x-product: base-brain
     image: ${IMAGE_PRODUCT_BASE_BRAIN:?release sets the image}
+    environment: *crawler-proxy
     networks: !override [tervory-gw-base, base-sandbox]
   base-sandbox:
     extends: {file: ../../agents/base/docker-compose.yml, service: base-sandbox}
@@ -465,6 +469,7 @@ services:
     build: !reset null
     x-product: autumbra-room
     image: ${IMAGE_PRODUCT_AUTUMBRA_ROOM:?release sets the image}
+    environment: *crawler-proxy
     networks: !override [tervory-gw-ghost]
   ghost-browser:
     extends: {file: ../../agents/ghost/docker-compose.yml, service: ghost-browser}
@@ -480,6 +485,7 @@ services:
     x-product: market-lab
     image: ${IMAGE_PRODUCT_MARKET_LAB:?release sets the image}
     environment:
+      <<: *crawler-proxy
       DATABASE_URL: postgresql://agent_market_lab:${AGENT_DB_PASSWORD_MARKET_LAB}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
       CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_MARKET_LAB:-}
       CHASSIS_RLS_ADMIN_ROLE: agent_market_lab_admin
@@ -530,6 +536,7 @@ services:
     image: ${IMAGE_PRODUCT_RIG:?release sets the image}
     labels: !reset []
     environment:
+      <<: *crawler-proxy
       DATABASE_URL: postgresql://agent_rig:${AGENT_DB_PASSWORD_RIG}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
       CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_RIG:-}
       CHASSIS_RLS_ADMIN_ROLE: agent_rig_admin
@@ -566,6 +573,7 @@ services:
     x-product: tiger-room
     image: ${IMAGE_PRODUCT_TIGER_ROOM:?release sets the image}
     environment:
+      <<: *crawler-proxy
       DATABASE_URL: postgresql://agent_tiger:${AGENT_DB_PASSWORD_TIGER}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
       CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_TIGER:-}
       CHASSIS_RLS_ADMIN_ROLE: agent_tiger_admin
@@ -593,6 +601,7 @@ services:
     x-product: tisan
     image: ${IMAGE_PRODUCT_TISAN:?release sets the image}
     environment:
+      <<: *crawler-proxy
       DATABASE_URL: postgresql://agent_tisan:${AGENT_DB_PASSWORD_TISAN}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
       CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_TISAN:-}
       CHASSIS_RLS_ADMIN_ROLE: agent_tisan_admin
@@ -613,6 +622,7 @@ services:
     build: !reset null
     image: ${IMAGE_PRODUCT_TRIGGER:?release sets the image}
     environment:
+      <<: *crawler-proxy
       DATABASE_URL: postgresql://agent_trigger:${AGENT_DB_PASSWORD_TRIGGER}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
       CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_TRIGGER:-}
       CHASSIS_RLS_ADMIN_ROLE: agent_trigger_admin
@@ -631,6 +641,7 @@ services:
     mem_limit: 2g
     cpus: 0.5
     environment:
+      <<: *crawler-proxy
       AGENT_NAME: zenas
       COURTLISTENER_API_TOKEN: ${COURTLISTENER_API_TOKEN:-}
       ZENAS_EXTERNAL_CITATOR_ENABLED: ${ZENAS_EXTERNAL_CITATOR_ENABLED:-}
@@ -745,28 +756,37 @@ networks:
     internal: true
   research-internal:
     internal: true
-  # Room corridors keep today's reach (Radix has none: its egress is its own proxies).
+  # Room corridors are internal. Radix retains its dedicated egress proxies.
   tervory-gw-template:
     name: tervory-gw-template
+    internal: true
   tervory-gw-tiger:
     name: tervory-gw-tiger
+    internal: true
   tervory-gw-trigger:
     name: tervory-gw-trigger
+    internal: true
   tervory-gw-market_lab:
     name: tervory-gw-market_lab
+    internal: true
   tervory-gw-radix:
     name: tervory-gw-radix
     internal: true
   tervory-gw-tisan:
     name: tervory-gw-tisan
+    internal: true
   tervory-gw-zenas:
     name: tervory-gw-zenas
+    internal: true
   tervory-gw-base:
     name: tervory-gw-base
+    internal: true
   tervory-gw-rig:
     name: tervory-gw-rig
+    internal: true
   tervory-gw-ghost:
     name: tervory-gw-ghost
+    internal: true
   base-sandbox:
     internal: true
   base-browser:
