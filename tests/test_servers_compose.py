@@ -185,7 +185,7 @@ def test_tank_health_reports_the_release_and_only_the_tunnel_reaches_in(rendered
     edge = {name for name, s in services.items() if "edge" in (s.get("networks") or {})}
     assert edge == {"cloudflared", "workspace", "mcp", "tank", "agent-rig", "server-health"}
     # The load balancers' health sees every backend a public host reaches, and nothing else.
-    assert set(services["server-health"]["networks"]) == {"edge"}
+    assert set(services["server-health"]["networks"]) == {"edge", "signin"}
     assert services["server-health"]["command"] == ["python", "server_health.py"]
 
 
@@ -262,3 +262,19 @@ def test_room_cannot_make_a_direct_outside_connection(rendered, tmp_path):
 if timeout 3 bash -c 'exec 3<>/dev/tcp/192.0.2.1/443'; then exit 1; fi"""], check=True)
     finally:
         subprocess.run([*compose, "down", "--volumes"], check=True)
+
+
+def test_trigger_signin_on_both_servers_uses_the_managed_relay(rendered):
+    services = rendered["services"]
+    for name in ("trigger-signin-api", "trigger-signin-login"):
+        service = services[name]
+        assert "@sha256:" in service["image"]
+        assert service["user"].split(":")[0] not in {"", "0", "root"}
+        assert service["cap_drop"] == ["ALL"]
+        assert service["healthcheck"]["test"]
+        assert "signin" in service["networks"]
+        assert not service.get("labels") and not service.get("ports")
+    assert set(services["trigger-signin-api"]["depends_on"]) == {"postgres"}
+    assert set(services["trigger-signin-login"]["depends_on"]) == {"trigger-signin-api"}
+    assert "signin-db" in services["postgres"]["networks"]
+    assert rendered["networks"]["signin"]["internal"] and rendered["networks"]["signin-db"]["internal"]

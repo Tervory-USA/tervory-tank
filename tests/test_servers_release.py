@@ -646,7 +646,7 @@ def test_server_matrix_accounts_for_every_service_and_builds_no_room():
     lock = release.load_lock()
     for compose in (release.PRODUCTION, release.GPU):
         wanted = release.needs(compose=compose)
-        upstream = {"trigger-languagetool"} if compose == release.PRODUCTION else set()
+        upstream = {"trigger-languagetool", "trigger-signin-api", "trigger-signin-login"} if compose == release.PRODUCTION else set()
         services = release.load_yaml((ROOT / compose).read_text())["services"]
         assert {n.service for n in wanted} == services.keys() - upstream
         for n in wanted:
