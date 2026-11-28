@@ -26,6 +26,7 @@ ALIASES = {"ghost": "autumbra", "market": "market_lab", "reason": "model", "comm
 # Exact existing paid vendor boundaries; models are registered from tank.policy.
 VENDOR_STEPS = (
     ("zinzan.tracking", "rig", "gpu", "tank/zinzan_tracking.py"),
+    ("zinzan.live_gpu", "rig", "gpu", "tank/zinzan_live.py"),
     ("base.find_site.brave", "base", "brave.search.query", "tank/skills/base.find_site/1.7.1/run.py"),
     ("base.find_site.places", "base", "google.places.request", "tank/skills/base.find_site/1.7.1/run.py"),
     ("base.context_dev.credit", "base", "context.dev.credit", "agents/base/sources/context_dev.py"),

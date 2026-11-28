@@ -25,7 +25,7 @@ export function GoldReview({ initialPages = [] }: { initialPages?: TisanGoldPage
   async function load() {
     setBusy(true);
     try { const rows = await loadGoldPages(); setPages(rows); setMessage(rows.length ? "Review both versions before approving." : "No built pages with saved frames yet."); }
-    catch { setMessage("Gold review is available to founders only, with an active organization."); }
+    catch { setMessage("Gold review is available to founders only, with an active organisation."); }
     finally { setBusy(false); }
   }
   async function approve(page: TisanGoldPage) {

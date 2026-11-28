@@ -265,13 +265,21 @@ def setting_names(root: Path = ROOT, compose: str = PRODUCTION) -> tuple[set[str
     used: set[str] = set()
     production = load_yaml((root / compose).read_text())
     base = PurePosixPath(compose).parent
-    for service in production["services"].values():
+    override_fields = {}
+    nodes = {key.value: value for key, value in yaml.compose((root / compose).read_text()).value}
+    for name, node in nodes["services"].value:
+        override_fields[name.value] = {k.value for k, v in node.value if v.tag in ("!override", "!reset")}
+    for name, service in production["services"].items():
+        for config in service.get("configs", []):
+            source = config if isinstance(config, str) else config["source"]
+            used.update(n for n, _ in VAR.findall(yaml.safe_dump(production["configs"][source])))
         used |= {n for n, _ in VAR.findall(yaml.safe_dump(service))}
         ext = service.get("extends")
         if ext:
             compose = str(PurePosixPath(os.path.normpath(str(base / ext["file"]))))
             source = load_yaml((root / compose).read_text())["services"][ext["service"]]
-            used |= {n for n, _ in VAR.findall(yaml.safe_dump(source))}
+            inherited = {k: v for k, v in source.items() if k not in override_fields[name]}
+            used |= {n for n, _ in VAR.findall(yaml.safe_dump(inherited))}
     return every, required, used
 
 
@@ -603,7 +611,7 @@ def settings_text(role: str, values: dict[str, str], tunnel_token: str, root: Pa
     for name in sorted(every - RELEASE_PROVIDED):
         if name.startswith("IMAGE_"):
             continue
-        value = values.get(name, "")
+        value = values.get(name, "") if name in used else ""
         if not value and name in required:
             if name in used:
                 missing.append(name)
@@ -941,6 +949,9 @@ def main(argv: Iterable[str] | None = None) -> int:
         plan = json.loads(Path(args.plan).read_text())
         values = _environment_values(load_switches(Path(args.switches)))
         roles = ALL_ROLES if "IMAGE_VLLM" in plan["images"] else ROLES
+        _, required, used = setting_names()
+        signin = sorted(name for name in required & used if name.startswith("TRIGGER_SIGNIN_"))
+        print("trigger-signin-api and trigger-signin-login on servers a and b: " + ", ".join(signin))
         problems = readiness(values, roles)
         for problem in problems:
             print(f"::error::{problem}")

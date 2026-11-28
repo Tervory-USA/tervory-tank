@@ -4,7 +4,7 @@ import "./onboarding.css";
 
 export const metadata: Metadata = {
   title: "Get started · Tervory",
-  description: "Create an organization, add a CSV, and start your first run.",
+  description: "Create an organisation, add a CSV, and start your first run.",
 };
 
 export default function OnboardingLayout({ children }: { children: React.ReactNode }) {

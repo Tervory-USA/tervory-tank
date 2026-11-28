@@ -59,7 +59,7 @@ services:
       timeout: 5s
       retries: 10
       start_period: 20s
-    networks: [default, edge]
+    networks: [default, edge, signin]
 
   # Monitoring, off our servers: Grafana Alloy ships this server's logs (scrubbed of secrets and
   # Authorization headers first), its numbers and the health probes to Grafana Cloud, so the
@@ -107,6 +107,35 @@ services:
       start_period: 30s
     networks: [default]
 
+  trigger-signin-api:
+    extends: {file: ../trigger-signin/docker-compose.yml, service: trigger-signin-api}
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    cpus: 1
+    networks: !override [signin, signin-db]
+    labels: !override {}
+    depends_on: !override {postgres: {condition: service_healthy}}
+    environment: !override {}
+    command: [start, --config, /run/signin/runtime.yaml, --masterkeyFile, /run/signin/masterkey]
+    configs:
+      - {source: signin-runtime, target: /run/signin/runtime.yaml}
+      - {source: signin-masterkey, target: /run/signin/masterkey}
+
+  trigger-signin-login:
+    extends: {file: ../trigger-signin/docker-compose.yml, service: trigger-signin-login}
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    cpus: 1
+    labels: !override {}
+    volumes: !override []
+    networks: !override [signin]
+    configs:
+      - {source: signin-login-token, target: /login/login-client.pat}
+
   crawler-egress:
     image: ${IMAGE_SERVERS_EDGE:?release sets the image}
     command: [python, egress_proxy.py]
@@ -145,9 +174,20 @@ services:
       interval: 15s
       timeout: 5s
       retries: 10
-    networks: [default, tervory-gw-template, tervory-gw-tiger, tervory-gw-trigger, tervory-gw-market_lab,
-               tervory-gw-radix, tervory-gw-tisan, tervory-gw-zenas, tervory-gw-base, tervory-gw-rig,
-               tervory-gw-ghost]
+    networks:
+      default: {}
+      signin-db:
+        aliases: ["${TRIGGER_SIGNIN_DB_HOST:?Neon endpoint hostname}"]
+      tervory-gw-template: {}
+      tervory-gw-tiger: {}
+      tervory-gw-trigger: {}
+      tervory-gw-market_lab: {}
+      tervory-gw-radix: {}
+      tervory-gw-tisan: {}
+      tervory-gw-zenas: {}
+      tervory-gw-base: {}
+      tervory-gw-rig: {}
+      tervory-gw-ghost: {}
 
   # What the load balancers' monitor asks (health.<domain>/health): ok only while Tank, the
   # Workspace, MCP and Rig all answer healthy here, since every public host lands on one of them.
@@ -166,7 +206,7 @@ services:
       interval: 15s
       timeout: 5s
       retries: 10
-    networks: [edge]
+    networks: [edge, signin]
 
   # The private path to the GPU server (docker-compose.gpu.yml), for LiteLLM only. Off unless
   # TERVOR_GPU_SERVING_ENABLED is true (the release then turns on the profile tervor-gpu).
@@ -391,6 +431,8 @@ services:
     image: ${IMAGE_PRODUCT_BASE:?release sets the image}
     environment:
       DATABASE_URL: postgresql://agent_base:${AGENT_DB_PASSWORD_BASE}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_BASE:-}
+      CHASSIS_RLS_ADMIN_ROLE: agent_base_admin
     networks: !override [tervory-gw-base]
   base-brain:
     extends: {file: ../../agents/base/docker-compose.yml, service: base-brain}
@@ -439,6 +481,8 @@ services:
     image: ${IMAGE_PRODUCT_MARKET_LAB:?release sets the image}
     environment:
       DATABASE_URL: postgresql://agent_market_lab:${AGENT_DB_PASSWORD_MARKET_LAB}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_MARKET_LAB:-}
+      CHASSIS_RLS_ADMIN_ROLE: agent_market_lab_admin
     networks: !override [tervory-gw-market_lab]
 
   # Radix moved to Tervory-AI/tervory-radix (MOVED-PATHS.txt): agent-radix, radix-egress-proxy and
@@ -452,6 +496,8 @@ services:
     image: ${IMAGE_PRODUCT_RADIX:?release sets the image}
     environment:
       DATABASE_URL: postgresql://agent_radix:${AGENT_DB_PASSWORD_RADIX}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_RADIX:-}
+      CHASSIS_RLS_ADMIN_ROLE: agent_radix_admin
     networks: !override [tervory-gw-radix, radix-proxy-link]
   # The room dials http://egress-proxy:8080 (baked into the chassis): the alias keeps that name.
   radix-egress-proxy:
@@ -485,6 +531,8 @@ services:
     labels: !reset []
     environment:
       DATABASE_URL: postgresql://agent_rig:${AGENT_DB_PASSWORD_RIG}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_RIG:-}
+      CHASSIS_RLS_ADMIN_ROLE: agent_rig_admin
     networks: !override [tervory-gw-rig, edge]
   rig-browser:
     extends: {file: ../../agents/rig/docker-compose.yml, service: rig-browser}
@@ -519,6 +567,8 @@ services:
     image: ${IMAGE_PRODUCT_TIGER_ROOM:?release sets the image}
     environment:
       DATABASE_URL: postgresql://agent_tiger:${AGENT_DB_PASSWORD_TIGER}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_TIGER:-}
+      CHASSIS_RLS_ADMIN_ROLE: agent_tiger_admin
     networks: !override [tervory-gw-tiger, tiger-control]
   tiger-browser:
     extends: {file: ../../agents/tiger/docker-compose.yml, service: tiger-browser}
@@ -544,6 +594,8 @@ services:
     image: ${IMAGE_PRODUCT_TISAN:?release sets the image}
     environment:
       DATABASE_URL: postgresql://agent_tisan:${AGENT_DB_PASSWORD_TISAN}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_TISAN:-}
+      CHASSIS_RLS_ADMIN_ROLE: agent_tisan_admin
     networks: !override [tervory-gw-tisan, tisan-figma-internal]
   figma-egress-proxy:
     extends: {file: ../../agents/tisan/docker-compose.yml, service: figma-egress-proxy}
@@ -562,6 +614,8 @@ services:
     image: ${IMAGE_PRODUCT_TRIGGER:?release sets the image}
     environment:
       DATABASE_URL: postgresql://agent_trigger:${AGENT_DB_PASSWORD_TRIGGER}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_TRIGGER:-}
+      CHASSIS_RLS_ADMIN_ROLE: agent_trigger_admin
     networks: !override [tervory-gw-trigger, trigger-checkers]
   trigger-languagetool:
     extends: {file: ../../agents/trigger/docker-compose.yml, service: trigger-languagetool}
@@ -587,8 +641,8 @@ services:
       R2_ACCESS_KEY_ID_ZENAS: ${R2_ACCESS_KEY_ID_ZENAS:-}
       R2_SECRET_ACCESS_KEY_ZENAS: ${R2_SECRET_ACCESS_KEY_ZENAS:-}
       DATABASE_URL: postgresql://agent_zenas:${AGENT_DB_PASSWORD_ZENAS}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
-      CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL:-}
-      CHASSIS_RLS_ADMIN_ROLE: ${CHASSIS_RLS_ADMIN_ROLE:-}
+      CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_ZENAS:-}
+      CHASSIS_RLS_ADMIN_ROLE: agent_zenas_admin
       TANK_URL: http://tank:8000
       ZENAS_SMTP_HOST: ${ZENAS_SMTP_HOST:-}
       ZENAS_SMTP_PORT: ${ZENAS_SMTP_PORT:-}
@@ -614,6 +668,44 @@ services:
       retries: 10
     expose:
       - "8000"
+
+# Compose materializes these files locally from the encrypted per-server settings.
+configs:
+  signin-masterkey:
+    content: ${TRIGGER_SIGNIN_MASTERKEY:?original identity encryption key}
+  signin-login-token:
+    content: ${TRIGGER_SIGNIN_LOGIN_TOKEN:?existing login client token}
+  signin-runtime:
+    content: |
+      ExternalDomain: auth.tervory.com
+      ExternalPort: 443
+      ExternalSecure: true
+      TLS:
+        Enabled: false
+      Database:
+        Postgres:
+          Host: |-
+            ${TRIGGER_SIGNIN_DB_HOST:?Neon endpoint hostname}
+          Port: 5432
+          Database: |-
+            ${TRIGGER_SIGNIN_DATABASE:?dedicated Neon database}
+          User:
+            Username: |-
+              ${TRIGGER_SIGNIN_DB_USER:?dedicated identity database owner}
+            Password: |-
+              ${TRIGGER_SIGNIN_DB_PASSWORD:?identity database password}
+            SSL:
+              Mode: verify-full
+      DefaultInstance:
+        Features:
+          LoginV2:
+            Required: true
+            BaseURI: https://auth.tervory.com/ui/v2/login/
+      OIDC:
+        DefaultLoginURLV2: https://auth.tervory.com/ui/v2/login/login?authRequest=
+        DefaultLogoutURLV2: https://auth.tervory.com/ui/v2/login/logout?post_logout_redirect=
+      SAML:
+        DefaultLoginURLV2: https://auth.tervory.com/ui/v2/login/login?samlRequest=
 
 volumes:
   tank_trace_outbox:
@@ -641,6 +733,10 @@ networks:
   # services that call provider APIs (Tank, LiteLLM, Hermes, the Workspace, MCP, Ferry).
   default:
     name: tervory-default
+  signin:
+    internal: true
+  signin-db:
+    internal: true
   edge:
     internal: true
   crawl:
