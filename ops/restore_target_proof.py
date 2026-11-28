@@ -105,7 +105,8 @@ async def identity_proof(source_url, target_url, tank_url, folder, recipient, id
     rt._run(['age', '--encrypt', '--recipient', recipient, '--output', str(encrypted), str(dump)],
             rt.SAFE_ENV, what='encrypting fixture')
     bucket = FakeR2(bucket='tervory-zenas')
-    settings = {**environ, 'R2_ACCESS_KEY_ID_ZENAS': 'placeholder', 'R2_SECRET_ACCESS_KEY_ZENAS': 'placeholder'}
+    settings = {'TANK_REGION': 'us-east', 'R2_ACCOUNT_ID': environ['R2_ACCOUNT_ID'],
+                'R2_ACCESS_KEY_ID_ZENAS': 'placeholder', 'R2_SECRET_ACCESS_KEY_ZENAS': 'placeholder'}
     store = Storage('zenas', environ=settings, transport=httpx.MockTransport(bucket))
     try:
         await backup_job.archive_file(store, encrypted, 'backups', tenant_id=rt.PLATFORM_TENANT,
