@@ -98,7 +98,11 @@ _PLATFORM_TENANT_ID = "00000000-0000-0000-0000-000000000001"
 _pii_detect = None
 _skill_home: contextvars.ContextVar[str | None] = contextvars.ContextVar("zenas_skill_home", default=None)
 
-app = FastAPI(title="Tervory Tank", version="0.2.0")
+app = FastAPI(
+    title="Tervory Tank",
+    version="0.2.0",
+    openapi_url="/openapi.json" if os.environ.get("TANK_API_DOCS_ENABLED", "").lower() == "true" else None,
+)
 app.add_middleware(TenantContextMiddleware)
 from trigger_signin_guard import TriggerSigninMiddleware
 app.add_middleware(TriggerSigninMiddleware)

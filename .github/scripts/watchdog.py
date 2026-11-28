@@ -1,13 +1,7 @@
-"""Uptime checks for the public sites and Coolify applications.
-
-Prints status codes and names only. Never prints the Coolify token, the GitHub
-token, or a response body.
-"""
 from __future__ import annotations
 
 import json
 import os
-import re
 import socket
 import ssl
 import time
@@ -15,16 +9,10 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 
-# Boston's stack has no health check on the running deploy, so it reports
-# running:unknown. That uuid is the production app in docs/RUNBOOK.md.
-# After the compose health checks are deployed, this exception can go.
-MAIN_APP = "xnmc0jkz8j9i5jh1jwanbsfv"
-
 # The site root returns 404 to a signed-out caller (Trigger sign-in protects it).
 # /api/health is the public probe and returns 200 when the app is up.
 SITES = (
     ("app.tervory.com", "https://app.tervory.com/api/health"),
-    ("coolify.tervory.com", "https://coolify.tervory.com/api/health"),
     ("rig.tervory.com", "https://rig.tervory.com/health"),
     ("tervory.com", "https://tervory.com"),
 )
@@ -32,26 +20,6 @@ SITES = (
 WARN_DAYS = 14
 FAIL_DAYS = 7
 USER_AGENT = "tervory-watchdog"
-
-# Repo variable ZA_OFFLINE=true: the ZA stack is switched off on purpose (box being moved).
-# Skip every -za app (logged as "skip"): no new issue and no failed run. Open ZA issues stay
-# open until ZA is back. Unset or any other value: today's behaviour.
-# Same reading as .github/scripts/deploy_changed.py.
-ZA_OFFLINE = os.environ.get("ZA_OFFLINE", "").strip().lower() == "true"
-
-# Issue titles for per-app rows start with this. The bare "Down: Coolify" issue is the API itself.
-APP_PREFIX = "Coolify "
-
-# Coolify adds up a compose app's containers: any exited or restarting container makes it
-# exited/degraded, any failing health check makes it running:unhealthy, and only when every
-# container is running and none is unhealthy but at least one has no health check does it say
-# running:unknown. So running:unknown is not an outage: it is a health-check gap. It gets its
-# own issue ("No health check: ...") and a warning, and never fails the run. (Autumbra and
-# Autumbra Enforce failed every run from 2 Nov to 9 Nov this way, issues #611 and #735.)
-GAP_PREFIX = "No health check: "
-GAP_DETAIL = ("running; Coolify reports running:unknown because at least one container has no "
-              "health check. Not an outage. Add a health check to every long-running service.")
-
 
 @dataclass
 class Result:
@@ -62,10 +30,9 @@ class Result:
 
 def redact(text: str) -> str:
     cleaned = text.replace("\n", " ").replace("\r", " ")
-    for key in ("COOLIFY_TOKEN", "GITHUB_TOKEN"):
-        secret = os.environ.get(key) or ""
-        if secret:
-            cleaned = cleaned.replace(secret, "[redacted]")
+    secret = os.environ.get("GITHUB_TOKEN")
+    if secret:
+        cleaned = cleaned.replace(secret, "[redacted]")
     return cleaned[:300]
 
 
@@ -78,19 +45,6 @@ def say(result: Result) -> None:
         print(f"::warning title={thing}::{detail}", flush=True)
     else:
         print(f"{result.state} {thing} {detail}", flush=True)
-
-
-def norm_status(value: object) -> str:
-    text = str(value or "").strip().lower().replace(" ", "").split("(", 1)[0]
-    if re.fullmatch(r"[a-z0-9_.:-]{1,40}", text):
-        return text
-    return "unreadable"
-
-
-def safe_label(value: object) -> str:
-    text = "".join(ch if ch.isalnum() or ch in ".-_ " else " " for ch in str(value or ""))
-    text = " ".join(text.split())
-    return text[:60] or "unnamed"
 
 
 def dns_state(host: str) -> str:
@@ -212,107 +166,10 @@ def check_site(thing: str, url: str) -> list[Result]:
     return results
 
 
-def coolify_results() -> list[Result]:
-    token = os.environ.get("COOLIFY_TOKEN") or ""
-    if not token:
-        return [Result("Coolify", "down", "COOLIFY_TOKEN secret is missing")]
-    base = (os.environ.get("COOLIFY_URL") or "https://coolify.tervory.com").strip().rstrip("/")
-    if base != "https://coolify.tervory.com":
-        return [Result("Coolify", "down", "COOLIFY_URL must match the fixed https Coolify base")]
-
-    request = urllib.request.Request(
-        "https://coolify.tervory.com/api/v1/applications",
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/json",
-            "User-Agent": USER_AGENT,
-        },
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            raw = response.read()
-            code = int(response.status)
-    except urllib.error.HTTPError as exc:
-        exc.read(0)
-        return [Result("Coolify", "down", f"HTTP {exc.code}")]
-    except (urllib.error.URLError, TimeoutError, OSError):
-        return [Result("Coolify", "down", "connection failed")]
-
-    if code != 200:
-        return [Result("Coolify", "down", f"HTTP {code}")]
-    try:
-        payload = json.loads(raw)
-    except json.JSONDecodeError:
-        return [Result("Coolify", "down", "HTTP 200")]
-    if isinstance(payload, dict):
-        for key in ("data", "applications"):
-            if isinstance(payload.get(key), list):
-                payload = payload[key]
-                break
-    if not isinstance(payload, list):
-        return [Result("Coolify", "down", "HTTP 200")]
-    if not payload:
-        return [Result("Coolify", "down", "HTTP 200 no applications")]
-
-    # A later green call must be able to close "Down: Coolify". Per-app rows
-    # use another name, so recovery never matched that issue.
-    results: list[Result] = [Result("Coolify", "ok", "HTTP 200")]
-    for item in payload:
-        if not isinstance(item, dict):
-            results.append(Result("Coolify", "down", "unreadable application"))
-            continue
-        name = safe_label(item.get("name") or "unnamed")
-        status = norm_status(item.get("status"))
-        uuid = str(item.get("uuid") or "").strip()
-        thing = f"{APP_PREFIX}{name}"
-        if ZA_OFFLINE and name.endswith("-za"):
-            results.append(Result(thing, "skip", "ZA_OFFLINE is set"))
-            continue
-        allowed = status == "running:healthy" or (status == "running:unknown" and uuid == MAIN_APP)
-        if allowed:
-            results.append(Result(thing, "ok", status))
-        elif status == "running:unknown":
-            results.append(Result(thing, "gap", GAP_DETAIL))
-        else:
-            results.append(Result(thing, "down", f"status {status}"))
-    return results
-
-
-def is_za_app(thing: str) -> bool:
-    return thing.startswith(APP_PREFIX) and thing.endswith("-za")
-
-
-def gone_apps(results: list[Result], open_titles: list[str]) -> list[Result]:
-    """Apps with an open "Down: Coolify <name>" issue that Coolify no longer lists.
-
-    Only when the whole Coolify list was read cleanly. The app was
-    deleted, so its issue is closed instead of staying open for ever. While
-    ZA_OFFLINE is set, -za issues are left alone.
-    """
-    api_rows = [result for result in results if result.thing == "Coolify"]
-    # Every app row must have been readable, or a missing name could be an unreadable one.
-    if not api_rows or any(result.state != "ok" for result in api_rows):
-        return []
-    seen = {result.thing for result in results}
-    gone: list[Result] = []
-    for title in open_titles:
-        prefix = next((p for p in ("Down: ", GAP_PREFIX) if title.startswith(p)), None)
-        if prefix is None:
-            continue
-        thing = title[len(prefix):]
-        if not thing.startswith(APP_PREFIX) or thing in seen or any(g.thing == thing for g in gone):
-            continue
-        if ZA_OFFLINE and is_za_app(thing):
-            continue
-        gone.append(Result(thing, "gone", "no longer in Coolify"))
-    return gone
-
-
 def collect() -> list[Result]:
     results: list[Result] = []
     for thing, url in SITES:
         results.extend(check_site(thing, url))
-    results.extend(coolify_results())
     return results
 
 
@@ -437,37 +294,9 @@ def sync_issues(results: list[Result]) -> None:
     github = GitHub(repo, token)
     github.ensure_label()
     open_issues = github.open_incidents()
-    for result in gone_apps(results, list(open_issues)):
-        say(result)
-        for title in (f"Down: {result.thing}", f"{GAP_PREFIX}{result.thing}"):
-            if title in open_issues:
-                number = int(open_issues[title]["number"])
-                github.comment(number, "closed: this app no longer exists in Coolify")
-                github.close(number)
-                print(f"closed #{number} {title} (no longer in Coolify)", flush=True)
     for result in results:
         title = f"Down: {result.thing}"
         current = open_issues.get(title)
-        gap_title = f"{GAP_PREFIX}{result.thing}"
-        gap = open_issues.get(gap_title)
-        if result.state == "gap":
-            if gap is None:
-                gap_number = github.open_issue(gap_title, result.detail)
-                print(f"opened #{gap_number} {gap_title}", flush=True)
-            else:
-                gap_number = int(gap["number"])
-                print(f"already open #{gap_number} {gap_title}", flush=True)
-            if current is not None:
-                number = int(current["number"])
-                github.comment(number, f"Not down: {result.detail} Tracked in #{gap_number}.")
-                github.close(number)
-                print(f"closed #{number} {title} (health-check gap, not an outage)", flush=True)
-            continue
-        if result.state in ("ok", "warn") and gap is not None:
-            number = int(gap["number"])
-            github.comment(number, f"recovered: Coolify reports {result.detail}")
-            github.close(number)
-            print(f"closed #{number} {gap_title}", flush=True)
         if result.state == "down":
             if current is None:
                 number = github.open_issue(title, result.detail)

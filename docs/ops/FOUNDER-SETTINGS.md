@@ -113,6 +113,8 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | --- | --- | --- |
 | `TANK_API_KEY` | Yes | Workspace requests cannot authenticate to Tank. |
 | `TANK_REGION` | No | Confirm the region of each deployment. Compose supplies regional defaults in the shared stacks. |
+| `TANK_API_DOCS_ENABLED` | No | Set true to serve Tank’s API documentation and OpenAPI schema. |
+| `TANK_VAULT_KEY_VERSIONS` | Yes | JSON object mapping decimal versions starting at 2 to encoded keys. Tank writes with the highest version. Retain older entries and the original version 1 key for reads. |
 | `TANK_VAULT_KEY` | Yes | Tank cannot seal or open stored credentials. |
 
 ### Tiger
@@ -330,7 +332,6 @@ Configure only the integrations you plan to run. In particular, each model provi
 
 | Name | Secret | When unset |
 | --- | --- | --- |
-| `COOLIFY_TOKEN` | Yes | The deployment or monitoring job cannot access its configured target. |
 | `COOLIFY_TOKEN_GHOST_ACTIONS` | Yes | The deployment or monitoring job cannot access its configured target. |
 | `COOLIFY_URL` | No | The deployment or monitoring job cannot access its configured target. |
 | `FOUNDER_PUSH_URL` | Yes | The alert workflow files issues without sending a push notification. |

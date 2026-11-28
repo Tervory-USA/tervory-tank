@@ -435,7 +435,7 @@ services:
     restart: unless-stopped
     environment:
       TRIGGER_SIGNIN_SETUP_TOKEN: "disabled"
-      SEARXNG_SECRET: ${SEARXNG_SECRET:-change-me-in-coolify}
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?SEARXNG_SECRET is required}
       SEARXNG_BASE_URL: http://searxng:8080/
     depends_on:
       Ferry:
@@ -593,6 +593,8 @@ services:
       TANK_KEY_TISAN: ${TANK_KEY_TISAN:-}
       TANK_KEY_ZENAS: ${TANK_KEY_ZENAS:-}
       TANK_KEY_BASE: ${TANK_KEY_BASE:-}
+      TANK_API_DOCS_ENABLED: ${TANK_API_DOCS_ENABLED:-false}
+      TANK_VAULT_KEY_VERSIONS: ${TANK_VAULT_KEY_VERSIONS:-}
       TANK_VAULT_KEY: ${TANK_VAULT_KEY}
       ACCESS_BROWSER_KEY_BASE: ${ACCESS_BROWSER_KEY_BASE}
       ACCESS_BROWSER_KEY_TIGER: ${ACCESS_BROWSER_KEY_TIGER}
