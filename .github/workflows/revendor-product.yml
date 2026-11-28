@@ -1,0 +1,96 @@
+name: Product snapshot
+on:
+  workflow_call:
+    inputs:
+      repo: {type: string, required: true}
+      before: {type: string, required: true}
+      changed: {type: string, required: true}
+    secrets:
+      product-token: {required: true}
+
+permissions:
+  contents: read
+
+jobs:
+  snapshot:
+    if: github.repository == 'Tervory-AI/tervory-tank' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    outputs:
+      base: ${{ steps.plan.outputs.base }}
+      artifact: ${{ steps.plan.outputs.artifact }}
+      ready: ${{ steps.prepare.outputs.ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: tank
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ inputs.repo }}
+          path: product
+          token: ${{ secrets.product-token }}
+          persist-credentials: false
+      - id: plan
+        env:
+          BEFORE: ${{ inputs.before }}
+          CHANGED: ${{ inputs.changed }}
+          REPO: ${{ inputs.repo }}
+        run: |
+          mv product "${REPO#*/}"
+          args=(--before "$BEFORE" --head "$GITHUB_SHA")
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then args=(--changed "$CHANGED"); fi
+          plan=$(python3 tank/.github/scripts/revendor.py plan --tank tank --product "${REPO#*/}" "${args[@]}")
+          echo "$plan" | tee -a "$GITHUB_STEP_SUMMARY"
+          {
+            echo "artifact=snapshot-${REPO#*/}-$GITHUB_RUN_ATTEMPT"
+            echo "plan=$plan"
+            echo "base=$(git -C "${REPO#*/}" rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
+      - id: prepare
+        if: github.event_name == 'push' && steps.plan.outputs.plan != '[]'
+        env:
+          REPO: ${{ inputs.repo }}
+        run: |
+          python3 tank/.github/scripts/revendor.py prepare --tank tank --product "${REPO#*/}" --head "$GITHUB_SHA" --patch snapshot.patch
+          if [[ -s snapshot.patch ]]; then echo "ready=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: steps.prepare.outputs.ready == 'true'
+        with:
+          name: ${{ steps.plan.outputs.artifact }}
+          path: snapshot.patch
+          if-no-files-found: error
+
+  publish:
+    needs: snapshot
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.snapshot.outputs.ready == 'true'
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: re-vendor-${{ inputs.repo }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: tank
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ inputs.repo }}
+          path: product
+          fetch-depth: 0
+          token: ${{ secrets.product-token }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.snapshot.outputs.artifact }}
+          path: verified
+      - env:
+          GH_TOKEN: ${{ secrets.product-token }}
+          PRODUCT_REPO: ${{ inputs.repo }}
+          PRODUCT_BASE: ${{ needs.snapshot.outputs.base }}
+          TANK_SHA: ${{ github.sha }}
+        run: |
+          gh auth setup-git
+          git -C product remote set-head origin --auto
+          python3 tank/.github/scripts/publish_revendor.py product verified/snapshot.patch "$PRODUCT_REPO" "$PRODUCT_BASE" "$TANK_SHA"
