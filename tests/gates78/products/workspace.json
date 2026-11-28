@@ -194,7 +194,7 @@
     "workspace/app/tasks/page.tsx": "75bc4b2d98fe5c62004ac695d9dc0e168493801e",
     "workspace/app/tasks/receipt.tsx": "28f3c6f5e500e0c5e613f1c27125dc35f947b64e",
     "workspace/app/tasks/tasks.css": "4d9febed1e22b92a77ba1fbd45ec4d61ec87d354",
-    "workspace/lib/request.ts": "0f8349e83e9d9efa570f72b0280edf9f13a52ac2",
+    "workspace/lib/request.ts": "4f33830c60237b9f9956823c9cf688cd4287d136",
     "workspace/lib/route-input.ts": "d1ffed1d60baf0e674d8510240bed50b6851972c",
     "workspace/lib/workspace-gates.ts": "cca7c5e818f6e69f6ddaa6aac85708831f6ad25e",
     "workspace/app/tasks/board.ts": "741b49fcc456ceafc2f311169ea8916f7bffc7da"
@@ -206,9 +206,9 @@
       "proof": "tests/test_shell_1.py; tests/test_shell_nav.py; tests/shell_navigation_browser.mjs; tests/gates78/products/test_workspace.py::test_legacy_requirements_and_product_browser_entrypoints_are_retained"
     },
     "workspace/lib/request.ts": {
-      "tank_commit": "d4b69c4698b7ec40cd2203f740e05d95f0c5322d",
-      "reason": "Workspace catch-up into Tank (PR #880): on the Workers edge, a write to Tank's own /v1/ origins (TANK_URL, TANK_URL_US, TANK_URL_ZA) carries the request's Idempotency-Key; 5xx and interrupted or failed transport mark the request unavailable and 401/403 mark it denied for the edge queue; transport failures are raised as TypeError with the same message. One attempt only and the reviewed 401 cancellation behaviour are unchanged. Builds on the review at ae18ce56f37138233a627b27b3c34354064be886 (preserve upstream 401 by cancelling the reader before aborting; genuine cancellation errors still propagate), which still holds.",
-      "proof": "tests/workspace_request_cancel.cjs (PASS: 401 cancellation, single attempt, genuine error propagation); tests/test_workspace_request_cancel.py; tests/test_gate5.py; tests/edge/*.test.mjs"
+      "tank_commit": "f3d1d329325bef9bf0416a3c23dbdc02b21c4701",
+      "reason": "Workspace W1 (Tervory-AI/tervory-workspace#15, merged at be507a4b7e48) passes the Worker’s request-local signed Tank transport to the shared deadline wrapper for Tank calls. Other callers retain global fetch and the single-attempt deadline. Prior review at d4b69c4698b7ec40cd2203f740e05d95f0c5322d: Workspace catch-up into Tank (PR #880): on the Workers edge, a write to Tank's own /v1/ origins (TANK_URL, TANK_URL_US, TANK_URL_ZA) carries the request's Idempotency-Key; 5xx and interrupted or failed transport mark the request unavailable and 401/403 mark it denied for the edge queue; transport failures are raised as TypeError with the same message. One attempt only and the reviewed 401 cancellation behaviour are unchanged. Builds on the review at ae18ce56f37138233a627b27b3c34354064be886 (preserve upstream 401 by cancelling the reader before aborting; genuine cancellation errors still propagate), which still holds.",
+      "proof": "tests/workspace_request_cancel.cjs (PASS: 401 cancellation, single attempt, genuine error propagation); tests/test_workspace_request_cancel.py; tests/test_gate5.py; tests/edge/*.test.mjs; tests/gates78/products/test_workspace.py::test_legacy_requirements_and_product_browser_entrypoints_are_retained"
     },
     "workspace/app/tasks/page.tsx": {
       "tank_commit": "049b7bb7c0164f69b507add1a601fe384ab3291b",

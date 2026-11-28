@@ -9,3 +9,5 @@ export const edgeOptionalSettings = [
   "TANK_URL_US", "TANK_URL_ZA", "TANK_API_KEY_US", "TANK_API_KEY_ZA",
   "TANK_CONTENT_API_KEY_US", "TANK_CONTENT_API_KEY_ZA", "WORKSPACE_MEMORY_ENABLED",
 ] as const;
+
+export const edgeTankAccessSettings = ["TANK_ACCESS_CLIENT_ID", "TANK_ACCESS_CLIENT_SECRET"] as const;
