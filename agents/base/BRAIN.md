@@ -2,9 +2,9 @@
 
 PR: https://github.com/Tervory-AI/tervory-tank/pull/216
 
-Nous Research Hermes Agent **v0.22.2** is pinned to
-`d923a5eb487a17c0a68801bba9ef0f56c81040a8`. Its [MIT licence](https://github.com/NousResearch/hermes-agent/blob/d923a5eb487a17c0a68801bba9ef0f56c81040a8/LICENSE)
-is retained in the image. The brain uses Python 3.14 and has no provider key.
+Nous Research Hermes Agent **v0.23.5** is pinned to
+`a428f5344f777ccafe389c79d5b09384abef1437`. Its [MIT licence](https://github.com/NousResearch/hermes-agent/blob/a428f5344f777ccafe389c79d5b09384abef1437/LICENSE)
+is retained in the image. The brain image uses Python 3.12 and has no provider key.
 
 ## Task flow and fallback
 

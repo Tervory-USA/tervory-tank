@@ -37,7 +37,10 @@ async def mutate(pool, body):
     digest = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
     async with pool.acquire() as conn, conn.transaction():
         await conn.execute("SELECT set_config('app.tenant_id',$1,true)", str(tenant))
-        await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", f"{tenant}:{job}:{n}")
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text || ':' || $2::uuid::text || ':' || $3::bigint::text, 0))",
+            tenant, job, n,
+        )
         if not await conn.fetchval("SELECT to_regclass('agent_base.record_exchange') IS NOT NULL"):
             await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended('agent_base.record_exchange',0))")
             await conn.execute(Path(__file__).with_name("exchange.sql").read_text())
