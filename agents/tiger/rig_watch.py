@@ -444,10 +444,11 @@ def discovery_search_url(url):
 
 def discovery_sitemap(source, limit=10000):
     from io import StringIO
-    from xml.etree import ElementTree
+    from defusedxml import ElementTree
+    from defusedxml.common import DefusedXmlException
     locations, kind, cut = [], '', False
     try:
-        for event, element in ElementTree.iterparse(StringIO(source), events=('start', 'end')):
+        for event, element in ElementTree.iterparse(StringIO(source), events=('start', 'end'), forbid_dtd=True):
             tag = element.tag.rsplit('}', 1)[-1]
             if not kind:
                 kind = tag
@@ -458,6 +459,8 @@ def discovery_sitemap(source, limit=10000):
                         cut = True
                         break
                 element.clear()
+    except DefusedXmlException:
+        return '', [], True
     except ElementTree.ParseError:
         cut = True
     return kind, locations, cut
