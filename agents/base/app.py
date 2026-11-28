@@ -32,6 +32,7 @@ try:
     from network import BoundedHTTP, admitted
 except ModuleNotFoundError:  # package imports in offline and shared callers
     from agents.base.network import BoundedHTTP, admitted
+from record_exchange import Mutation, mutate
 from room import (
     SQL_BATCHES_BY_TENANT,
     SQL_RECORDS_BY_TENANT,
@@ -586,6 +587,18 @@ async def base_records(
             data[key] = json.loads(data[key]) if isinstance(data[key], str) else data[key]
         out.append(data)
     return out
+
+
+@app.get("/v1/base/receipts")
+async def base_receipts(tenant_id: uuid.UUID, run_id: uuid.UUID | None = None,
+                        limit: int = Query(default=100, ge=1, le=500), offset: int = Query(default=0, ge=0)):
+    from base_run_savings import list_receipts
+    return await list_receipts(app.state.pool, tenant_id, run_id=run_id, limit=limit, offset=offset)
+
+
+@app.post("/v1/base/exchange")
+async def import_record(body: Mutation):
+    return await mutate(app.state.pool, body)
 
 
 from base_memory_api import attach_memory_routes

@@ -309,7 +309,7 @@ def selected(body: Task, key: str) -> ActiveBatch:
 async def results(batch: ActiveBatch, body: Task) -> dict:
     async with batch.pool.acquire() as conn:
         rows = await conn.fetch(
-            "SELECT id,raw,profile,status FROM agent_base.records WHERE tenant_id=$1 AND task_id=$2 "
+            "SELECT id,raw,profile,status,passes FROM agent_base.records WHERE tenant_id=$1 AND task_id=$2 "
             "AND (status<>'done' OR confidence<80) ORDER BY created_at LIMIT 20", body.tenant_id, body.task_id)
         task = await conn.fetchrow("SELECT status,result FROM agent_base.tasks WHERE tenant_id=$1 AND id=$2", body.tenant_id, body.task_id)
     unresolved = []
@@ -320,9 +320,31 @@ async def results(batch: ActiveBatch, body: Task) -> dict:
         def value(key):
             item = profile.get(key) or raw.get(key) or ""
             return str(item.get("value") or "") if isinstance(item, dict) else str(item)
-        unresolved.append({"id": str(row["id"]), "name": value("name")[:120],
-            "raw_name": str(raw.get("name") or "")[:120],
-            "website": value("website")[:160], "status": row["status"]})
+        from recovery import name_key
+        passes = row.get("passes") or {}
+        passes = json.loads(passes) if isinstance(passes, str) else passes
+        searched = str((passes.get("2a") or {}).get("skill", "")).startswith("base.find_site@")
+        aliases = profile.get("aliases") or raw.get("aliases") or []
+        if isinstance(aliases, dict):
+            aliases = aliases.get("value", [])
+        aliases = aliases if isinstance(aliases, list) else []
+        unique = {}
+        for alias in aliases:
+            if isinstance(alias, str) and 2 <= len(alias) <= 120 and name_key(alias) != name_key(value("name")):
+                unique.setdefault(name_key(alias), alias)
+        item = {"raw_name": str(raw.get("name") or "")[:120], "id": str(row["id"]), "name": value("name")[:120],
+            "website": value("website")[:160], "status": row["status"]}
+        needs_person = any(isinstance(step, dict) and step.get("blocked_by_check") for step in passes.values())
+        if needs_person:
+            item["needs_person"] = True
+        search_enabled = bool(batch.cfg.get("refs", {}).get("base.find_site"))
+        if search_enabled:
+            item["site_search_complete"] = searched
+        if search_enabled and (unique or not searched):
+            item["aliases"] = list(unique.values())[:2]
+            item["lookup"] = {key: value(field)[:120] for key, field in
+                (("city", "city"), ("state", "state"), ("phone", "phone"), ("zip", "zip"), ("address", "street"))}
+        unresolved.append(item)
     return {"pipeline_status": task["status"], "summary": task["result"], "unresolved": unresolved,
             "skills": batch.cfg.get("refs", {}), "cost_usd": batch.cfg.get("model_spend", 0)}
 

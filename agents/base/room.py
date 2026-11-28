@@ -15,6 +15,9 @@ try:
 except ModuleNotFoundError:  # package imports in offline and shared callers
     from agents.base.network import BoundedHTTP, paid_post
 
+from memo import CodeMemo
+from base_run_savings import record_run
+
 from chassis.events import publish
 from chassis.job_contract import Job
 from chassis.tenant_db import tenant_scope
@@ -51,6 +54,9 @@ CREATE TABLE IF NOT EXISTS agent_base.records (
     updated_at      timestamptz NOT NULL DEFAULT now()
 )
 """
+
+INSERT_RECORD = """INSERT INTO agent_base.records (tenant_id,task_id,batch,raw,id,status)
+    VALUES ($1,$2,$3,$4::jsonb,coalesce($5,gen_random_uuid()),$6)"""
 
 TASKS_SQL = """
 CREATE TABLE IF NOT EXISTS agent_base.tasks (
@@ -227,6 +233,7 @@ class SkillClient:
             )
             return await self._read(response)
 
+        memo = CodeMemo(tenant_id, versions, preview=preview)
         reliability = None
         reliability_lock = asyncio.Lock()
 
@@ -249,8 +256,9 @@ class SkillClient:
                 from access_sources import public_business_pages
                 return await public_business_pages(lambda: direct(skill_id, payload), self._http, self._base,
                                                    self._headers(), tenant_id, payload)
-            return await direct(skill_id, payload)
+            return await memo.call(skill_id, payload, lambda: direct(skill_id, payload))
 
+        call.memo = memo
         return call
 
 
@@ -270,6 +278,8 @@ class UnknownEngine(Exception):
 
 async def ensure_tables(conn: Any, *, recover: bool = True) -> None:
     try:
+        from pathlib import Path
+        await conn.execute(Path(__file__).with_name("exchange.sql").read_text())
         await conn.execute(RECORDS_SQL)
         await conn.execute(
             "CREATE INDEX IF NOT EXISTS agent_base_records_tenant ON agent_base.records (tenant_id, created_at DESC)"
@@ -323,6 +333,7 @@ async def insert_batch(
     *, task_id: uuid.UUID | None = None,
     memory_control: str | None = None,
 ) -> Any:
+    task_id = task_id or uuid.uuid4()
     cfg = {
         "batch": label,
         "count": len(records),
@@ -332,6 +343,10 @@ async def insert_batch(
         "registry": registry,
         "tenant_id": str(tenant_id),
         "model_spend": 0,
+        "savings_receipt": {"version": 1, "tenant_id": str(tenant_id), "run_id": str(task_id),
+                            "cost": None, "would_have_cost": None, "saved": None,
+                            "cost_status": "pending", "comparison_status": "price_not_set",
+                            "status": "queued", "records": len(records)},
     }
     if memory_control is not None:
         from base_gates_memory import normalize_memory_control
@@ -342,7 +357,6 @@ async def insert_batch(
         f"Base passes 1-7{' + ' + engine + ' engine' if engine else ''}: "
         f"{label} ({len(records)} records){note}"
     )
-    task_id = task_id or uuid.uuid4()
     async with conn.transaction():
         row = await conn.fetchrow(
             """
@@ -359,8 +373,8 @@ async def insert_batch(
             json.dumps(cfg),
         )
         await conn.executemany(
-            "INSERT INTO agent_base.records (tenant_id, task_id, batch, raw) VALUES ($1,$2,$3,$4::jsonb)",
-            [(tenant_id, task_id, label, json.dumps(record)) for record in records],
+            INSERT_RECORD,
+            [(tenant_id, task_id, label, json.dumps(record), None, "queued") for record in records],
         )
     return row
 
@@ -564,6 +578,7 @@ async def _owned_loop(pool: Any, skills: SkillClient) -> None:
                             "Base could not complete this request. Completed records were kept; retry the batch.",
                             row["tenant_id"],
                         )
+                await record_run(pool, row["id"], cfg, getattr(skills, "_http", None))
         except Exception as exc:  # noqa: BLE001 — the database blinked; back off and carry on
             log.error("base worker: %s", type(exc).__name__)
             await asyncio.sleep(5)
