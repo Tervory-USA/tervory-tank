@@ -74,7 +74,7 @@ else:
         revendor.git(product, "init", "-b", "main")
         revendor.git(product, "add", ".")
         revendor.git(product, "-c", "user.name=Fixture", "-c", "user.email=test@example.org", "commit", "-qm", "fixture")
-        commit = "a" * 40
+        commit = revendor.git(ROOT, "rev-parse", "HEAD").decode().strip()
         output = self.root / "snapshot.patch"
         revendor.prepare(self.root, product, commit, output)
         self.assertIn(commit, output.read_text())
@@ -94,5 +94,9 @@ else:
 
         with patch.object(subprocess, "check_output", side_effect=capture):
             publish_revendor.publish(product, "Tervory-AI/tervory-test", base, commit, output)
+            first = revendor.git(remote, "rev-parse", revendor.BRANCH)
+            revendor.git(product, "reset", "--hard", base)
+            publish_revendor.publish(product, "Tervory-AI/tervory-test", base, commit, output)
+            self.assertEqual(revendor.git(remote, "rev-parse", revendor.BRANCH), first)
         self.assertEqual(revendor.git(remote, "rev-parse", "main").decode().strip(), base)
         self.assertEqual(revendor.git(remote, "show", revendor.BRANCH + ":vendor/tervory-tank/SOURCE").decode().strip(), commit)
