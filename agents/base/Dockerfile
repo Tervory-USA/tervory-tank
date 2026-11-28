@@ -15,7 +15,7 @@ COPY agents/base/app.py /app/app.py
 COPY agents/base/configuration.py /app/configuration.py
 COPY agents/base/network.py /app/network.py
 COPY agents/base/training_day.py /app/training_day.py
-COPY agents/base/savings.py agents/base/memo.py agents/base/recovery.py /app/
+COPY agents/base/base_run_savings.py agents/base/memo.py agents/base/recovery.py /app/
 RUN --mount=type=bind,target=/source,ro cp -L /source/${TANK_SOURCE}/tank/cl100k_base.tiktoken /source/${TANK_SOURCE}/tank/cl100k_base.LICENSE /app/
 # The explicitly offline rehearsal reuses the same recorded worker/resume proof
 # as CI. Keep its small dependency closure; never copy credentials or a checkout.
@@ -51,6 +51,6 @@ ENV AGENT_NAME=base \
     SKILLS_DIR=/app/skills \
     PYTHONUNBUFFERED=1
 # Fail the build if the production module closure is missing from this image.
-RUN --network=none python -c "import training_day, savings, memo, recovery"
+RUN --network=none python -c "import training_day, base_run_savings, memo, recovery"
 EXPOSE 8000
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]

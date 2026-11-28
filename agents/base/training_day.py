@@ -29,7 +29,7 @@ from pipeline import order_states
 from room import SkillClient, _run_batch, ensure_tables, insert_batch
 from sources.vendor_ledger import PLATFORM_TENANT, decoded
 from configuration import missing_settings, not_configured
-from savings import record_run
+from base_run_savings import record_run
 
 
 def local_service(url):

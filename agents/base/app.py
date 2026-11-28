@@ -592,7 +592,7 @@ async def base_records(
 @app.get("/v1/base/receipts")
 async def base_receipts(tenant_id: uuid.UUID, run_id: uuid.UUID | None = None,
                         limit: int = Query(default=100, ge=1, le=500), offset: int = Query(default=0, ge=0)):
-    from savings import list_receipts
+    from base_run_savings import list_receipts
     return await list_receipts(app.state.pool, tenant_id, run_id=run_id, limit=limit, offset=offset)
 
 
