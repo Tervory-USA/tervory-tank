@@ -43,7 +43,8 @@ TENANT_B = '00000000-0000-0000-0000-0000000000bb'
 
 class FakeR2:
     """In-memory bucket for the real Storage client: PUT, GET and ListObjectsV2 with paging."""
-    def __init__(self, page: int = 7):
+    def __init__(self, page: int = 7, bucket: str = "tervory-uploads"):
+        self.bucket = bucket
         self.objects: dict[str, bytes] = {}
         self.page = page
 
@@ -51,7 +52,7 @@ class FakeR2:
         assert request.headers['authorization'].startswith('AWS4-HMAC-SHA256 Credential=')
         path = unquote(request.url.path)
         bucket, _, key = path.lstrip('/').partition('/')
-        assert bucket == 'tervory-uploads'
+        assert bucket == self.bucket
         if request.method == 'PUT':
             self.objects[key] = request.content
             return httpx.Response(200)
@@ -94,6 +95,29 @@ def expect_error(coro, needle: str, message: str) -> None:
     check(False, message + ' (no error raised)')
 
 
+async def identity_proof(source_url, target_url, tank_url, folder, recipient, identity, environ):
+    psql(source_url, "CREATE TABLE signins (id integer PRIMARY KEY); INSERT INTO signins VALUES (7), (11)")
+    env = rt.target_environment(source_url)
+    env = rt.match_client(env, rt.server_facts(rt.Target(env))['version'] // 10000)
+    dump = folder / 'signin.dump'
+    rt._run(['pg_dump', '--format=custom', '--file', str(dump)], env, what='identity fixture')
+    encrypted = folder / 'signin.age'
+    rt._run(['age', '--encrypt', '--recipient', recipient, '--output', str(encrypted), str(dump)],
+            rt.SAFE_ENV, what='encrypting fixture')
+    bucket = FakeR2(bucket='tervory-zenas')
+    settings = {'TANK_REGION': 'us-east', 'R2_ACCOUNT_ID': environ['R2_ACCOUNT_ID'],
+                'R2_ACCESS_KEY_ID_ZENAS': 'placeholder', 'R2_SECRET_ACCESS_KEY_ZENAS': 'placeholder'}
+    store = Storage('zenas', environ=settings, transport=httpx.MockTransport(bucket))
+    try:
+        await backup_job.archive_file(store, encrypted, 'backups', tenant_id=rt.PLATFORM_TENANT,
+                                      public=True, label='identity/database.dump.age')
+        report = await rt.restore_identity(store, 'latest', rt.identity_environment(target_url, tank_url), identity)
+        check(report['rows'] == 2 and psql(target_url, 'SELECT sum(id) FROM signins') == '18',
+              'identity R2 archive restored into the separate scratch database')
+    finally:
+        await store.close()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--server-url', required=True, help='Superuser URL of the disposable CI server')
@@ -132,6 +156,11 @@ def main() -> int:
             psql(admin, f"CREATE DATABASE {source_db}")
             psql(admin, f"CREATE ROLE {owner} LOGIN PASSWORD '{owner_password}' NOSUPERUSER BYPASSRLS CREATEROLE")
             psql(admin, f"CREATE DATABASE {target_db} OWNER {owner}")
+            for db in ('identity_source_', 'identity_target_'):
+                psql(admin, f'CREATE DATABASE {db}{suffix} OWNER {owner}')
+            asyncio.run(identity_proof(f'{base}/identity_source_{suffix}',
+                                       target_url.rsplit('/', 1)[0] + f'/identity_target_{suffix}',
+                                       target_url, folder, recipient, identity, environ))
             # Source: the real Tank schema, two tenants, RLS already forced on tank (the harder load path).
             rt._run(['psql', '-Xq', '-v', 'ON_ERROR_STOP=1', '-f', str(rt.SCHEMA_SQL)], rt.target_environment(source_url), what='source schema')
             rt._run(['psql', '-Xq', '-v', 'ON_ERROR_STOP=1', '-f', str(rt.RLS_DIR / 'tank.sql')], rt.target_environment(source_url), what='source RLS')
@@ -219,6 +248,8 @@ def main() -> int:
                               'phases_seconds': seconds}), flush=True)
             return 0
         finally:
+            for db in ('identity_source_', 'identity_target_'):
+                psql(admin, f'DROP DATABASE IF EXISTS {db}{suffix} WITH (FORCE)')
             psql(admin, f'DROP DATABASE IF EXISTS {target_db} WITH (FORCE)')
             psql(admin, f'DROP DATABASE IF EXISTS {source_db} WITH (FORCE)')
             psql(admin, f"""DO $d$ BEGIN

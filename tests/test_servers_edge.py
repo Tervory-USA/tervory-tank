@@ -244,7 +244,9 @@ def test_server_health_is_ok_only_while_every_backend_a_public_host_reaches_is()
 
 def test_server_health_defaults_cache_and_refuses_bad_settings():
     checks = server_health.parse_checks(server_health.DEFAULT_CHECKS)
-    assert checks == {"tank": "http://tank:8000/health", "workspace": "http://workspace:3000/api/health",
+    assert checks == {"signin": "http://trigger-signin-api:8080/debug/ready",
+                      "login": "http://trigger-signin-login:3000/ui/v2/login/healthy",
+                      "tank": "http://tank:8000/health", "workspace": "http://workspace:3000/api/health",
                       "mcp": "http://mcp:8000/health", "rig": "http://agent-rig:8000/health"}
     for bad in ("", "tank", "tank=https://tank/health", "no name=http://x/health"):
         with pytest.raises(SystemExit):
@@ -255,3 +257,24 @@ def test_server_health_defaults_cache_and_refuses_bad_settings():
     clock.now = 5
     cached.get()
     assert calls == ["tank", "tank"], "a result older than the cache is asked again"
+
+
+def test_auth_root_redirects_to_login_without_probing_backends():
+    from http.client import HTTPConnection
+    from http.server import ThreadingHTTPServer
+    from threading import Thread
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), server_health.handler(None)) as server:
+        thread = Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            client = HTTPConnection(*server.server_address)
+            client.request("GET", "/")
+            response = client.getresponse()
+            assert response.status == 302
+            assert response.getheader("Location") == "/ui/v2/login/"
+            assert response.read() == b""
+            client.close()
+        finally:
+            server.shutdown()
+            thread.join()

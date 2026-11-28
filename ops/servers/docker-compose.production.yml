@@ -59,7 +59,7 @@ services:
       timeout: 5s
       retries: 10
       start_period: 20s
-    networks: [default, edge]
+    networks: [default, edge, signin]
 
   # Monitoring, off our servers: Grafana Alloy ships this server's logs (scrubbed of secrets and
   # Authorization headers first), its numbers and the health probes to Grafana Cloud, so the
@@ -107,6 +107,35 @@ services:
       start_period: 30s
     networks: [default]
 
+  trigger-signin-api:
+    extends: {file: ../trigger-signin/docker-compose.yml, service: trigger-signin-api}
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    cpus: 1
+    networks: !override [signin, signin-db]
+    labels: !override {}
+    depends_on: !override {postgres: {condition: service_healthy}}
+    environment: !override {}
+    command: [start, --config, /run/signin/runtime.yaml, --masterkeyFile, /run/signin/masterkey]
+    configs:
+      - {source: signin-runtime, target: /run/signin/runtime.yaml}
+      - {source: signin-masterkey, target: /run/signin/masterkey}
+
+  trigger-signin-login:
+    extends: {file: ../trigger-signin/docker-compose.yml, service: trigger-signin-login}
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    cpus: 1
+    labels: !override {}
+    volumes: !override []
+    networks: !override [signin]
+    configs:
+      - {source: signin-login-token, target: /login/login-client.pat}
+
   crawler-egress:
     image: ${IMAGE_SERVERS_EDGE:?release sets the image}
     command: [python, egress_proxy.py]
@@ -145,9 +174,20 @@ services:
       interval: 15s
       timeout: 5s
       retries: 10
-    networks: [default, tervory-gw-template, tervory-gw-tiger, tervory-gw-trigger, tervory-gw-market_lab,
-               tervory-gw-radix, tervory-gw-tisan, tervory-gw-zenas, tervory-gw-base, tervory-gw-rig,
-               tervory-gw-ghost]
+    networks:
+      default: {}
+      signin-db:
+        aliases: ["${TRIGGER_SIGNIN_DB_HOST:?Neon endpoint hostname}"]
+      tervory-gw-template: {}
+      tervory-gw-tiger: {}
+      tervory-gw-trigger: {}
+      tervory-gw-market_lab: {}
+      tervory-gw-radix: {}
+      tervory-gw-tisan: {}
+      tervory-gw-zenas: {}
+      tervory-gw-base: {}
+      tervory-gw-rig: {}
+      tervory-gw-ghost: {}
 
   # What the load balancers' monitor asks (health.<domain>/health): ok only while Tank, the
   # Workspace, MCP and Rig all answer healthy here, since every public host lands on one of them.
@@ -166,7 +206,7 @@ services:
       interval: 15s
       timeout: 5s
       retries: 10
-    networks: [edge]
+    networks: [edge, signin]
 
   # The private path to the GPU server (docker-compose.gpu.yml), for LiteLLM only. Off unless
   # TERVOR_GPU_SERVING_ENABLED is true (the release then turns on the profile tervor-gpu).
@@ -629,6 +669,44 @@ services:
     expose:
       - "8000"
 
+# Compose materializes these files locally from the encrypted per-server settings.
+configs:
+  signin-masterkey:
+    content: ${TRIGGER_SIGNIN_MASTERKEY:?original identity encryption key}
+  signin-login-token:
+    content: ${TRIGGER_SIGNIN_LOGIN_TOKEN:?existing login client token}
+  signin-runtime:
+    content: |
+      ExternalDomain: auth.tervory.com
+      ExternalPort: 443
+      ExternalSecure: true
+      TLS:
+        Enabled: false
+      Database:
+        Postgres:
+          Host: |-
+            ${TRIGGER_SIGNIN_DB_HOST:?Neon endpoint hostname}
+          Port: 5432
+          Database: |-
+            ${TRIGGER_SIGNIN_DATABASE:?dedicated Neon database}
+          User:
+            Username: |-
+              ${TRIGGER_SIGNIN_DB_USER:?dedicated identity database owner}
+            Password: |-
+              ${TRIGGER_SIGNIN_DB_PASSWORD:?identity database password}
+            SSL:
+              Mode: verify-full
+      DefaultInstance:
+        Features:
+          LoginV2:
+            Required: true
+            BaseURI: https://auth.tervory.com/ui/v2/login/
+      OIDC:
+        DefaultLoginURLV2: https://auth.tervory.com/ui/v2/login/login?authRequest=
+        DefaultLogoutURLV2: https://auth.tervory.com/ui/v2/login/logout?post_logout_redirect=
+      SAML:
+        DefaultLoginURLV2: https://auth.tervory.com/ui/v2/login/login?samlRequest=
+
 volumes:
   tank_trace_outbox:
   litellm_trace_outbox:
@@ -655,6 +733,10 @@ networks:
   # services that call provider APIs (Tank, LiteLLM, Hermes, the Workspace, MCP, Ferry).
   default:
     name: tervory-default
+  signin:
+    internal: true
+  signin-db:
+    internal: true
   edge:
     internal: true
   crawl:
