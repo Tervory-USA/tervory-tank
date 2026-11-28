@@ -1,5 +1,5 @@
 import { isWorkspaceOrigin } from "./lib/workspace-origin";
-import { tankFetchWithDeadline as fetch } from "./lib/request";
+import { serviceFetch as fetch } from "./lib/tank-service-fetch";
 import { workspaceSetupMessage } from "./lib/workspace-setup";
 import { WORKSPACE_SESSION_COOKIE } from "./lib/signin-cookies";
 import { getToken } from "next-auth/jwt";
