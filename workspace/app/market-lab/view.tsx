@@ -45,7 +45,7 @@ const SECTIONS = [
 ] as const;
 
 const TOP_LINKS = [
-  { href: "/ledger", label: "Usage" },
+  { href: "/market-lab/receipts", label: "Usage" },
   { href: "/tasks", label: "Tasks" },
   { href: "/chats", label: "Chats" },
 ] as const;

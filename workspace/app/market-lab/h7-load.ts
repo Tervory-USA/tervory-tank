@@ -3,7 +3,7 @@ import type { Tenant } from "../../lib/tenant";
 import type { Brief, Curve, Load } from "./h7-model";
 
 /** Same authenticated ML3 code reads used by /chats; no new endpoint or model. */
-export async function readH7<T>(tenant: Pick<Tenant, "tenantId" | "userId">, operation: "briefs" | "calibration.curve", reportId?: string): Promise<T[]> {
+export async function readH7<T>(tenant: Pick<Tenant, "tenantId" | "userId">, operation: "briefs" | "calibration.curve" | "receipts", reportId?: string): Promise<T[]> {
   const url = new URL(`/v1/market-lab/reads/${operation}`, process.env.TANK_URL ?? "http://tank:8000");
   if (reportId) url.searchParams.set("report_id", reportId);
   url.searchParams.set("limit", "100");

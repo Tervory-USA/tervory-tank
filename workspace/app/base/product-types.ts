@@ -6,3 +6,6 @@ export type Cost = { state: string; month: string; rung: number; rung_label: str
 export type Numbers = { groups: Group[]; costs: Cost[]; states_done: number; unattributed_calls: number; records_without_receipts?: number; states: { id: string; state: string; name: string; batch: string; status: string; records_count: number; error?: string | null }[] };
 export type Expense = { id: string; record_id: string | null; ts: string; cost_usd: string | null; cost_status: string; vendor: string | null; rung: number; units: string | null; status?: string; vendor_cost_status?: string; vendor_list_cost_usd?: string | null };
 export type Comparison = { states: { state: string; records: number; website: Record<string, number>; phone: Record<string, number>; email: Record<string, number> }[]; rows: { licence_key: string; state: string; base: VerifiedRow["fields"]; apollo: Record<string, string>; outcomes: Record<string, string> }[] };
+
+export type RunReceipt = {run_id:string;cost:string|null;would_have_cost:string|null;baseline_model?:string|null;comparison_status?:string;status?:string};
+export type RunReceipts = {rows:RunReceipt[];total:number};

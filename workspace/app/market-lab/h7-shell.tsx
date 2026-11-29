@@ -36,7 +36,7 @@ export function H7Shell({ children }: { children: React.ReactNode }) {
       <nav>{NAV.map(([title, links]) => <section key={title}><h2>{title}</h2>{links.map(([label, href]) => href
         ? <a key={label} href={href} onClick={() => setOpen(false)}>{label}</a>
         : <span key={label} aria-disabled="true">{label}</span>)}</section>)}
-        <section className="h7-account"><a href="/">All products</a><a href="/ledger">Receipts</a><a href="/billing">Billing</a><a href="/onboarding">Account settings</a></section>
+        <section className="h7-account"><a href="/">All products</a><a href="/market-lab/receipts">Receipts</a><a href="/billing">Billing</a><a href="/onboarding">Account settings</a></section>
       </nav>
     </aside>
     <main className="h7-content"><h1>Market Lab</h1><nav className="h7-tabs"><a href="/market-lab/briefs">Monthly briefs</a><a href="/market-lab/calibration">Calibration</a></nav>{children}</main>

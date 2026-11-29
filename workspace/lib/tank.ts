@@ -637,6 +637,7 @@ export function ledgerSummary(tenantId: string, days = 30): Promise<LedgerSummar
 
 export type SkillState = "candidate" | "staging" | "approved" | "retired";
 export type Skill = {
+  receipt?: import("@/app/skala/record").SavingsReceipt | null;
   id: string;
   version: string;
   agent: string;
