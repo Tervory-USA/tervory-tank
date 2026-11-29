@@ -145,7 +145,8 @@ async def test_revalidation_evaluates_cases_and_records_real_result(serving):
             VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,'1.0.0')""", job_id, PLATFORM_TENANT, TASK,
             STRONG, serving.candidate, json.dumps(policy, default=str), 'placeholder.skill')
         job = dict(await conn.fetchrow('SELECT * FROM tank.skill_revalidations WHERE id=$1', job_id))
-    context = SimpleNamespace(calls=0, cost_usd=0)
+    # Revalidation names each route call by the evaluation case it belongs to.
+    context = SimpleNamespace(calls=0, cost_usd=0, evaluation_case=0, receipts=[])
     package = SimpleNamespace(agent='placeholder', ref='placeholder.skill@1.0.0')
     token = revalidation.ACTIVE.set(job)
     try:
@@ -161,10 +162,12 @@ async def test_revalidation_evaluates_cases_and_records_real_result(serving):
     async with real.pool.acquire() as conn:
         row = await conn.fetchrow('SELECT * FROM tank.skill_revalidations WHERE id=$1', job_id)
         evaluation = await conn.fetchrow('SELECT * FROM tank.skill_evals WHERE revalidation_id=$1', job_id)
-        calls = await conn.fetch("SELECT model,routellm_status FROM tank.ledger WHERE skill=$1 ORDER BY ts", package.ref + '#preview')
+        calls = await conn.fetch("SELECT model,routellm_status,tenant_id,revalidation_id FROM tank.ledger WHERE skill=$1 ORDER BY ts", package.ref + '#preview')
     assert row['completed_at'] and row['error'] is None
     assert evaluation['model'] == serving.candidate and evaluation['passed'] == 2
     assert [(row['model'], row['routellm_status']) for row in calls] == [(WEAK, 'served'), (STRONG, 'served')]
+    # Revalidation is billed to the platform, and each call is tied to its job.
+    assert all(row['tenant_id'] == PLATFORM_TENANT and row['revalidation_id'] == job_id for row in calls)
 
 
 @pytest.mark.asyncio
