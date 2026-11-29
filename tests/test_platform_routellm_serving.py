@@ -180,54 +180,75 @@ def test_run_route_keeps_reviewed_hooks_and_code_streaming_body():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('paid_receipt', [False, True])
-async def test_revalidation_resolves_target_and_records_concrete_model(monkeypatch, paid_receipt):
+@pytest.mark.parametrize('served', [True, False])
+async def test_revalidation_resolves_target_and_records_concrete_model(monkeypatch, served):
+    """Revalidation hands the exact candidate to Tank's normal route, which resolves a RouteLLM
+    target and records the concrete model on its own ledger row (covered against the real route
+    in test_platform_registry_integration.py). Revalidation itself only bills the platform,
+    switches reuse and fallbacks off, and ties the route's ledger row to its job."""
     import skala_revalidation as revalidation
+    from fastapi import HTTPException
     row = promoted()
-    statements, calls = [], []
-    paid_ledger = uuid.uuid4()
+    platform = uuid.UUID(int=1)
+    statements, routed, lookups = [], [], []
+    ledger = uuid.uuid4()
     class Connection:
         async def execute(self, sql, *args):
             statements.append((sql, args))
+        async def fetchval(self, sql, *args):
+            lookups.append((sql, args))
+            return .001
     class Pool:
         @asynccontextmanager
         async def acquire(self):
             yield Connection()
-    async def llm(model, messages, max_tokens, *, receipt):
-        calls.append((model, messages, max_tokens))
-        receipt.update(model=model, tokens_in=1, tokens_out=1, cost=.001)
-        if paid_receipt:
-            receipt['_paid_ledger_id'] = str(paid_ledger)
-        return 'placeholder-result', .001
+    async def run_route(request, *, _paid_policy):
+        routed.append((request, _paid_policy))
+        if not served:
+            raise HTTPException(502, {'ledger_id': str(ledger)})
+        return SimpleNamespace(ledger_id=ledger, model_dump=lambda: {
+            'content': 'placeholder-result', 'model': 'placeholder-weak', 'cost_usd': .001, 'ledger_id': ledger})
     tank = tank_stub()
-    tank.graduate = graduate
     tank.pool = lambda: Pool()
-    tank._llm = llm
-    monkeypatch.setattr(routing, 'score', lambda _prompt: .2)
-    context = SimpleNamespace(calls=0, cost_usd=0)
-    job = {'id': uuid.uuid4(), 'policy': row, 'model': row['model'], 'task_type': 'placeholder.task', 'policy_tenant_id': TENANT}
+    tank.run_route = run_route
+    tank.RouteRequest = tank.Message = lambda **values: SimpleNamespace(**values)
+    tank._llm = lambda *args, **kwargs: pytest.fail('revalidation must not call a provider outside the route')
+    context = SimpleNamespace(calls=0, cost_usd=0, evaluation_case=3, receipts=[])
+    owner = uuid.UUID(int=7)  # the tenant whose policy override is being revalidated
+    job = {'id': uuid.uuid4(), 'policy': row, 'model': row['model'], 'task_type': 'placeholder.task', 'policy_tenant_id': owner}
     token = revalidation.ACTIVE.set(job)
     try:
         result = revalidation.eval_context(tank, SimpleNamespace(agent='placeholder', ref='placeholder.skill@1.0.0'), context)
-        output = await result._model(task_type='placeholder.task', messages=[{'role': 'user', 'content': 'placeholder'}])
+        if served:
+            output = await result._model(task_type='placeholder.task', messages=[{'role': 'user', 'content': 'placeholder'}])
+            assert output['content'] == 'placeholder-result' and output['model'] == 'placeholder-weak'
+        else:
+            with pytest.raises(RuntimeError, match='Model revalidation call failed'):
+                await result._model(task_type='placeholder.task', messages=[{'role': 'user', 'content': 'placeholder'}])
     finally:
         revalidation.ACTIVE.reset(token)
-    assert output['content'] == 'placeholder-result' and calls[0][0] == 'placeholder-weak'
-    sql, args = statements[-1]
-    if paid_receipt:
-        assert len(statements) == 2
-        assert all('UPDATE tank.ledger' in statement and 'INSERT' not in statement for statement, _ in statements)
-        linked = next((statement, values) for statement, values in statements if 'SET revalidation_id' in statement)
-        assert linked[1] == (paid_ledger, uuid.UUID(int=1), job['id'])
-        assert 'WHERE id=$1 AND tenant_id=$2' in linked[0]
-        served = next((statement, values) for statement, values in statements if "routellm_status='served'" in statement)
-        assert served[1][:4] == (paid_ledger, uuid.UUID(int=1), 'placeholder-weak', .2)
-        assert all(not any(field in statement for field in ('cost_usd', 'tokens_in', 'tokens_out')) for statement, _ in statements)
+    (request, selected), = routed
+    # Billed to the platform, never to the tenant whose policy is being checked.
+    assert request.tenant_id == platform and owner != platform
+    assert (request.agent, request.task_type, request.skill) == ('placeholder', 'placeholder.task', 'placeholder.skill@1.0.0#preview')
+    assert request.case_ref == f"skala-revalidation:{job['id']}:3:1" and request.home_region == 'us-east'
+    assert [(m.role, m.content) for m in request.messages] == [('user', 'placeholder')]
+    # The exact candidate, with fresh evidence: no reuse, no shadow, no fallback to another model.
+    assert selected['model'] == row['model'] and selected['model'].startswith('routellm:')
+    assert (selected['cache_scope'], selected['semantic_cache'], selected['candidate_model'],
+            selected['shadow_rate'], selected['fallbacks']) == ('none', False, None, 0, [])
+    # The route's own ledger row is linked to the job; revalidation writes no row and no amounts itself.
+    assert len(statements) == 2
+    assert all('UPDATE tank.ledger' in statement and 'INSERT' not in statement for statement, _ in statements)
+    assert all(values == (ledger, platform, job['id']) and 'SET revalidation_id' in statement
+               and 'WHERE id=$1 AND tenant_id=$2' in statement for statement, values in statements)
+    assert all(not any(field in statement for field in ('cost_usd', 'tokens_in', 'tokens_out')) for statement, _ in statements)
+    if served:
+        assert not lookups and context.calls == 0
     else:
-        assert len(statements) == 1 and 'INSERT INTO tank.ledger' in sql
-        assert 'routellm_status' in sql and args[6] == 'placeholder-weak'
-        assert len(args) == 20 and args[18] == 'served' and args[14] == .2
-        assert 'revalidation_id' in sql and args[19] == job['id']
+        # A failed call still counts, and its recorded cost is read from the platform's ledger row.
+        assert context.calls == 1 and context.cost_usd == .001 and context.receipts == [{'ledger_id': str(ledger)}]
+        assert lookups[0][1] == (ledger, platform)
 
 
 @pytest.mark.asyncio
@@ -281,14 +302,20 @@ async def test_malformed_gold_ledger_reference_skips_lookup(monkeypatch, source_
 
 
 @pytest.mark.asyncio
-async def test_unauthorized_teacher_syntax_falls_through(monkeypatch):
+async def test_unauthorized_teacher_syntax_is_refused(monkeypatch):
     import command
     from command_tools.skala import code_plan
     async def authorized(actor):
         return actor
     monkeypatch.setattr(command, 'authorized_actor', authorized)
     actor = command.Actor(TENANT, 'placeholder-member', False)
-    assert await code_plan(actor, [{'role': 'user', 'content': 'skala.teachers placeholder.skill'}], None) is None
+    # Explicit Skala tool syntax from someone who may not use the tool is refused outright; it is
+    # no longer handed on to the planner. Ordinary wording still falls through.
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as refused:
+        await code_plan(actor, [{'role': 'user', 'content': 'skala.teachers placeholder.skill'}], None)
+    assert refused.value.status_code == 403
+    assert await code_plan(actor, [{'role': 'user', 'content': 'who taught placeholder.skill?'}], None) is None
 
 
 @pytest.mark.parametrize('agreement,threshold,conditional,expected', [
