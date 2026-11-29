@@ -1,2 +1,2 @@
-# Editable wheel built at /opt/hermes from NousResearch/hermes-agent v0.23.5, commit a428f5344f777ccafe389c79d5b09384abef1437.
+# Prebuilt editable wheel in wheels/, built at /opt/hermes from NousResearch/hermes-agent v0.23.5, commit a428f5344f777ccafe389c79d5b09384abef1437.
 hermes-agent==0.23.5 --hash=sha256:0f05232662ed6ea74f726fab7000b1e97c86d64d5672fe7efaedf48ada7f5847

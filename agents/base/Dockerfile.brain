@@ -2,6 +2,7 @@ FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805b
 # Keep the existing CPython 3.12 dependency set and security overrides in the lock.
 COPY agents/base/requirements.brain.lock agents/base/requirements.hermes.lock /tmp/
 RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.brain.lock
+COPY agents/base/wheels/ /wheels/
 ARG HERMES_RELEASE=0.23.5
 ARG HERMES_COMMIT=a428f5344f777ccafe389c79d5b09384abef1437
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
@@ -10,15 +11,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
     && git remote add origin https://github.com/NousResearch/hermes-agent.git \
     && git fetch --depth 1 origin "refs/tags/v$HERMES_RELEASE" && git checkout --detach FETCH_HEAD \
     && test "$(git rev-parse HEAD)" = "$HERMES_COMMIT" \
-    && SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)" \
-    && export SOURCE_DATE_EPOCH \
     && sed -i "s/^version = \"0\.0\.0\"$/version = \"$HERMES_RELEASE\"/" pyproject.toml \
-    && python -c 'import sys, tomllib; assert tomllib.load(open("pyproject.toml", "rb"))["project"]["version"] == sys.argv[1]' "$HERMES_RELEASE" \
     && rm -rf .git \
-    && umask 022 && chmod 0644 LICENSE \
-    && mkdir /wheels \
-    && python -c 'from setuptools.build_meta import build_editable; build_editable("/wheels")' \
     && pip install --no-index --no-deps --require-hashes --find-links=/wheels -r /tmp/requirements.hermes.lock \
+    && python -c 'import sys, tomllib; from importlib.metadata import version; assert tomllib.load(open("pyproject.toml", "rb"))["project"]["version"] == sys.argv[1] == version("hermes-agent")' "$HERMES_RELEASE" \
     && rm -rf /wheels /opt/hermes/skills /opt/hermes/optional-skills \
     && mkdir -p /opt/empty-skills /data \
     && useradd --create-home --uid 1000 brain && chown brain:brain /data
