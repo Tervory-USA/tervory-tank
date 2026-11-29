@@ -1818,3 +1818,15 @@ async function tenantBoundedFetch<T>(tenant: string, raw: URL | string, init: Re
   const call = regionalCall(target, raw, init);
   return boundedFetch(call.url, call.init, Math.max(1, until - Date.now()), read);
 }
+
+
+export async function radixReceipts(identity: {tenantId: string; userId: string}, signal?: AbortSignal): Promise<unknown> {
+  return tenantBoundedFetch(identity.tenantId, new URL('/v1/command/radix/receipts', TANK_URL), {
+    method: 'GET', signal, cache: 'no-store', redirect: 'error',
+    headers: {'X-Tank-Key': TANK_API_KEY, 'X-Tervory-Tenant': identity.tenantId,
+      'X-Tervory-User': identity.userId, 'X-Tervory-Squad': 'radix'},
+  }, 30000, async response => {
+    if (!response.ok) { void response.body?.cancel().catch(() => {}); throw new Error('Radix could not complete that request.'); }
+    return response.json();
+  });
+}

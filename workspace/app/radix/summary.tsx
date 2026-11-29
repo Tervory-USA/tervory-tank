@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { RadixReceipts } from "./receipts";
 import { radixJSON } from "./io";
 import { RECORDS_PAGE } from "./records-model";
 
@@ -53,6 +54,7 @@ export function SummaryView({ data, section }: { data: Summary; section: string 
       <article className="rx-card"><h2>Findings by severity</h2><p>{findings ?? "—"}</p><SeverityChart rows={data.findings} /><p>{FIRST_SCAN}</p></article>
       <article className="rx-card"><h2>Receipts</h2><p>{data.receipts ?? "—"}</p><p>{data.spend === null ? "—" : "$" + data.spend.toFixed(2)}</p><p>{FIRST_SCAN}</p></article>
     </div>
+    <RadixReceipts />
     {section !== "Overview" ? <a href={RECORDS_PAGE} className="rx-text-button">Findings and Reports</a> : null}
   </section>;
 }
