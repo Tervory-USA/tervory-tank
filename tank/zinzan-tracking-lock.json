@@ -1,8 +1,8 @@
 {
   "image": "ghcr.io/tervory-ai/zinzan-tracking",
-  "commit": "5c4784935e4cc5eeb0411f3b9d63d051c3bf7d86",
-  "digest": "sha256:7a172cbf2391ee953540479dba8cb19424db6bffa4d7315f7d94bcf3a2966b0a",
-  "runner_sha256": "88fd57d18d67d972c25561128e466a9d714c0c5f7b90a4b6d12c44c6d2a67ed1",
+  "commit": "9ec7ab62d4b0e557c4e8f9bd0c5a1053c232773d",
+  "digest": "sha256:e030b1b0294e34cb4c57f6890ebe2aa275c8a383839c12b68c2cb4cbd0a8d9f8",
+  "runner_sha256": "2eff6785dec539369379035d160d27b3225bec72dfce100d30a5ca15c55d4a4f",
   "tracker_sha256": "2990f0b7cd44d92afa48cd97db6de7be113fc1d9594fddb74e2725c10478e91d",
   "manifest_sha256": "73b81979a799a61e82f8851f28252feea06ac78e9068ee9dbf8ae46ca2976417"
 }
