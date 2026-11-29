@@ -6,7 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends chromium ca-cer
     && useradd --create-home --uid 1000 browser \
     && mkdir -p /browser-data && chown browser:browser /browser-data
 WORKDIR /app
-COPY agents/_brain /app/brain
+COPY --from=tank agents/_brain /app/brain
 RUN chmod -R a+rX /app/brain
 USER browser
 CMD ["uvicorn", "brain.browser:app", "--host", "0.0.0.0", "--port", "3000", "--no-access-log", "--no-proxy-headers"]

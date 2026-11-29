@@ -136,10 +136,13 @@ _VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 
 
 def _skills_root() -> Path:
-    """Engine data files. SKILLS_DIR in the room image; the repo's tank/skills in tests."""
+    """Engine data files. SKILLS_DIR in the room image; Tank's tank/skills in tests."""
     configured = os.environ.get("SKILLS_DIR")
     if configured:
         return Path(configured)
+    tank = os.environ.get("TANK_SOURCE_DIR")
+    if tank:
+        return Path(tank) / "tank" / "skills"
     source = Path(__file__).resolve()
     if source.parent.name == "base" and source.parent.parent.name == "agents":
         candidate = source.parents[2] / "tank" / "skills"
