@@ -13640,6 +13640,13 @@
         "name": "record"
       },
       {
+        "path": "/v1/agents/rig/ladder/chat/completions",
+        "methods": [
+          "POST"
+        ],
+        "name": "chat"
+      },
+      {
         "path": "/v1/rig/memory/records",
         "methods": [
           "GET"
