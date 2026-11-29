@@ -707,8 +707,7 @@ TRAINING_COMMAND_TIMEOUT_SECONDS = 180  # Reuse the archive transport deadline.
 
 async def _training_subprocess(*arguments: str) -> dict[str, Any]:
     """Run the narrowly scoped HF client without changing Tank's offline environment."""
-    child_env = os.environ.copy()
-    child_env["HF_HUB_OFFLINE"] = "0"
+    child_env = dict(os.environ, HF_HUB_OFFLINE="0", TRANSFORMERS_OFFLINE="0")
     script = Path(__file__).with_name("training_jobs") / "run.py"
     process = await asyncio.create_subprocess_exec(
         os.environ.get("HF_JOBS_PYTHON") or sys.executable, str(script), *arguments, "--json",
