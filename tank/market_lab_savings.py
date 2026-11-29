@@ -57,6 +57,7 @@ async def reference(tank, body):
 def install(router,tank):
     import command
     from ghost_routes import call_room
+    from product_identity import actor_scope
     async def room_key(x_tank_key: str=Header(default='')):
         if not command.key_matches(x_tank_key,os.environ.get('TANK_KEY_MARKET_LAB','')):
             raise HTTPException(401,'Room key required')
@@ -87,10 +88,12 @@ def install(router,tank):
             raise HTTPException(403,'This request must stay on its home server.')
         if operation!='refresh' and not body.question.strip():
             raise HTTPException(422,'A question is required')
-        response=await call_room('POST','market_lab','/market/'+('refresh' if operation=='refresh' else 'ask'),
-            body={'tenant_id':str(actor.tenant_id),'question':body.question,**({'paid_run_id':str(body.paid_run_id)} if body.paid_run_id else {})})
-        if response.status_code==409:
-            raise HTTPException(409,response.json().get('detail'))
+        with actor_scope(actor):
+            response=await call_room('POST','market_lab','/market/'+('refresh' if operation=='refresh' else 'ask'),
+                body={'tenant_id':str(actor.tenant_id),'question':body.question,**({'paid_run_id':str(body.paid_run_id)} if body.paid_run_id else {})},
+                tenant=actor.tenant_id,user=actor.user_id)
+        if response.status_code in {401,403,409}:
+            raise HTTPException(response.status_code,response.json().get('detail'))
         if response.status_code!=200:
             raise HTTPException(503,'Market Lab could not complete this request')
         result=response.json()
