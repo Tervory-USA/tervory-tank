@@ -683,12 +683,16 @@ def test_missing_product_and_denied_read_are_both_reported_with_full_tag(tmp_pat
 
 
 def test_cli_plan_verifies_all_owner_packages_once_and_emits_only_runtime_images(tmp_path, monkeypatch):
-    lock = {name: _built(entry) for name, entry in release.load_lock().items()}
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    # Every product image was built against this Tank commit and copies nothing from Tank.
+    lock = {name: {**_built(entry), "tank_commit": head, "tank_paths": ""}
+            for name, entry in release.load_lock().items()}
     tags = {f"{entry['image']}:{entry['commit']}": entry["digest"] for entry in lock.values()}
     mirror_labels = {f"{entry['image']}@{entry['digest']}": {
-        "org.opencontainers.image.revision": entry["commit"], release.MIRROR_TREE_LABEL: entry["mirror"]["tree"]}
-        for entry in lock.values() if "mirror" in entry}
+        "org.opencontainers.image.revision": entry["commit"],
+        release.TANK_COMMIT_LABEL: entry["tank_commit"], release.TANK_PATHS_LABEL: entry["tank_paths"],
+        **({release.MIRROR_TREE_LABEL: entry["mirror"]["tree"]} if "mirror" in entry else {})}
+        for entry in lock.values()}
     inspected = []
 
     configs = []
@@ -780,8 +784,8 @@ def test_access_checks_published_locks_and_release_still_requires_every_image(mo
     registry = deploy_images.Registry()
     monkeypatch.setattr(registry, "digest", lambda ref: lock["tiger"]["digest"] if ref == tag else "")
     monkeypatch.setattr(release, "load_lock", lambda *a: lock)
-    monkeypatch.setattr(release, "read_product_images", lambda sha, root, entries:
-                        release.verify_products(sha, root, entries, registry))
+    monkeypatch.setattr(release, "read_product_images", lambda sha, root, entries, **kw:
+                        release.verify_products(sha, root, entries, registry, **kw))
     assert release.main(["product-access"]) == 0
     output = capsys.readouterr().out
     assert "Awaiting publication (release blocked): tiger-room" in output
@@ -829,3 +833,259 @@ def test_release_check_requires_search_secret(monkeypatch, tmp_path, capsys):
     output = capsys.readouterr().out.splitlines()
     for role in release.ROLES:
         assert any(f"server {role}: required settings not set:" in line and "SEARXNG_SECRET" in line for line in output)
+
+
+# ---------------------------------------------------------------- one Tank at release (28 Nov 2026)
+
+TANK_OLD = "2" * 40
+TANK_PATHS = "agents/_chassis/chassis tank/request_identity.py"
+
+
+def _tank_lock(tank_commit=TANK_OLD, tank_paths=TANK_PATHS, **more):
+    entry = dict(_product_lock()["tiger"], **more)
+    if tank_commit is not None:
+        entry["tank_commit"] = tank_commit
+    if tank_paths is not None:
+        entry["tank_paths"] = tank_paths
+    return {"tiger": entry}
+
+
+def _tank_labels(tank_commit=TANK_OLD, tank_paths=TANK_PATHS):
+    return lambda ref: {release.TANK_COMMIT_LABEL: tank_commit, release.TANK_PATHS_LABEL: tank_paths}
+
+
+def _diff(code, seen=None):
+    def run(tank_commit, sha, paths):
+        if seen is not None:
+            seen.append((tank_commit, sha, paths))
+        return code
+    return run
+
+
+def _digest(ref):
+    return PRODUCT_DIGEST
+
+
+def test_a_product_whose_tank_paths_did_not_change_is_current():
+    seen = []
+    stale = release.check_tank_current(C[0], _tank_lock(), _digest, diff=_diff(0, seen), labels=_tank_labels())
+    assert stale == []
+    assert seen == [(TANK_OLD, C[0], ["agents/_chassis/chassis", "tank/request_identity.py"])]
+
+
+def test_a_product_whose_tank_paths_changed_is_stale():
+    assert release.check_tank_current(C[0], _tank_lock(), _digest, diff=_diff(1), labels=_tank_labels()) == ["tiger"]
+
+
+def test_a_product_with_no_tank_commit_is_stale_without_asking_git():
+    never = lambda *a: pytest.fail("git is not asked")
+    lock = _tank_lock(None, None)
+    assert release.check_tank_current(C[0], lock, _digest, diff=never, labels=lambda ref: {}) == ["tiger"]
+    unbuilt = _tank_lock(None, None, commit=None, digest=None)
+    assert release.check_tank_current(C[0], unbuilt, lambda ref: "", diff=never,
+                                      labels=lambda ref: pytest.fail("no image to read")) == ["tiger"]
+
+
+def test_a_product_that_copies_nothing_from_tank_is_current_without_asking_git():
+    never = lambda *a: pytest.fail("git is not asked")
+    assert release.check_tank_current(C[0], _tank_lock(tank_paths=""), _digest, diff=never,
+                                      labels=_tank_labels(tank_paths="")) == []
+
+
+def test_a_tank_commit_git_does_not_know_is_stale(tmp_path):
+    assert release.check_tank_current(C[0], _tank_lock(), _digest, diff=_diff(128), labels=_tank_labels()) == ["tiger"]
+    # The real git call: an unknown commit is neither 0 nor 1.
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    assert release.git_diff(TANK_OLD, C[0], ["tank"], tmp_path) not in (0, 1)
+
+
+@pytest.mark.parametrize("labels", [
+    _tank_labels(tank_commit="3" * 40),
+    _tank_labels(tank_paths="tank/other.py"),
+    lambda ref: {},
+])
+def test_lock_and_image_naming_a_different_tank_stop_with_the_product_named(labels):
+    with pytest.raises(deploy_images.MissingImage, match="^tiger: the locked image and ops/servers/products-lock.json"):
+        release.check_tank_current(C[0], _tank_lock(), _digest, diff=_diff(0), labels=labels)
+    with pytest.raises(deploy_images.MissingImage, match="^tiger: the locked image"):
+        release.check_tank_current(C[0], _tank_lock(None, None), _digest, diff=_diff(0), labels=_tank_labels())
+
+
+def test_stale_products_come_back_sorted_and_the_real_git_diff_decides(tmp_path):
+    repo = tmp_path / "tank"
+    repo.mkdir()
+    git = lambda *args: subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
+                                       check=True).stdout.strip()
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "placeholder@example.invalid")
+    git("config", "user.name", "placeholder")
+    (repo / "tank").mkdir()
+    (repo / "tank/a.py").write_text("a = 1\n")
+    (repo / "tank/b.py").write_text("b = 1\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "one")
+    old = git("rev-parse", "HEAD")
+    (repo / "tank/b.py").write_text("b = 2\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "two")
+    new = git("rev-parse", "HEAD")
+    entry = _product_lock()["tiger"]
+    lock = {"zeta": {**entry, "tank_commit": old, "tank_paths": "tank/b.py"},
+            "alpha": {**entry, "tank_commit": old, "tank_paths": "tank/a.py tank/b.py"},
+            "kept": {**entry, "tank_commit": old, "tank_paths": "tank/a.py"},
+            "fresh": {**entry, "tank_commit": new, "tank_paths": "tank/b.py"}}
+    diff = lambda commit, sha, paths: release.git_diff(commit, sha, paths, repo)
+    assert release.check_tank_current(new, lock, _digest, diff=diff, labels=None) == ["alpha", "zeta"]
+
+
+def _plan_stops(monkeypatch, tmp_path, lock, labels):
+    registry = deploy_images.Registry()
+    monkeypatch.setattr(registry, "digest", lambda ref: PRODUCT_DIGEST)
+    monkeypatch.setattr(registry, "image_labels", labels)
+    monkeypatch.setattr(release, "load_lock", lambda *a: lock)
+    monkeypatch.setattr(release, "read_product_images", lambda sha, root, entries, **kw:
+                        release.verify_products(sha, root, entries, registry, **kw))
+    return release.main(["plan", "--sha", C[0], "--out", str(tmp_path / "plan.json")])
+
+
+def test_plan_lists_each_products_tank_and_stops_naming_every_stale_one(monkeypatch, tmp_path, capsys):
+    entry = _product_lock()["tiger"]
+    lock = {"tiger": {**entry, "tank_commit": TANK_OLD, "tank_paths": ""},
+            "rig": {**entry, "image": "ghcr.io/tervory-ai/rig", "repo": "Tervory-AI/tervory-rig"},
+            "base": {**entry, "image": "ghcr.io/tervory-ai/base", "repo": "Tervory-AI/tervory-base"}}
+    labels = lambda ref: _tank_labels(tank_paths="")(ref) if "/tiger@" in ref else {}
+    with pytest.raises(deploy_images.MissingImage) as stopped:
+        _plan_stops(monkeypatch, tmp_path, lock, labels)
+    assert str(stopped.value) == ("Built against an older Tank: base, rig. Run server-release op=rebuild-stale, "
+                                  "merge the lock pull requests it produces, then run this again.")
+    assert not (tmp_path / "plan.json").exists()
+    lines = capsys.readouterr().out.splitlines()
+    assert [line.split() for line in lines if " tank " in line] == [
+        ["base", "tank", "-", "STALE"], ["rig", "tank", "-", "STALE"], ["tiger", "tank", TANK_OLD[:12], "CURRENT"]]
+
+
+def test_rebuild_stale_dry_run_lists_each_repo_once_and_sends_nothing(monkeypatch, tmp_path, capsys):
+    entry = _product_lock()["tiger"]
+    lock = {"tiger": dict(entry), "tiger-room": {**entry, "image": "ghcr.io/tervory-ai/tiger-room"},
+            "rig": {**entry, "image": "ghcr.io/tervory-ai/rig", "repo": "Tervory-AI/tervory-rig"},
+            "base": {**entry, "image": "ghcr.io/tervory-ai/base", "repo": "Tervory-AI/tervory-base",
+                     "tank_commit": TANK_OLD, "tank_paths": ""}}
+    monkeypatch.setattr(release, "load_lock", lambda *a: lock)
+    monkeypatch.setattr(release, "post_dispatch", lambda *a: pytest.fail("a dry run sends nothing"))
+    monkeypatch.setattr(release.urllib.request, "urlopen", lambda *a, **kw: pytest.fail("a dry run sends nothing"))
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    assert release.main(["rebuild-stale", "--sha", C[0], "--dry-run", "--root", str(tmp_path)]) == 0
+    body = json.dumps({"event_type": "tank-updated", "client_payload": {"tank_ref": C[0]}})
+    assert capsys.readouterr().out.splitlines() == [
+        f"Tervory-AI/tervory-rig would be sent {body}", f"Tervory-AI/tervory-tiger would be sent {body}"]
+
+
+def test_rebuild_stale_sends_one_event_per_repo_and_reports_a_refusal(monkeypatch, tmp_path, capsys):
+    entry = _product_lock()["tiger"]
+    lock = {"tiger": dict(entry), "tiger-room": {**entry, "image": "ghcr.io/tervory-ai/tiger-room"},
+            "rig": {**entry, "image": "ghcr.io/tervory-ai/rig", "repo": "Tervory-AI/tervory-rig"}}
+    token = "fixture-dispatch-token"
+    sent = []
+
+    def post(repo, body, used):
+        sent.append((repo, body, used))
+        return 404 if repo.endswith("rig") else 204
+
+    assert release.rebuild_stale(C[0], lock, token=token, post=post, diff=_diff(1)) == 1
+    body = {"event_type": "tank-updated", "client_payload": {"tank_ref": C[0]}}
+    assert sent == [("Tervory-AI/tervory-rig", body, token), ("Tervory-AI/tervory-tiger", body, token)]
+    out = capsys.readouterr().out
+    assert out.splitlines() == ["Tervory-AI/tervory-rig 404", "Tervory-AI/tervory-tiger 204"] and token not in out
+    assert release.rebuild_stale(C[0], lock, token=token, post=lambda *a: 204, diff=_diff(1)) == 0
+    with pytest.raises(SystemExit, match="GH_TOKEN is missing"):
+        release.rebuild_stale(C[0], lock, token="", post=post, diff=_diff(1))
+    with pytest.raises(SystemExit, match="full 40-character"):
+        release.rebuild_stale("main", lock, token=token, post=post)
+    current = {"tiger": {**entry, "tank_commit": TANK_OLD, "tank_paths": ""}}
+    assert release.rebuild_stale(C[0], current, token="", post=lambda *a: pytest.fail("nothing is stale")) == 0
+
+
+def test_the_dispatch_request_is_the_documented_one_and_keeps_the_token_in_a_header(monkeypatch, capsys):
+    token = "fixture-dispatch-token"
+    seen = []
+
+    class Reply:
+        status = 204
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def urlopen(request, timeout):
+        seen.append(request)
+        return Reply()
+
+    monkeypatch.setattr(release.urllib.request, "urlopen", urlopen)
+    body = {"event_type": "tank-updated", "client_payload": {"tank_ref": C[0]}}
+    assert release.post_dispatch("Tervory-AI/tervory-rig", body, token) == 204
+    request = seen[0]
+    assert request.full_url == "https://api.github.com/repos/Tervory-AI/tervory-rig/dispatches"
+    assert request.get_method() == "POST" and json.loads(request.data) == body
+    assert request.get_header("Authorization") == f"Bearer {token}" and token not in request.full_url
+
+    def refused(request, timeout):
+        raise release.urllib.error.HTTPError(request.full_url, 403, "Forbidden", {}, None)
+
+    monkeypatch.setattr(release.urllib.request, "urlopen", refused)
+    assert release.post_dispatch("Tervory-AI/tervory-rig", body, token) == 403
+    assert token not in capsys.readouterr().out
+
+
+def test_rebuild_stale_op_sends_events_only_and_holds_the_token_in_one_step():
+    import yaml
+    text = (ROOT / ".github/workflows/server-release.yml").read_text()
+    workflow = yaml.safe_load(text)
+    assert "rebuild-stale" in workflow[True]["workflow_dispatch"]["inputs"]["op"]["options"]
+    job = workflow["jobs"]["release"]
+    assert job["environment"] == "production"
+    holders = [s for s in job["steps"] if "TANK_REVENDOR_TOKEN" in json.dumps(s)]
+    assert len(holders) == 1 and text.count("TANK_REVENDOR_TOKEN") == 1
+    step = holders[0]
+    assert step["if"] == "${{ env.OP == 'rebuild-stale' }}"
+    assert step["env"] == {"GH_TOKEN": "${{ secrets.TANK_REVENDOR_TOKEN }}"}
+    assert step["run"] == 'python3 ops/servers/release.py rebuild-stale --sha "$SHA"'
+    always = {"What to do", "Pick the commit (main only)",
+              "Install the existing pinned YAML parser (reads the compose files)"}
+    for other in job["steps"]:
+        if other is step or "uses" in other or other["name"] in always:
+            continue
+        assert "if" in other, f"{other['name']} would also run for rebuild-stale"
+        assert "rebuild-stale" not in other["if"], other["name"]
+    for name in ("live-check", "engine-live-proof", "payee-audit-proof", "bank-transfer-proof"):
+        assert "rebuild-stale" not in workflow["jobs"][name]["if"]
+
+
+def test_product_image_workflow_supplies_tank_and_records_it():
+    import yaml
+    text = (ROOT / ".github/workflows/product-image.yml").read_text()
+    assert text.splitlines()[0] == "# ONE-TANK-CONTRACT-1"
+    flow = yaml.safe_load(text)
+    assert flow[True]["workflow_call"]["inputs"]["tank_ref"] == {
+        "description": "A 40-character Tank commit to build against (Tank's rebuild-stale sets it). "
+                       "Empty: the tip of Tank's main.", "type": "string", "default": ""}
+    check, image, lock_pr = (flow["jobs"][name] for name in ("check", "image", "lock-pr"))
+    assert check["outputs"] == {"tank_sha": "${{ steps.tank-source.outputs.sha }}",
+                                "vendored": "${{ steps.tank-source.outputs.vendored }}"}
+    choose = next(s for s in check["steps"] if s.get("name") == "Choose the Tank commit")
+    assert choose["id"] == "tank-source"
+    order = [choose["run"].index(mark) for mark in ('-n "$TANK_REF"', '-f "$legacy/SOURCE"', "git ls-remote")]
+    assert order == sorted(order), "tank_ref, then a repo not converted yet, then the tip of main"
+    assert "TANK_READ_TOKEN@" not in choose["run"] and "echo \"$TANK_READ_TOKEN" not in choose["run"]
+    assert "https://github.com/Tervory-AI/tervory-tank refs/heads/main" in choose["run"]
+    build = next(s for s in image["steps"] if s.get("id") == "push")["run"]
+    for needed in ('tank_paths.py" "$DOCKERFILE"', '--build-context "tank=$tank_src"',
+                   '--label "org.tervory.tank.commit=$TANK_SHA"', '--label "org.tervory.tank.paths=$paths"'):
+        assert needed in build, needed
+    assert release.TANK_COMMIT_LABEL in build and release.TANK_PATHS_LABEL in build
+    assert image["outputs"]["tank_commit"] == "${{ steps.push.outputs.tank_commit }}"
+    assert image["outputs"]["tank_paths"] == "${{ steps.push.outputs.tank_paths }}"
+    bump = lock_pr["steps"][-1]["run"]
+    assert '--tank-commit "$TANK_COMMIT" --tank-paths "$TANK_PATHS"' in bump
+    for step in (s for job in flow["jobs"].values() for s in job["steps"] if "uses" in s):
+        assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", step["uses"]), "every action is pinned to a commit"
+    assert flow["permissions"] == {"contents": "read"}
+    assert image["permissions"] == {"contents": "read", "packages": "write"}
+    assert check["permissions"] == lock_pr["permissions"] == {"contents": "read"}

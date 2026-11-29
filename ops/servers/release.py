@@ -16,6 +16,10 @@ Each server's updater (updater.py) pulls the tag server-<role> and applies a sig
   build-edge --sha S                 build and push servers-edge:S in CI if it is not there yet
   bundle   --plan P --out DIR        files, settings (names from the compose files, values from
                                      the environment's secrets and variables), encryption, signature
+                                     a plan also stops, naming them, when a product image was
+                                     built against an older Tank than S (check_tank_current)
+  rebuild-stale --sha S [--dry-run]  ask each product built against an older Tank to rebuild against
+                                     S (a tank-updated repository_dispatch, sent with GH_TOKEN)
   check    --plan P                  what a deploy would stop on (missing settings by name, age
                                      public keys, the signing key), with no writes (op=release-plan)
   publish  --dir DIR --tag T         push the release image, print its digest
@@ -49,6 +53,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from functools import cache
@@ -77,6 +82,12 @@ LOCK = "ops/servers/products-lock.json"
 PRODUCT_IMAGE = re.compile(r"ghcr\.io/tervory-ai/[a-z0-9][a-z0-9-]*")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 MIRROR_TREE_LABEL = "org.tervory.mirror.tree"
+# One Tank (founder, 28 Nov 2026): no product repo holds a copy of Tank. A product image is built
+# against a Tank commit and says which (product-image.yml); its lock line repeats both values.
+TANK_COMMIT_LABEL = "org.tervory.tank.commit"
+TANK_PATHS_LABEL = "org.tervory.tank.paths"
+TANK_UPDATED_EVENT = "tank-updated"
+CURRENT, STALE = "CURRENT", "STALE"
 GPU = "ops/servers/docker-compose.gpu.yml"
 REGISTRY = deploy_images.REGISTRY
 RELEASE_REPO = f"{REGISTRY}/servers-release"
@@ -524,8 +535,115 @@ def check_mirrors(sha: str, lock: dict[str, dict], digest: Callable[[str], str],
                 f"{product}: the locked image was not built from {entry['commit'][:8]} with this {mirror['path']}")
 
 
-def verify_products(sha: str, root: Path, lock: dict[str, dict], registry: deploy_images.Registry) -> dict[str, str]:
-    """Check every published lock entry, including products only used as mirrors."""
+def git_diff(tank_commit: str, sha: str, paths: list[str], root: Path = ROOT) -> int:
+    """Exit code of `git diff --quiet <tank_commit> <sha> -- <paths>`: 0 same, 1 changed, else unknown."""
+    return subprocess.run(["git", "diff", "--quiet", tank_commit, sha, "--", *paths],
+                          cwd=root, capture_output=True).returncode
+
+
+def tank_status(sha: str, lock: dict[str, dict], digest: Callable[[str], str], *,
+                diff: Callable[[str, str, list[str]], int] = git_diff,
+                labels: Callable[[str], dict[str, str]] | None = deploy_images.Registry().image_labels,
+                ) -> dict[str, str]:
+    """Each product -> CURRENT or STALE against the Tank of release commit sha.
+
+    A product image is built against one Tank commit and copies a few Tank paths (COPY --from=tank).
+    It is CURRENT when it copies none, or when none of those paths differ between that commit and
+    sha. With no recorded Tank commit, or a commit git cannot compare, it is STALE. The lock line and
+    the locked image must say the same (labels=None skips the image, for rebuild-stale, which only
+    asks for rebuilds and reads no registry)."""
+    out: dict[str, str] = {}
+    for product, entry in sorted(lock.items()):
+        tank_commit, tank_paths = entry.get("tank_commit"), entry.get("tank_paths")
+        if labels is not None and entry.get("commit") and entry.get("digest"):
+            ref = product_ref(product, entry, digest).split(":", 1)[0] + "@" + entry["digest"]
+            found = labels(ref)
+            if ((found.get(TANK_COMMIT_LABEL) or "") != (tank_commit or "")
+                    or (found.get(TANK_PATHS_LABEL) or "") != (tank_paths or "")):
+                raise deploy_images.MissingImage(
+                    f"{product}: the locked image and {LOCK} name a different Tank commit or Tank paths")
+        if not isinstance(tank_commit, str) or not SHA.fullmatch(tank_commit) or not isinstance(tank_paths, str):
+            out[product] = STALE
+        elif not tank_paths.split():
+            out[product] = CURRENT
+        else:
+            out[product] = CURRENT if diff(tank_commit, sha, tank_paths.split()) == 0 else STALE
+    return out
+
+
+def check_tank_current(sha: str, lock: dict[str, dict], digest: Callable[[str], str], *,
+                       diff: Callable[[str, str, list[str]], int] = git_diff,
+                       labels: Callable[[str], dict[str, str]] | None = deploy_images.Registry().image_labels,
+                       ) -> list[str]:
+    """The products whose image was built against an older Tank than sha, sorted."""
+    return sorted(name for name, state in tank_status(sha, lock, digest, diff=diff, labels=labels).items()
+                  if state == STALE)
+
+
+def stale_message(stale: list[str]) -> str:
+    return (f"Built against an older Tank: {', '.join(stale)}. Run server-release op=rebuild-stale, "
+            "merge the lock pull requests it produces, then run this again.")
+
+
+def require_tank_current(sha: str, root: Path, lock: dict[str, dict], digest: Callable[[str], str],
+                         labels: Callable[[str], dict[str, str]]) -> None:
+    """A plan (and so every deploy) lists each product's Tank and stops when one is behind."""
+    states = tank_status(sha, lock, digest, labels=labels,
+                         diff=lambda commit, release, paths: git_diff(commit, release, paths, root))
+    for name, state in states.items():
+        print(f"{name:40} tank {str(lock[name].get('tank_commit') or '-')[:12]:12} {state}", flush=True)
+    stale = sorted(name for name, state in states.items() if state == STALE)
+    if stale:
+        raise deploy_images.MissingImage(stale_message(stale))
+
+
+def post_dispatch(repo: str, body: dict, token: str) -> int:
+    """POST one repository_dispatch event; the HTTP status (0 when GitHub was not reached)."""
+    request = urllib.request.Request(
+        f"https://api.github.com/repos/{repo}/dispatches", data=json.dumps(body).encode(), method="POST",
+        headers={"Accept": "application/vnd.github+json", "Authorization": f"Bearer {token}",
+                 "Content-Type": "application/json", "X-GitHub-Api-Version": "2022-11-28",
+                 "User-Agent": "tervory-tank-release"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.status
+    except urllib.error.HTTPError as exc:
+        return exc.code
+    except (urllib.error.URLError, TimeoutError):
+        return 0
+
+
+def rebuild_stale(sha: str, lock: dict[str, dict], *, token: str, dry_run: bool = False,
+                  diff: Callable[[str, str, list[str]], int] = git_diff,
+                  post: Callable[[str, dict, str], int] = post_dispatch) -> int:
+    """Ask each stale product's repo, once, to rebuild against sha. 0 = every request was accepted."""
+    if not SHA.fullmatch(sha):
+        raise SystemExit("--sha must be a full 40-character commit")
+    stale = check_tank_current(sha, lock, lambda ref: "", diff=diff, labels=None)
+    repos = sorted({lock[name]["repo"] for name in stale})
+    if not repos:
+        print(f"Every product is built against the Tank of {sha[:12]}; nothing to rebuild.")
+        return 0
+    body = {"event_type": TANK_UPDATED_EVENT, "client_payload": {"tank_ref": sha}}
+    if dry_run:
+        for repo in repos:
+            print(f"{repo} would be sent {json.dumps(body)}")
+        return 0
+    if not token:
+        raise SystemExit("GH_TOKEN is missing. server-release sets it from the organisation secret "
+                         "TANK_REVENDOR_TOKEN.")
+    failed = False
+    for repo in repos:
+        status = post(repo, body, token)
+        print(f"{repo} {status}", flush=True)
+        failed = failed or status != 204
+    return 1 if failed else 0
+
+
+def verify_products(sha: str, root: Path, lock: dict[str, dict], registry: deploy_images.Registry, *,
+                    tank: bool = False) -> dict[str, str]:
+    """Check every published lock entry, including products only used as mirrors. With tank=True
+    (a plan) also stop when a product image was built against an older Tank than sha."""
     if not lock:
         raise deploy_images.MissingImage(f"{LOCK} contains no products")
     errors = []
@@ -541,10 +659,12 @@ def verify_products(sha: str, root: Path, lock: dict[str, dict], registry: deplo
             errors.append(str(exc))
     if errors:
         raise deploy_images.MissingImage("\n".join(errors))
+    if tank:
+        require_tank_current(sha, root, lock, digest, registry.image_labels)
     return refs
 
 
-def read_product_images(sha: str, root: Path, lock: dict[str, dict]) -> dict[str, str]:
+def read_product_images(sha: str, root: Path, lock: dict[str, dict], *, tank: bool = False) -> dict[str, str]:
     """Use the organisation pull identity only while inspecting reviewed product references."""
     # Other Docker, git and Buildx subprocesses in this CLI must not inherit the PAT.
     token = os.environ.pop("GHCR_PULL_TOKEN", "")
@@ -565,7 +685,7 @@ def read_product_images(sha: str, root: Path, lock: dict[str, dict]) -> dict[str
                                 "--password-stdin"], input=token, capture_output=True, text=True)
         if login.returncode:
             raise SystemExit("GHCR login failed for GHCR_PULL_TOKEN. Check the pull identity and read:packages scope.")
-        return verify_products(sha, root, lock, deploy_images.Registry(config))
+        return verify_products(sha, root, lock, deploy_images.Registry(config), tank=tank)
 
 
 def cloudflared_version(root: Path = ROOT) -> str:
@@ -861,6 +981,10 @@ def main(argv: Iterable[str] | None = None) -> int:
     p.add_argument("--sha", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--root", default=str(ROOT), help="a checkout of the release commit (default: this one)")
+    p = sub.add_parser("rebuild-stale", help="ask each product built against an older Tank to rebuild")
+    p.add_argument("--sha", required=True)
+    p.add_argument("--dry-run", action="store_true", help="print what would be sent and send nothing")
+    p.add_argument("--root", default=str(ROOT), help="a checkout of the release commit (default: this one)")
     sub.add_parser("engine-matrix", help="GitHub Actions matrix for the server engine builds")
     sub.add_parser("verify-products", help="verify the entire product lock at HEAD")
     sub.add_parser("product-access", help="verify registry access to every published lock entry")
@@ -908,10 +1032,16 @@ def main(argv: Iterable[str] | None = None) -> int:
         refs = read_product_images("HEAD", ROOT, lock)
         print(f"Verified {len(refs)} published product images.")
         return 0
+    if args.command == "rebuild-stale":
+        root = Path(args.root).resolve()
+        # The token is taken out of the environment before anything else runs, and is never printed.
+        token = os.environ.pop("GH_TOKEN", "")
+        return rebuild_stale(args.sha, load_lock(root), token=token, dry_run=args.dry_run,
+                             diff=lambda commit, release, paths: git_diff(commit, release, paths, root))
     if args.command == "plan":
         root = Path(args.root).resolve()
         lock = load_lock(root)
-        product_refs = read_product_images(args.sha, root, lock)
+        product_refs = read_product_images(args.sha, root, lock, tank=True)
         wanted = needs(root)
         if os.environ.get("TERVOR_GPU_SERVER") == "true":
             have = {n.var for n in wanted}
