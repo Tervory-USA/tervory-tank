@@ -93,15 +93,17 @@
     },
     "zenas": {
       "repo": "Tervory-AI/tervory-zenas",
-      "commit": "3277ce99d875722bc1a974825f1633395556fc10",
+      "commit": "480805f6e3016a166166b0aaaf425262b23a5941",
       "image": "ghcr.io/tervory-ai/zenas",
-      "digest": "sha256:5c4426b39e082699baac3195d3b3d25a9b5e17ab95ccccd2ee1c90b965547259"
+      "digest": "sha256:5f1ec6718a6e5597584b082e80ab21af8a16fc2159d160911f0c7d3953914485",
+      "tank_commit": "9c55f26a69feec2efc1afb5009500284dfc23ce2",
+      "tank_paths": "agents/_chassis/chassis agents/_chassis/requirements.txt agents/rig/rigbox/reserve.py agents/tiger/alert_email.py agents/zenas/core/areas.json agents/zenas/core/scope_rules.py agents/zenas/pool/schema.sql agents/zenas/schema.sql"
     },
     "market-lab-researcher": {
       "repo": "Tervory-AI/tervory-market-lab",
-      "commit": "037792e903a2d8b28ab036e0ab8fe850595e5b84",
+      "commit": "d075416e19aeb51c45184254db6e10fa9d24c886",
       "image": "ghcr.io/tervory-ai/market-lab-researcher",
-      "digest": "sha256:584b0ef0a1132874a26321256616ca20d18061b45565fbbe64de4d346aae4f75"
+      "digest": "sha256:bc0a31cc8e96c844cd15ed7159567e0a5d63820a2f2c34dc95259aa7825d845a"
     },
     "base-brain": {
       "repo": "Tervory-AI/tervory-base",
@@ -111,18 +113,18 @@
     },
     "rig-forge": {
       "repo": "Tervory-AI/tervory-rig",
-      "commit": "d57cfd07583400b53dc909b096a6ab88ea511f98",
+      "commit": "b1cc6e0811e2b015ae0677c6fdee6156c4dfeb12",
       "image": "ghcr.io/tervory-ai/rig-forge",
-      "digest": "sha256:806edb9ad7bac1953fea1969a4c45eeefc91676ce77b1e9a549e4d45ea4daa52"
+      "digest": "sha256:9c21aa9e64572cd33b0c062632c1e1ee8867ae48f33700699cb018bf3bd13527"
     },
     "rig": {
       "repo": "Tervory-AI/tervory-rig",
-      "commit": "72150ade014091a5d10a4e9b8baec6f18b3890e8",
+      "commit": "b1cc6e0811e2b015ae0677c6fdee6156c4dfeb12",
       "image": "ghcr.io/tervory-ai/rig",
-      "digest": "sha256:1d7e0d058e5f52aa43292cb4e1d8f55e6c8f1ddaf0610232d22f8f9ec3fd88a5",
+      "digest": "sha256:e140f957eecb86ad18324bcd911db320fdf02ae05101c046d8d396c28657ec59",
       "mirror": {
         "path": "agents/rig",
-        "tree": "4030986b52b119b24be956dfbf3c0aeede85a3de"
+        "tree": "d5e79d236bee94cb54da41bb7d7e9e12c45ea276"
       }
     },
     "market-lab": {
