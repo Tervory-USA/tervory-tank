@@ -1359,6 +1359,7 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `OUTPUT_REPO` | No | Uses the consumer’s built-in fallback. |
 | `TRAIN_AGENT` | No | Uses the consumer’s built-in fallback. |
 | `TRAIN_DAY` | No | Uses the consumer’s built-in fallback. |
+| `TRANSFORMERS_OFFLINE` | No | Nothing to fill in: Tank's image sets it to 1 beside `HF_HUB_OFFLINE`. Unset, the training launcher starts online without a fresh process. |
 
 ### Trigger
 
