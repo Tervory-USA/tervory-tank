@@ -1,3 +1,17 @@
+export type SavingsReceipt = {
+  ledger_id: string;
+  tenant_id: string;
+  skill: string;
+  cost: number | null;
+  would_have_cost: number | null;
+  comparison_status: "estimated" | "not_set";
+};
+
+export function receiptMoney(value: unknown): string {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? `$${value.toFixed(6)}` : "—";
+}
+
 // What the expanded Skala row is allowed to show after Run evals.
 // A pass count with no goal and no result is not a record.
 
@@ -11,6 +25,7 @@ export type EvalDetail = {
 };
 
 export type EvalResult = {
+  receipt?: SavingsReceipt;
   skill: string;
   passed: number;
   total: number;

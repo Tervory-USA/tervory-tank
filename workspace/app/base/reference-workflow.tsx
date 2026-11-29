@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { parseBusinessCsv, MAX_CSV_BYTES } from "./csv";
 import { costTrend } from "./cost-trend";
 import { batchStatusLabel, changeLabel, comparisonLabel, costStep, countLabel, dateLabel, pageFields, fieldLabels, monthLabel, reasonLabel, receiptLabel, refreshLabel, selectionLabel, stateLabel } from "./display";
-import type { Comparison, Cost, Expense, FieldEvidence, Group, Numbers, Reference, VerifiedRow } from "./product-types";
+import type { Comparison, Cost, Expense, FieldEvidence, Group, Numbers, Reference, VerifiedRow, RunReceipts } from "./product-types";
 
 const metrics = ["licensees", "attempted", "website", "phone", "email", "email_and_phone", "email_only", "phone_only", "neither", "failed"] as const;
 const words: Record<string, string> = { licensees: "Reference licences", attempted: "Attempted", website: "Website", phone: "Phone", email: "Email", email_and_phone: "Email and phone", email_only: "Email only", phone_only: "Phone only", neither: "Neither", failed: "Missing fields" };
@@ -59,12 +59,13 @@ export function ReferenceWorkflow({ signedIn }: { signedIn: boolean }) {
   const [records, setRecords] = useState<{ total: number; rows: VerifiedRow[] } | null>(null);
   const [expenses, setExpenses] = useState<{ rows: Expense[]; total: number; cost: Cost; unpricedOnly: boolean } | null>(null);
   const [readError, setReadError] = useState("");
+  const [runs,setRuns]=useState<RunReceipts>({rows:[],total:0});
   const query = new URLSearchParams({ states: states.join(","), types: types.join(","), include_collectors: String(collectors) }).toString();
   const reload = useCallback(async () => {
     const version = ++generation.current;
     try {
-      const [ref, data, other] = await Promise.all([read<Reference>("reference", "include_collectors=true"), read<Numbers>("numbers", query), read<Comparison>("comparison", query)]);
-      if (version === generation.current) { setReference(ref); setNumbers(data); setComparison(other); setReadError(""); }
+      const [ref, data, other, runData] = await Promise.all([read<Reference>("reference", "include_collectors=true"), read<Numbers>("numbers", query), read<Comparison>("comparison", query), read<RunReceipts>("receipts")]);
+      if (version === generation.current) { setReference(ref); setNumbers(data); setComparison(other); setRuns(runData); setReadError(""); }
     } catch (failure) { if (version === generation.current) setReadError(failure instanceof Error ? failure.message : "The reference could not be loaded."); }
   }, [query]);
   useEffect(() => {
@@ -156,6 +157,11 @@ export function ReferenceWorkflow({ signedIn }: { signedIn: boolean }) {
     {Boolean(numbers?.unattributed_calls) && <p>{countLabel(numbers?.unattributed_calls || 0, "earlier call")} could not be matched to a record and {numbers?.unattributed_calls === 1 ? "is" : "are"} excluded from per-record costs.</p>}
     {expenses && <div aria-label="Cost receipts"><h4>{expenses.unpricedOnly ? "Calls without a price" : "Recorded calls"}</h4><p>Showing {expenses.rows.length} of {countLabel(expenses.total, "call")}.</p><ul>{expenses.rows.map(row => <li key={row.id}>{dateLabel(row.ts)} · {receiptLabel(row)} · {row.cost_status === "not_set" ? "price not set" : row.vendor_cost_status === "free_pass" ? `Free pass: $0 charged · list cost ${amount(row.vendor_list_cost_usd ?? null)}` : amount(row.cost_usd)}</li>)}</ul>{expenses.total === 0 && <p className="bcp-copy"><a href="#base-upload">Upload a business list</a></p>}{expenses.rows.length < expenses.total && <button className="bcp-secondary" onClick={() => showExpenses(expenses.cost, true, expenses.unpricedOnly)}>Show more calls</button>}</div>}
     {Boolean(numbers?.records_without_receipts) && <p>We have not received cost details for {countLabel(numbers?.records_without_receipts || 0, "record")}. Their complete costs cannot be calculated yet.</p>}
+    <section aria-label="Run receipts"><h3>Run receipts</h3>
+      <div className="bcp-product-table" tabIndex={0} role="region" aria-label="Run receipts"><table><thead><tr><th>Run</th><th>Cost</th><th>Would have cost</th></tr></thead>
+      <tbody>{runs.rows.map(run=><tr key={run.run_id}><th>{run.run_id}</th><td>{run.cost===null?"—":amount(run.cost)}</td><td>{run.would_have_cost===null?"—":amount(run.would_have_cost)}{run.would_have_cost!==null&&<> · {run.baseline_model} · estimate</>}</td></tr>)}</tbody></table></div>
+      {runs.rows.length===0&&<p>No recorded costs yet. <a href="#base-upload">Upload a business list</a>.</p>}
+    </section>
     <h3>States done</h3><p>{countLabel(numbers?.states_done || 0, "completed state batch", "completed state batches")}. States run one after another.</p><ul>{numbers?.states.map(state => <li key={`${state.id}-${state.state}`}>{stateLabel(state.state)} · {state.name} · {countLabel(state.records_count, "licence")} · {batchStatusLabel(state.status)}{state.error && ` ${reasonLabel(state.error)}`}</li>)}</ul>
     {numbers?.states.length === 0 && <p className="bcp-copy"><a href="#base-upload">Upload a business list</a></p>}
     <h3>Reference changes</h3>
