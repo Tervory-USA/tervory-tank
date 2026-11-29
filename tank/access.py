@@ -1196,12 +1196,17 @@ async def rig_tiger_check(request: Request):
                and _same_tenant(row.get("tenant_id"), tenant) for row in rows or []):
         # Tiger's existing check job adds a daily watch for an unwatched page; never start one here.
         return {"status": "unknown", "reason": "not_watched", "url": url}
-    job_body = {"tenant_id": str(tenant), "batch_id": str(body.request_id), "record_id": RIG_TIGER_CHECK_RECORD, "url": url}
+    # on_demand: Tiger itself refuses to create a watch or do any work for an unwatched page.
+    job_body = {"tenant_id": str(tenant), "batch_id": str(body.request_id), "record_id": RIG_TIGER_CHECK_RECORD,
+                "url": url, "on_demand": True}
     loop = asyncio.get_running_loop()
     deadline = loop.time() + RIG_TIGER_CHECK_BUDGET_S
     job = tiger_json(await tiger_room("POST", "/batch/check", [], job_body))
     if not isinstance(job, dict) or not _same_tenant(job.get("tenant_id"), tenant):
         raise HTTPException(503, "Tiger returned an invalid response.")
+    if job.get("id") is None:
+        # Tiger started no job (the page is no longer watched): nothing ran, nothing is booked.
+        return {"status": "unknown", "reason": "not_watched", "url": url}
     try:
         job_id = uuid.UUID(str(job.get("id")))
     except ValueError:

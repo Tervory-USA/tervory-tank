@@ -63,6 +63,7 @@ class Tiger:
         self.calls, self.jobs = [], {}
         self.watches = {A: [URL], B: []}
         self.finish_after, self.result, self.foreign = 1, {'status': 'observed', 'answer': ANSWER}, False
+        self.unwatched_since = False
 
     async def __call__(self, method, path, params, body):
         self.calls.append((method, path, params, body))
@@ -72,7 +73,11 @@ class Tiger:
                     for url in self.watches[tenant]]
             return SimpleNamespace(status_code=200, json=lambda: {'watches': rows})
         assert (method, path) == ('POST', '/batch/check')
+        assert body['on_demand'] is True
         tenant = UUID(body['tenant_id'])
+        if self.unwatched_since:
+            return SimpleNamespace(status_code=201, json=lambda: {'id': None, 'tenant_id': str(tenant), 'status': 'done',
+                'result': {'status': 'skipped', 'answer': {'status': 'unknown', 'reason': 'not_watched', 'url': body['url']}}})
         ident = uuid5(UUID(body['batch_id']), json.dumps([str(tenant), body['record_id'], body['url']]))
         polls = self.jobs[ident] = self.jobs.get(ident, -1) + 1
         done = self.finish_after is not None and polls >= self.finish_after
@@ -224,3 +229,12 @@ async def test_page_address_must_be_public_https(door):
     response = await ask(door, url='http://127.0.0.1/item')
     assert response.status_code == 422
     assert door.asked == [] and door.tiger.calls == []
+
+
+@pytest.mark.asyncio
+async def test_page_unwatched_by_the_time_tiger_answers_is_not_booked(door):
+    # Tiger enforces on_demand itself: no watch, no job. Tank then books nothing.
+    door.tiger.unwatched_since = True
+    data = (await ask(door)).json()
+    assert data == {'status': 'unknown', 'reason': 'not_watched', 'url': URL}
+    assert door.ledger.rows == [] and door.tiger.jobs == {}
