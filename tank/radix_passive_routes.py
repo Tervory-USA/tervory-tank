@@ -95,11 +95,21 @@ def build_router(tank):
                     raise HTTPException(422, 'invalid artifact')
                 raise HTTPException(response.status_code if response.status_code in {403,404,409,422} else 503,
                                     'Radix request incomplete')
-            return JSONResponse(response.json(), status_code=response.status_code,
+            value = response.json()
+            from trigger_routes import code_receipt
+            receipt = await code_receipt(tenant, 'radix.'+operation.split('/')[0], agent='radix',
+                input_value=body or params, output_value=value)
+            return JSONResponse({**value, 'ledger_id': str(receipt), 'cost_usd': 0}, status_code=response.status_code,
                                 headers={'Cache-Control': 'private, no-store'})
         except HTTPException:
+            from trigger_routes import code_receipt
+            await code_receipt(tenant, 'radix.'+operation.split('/')[0], agent='radix',
+                input_value=body or params, outcome='failed')
             raise
         except Exception:
+            from trigger_routes import code_receipt
+            await code_receipt(tenant, 'radix.'+operation.split('/')[0], agent='radix',
+                input_value=body or params, outcome='failed')
             raise HTTPException(503, 'Radix unavailable') from None
 
     @router.post('/{operation}')

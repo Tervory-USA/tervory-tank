@@ -77,6 +77,7 @@ ROUTES = (
     ('late', 'market_lab_routes', 'build_router', ('tank',), True),
     ('late', 'radix_passive_routes', 'build_router', ('tank',), True),
     ('late', 'radix_memory_routes', 'build_router', (), True),
+    ('late', 'radix_savings', 'build_router', (), True),
     ('late', 'semantic_cache', 'build_router', ('tank',), True),
     ('late', 'skala_intake', 'install', ('app', 'tank'), False),
     ('late', 'vault_routes', 'build_router', ('tank',), True),
@@ -124,6 +125,7 @@ PRODUCT_HOOKS = (
     ProductHook("_morning_report_task", "morning_report", "loop"),
     ProductHook("_import_task", "import_jobs", "loop"),
     ProductHook("_bank_transfer_task", "trigger_bank_transfer", "bank_loop"),
+    ProductHook("_radix_receipts_task", "radix_savings", "loop"),
 )
 
 
