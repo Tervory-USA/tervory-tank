@@ -19,6 +19,8 @@ import command
 
 TENANT = uuid.UUID('00000000-0000-0000-0000-000000000011')
 OTHER = uuid.UUID('00000000-0000-0000-0000-000000000012')
+# skala.approve and skala.rollback now need the token a source review issues (founder, 29 Nov 2026).
+REVIEW_TOKEN = 'fixture-review-token'
 
 
 def request(**headers):
@@ -341,7 +343,7 @@ async def test_revoked_founder_cannot_send_implicit_worker_followup(api, monkeyp
 def test_plans_are_bounded_and_cannot_supply_authority(runtime):
     founder = command.Actor(TENANT, 'founder', True)
     client = command.Actor(TENANT, 'client', False, frozenset({'tiger'}))
-    valid = {'text': 'Review this proposal.', 'actions': [{'tool': 'skala.approve', 'arguments': {'skill_id': 'base.find_site', 'version': '1.0.0'}}]}
+    valid = {'text': 'Review this proposal.', 'actions': [{'tool': 'skala.approve', 'arguments': {'skill_id': 'base.find_site', 'version': '1.0.0', 'review_token': REVIEW_TOKEN}}]}
     assert len(command.parse_plan(json.dumps(valid), founder).actions) == 1
     assert not command.parse_plan('Plain answer', client).actions
     with pytest.raises(HTTPException):
@@ -351,7 +353,11 @@ def test_plans_are_bounded_and_cannot_supply_authority(runtime):
                  {'skill_id': 'base.find_site', 'version': '1.0.0', 'tenant_id': str(OTHER)},
                  {'skill_id': 'base.find_site', 'version': '1.0.0', 'confirmed': True}]:
         with pytest.raises(HTTPException):
-            command.validate_action(command.PlannedAction(tool='skala.approve', arguments=args), founder)
+            command.validate_action(command.PlannedAction(tool='skala.approve', arguments={**args, 'review_token': REVIEW_TOKEN}), founder)
+    # An approval without a review token, or with an empty one, is refused.
+    for token in [{}, {'review_token': ''}]:
+        with pytest.raises(HTTPException):
+            command.validate_action(command.PlannedAction(tool='skala.approve', arguments={'skill_id': 'base.find_site', 'version': '1.0.0', **token}), founder)
     with pytest.raises(ValueError):
         command.parse_plan(json.dumps({**valid, 'actions': valid['actions'] * 5}), founder)
     with pytest.raises(ValueError):
@@ -372,9 +378,10 @@ def test_adapters_force_identity_and_do_not_accept_paid_route_overrides(runtime)
     for overrides in [{'preset': 'high'}, {'model': 'expensive'}, {'home_region': 'za'}, {'tenant_id': str(OTHER)}]:
         with pytest.raises(HTTPException):
             command.validate_action(command.PlannedAction(tool='market_lab.research', arguments={'question': 'Q', **overrides}), actor)
-    method, path, query, body = command.adapter_request(command.PlannedAction(tool='skala.approve', arguments={'skill_id': 'base.find_site', 'version': '1.0.0'}), actor)
+    method, path, query, body = command.adapter_request(command.PlannedAction(tool='skala.approve', arguments={'skill_id': 'base.find_site', 'version': '1.0.0', 'review_token': REVIEW_TOKEN}), actor)
     assert path == '/v1/skala/base.find_site/1.0.0/approve'
-    assert body == {'by': 'founder'}
+    # The adapter adds who approved and the confirmation; the review token passes through.
+    assert body == {'review_token': REVIEW_TOKEN, 'by': 'founder', 'confirmed': True}
     assert all(a.path.startswith('/v1/') for a in command.ADAPTERS.values())
 
 
@@ -422,7 +429,22 @@ async def test_plan_only_proposes_then_native_tank_route_runs_once(api, runtime,
         await asyncio.sleep(0.05)
         return {'ok': True}
 
-    thread, data = await planned_turn(client, pool, monkeypatch, [{'tool': 'skala.approve', 'arguments': {'skill_id': 'base.find_site', 'version': '1.0.0'}}])
+    # A completed Skala action now records its own receipt for the caller (tank/skala_savings.py,
+    # run for real here against the test database). Tank's local code-step recorder is stood in for.
+    local = []
+
+    async def record_local(req, policy, *, model, rung, content, outcome='delivered', **_):
+        ledger_id = uuid.uuid4()
+        async with pool.acquire() as conn:
+            await conn.execute("INSERT INTO tank.ledger(id,tenant_id,region,agent,task_type,rung,model,tokens_in,tokens_out,cost_usd,outcome) "
+                               "VALUES($1,$2,'us-east',$3,$4,$5,$6,0,0,0,$7)", ledger_id, req.tenant_id, req.agent, req.task_type, rung, model, outcome)
+        local.append((req.tenant_id, req.task_type, model, rung))
+        return SimpleNamespace(ledger_id=ledger_id)
+
+    runtime.pool, runtime.PLATFORM_TENANT = (lambda: pool), uuid.UUID('00000000-0000-0000-0000-000000000001')
+    runtime.RouteRequest = runtime.Message = lambda **values: SimpleNamespace(**values)
+    runtime._record_local = record_local
+    thread, data = await planned_turn(client, pool, monkeypatch, [{'tool': 'skala.approve', 'arguments': {'skill_id': 'base.find_site', 'version': '1.0.0', 'review_token': REVIEW_TOKEN}}])
     assert calls == []
     card = data['cards'][0]
     assert card['kind'] == 'approve_skill' and card['status'] == 'pending'
@@ -433,14 +455,22 @@ async def test_plan_only_proposes_then_native_tank_route_runs_once(api, runtime,
     set_founders(monkeypatch, 'founder')
     replies = await asyncio.gather(client.post(route, json={'action': 'confirm'}), client.post(route, json={'action': 'confirm'}))
     assert all(r.status_code == 200 for r in replies)
-    assert calls == [('base.find_site', '1.0.0', {'by': 'founder'})]
+    assert calls == [('base.find_site', '1.0.0', {'review_token': REVIEW_TOKEN, 'by': 'founder', 'confirmed': True})]
     assert (await client.post(route, json={'action': 'confirm'})).json()['status'] == 'confirmed'
     assert len(calls) == 1
     assert (await client.post(route, json={'action': 'cancel'})).status_code == 409
     data = (await client.get(f'/v1/command/threads/{thread}')).json()
-    assert data['cards'][0]['receipt_status'] == 'pending'
-    receipt_events = (await client.get(f'/v1/command/threads/{thread}/events')).text
-    assert '"cost_usd": null' in receipt_events  # no invented zero-cost approval receipt
+    # The approval's receipt is no longer pending: it is the caller's own recorded code step
+    # (rung 3, zero cost) on a real ledger row of this tenant, written once, not an invented zero.
+    assert local == [(TENANT, 'skala.approve', 'skill:skala.approve@1', 3)]
+    assert data['cards'][0]['receipt_status'] == 'recorded'
+    receipt = next(r for r in data['receipts'] if r['step_id'] == card['card_id'])
+    assert (receipt['model'], receipt['cost_usd'], receipt['cost_status']) == ('skill:skala.approve@1', 0.0, 'recorded')
+    assert receipt['ledger_id'] == data['cards'][0]['result']['ledger_id']
+    async with pool.acquire() as conn:
+        assert await conn.fetchval('SELECT tenant_id FROM tank.ledger WHERE id=$1', uuid.UUID(receipt['ledger_id'])) == TENANT
+    # The review token is not copied into the receipt.
+    assert REVIEW_TOKEN not in json.dumps(data['receipts']) + json.dumps(data['cards'][0]['result'])
 
 
 @pytest.mark.asyncio
@@ -1281,7 +1311,7 @@ async def test_code_first_proposal_never_routes_or_dispatches_until_confirm(api,
     monkeypatch.setattr(command, 'dispatch_action', dispatch)
     thread = (await client.post('/v1/command/threads', json={})).json()['thread_id']
     path = f'/v1/command/threads/{thread}/actions'
-    action = {'tool': 'skala.approve', 'arguments': {'skill_id': 'base.find_site', 'version': '1.0.0'}}
+    action = {'tool': 'skala.approve', 'arguments': {'skill_id': 'base.find_site', 'version': '1.0.0', 'review_token': REVIEW_TOKEN}}
     result = await client.post(path, json=action)
     assert result.status_code == 200
     card = result.json()
