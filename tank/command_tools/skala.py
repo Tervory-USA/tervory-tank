@@ -17,9 +17,10 @@ class RunArgs(TeachersArgs):
 
 
 class RollbackArgs(TeachersArgs):
+    # No "confirmed" here: a plan cannot supply it. request_for adds it only
+    # when the founder confirms the card.
     version: str = Field(pattern=r'^\d+\.\d+\.\d+$')
     review_token: str = Field(min_length=1, max_length=200)
-    confirmed: bool = False
 
 
 TOOLS = {}
