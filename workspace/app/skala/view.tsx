@@ -4,7 +4,7 @@ import { skalaFetch } from "./request";
 import { fetchWithDeadline as fetch } from "../../lib/request";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { SquadLinks } from "../squad-links";
-import { caseRecord, type EvalResult } from "./record";
+import { caseRecord, receiptMoney, type EvalResult } from "./record";
 import {
   agentChoices,
   applyApproval,
@@ -318,6 +318,7 @@ export function SkalaApp({
           {loadError ? null : groups.length === 0 ? (
             <div className="sk-empty">
               <p>{query.trim() ? "Nothing matches that search." : filtered ? "Nothing matches those filters." : "No skills yet."}</p>
+              {!skills.length && <dl aria-label="Receipt"><dt>Cost</dt><dd>—</dd><dt>Would have cost</dt><dd>—</dd></dl>}
               <p>{filtered ? "Clear the search and filters to see your skills." : "Add a skill package to fill this library."}</p>
             </div>
           ) : (
@@ -344,6 +345,7 @@ export function SkalaApp({
                             const action = versionAction(version);
                             const key = `${version.id}@${version.version}`;
                             const shown = record?.key === key ? caseRecord(record.result) : null;
+                            const receipt = record?.key === key ? record.result.receipt ?? version.receipt : version.receipt;
                             return (
                               <li key={key} className="sk-version">
                                 <span className="sk-meta">{version.version}</span>
@@ -351,6 +353,10 @@ export function SkalaApp({
                                 <span className="sk-meta">{version.last_eval_score == null ? "—" : scoreLabel(version.last_eval_score)}</span>
                                 {scoreDate(version.last_eval_at) ? <span className="sk-meta">{scoreDate(version.last_eval_at)}</span> : null}
                                 <span className="sk-meta">{costLabel(version)}</span>
+                                <dl className="sk-meta" aria-label="Receipt">
+                                  <dt>Cost</dt><dd>{receiptMoney(receipt?.cost)}</dd>
+                                  <dt>Would have cost</dt><dd title="Estimate using the full input and output at the paid default model price">{receiptMoney(receipt?.would_have_cost)}</dd>
+                                </dl>
                                 {version.last_eval_at == null && version.present && ["candidate", "staging", "approved"].includes(version.state) && <p className="sk-meta">Run evals to record the first score and case results.</p>}
                                 {version.model && version.runs !== undefined ? <span className="sk-meta">{version.runs}/3 runs</span> : null}
                                 {!version.present && version.state !== "approved" ? <span className="sk-gone">This version is no longer in the folder.</span> : null}

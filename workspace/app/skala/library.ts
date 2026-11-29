@@ -1,6 +1,7 @@
 // Skills library. Rows come from the skills list. No vault and no transfer.
 
 export type LibrarySkill = {
+  receipt?: import("./record").SavingsReceipt | null;
   id: string;
   version: string;
   agent: string;

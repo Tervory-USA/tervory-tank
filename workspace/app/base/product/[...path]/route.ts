@@ -3,7 +3,7 @@ import { baseProductRequest } from "@/lib/tank";
 import { isWorkspaceOrigin } from "@/lib/workspace-origin";
 
 export const dynamic = "force-dynamic";
-const READ = new Set(["reference", "numbers", "records", "records.csv", "ledger", "comparison"]);
+const READ = new Set(["reference", "numbers", "records", "records.csv", "ledger", "comparison", "receipts"]);
 const WRITE = new Set(["reference/batches", "uploads", "comparison"]);
 const FILTERS = new Set(["states", "types", "include_collectors", "metric", "reason", "offset", "limit", "state", "month", "rung", "batch", "cost_status"]);
 type Context = { params: Promise<{ path: string[] }> };
