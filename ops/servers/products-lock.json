@@ -101,9 +101,9 @@
     },
     "rig-forge": {
       "repo": "Tervory-AI/tervory-rig",
-      "commit": "72150ade014091a5d10a4e9b8baec6f18b3890e8",
+      "commit": "d57cfd07583400b53dc909b096a6ab88ea511f98",
       "image": "ghcr.io/tervory-ai/rig-forge",
-      "digest": "sha256:a9756d10e48c0a44517f3076466393ed53bb61f5b3ba64ac0e43644eaf70b3fb"
+      "digest": "sha256:806edb9ad7bac1953fea1969a4c45eeefc91676ce77b1e9a549e4d45ea4daa52"
     },
     "rig": {
       "repo": "Tervory-AI/tervory-rig",
