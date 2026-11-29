@@ -53,7 +53,11 @@ async def test_new_crm_writes_require_bound_confirmation(kind, monkeypatch):
             assert response.json()["item"] == {"id": str(record)}
             assert response.json()["ledger_id"] == str(receipt)
             transport.assert_awaited_once_with(actor, kind, record_id=None, method="POST", data=args["data"])
-            ledger.assert_awaited_once_with(actor.tenant_id, "trigger.crm.write")
+            sent = trigger_crm.CRMWriteArgs.model_validate(args).model_dump(mode="json", exclude_none=True)
+            ledger.assert_awaited_once_with(
+                actor.tenant_id, "trigger.crm.write",
+                messages=[{"role": "user", "content": json.dumps(sent, default=str)}],
+                content=json.dumps({"id": str(record)}, default=str))
         finally:
             trigger_commands.CONFIRMED.reset(token)
 
