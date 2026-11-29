@@ -1,5 +1,6 @@
 """Foreground ladder and learning proof on real SQL, with two tenants and no paid calls."""
 import json
+import uuid
 
 import httpx
 import pytest
@@ -126,7 +127,12 @@ async def test_rung_three_receipts_transcripts_and_direct_skill_runs(ladder):
             transcript = await conn.fetchrow("SELECT * FROM tank.transcripts WHERE ledger_id=$1 AND tenant_id=$2", result.ledger_id, tenant)
             assert ledger["rung"] == 3 and ledger["cost_usd"] == 0 and transcript
         direct = await b.tank._run_one_skill("base.normalize", b.tank.SkillRun(tenant_id=tenant, input={"name": "Fixture"}, version="1.0.0"), None)
-        assert direct["_receipt"]["rung"] == 3 and direct["_receipt"]["cost_usd"] == 0
+        # A direct run's receipt is now Skala's run summary: it carries the cost and names its
+        # ledger row; the rung stays on that row.
+        assert direct["_receipt"]["cost_usd"] == 0 and direct["_receipt"]["ledger_id"] == direct["_ledger_id"]
+        async with b.pool.acquire() as conn:
+            assert await conn.fetchval("SELECT rung FROM tank.ledger WHERE id=$1 AND tenant_id=$2",
+                                       uuid.UUID(direct["_ledger_id"]), tenant) == 3
         assert direct["_ledger_id"] != str(result.ledger_id)
 
 
