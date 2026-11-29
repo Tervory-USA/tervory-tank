@@ -63,7 +63,7 @@ async def plan(actor, text, task_id):
         raise HTTPException(422, 'The action arguments are invalid') from None
     from trigger_routes import code_receipt
     return SimpleNamespace(content=json.dumps({'text': '', 'actions': [action.model_dump(mode='json')]}),
-                           ledger_id=await code_receipt(actor.tenant_id, 'command.turn', task_id=task_id))
+                           ledger_id=await code_receipt(actor.tenant_id, 'command.turn', task_id=task_id, messages=[{'role':'user','content':text}], content=action.model_dump_json()))
 
 
 async def prepare(action, actor, state, conn=None):

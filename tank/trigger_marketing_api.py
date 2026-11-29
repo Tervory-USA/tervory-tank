@@ -184,7 +184,7 @@ async def invoke(op: str, request: Request, actor: Annotated[command.Actor, Depe
         result = {'state': 'failed', 'platform_error': error.message}
     if not result.get('ledger_id'):
         from trigger_routes import code_receipt
-        result['ledger_id'] = str(await code_receipt(actor.tenant_id, 'trigger.'+op))
+        result['ledger_id'] = str(await code_receipt(actor.tenant_id, 'trigger.'+op, messages=[{'role':'user','content':json.dumps(data, default=str)}], content=json.dumps(result, default=str)))
     # Existing cards render their existing text/report/receipt fields. No model
     # or provider name, sealed connection or OAuth token is projected here.
     result.setdefault('text', json.dumps(result, ensure_ascii=False, default=str, indent=2))
@@ -208,7 +208,7 @@ async def callback(request: Request, actor: Annotated[command.Actor, Depends(com
     except ValueError:
         raise HTTPException(422) from None
     from trigger_routes import code_receipt
-    await code_receipt(actor.tenant_id, 'trigger.gbp.connect')
+    await code_receipt(actor.tenant_id, 'trigger.gbp.connect', messages=[{'role':'user','content':'Connect Google Business Profile'}], content=json.dumps(result, default=str))
     return result
 
 
@@ -223,5 +223,5 @@ async def meta_callback(request: Request, actor: Annotated[command.Actor, Depend
     except ValueError:
         raise HTTPException(422) from None
     from trigger_routes import code_receipt
-    await code_receipt(actor.tenant_id, 'trigger.meta.connect')
+    await code_receipt(actor.tenant_id, 'trigger.meta.connect', messages=[{'role':'user','content':'Connect Facebook'}], content=json.dumps(result, default=str))
     return result

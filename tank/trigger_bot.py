@@ -93,9 +93,12 @@ class Bot:
         return value.get('voice', value)
 
     async def route(self, tenant, messages):
-        return await self.rt.run_route(self.rt.RouteRequest(tenant_id=tenant, agent='trigger',
+        result = await self.rt.run_route(self.rt.RouteRequest(tenant_id=tenant, agent='trigger',
             task_type='trigger.bot.answer', home_region=self.rt.box_region(),
             messages=[self.rt.Message(**m) for m in messages]))
+        from trigger_savings import routed
+        await routed(tenant, {'ledger_id': result.ledger_id}, messages=messages, content=result.content)
+        return result
 
     async def receipt(self, tenant, task):
         from trigger_routes import code_receipt
@@ -148,7 +151,7 @@ class Bot:
                     <=now()-interval '12 months' LIMIT 1''', tenant)
             counts = {'conversations': len(conversations), 'messages': len(messages), 'transcripts': len(transcripts),
                       'drafts': len(drafts), 'confirmed_drafts_kept': len(kept), 'complete': not remaining}
-            ledger = await code_receipt(tenant, 'trigger.bot.retention', conn=conn)
+            ledger = await code_receipt(tenant, 'trigger.bot.retention', conn=conn, messages=[{'role':'user','content':'Retain conversations according to the configured retention policy.'}], content=json.dumps(counts))
             await conn.execute('''INSERT INTO tank.agent_receipts(ledger_id,tenant_id,room,receipt)
                 VALUES($1,$2,'trigger',$3::jsonb)''', ledger, tenant, json.dumps(counts))
             return counts
@@ -177,6 +180,9 @@ class Bot:
             result = {'state': 'handed_over' if conversation['status'] != 'closed' else 'closed',
                       'answer': None, 'sources': [], 'retrieved': [], 'cited': [], 'outcome': 'handed_over',
                       'ledger_id': str(await self.receipt(tenant, 'trigger.bot.answer'))}
+        from trigger_savings import routed
+        result['receipt'] = await routed(tenant, result,
+            messages=[{'role': 'user', 'content': text}], content=result.get('answer') or '')
         message_id = uuid4()
         async with self.pool.acquire() as conn, conn.transaction():
             current = await conn.fetchval('''SELECT status FROM tank.trigger_bot_conversations

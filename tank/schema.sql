@@ -3120,6 +3120,26 @@ ALTER TABLE tank.trigger_bot_config ADD COLUMN IF NOT EXISTS settings jsonb NOT 
 ALTER TABLE tank.trigger_bot_messages ADD COLUMN IF NOT EXISTS person text;
 
 -- BEGIN trigger (new blocks for trigger go here)
+CREATE TABLE IF NOT EXISTS tank.trigger_savings (
+    tenant_id uuid NOT NULL,
+    ledger_id uuid NOT NULL REFERENCES tank.ledger(id),
+    cost numeric(18,8) CHECK (cost>=0),
+    would_have_cost numeric(18,8) CHECK (would_have_cost>=0),
+    comparison_model text,
+    reference_tokens_in integer CHECK (reference_tokens_in>=0),
+    reference_tokens_out integer CHECK (reference_tokens_out>=0),
+    basis text NOT NULL,
+    PRIMARY KEY(tenant_id,ledger_id)
+);
+ALTER TABLE tank.trigger_savings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tank.trigger_savings FORCE ROW LEVEL SECURITY;
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.trigger_savings'::regclass AND polname='tenant_access') THEN
+        CREATE POLICY tenant_access ON tank.trigger_savings
+            USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+            WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+    END IF;
+END $$;
 CREATE TABLE IF NOT EXISTS tank.trigger_payee_changes (
     tenant_id uuid NOT NULL,
     id uuid NOT NULL,
