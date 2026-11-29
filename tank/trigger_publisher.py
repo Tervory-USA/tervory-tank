@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 from datetime import timedelta
 from uuid import uuid4
@@ -16,9 +17,9 @@ from trigger_marketing_contract import schedulable, utc_now
 MAX_ATTEMPTS = 3
 
 
-async def receipt(tenant, task):
+async def receipt(tenant, task, *, conn=None, data=None):
     from trigger_routes import code_receipt
-    return await code_receipt(tenant, task)
+    return await code_receipt(tenant, task, conn=conn, messages=[{"role":"user","content":json.dumps({"action":task,"data":data},default=str)}], content=json.dumps(data,default=str))
 
 
 class Publisher:
@@ -87,7 +88,7 @@ class Publisher:
                     platform_error=$4,retryable=$5,retry_at=$6,updated_at=now()
                     WHERE tenant_id=$1 AND id=$2 RETURNING *""", tenant, row['id'], 'uncertain' if uncertain else 'pending',
                     error.message if isinstance(error, GoogleFailure) else None, retryable, retry_at)
-            ledger = await receipt(tenant, 'trigger.post.publish')
+            ledger = await receipt(tenant, 'trigger.post.publish', conn=conn, data=public(row))
             await conn.execute('UPDATE tank.trigger_posts SET ledger_id=$3 WHERE tenant_id=$1 AND id=$2', tenant, row['id'], ledger)
             await self.service.event(conn, row, row['attempt_id'], ledger)
             return {**public(row), 'ledger_id': str(ledger)}
@@ -111,7 +112,7 @@ class Publisher:
                 # editing replaces it, and an identical retry cannot create a second reply.
                 await self.google.request(tenant, 'PUT', V4 + row['location'] + '/reviews/' + row['review_id'] + '/reply',
                                           conn=conn, json={'comment': row['text']})
-                ledger = await receipt(tenant, 'trigger.gbp.reply.send')
+                ledger = await receipt(tenant, 'trigger.gbp.reply.send', conn=conn, data={'text':row['text'],'state':'sent','review_id':row['review_id']})
                 await conn.execute("""UPDATE tank.trigger_gbp_replies SET state='sent',sent_hash=$3,
                     platform_error=NULL,sent_at=COALESCE(sent_at,now()),ledger_id=$4 WHERE tenant_id=$1 AND id=$2""", tenant, row['id'], digest, ledger)
                 return {'reply_id': str(row['id']), 'state': 'sent', 'ledger_id': str(ledger)}

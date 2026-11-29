@@ -17,8 +17,16 @@ from fastapi.responses import JSONResponse
 router = APIRouter(prefix="/v1/trigger", tags=["trigger"])
 
 
-async def code_receipt(tenant_id: UUID, task: str, *, task_id: UUID | None = None, agent: str = "trigger", conn=None, input_value=None, output_value=None, outcome="delivered") -> UUID:
+async def code_receipt(tenant_id: UUID, task: str, *, task_id: UUID | None = None, agent: str = "trigger", conn=None,
+                       input_value=None, output_value=None, outcome="delivered", messages=None, content=None) -> UUID:
     from main import box_region, pool
+    if conn is None and agent == 'trigger':
+        # Trigger's receipt and its savings row are written together or not at all.
+        async with pool().acquire() as connection:
+            async with connection.transaction():
+                return await code_receipt(tenant_id, task, task_id=task_id, agent=agent, conn=connection,
+                    input_value=input_value, output_value=output_value, outcome=outcome,
+                    messages=messages, content=content)
     ident = await (conn if conn is not None else pool()).fetchval(
         "INSERT INTO tank.ledger(tenant_id,region,agent,task_type,rung,model,cost_usd,"
         "tokens_in,tokens_out,task_id,outcome) "
@@ -30,6 +38,9 @@ async def code_receipt(tenant_id: UUID, task: str, *, task_id: UUID | None = Non
         else:
             async with pool().acquire() as connection:
                 await __import__('radix_savings').attach(connection, tenant_id, ident, input_value or task, output_value or '')
+    if agent == 'trigger':
+        from trigger_savings import record
+        await record(conn, tenant_id, ident, messages=messages, content=content)
     return ident
 
 
@@ -57,7 +68,7 @@ async def code_plan(actor: Actor, messages: list[dict], task_id: UUID | None):
     if proposed is None:
         proposed = await plan(actor, source_text, task_id)
     if proposed is not None:
-        return SimpleNamespace(content=json.dumps(proposed, ensure_ascii=False), ledger_id=await code_receipt(actor.tenant_id, "command.turn", task_id=task_id))
+        return SimpleNamespace(content=json.dumps(proposed, ensure_ascii=False), ledger_id=await code_receipt(actor.tenant_id, "command.turn", task_id=task_id, messages=messages, content=json.dumps(proposed)))
     prefix = r"\s*trigger(?:\.check|[, ]+check)(?:\s+(?:this\s+)?paragraph)?\s*:\s*"
     match = re.fullmatch(prefix + r"(.+)", last.get("content", ""), re.IGNORECASE | re.DOTALL)
     if not match:
@@ -82,7 +93,7 @@ async def code_plan(actor: Actor, messages: list[dict], task_id: UUID | None):
         raise HTTPException(422, "Text exceeds the checker limit")
     content = json.dumps({"text": "trigger.check", "actions": [
         {"tool": "trigger.check", "arguments": {"text": text}}]}, ensure_ascii=False)
-    return SimpleNamespace(content=content, ledger_id=await code_receipt(actor.tenant_id, "command.turn", task_id=task_id))
+    return SimpleNamespace(content=content, ledger_id=await code_receipt(actor.tenant_id, "command.turn", task_id=task_id, messages=messages, content=content))
 
 
 async def room(operation: str, body: dict, *, actor=None):
@@ -164,8 +175,10 @@ async def get_scorecard(tenant_id: UUID, actor: Annotated[Actor, Depends(identit
         raise HTTPException(403, 'Tenant mismatch')
     from trigger_learning import scorecard
     data = await scorecard(actor)
+    from trigger_savings import rows
+    data.update(await rows(actor))
     return {**data, 'text': json.dumps(data, ensure_ascii=False, indent=2), 'model_calls': 0,
-            'ledger_id': str(await code_receipt(actor.tenant_id, 'trigger.scorecard')), 'cost_usd': 0}
+            'ledger_id': str(await code_receipt(actor.tenant_id, 'trigger.scorecard', messages=[{'role':'user','content':'Trigger scorecard'}], content=json.dumps({k:v for k,v in data.items() if k!='receipts'}, default=str))), 'cost_usd': 0}
 
 
 async def draft_and_record(actor, body, parent=None):
@@ -176,6 +189,9 @@ async def draft_and_record(actor, body, parent=None):
         if response.status_code >= 400:
             return response
         data = json.loads(response.body)
+    from trigger_savings import routed
+    if data.get('ledger_id'):
+        data['receipt'] = await routed(actor.tenant_id, data)
     return await record(actor, body['text'], data, context=body, parent_write_id=parent)
 
 
@@ -214,7 +230,7 @@ async def invoke(operation: str, request: Request, actor: Annotated[Actor, Depen
             else:
                 data = await room("voice/commit", {k: v for k, v in {**body, "tenant_id": str(actor.tenant_id), "operation_id": str(operation_id)}.items() if k != "brief_markdown"}, actor=actor)
         return {**data, "text": json.dumps(data, ensure_ascii=False, indent=2), "model_calls": 0,
-                "ledger_id": str(await code_receipt(actor.tenant_id, "trigger." + operation)), "cost_usd": 0}
+                "ledger_id": str(await code_receipt(actor.tenant_id, "trigger." + operation, messages=[{"role":"user","content":json.dumps(body)}], content=json.dumps(data, default=str))), "cost_usd": 0}
     from trigger_commands import confirmation
     confirmation(actor, "trigger." + operation, body)
     from trigger_learning import guidance, revision
@@ -242,7 +258,7 @@ async def invoke(operation: str, request: Request, actor: Annotated[Actor, Depen
                 'ledger_ids': [i.get('ledger_id') for i in items]}
     data = await room(operation, {**body, 'tenant_id': str(actor.tenant_id)}, actor=actor)
     if operation == "check":
-        data["ledger_id"] = str(await code_receipt(actor.tenant_id, "trigger.check"))
+        data["ledger_id"] = str(await code_receipt(actor.tenant_id, "trigger.check", messages=[{"role":"user","content":body["text"]}], content=data.get("summary", "")))
         data["cost_usd"] = 0
         data["model_calls"] = 0
     return data

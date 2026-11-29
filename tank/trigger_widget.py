@@ -56,7 +56,7 @@ async def handover(bot, tenant, args, peer, text=''):
         if row is None:
             raise HTTPException(404)
         from trigger_routes import code_receipt
-        ledger = await code_receipt(tenant, 'trigger.bot.answer', conn=conn)
+        ledger = await code_receipt(tenant, 'trigger.bot.answer', conn=conn, messages=[{'role':'user','content':text}], content='handed_over')
         await conn.execute('''INSERT INTO tank.trigger_bot_messages
             (tenant_id,id,conversation_id,question,outcome,ledger_id)
             VALUES($1,$2,$3,$4,'handed_over',$5)''', tenant, uuid4(), conversation, text, UUID(str(ledger)))

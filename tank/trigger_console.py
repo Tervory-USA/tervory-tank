@@ -65,6 +65,13 @@ async def propose(body: Proposal, actor: Annotated[command.Actor, Depends(comman
     return {'thread_id': thread['thread_id'], 'card': command.public_card(card), 'preview': card_preview(card)}
 
 
+@router.get('/receipts')
+async def receipts(actor: Annotated[command.Actor, Depends(command.identity)]):
+    actor = await authority(actor, 'trigger.scorecard')
+    from trigger_savings import rows
+    return await rows(actor)
+
+
 @router.get('/crm/{resource}')
 async def crm_list(resource: str, request: Request, actor: Annotated[command.Actor, Depends(command.identity)]):
     from trigger_crm import PATHS, listing
@@ -133,7 +140,7 @@ async def marketing(area: str, actor: Annotated[command.Actor, Depends(command.i
                 result['facebook']['choices'] = []
     else:
         raise HTTPException(404)
-    result['ledger_id'] = str(await code_receipt(tenant, 'trigger.posts'))
+    result['ledger_id'] = str(await code_receipt(tenant, 'trigger.posts', messages=[{'role':'user','content':area}], content=json.dumps(result, default=str)))
     return result
 
 
@@ -166,7 +173,7 @@ async def bot_data(area: str, actor: Annotated[command.Actor, Depends(command.id
             result['drafts'] = [dict(r) for r in drafts]
     else:
         raise HTTPException(404)
-    result['ledger_id'] = str(await code_receipt(tenant, 'trigger.bot.sources'))
+    result['ledger_id'] = str(await code_receipt(tenant, 'trigger.bot.sources', messages=[{'role':'user','content':area}], content=json.dumps(result, default=str)))
     return result
 
 
@@ -213,7 +220,7 @@ async def execute(op, args: Settings | ConversationAction, actor, operation_id):
                 row = await conn.fetchrow('SELECT * FROM tank.trigger_bot_conversations WHERE tenant_id=$1 AND id=$2', tenant, args.conversation_id)
                 if dict(row).get('transport', 'web') != 'web':
                     raise HTTPException(409)
-                ledger = await code_receipt(tenant, 'trigger.bot.reply', conn=conn)
+                ledger = await code_receipt(tenant, 'trigger.bot.reply', conn=conn, messages=[{'role':'user','content':args.text}], content='Reply stored for the website conversation.')
                 await conn.execute('''INSERT INTO tank.trigger_bot_messages
                     (tenant_id,id,conversation_id,question,answer,outcome,person,ledger_id)
                     VALUES($1,$2,$3,'',$4,'handed_over',$5,$6)''', tenant, operation_id,

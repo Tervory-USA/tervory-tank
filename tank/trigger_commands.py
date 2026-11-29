@@ -13,6 +13,18 @@ VOICE_PREFIX = re.compile(r'\s*trigger(?:\.voice\.|[, ]+voice[ .]+)(show|set|rol
 
 async def plan(actor, text: str, task_id):
     from command import authorized_actor, require_tool, db, unpack
+    explicit_write = re.fullmatch(r'\s*trigger\.write\s*:[ \t]*(.+)', text, re.I | re.S)
+    if explicit_write:
+        from command import PlannedAction, validate_action
+        actor = await authorized_actor(actor)
+        require_tool(actor, 'trigger.write')
+        source = explicit_write[1].strip()
+        try:
+            arguments = json.loads(source) if source.startswith('{') else {'text': source}
+            action = validate_action(PlannedAction(tool='trigger.write', arguments=arguments), actor)
+        except (ValueError, TypeError):
+            raise HTTPException(422, 'Invalid Trigger request') from None
+        return {'text': '', 'actions': [action.model_dump(mode='json')]}
     crm = re.fullmatch(r'\s*trigger\.crm\.(list|get|write)\b\s*:?[ \t]*(.*)', text, re.IGNORECASE | re.DOTALL)
     if crm:
         from command import PlannedAction, validate_action
@@ -145,7 +157,11 @@ async def dispatch_confirmed(action, actor, thread_id, card_id):
         raise HTTPException(409, 'Confirmed action required')
     token = CONFIRMED.set((actor.tenant_id, actor.user_id, UUID(str(card_id)), action.tool, action.arguments))
     try:
-        return await dispatch_action(action, actor)
+        status, result = await dispatch_action(action, actor)
+        if status < 400 and isinstance(result, dict):
+            from trigger_savings import action_receipts
+            result['savings'] = await action_receipts(actor, action.arguments, result)
+        return status, result
     finally:
         CONFIRMED.reset(token)
 
