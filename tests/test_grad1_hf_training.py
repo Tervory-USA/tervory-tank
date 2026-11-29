@@ -98,12 +98,14 @@ async def test_zenas_plan_reads_live_hf_price(monkeypatch):
 async def test_tank_stays_hf_offline_while_training_child_is_online(monkeypatch):
     from unittest.mock import AsyncMock
     monkeypatch.setenv('HF_HUB_OFFLINE', '1')
+    monkeypatch.setenv('TRANSFORMERS_OFFLINE', '1')
     process = SimpleNamespace(returncode=0, communicate=AsyncMock(return_value=(b'{"status":"ready"}\n', b'')))
     launch = AsyncMock(return_value=process)
     monkeypatch.setattr(training.asyncio, 'create_subprocess_exec', launch)
     assert await training._training_subprocess('--agent', 'zenas') == {'status': 'ready'}
-    assert os.environ['HF_HUB_OFFLINE'] == '1'
+    assert os.environ['HF_HUB_OFFLINE'] == '1' and os.environ['TRANSFORMERS_OFFLINE'] == '1'
     assert launch.await_args.kwargs['env']['HF_HUB_OFFLINE'] == '0'
+    assert launch.await_args.kwargs['env']['TRANSFORMERS_OFFLINE'] == '0'
 
 @pytest.mark.parametrize('change', [{'tenant_id': uuid.uuid4()}, {'public': False}, {'client_matter': True},
                                     {'region': 'za'}, {'holdout': True}, {'active': False}])
