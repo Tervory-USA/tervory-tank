@@ -1353,6 +1353,7 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | --- | --- | --- |
 | `GOLD_AUTO_MAX` | No | Uses the consumer’s built-in fallback. |
 | `HF_JOBS_PYTHON` | No | The consumer tries its next configured alternative. |
+| `HF_JOBS_TEST_EVENTS` | No | The offline HF Jobs test fixture cannot record hardware requests. |
 | `HF_TRAIN_BASE_MODEL` | No | Tervor Code uses the founder pin, Qwen/Qwen3.8-27B (an unapproved base is refused); Lite training reports not_configured. |
 | `HF_TRAIN_BASE_REVISION` | No | Tervor Code uses the pinned Hub commit; Lite training reports not_configured. |
 | `HF_TRAIN_MAX_USD` | No | Uses the consumer’s built-in fallback. |
