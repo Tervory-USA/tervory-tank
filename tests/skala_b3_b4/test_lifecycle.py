@@ -66,13 +66,13 @@ async def env(monkeypatch):
         await conn.execute((ROOT / "tank/schema.sql").read_text())
         await conn.execute("TRUNCATE tank.roster_observations,tank.skill_revalidations,tank.skill_evals,tank.skill_approvals,tank.agent_skill_submissions,tank.skills CASCADE")
         await conn.execute("DELETE FROM tank.policy WHERE task_type LIKE $1", "test.b3.%")
+        await conn.execute("DELETE FROM tank.agent_receipts WHERE tenant_id=$1 AND room='skala'", PLATFORM_TENANT)
         await conn.execute("DELETE FROM tank.ledger WHERE tenant_id=$1 AND task_type LIKE $2", PLATFORM_TENANT, "test.b3.%")
     monkeypatch.setattr(tank, "_pool", db)
     monkeypatch.setattr(tank, "_packages", {})
     monkeypatch.setattr(skala, "_run_cache", {})
     async def forbidden(*args, **kwargs):
-        raise AssertionError("No router, shadow or judge call is allowed during revalidation")
-    monkeypatch.setattr(tank, "run_route", forbidden)
+        raise AssertionError("No shadow or judge call is allowed during revalidation")
     monkeypatch.setattr(tank, "_shadow", forbidden)
     calls = []
     async def model(name, messages, max_tokens, *, receipt):
@@ -80,6 +80,38 @@ async def env(monkeypatch):
         receipt.update(model=name, cost=0, tokens_in=2, tokens_out=1)
         return ("wrong" if name == "astra" else "good"), 0.0
     monkeypatch.setattr(tank, "_llm", model)
+    async def routed(request, *, _paid_policy):
+        # Fake the routed boundary, retaining all candidate, spend and lifecycle
+        # assertions below. A fresh evaluation cannot use a cache or fallback.
+        assert _paid_policy['cache_scope'] == 'none'
+        assert _paid_policy['semantic_cache'] is False
+        assert _paid_policy['fallbacks'] == [] and _paid_policy['shadow_rate'] == 0
+        assert request.case_ref.startswith('skala-revalidation:')
+        assert request.tenant_id == PLATFORM_TENANT
+        target = _paid_policy['model']
+        messages = [m.model_dump() for m in request.messages]
+        if _paid_policy.get('system_prompt'):
+            messages.insert(0, {'role':'system','content':_paid_policy['system_prompt']})
+        ceiling = int(_paid_policy['max_tokens_out'])
+        receipt, content, cost, failed = {}, '', 0, False
+        try:
+            if tank.graduate.is_skill(target):
+                content, cost = await tank._run_code_candidate(request,target,messages)
+            else:
+                content, cost = await tank._llm(target,messages,min(request.max_tokens or ceiling,ceiling),receipt=receipt)
+        except Exception:
+            failed=True
+            cost=float(receipt.get('cost') or 0)
+        ident=await db.fetchval("""INSERT INTO tank.ledger(tenant_id,region,agent,skill,task_type,rung,model,cost_usd,tokens_in,tokens_out,outcome)
+            VALUES($1,'us-east',$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id""", PLATFORM_TENANT,
+            request.agent,request.skill,request.task_type,3 if tank.graduate.is_skill(target) else 1,target,cost,
+            receipt.get('tokens_in',0),receipt.get('tokens_out',0),'failed' if failed else 'unverified')
+        if failed:
+            from fastapi import HTTPException
+            raise HTTPException(502,{'ledger_id':str(ident)})
+        return tank.RouteResponse(ledger_id=ident,model=target,rung=3 if tank.graduate.is_skill(target) else 1,
+            content=content,cost_usd=cost,tokens_in=receipt.get('tokens_in',0),tokens_out=receipt.get('tokens_out',0),latency_ms=1)
+    monkeypatch.setattr(tank, 'run_route', routed)
     async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: (_ for _ in ()).throw(AssertionError("No network")))) as http:
         monkeypatch.setattr(tank, "_http", http)
         yield SimpleNamespace(tank=tank, db=db, calls=calls)
