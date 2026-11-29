@@ -17,13 +17,20 @@ from fastapi.responses import JSONResponse
 router = APIRouter(prefix="/v1/trigger", tags=["trigger"])
 
 
-async def code_receipt(tenant_id: UUID, task: str, *, task_id: UUID | None = None, agent: str = "trigger", conn=None) -> UUID:
+async def code_receipt(tenant_id: UUID, task: str, *, task_id: UUID | None = None, agent: str = "trigger", conn=None, input_value=None, output_value=None, outcome="delivered") -> UUID:
     from main import box_region, pool
-    return await (conn if conn is not None else pool()).fetchval(
+    ident = await (conn if conn is not None else pool()).fetchval(
         "INSERT INTO tank.ledger(tenant_id,region,agent,task_type,rung,model,cost_usd,"
-        "tokens_in,tokens_out,task_id) "
-        "VALUES($1,$2,$5,$3,3,'code',0,0,0,$4) RETURNING id",
-        tenant_id, box_region(), task, task_id, agent)
+        "tokens_in,tokens_out,task_id,outcome) "
+        "VALUES($1,$2,$5,$3,3,'code',0,0,0,$4,$6) RETURNING id",
+        tenant_id, box_region(), task, task_id, agent, outcome)
+    if agent == 'radix':
+        if conn is not None:
+            await __import__('radix_savings').attach(conn, tenant_id, ident, input_value or task, output_value or '')
+        else:
+            async with pool().acquire() as connection:
+                await __import__('radix_savings').attach(connection, tenant_id, ident, input_value or task, output_value or '')
+    return ident
 
 
 async def code_plan(actor: Actor, messages: list[dict], task_id: UUID | None):

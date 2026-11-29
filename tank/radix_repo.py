@@ -100,7 +100,7 @@ async def findings(actor, scan_id: UUID):
     return public
 
 
-async def with_receipt(actor, tool, operation):
+async def with_receipt(actor, tool, operation, *, input_value=None):
     from main import RouteRequest, _record_local
 
     status = 200
@@ -114,8 +114,14 @@ async def with_receipt(actor, tool, operation):
     receipt = await _record_local(RouteRequest(tenant_id=actor.tenant_id, agent="radix", task_type=tool, messages=[{"role": "user", "content": tool}]),
                                   {}, model="code", rung=3, content="",
                                   outcome="delivered" if status < 300 else "failed")
+    from main import pool
+    async with pool().acquire() as conn:
+        # Replace the minimal command-only comparison with full submitted data.
+        async with conn.transaction():
+            await conn.execute('DELETE FROM tank.radix_savings_receipts WHERE ledger_id=$1 AND tenant_id=$2', receipt.ledger_id, actor.tenant_id)
+            baseline = await __import__('radix_savings').attach(conn, actor.tenant_id, receipt.ledger_id, input_value or tool, result)
     from fastapi.responses import JSONResponse
-    return JSONResponse({**result, "ledger_id": str(receipt.ledger_id), "cost_usd": 0}, status_code=status,
+    return JSONResponse({**result, "ledger_id": str(receipt.ledger_id), "cost_usd": 0, "would_have_cost": baseline}, status_code=status,
                         headers={"Cache-Control": "private, no-store"})
 
 
@@ -129,12 +135,12 @@ def build_router():
         from trigger_commands import confirmation
         confirmation(actor, "radix.repo.scan", body.model_dump(mode="json", exclude_none=True))
         attachment = await owned_attachment(actor, body.attachment_id)
-        return await with_receipt(actor, "radix.repo.scan", lambda: scan(actor, body, attachment=attachment))
+        return await with_receipt(actor, "radix.repo.scan", lambda: scan(actor, body, attachment=attachment), input_value={"archive": base64.b64encode(bytes(attachment["content"])).decode("ascii"), "name": attachment["name"]})
 
     @router.get("/findings")
     async def read(scan_id: UUID, actor: Actor = Depends(identity)):
         require_tool(actor, "radix.repo.findings")
-        return await with_receipt(actor, "radix.repo.findings", lambda: findings(actor, scan_id))
+        return await with_receipt(actor, "radix.repo.findings", lambda: findings(actor, scan_id), input_value={"scan_id": str(scan_id)})
 
     return router
 
