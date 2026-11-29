@@ -128,6 +128,15 @@ async def test_endpoint_keeps_insufficient_evidence_out_of_staging(monkeypatch):
         async def acquire(self):
             yield Connection()
 
+    # An evaluation run now ends by recording its receipt on the platform tenant
+    # (tank/skala_savings.py). This stand-in store has no ledger, so that step is stood in for.
+    import skala_savings
+
+    async def receipt(rt, *, tenant, skill, **kwargs):
+        assert tenant == main.PLATFORM_TENANT
+        return {"ledger_id": str(uuid.uuid4()), "tenant_id": str(tenant), "skill": skill}
+
+    monkeypatch.setattr(skala_savings, "record", receipt)
     pkg = package("rig.explain")
     monkeypatch.setattr(main, "pool", Pool)
     monkeypatch.setattr(main, "get_package", lambda *args: pkg)

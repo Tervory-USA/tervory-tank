@@ -156,6 +156,7 @@ async def snapshot(tenant: uuid.UUID | None, task: str | None = None,
         all_total = dict(await conn.fetchrow(f"SELECT {TOTALS} FROM {receipt_source(None,'$1','$2',clients_only)} receipts WHERE region=$1 AND ts < $2 AND {LIVE}", region, end))
         tenants = [str(r['tenant_id']) for r in await conn.fetch("SELECT DISTINCT tenant_id FROM tank.ledger WHERE region=$1 UNION SELECT '00000000-0000-0000-0000-000000000001'::uuid ORDER BY tenant_id", region)]
         ledger = [dict(r) for r in await conn.fetch(f"""SELECT l.id,l.tenant_id,l.ts,l.task_type,l.agent,l.model,l.rung,l.tokens_in,l.tokens_out,
+            (SELECT r.receipt FROM tank.agent_receipts r WHERE r.ledger_id=l.id AND r.tenant_id=l.tenant_id AND r.room='skala') AS skala_receipt,
             CASE WHEN (l.research_cost_status='unknown' OR l.cost_status='not_set') THEN NULL ELSE l.cost_usd END AS cost_usd,
             CASE WHEN l.cost_status='not_set' THEN 'price not set' ELSE l.cost_status END AS cost_status,
             l.vendor,l.units,l.vendor_cost_status,l.vendor_list_cost_usd,l.research_cost_status,l.baseline_model,l.baseline_cost_usd,l.baseline_status,l.baseline_priced_at,l.cache_hit,l.outcome,

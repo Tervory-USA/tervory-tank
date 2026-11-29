@@ -34,81 +34,46 @@ def eval_context(tank: Any, pkg: Any, ctx: Any) -> Any:
     if isinstance(policy, str):
         policy = json.loads(policy)
 
+    call_index = 0
+
     async def model(**kwargs):
+        nonlocal call_index
+        call_index += 1
         if kwargs["task_type"] != job["task_type"]:
             raise ValueError("Revalidation task type does not match the package")
-        messages = list(kwargs["messages"])
-        if policy.get("system_prompt"):
-            messages.insert(0, {"role": "system", "content": policy["system_prompt"]})
-        ceiling = int(policy["max_tokens_out"])
-        max_tokens = min(kwargs.get("max_tokens") or ceiling, ceiling)
-        owner = job["policy_tenant_id"] or PLATFORM_TENANT
-        target = job["model"]
-        receipt: dict = {"_paid_task_type": job["task_type"], "_paid_agent": pkg.agent, "_paid_skill": pkg.ref + "#preview"}
-        started = time.perf_counter()
-        cost, outcome, error = 0.0, "unverified", None
-        routellm_decision = None
-        served_decision = None
+        request = tank.RouteRequest(tenant_id=PLATFORM_TENANT, agent=pkg.agent,
+            task_type=job["task_type"], skill=pkg.ref + "#preview",
+            messages=[tank.Message(**m) for m in kwargs["messages"]],
+            max_tokens=kwargs.get("max_tokens"), home_region=tank.box_region(),
+            case_ref=f"skala-revalidation:{job['id']}:{ctx.evaluation_case}:{call_index}")
+        # Revalidation must test this exact candidate with fresh evidence. The
+        # normal Tank route still owns admission, masking, deadlines and spend.
+        selected = {**policy, "model": job["model"], "cache_scope": "none",
+                    "semantic_cache": False, "candidate_model": None,
+                    "shadow_rate": 0, "fallbacks": []}
+        response = None
         try:
-            if str(target).startswith("routellm:"):
-                import routellm_shadow
-                routellm_decision = await routellm_shadow.serve(
-                    tank, {**policy, "model": target}, messages, tenant_id=owner,
-                    task_type=job["task_type"], skill=pkg.ref)
-                target = routellm_decision["model"]
-            if tank.graduate.is_skill(target):
-                request = tank.RouteRequest(tenant_id=owner, agent=pkg.agent,
-                    task_type=job["task_type"], skill=pkg.ref + "#preview",
-                    messages=[tank.Message(**m) for m in messages])
-                content, cost = await tank._run_code_candidate(request, target, messages)
-            else:
-                if tank.graduate.router_cannot_serve(target):
-                    raise ValueError("Unsupported model target")
-                blocked = tank.model_call_refusal(
-                    "\n".join(str(m.get("content", "")) for m in messages), target,
-                    box=tank.box_region(), tenant_id=str(owner), task_type=job["task_type"], skill=pkg.ref)
-                if blocked:
-                    raise ValueError("Model evaluation is not permitted in this region")
-                # Existing Tank helper: disables provider fallbacks when receipt
-                # is supplied and refuses an answer from a different model.
-                content, cost = await tank._llm(target, messages, max_tokens, receipt=receipt)
-                served_decision = routellm_decision
-            return {"content": content, "cost_usd": cost}
-        except Exception:
-            ctx.calls += 1  # SkillContext counts successful calls on return.
-            cost = max(cost, float(receipt.get("cost") or 0))
-            ctx.cost_usd += cost
-            outcome, error = "failed", "skill_revalidation_call_failed"
+            response = await tank.run_route(request, _paid_policy=selected)
+            if not hasattr(response, "ledger_id"):
+                raise RuntimeError("Model revalidation is waiting for a route result")
+            return response.model_dump()
+        except Exception as error:
+            ctx.calls += 1
+            detail = getattr(error, "detail", None)
+            ident = detail.get("ledger_id") if isinstance(detail, dict) else None
+            if ident:
+                ctx.receipts.append({"ledger_id": ident})
+                async with tank.pool().acquire() as conn:
+                    value = await conn.fetchval("SELECT cost_usd FROM tank.ledger WHERE id=$1 AND tenant_id=$2", uuid.UUID(str(ident)), PLATFORM_TENANT)
+                ctx.cost_usd += float(value or 0)
+                response = type("FailedReceipt", (), {"ledger_id": uuid.UUID(str(ident))})()
             raise RuntimeError("Model revalidation call failed") from None
         finally:
-            if receipt.get("_paid_ledger_id"):
-                ledger_id = uuid.UUID(str(receipt["_paid_ledger_id"]))
+            if response is not None and getattr(response, "ledger_id", None):
                 with tenant_scope(PLATFORM_TENANT):
                     async with tank.pool().acquire() as conn:
-                        await conn.execute("""UPDATE tank.ledger SET revalidation_id=$3
-                            WHERE id=$1 AND tenant_id=$2""", ledger_id, PLATFORM_TENANT, job["id"])
-                    if served_decision is not None:
-                        await routellm_shadow.record_served(tank, PLATFORM_TENANT, ledger_id, served_decision)
-            elif not receipt.get("_paid_waiting"):
-                async with tank.pool().acquire() as conn:
-                    await conn.execute(
-                        """INSERT INTO tank.ledger
-                        (tenant_id,region,agent,skill,task_type,rung,model,priority,tokens_in,tokens_out,
-                         cost_usd,latency_ms,cache_hit,outcome,error,
-                         routellm_model,routellm_score,routellm_threshold,routellm_weak_model,routellm_config,routellm_status,revalidation_id)
-                        VALUES ($1,$2,$3,$4,$5,$6,$7,'standard',$8,$9,$10,$11,false,$12,$13,$14,$15,$16,$17,$18,$19,$20)""",
-                        PLATFORM_TENANT, tank.box_region(), pkg.agent, pkg.ref + "#preview",
-                        job["task_type"], 3 if tank.graduate.is_skill(target) else 1, target,
-                        receipt.get("tokens_in", 0), receipt.get("tokens_out", 0), cost,
-                        int((time.perf_counter() - started) * 1000), outcome, error,
-                        served_decision["model"] if served_decision else None,
-                        served_decision["score"] if served_decision else None,
-                        served_decision["threshold"] if served_decision else None,
-                        served_decision["weak_model"] if served_decision else None,
-                        served_decision["config"] if served_decision else None,
-                        "served" if served_decision else None,
-                        job["id"],
-                    )
+                        await conn.execute("UPDATE tank.ledger SET revalidation_id=$3,outcome='unverified' WHERE id=$1 AND tenant_id=$2 AND outcome<>'failed'", response.ledger_id, PLATFORM_TENANT, job["id"])
+                        await conn.execute("UPDATE tank.ledger SET revalidation_id=$3 WHERE id=$1 AND tenant_id=$2", response.ledger_id, PLATFORM_TENANT, job["id"])
     ctx._model = model
     return ctx
 

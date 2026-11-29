@@ -560,7 +560,17 @@ async def test_evals_pass_for_a_skill_that_calls_a_model(tmp_path, monkeypatch: 
         return await real(req, task_id)
 
     monkeypatch.setattr(main, "run_route", watch)
+    # The evaluation's receipt step (tank/skala_savings.py) reads the ledger; this stand-in
+    # store has none, so the step is stood in for. It must bill the platform tenant.
+    receipts: list[dict[str, object]] = []
+
+    async def receipt(rt: object, **values: object) -> dict[str, object]:
+        receipts.append(values)
+        return {"ledger_id": str(uuid.uuid4()), "tenant_id": str(values["tenant"]), "skill": values["skill"]}
+
+    monkeypatch.setattr(__import__("skala_savings"), "record", receipt)
     result = await main.run_skill_evals("demo.echo", "1.0.0", None)
+    assert [value["tenant"] for value in receipts] == [main.PLATFORM_TENANT]
     assert result["passed"] == 1
     assert result["total"] == 1
     assert result["gate"] == "failed"
@@ -847,6 +857,15 @@ async def test_skala_run_never_skips_the_identifier_rule(
         return "approved"
 
     monkeypatch.setattr(main, "skill_state", approved)
+    # A refused run is now recorded as a failed Skala run before the refusal is re-raised
+    # (tank/skala_savings.py). This stand-in store has no ledger, so that step is stood in for.
+    failed: list[dict[str, object]] = []
+
+    async def receipt(rt: object, **values: object) -> dict[str, object]:
+        failed.append(values)
+        return {"ledger_id": str(uuid.uuid4())}
+
+    monkeypatch.setattr(__import__("skala_savings"), "record", receipt)
     body = main.SkillRun(
         tenant_id=uuid.UUID(TENANT),
         home_region="za",
@@ -860,5 +879,7 @@ async def test_skala_run_never_skips_the_identifier_rule(
         assert caught.value.detail == main.IDENTIFIER_REFUSAL
         assert SA_ID not in str(caught.value.detail)
     assert gate.sent == []
+    assert [(value["tenant"], value["outcome"], value["output"]) for value in failed] == [
+        (uuid.UUID(TENANT), "failed", {})] * 2
 
 

@@ -394,6 +394,20 @@ def _body():
     )
 
 
+def _stand_in_run_summary(monkeypatch: pytest.MonkeyPatch):
+    """A skill run now ends by recording Skala's run summary against the ledger
+    (tank/skala_savings.py). These gate tests use a store with no ledger rows to
+    read, so the summary step is stood in for; the gate under test is unchanged."""
+    import skala_savings
+
+    async def record(rt, *, tenant, skill, payload, output, ledger_ids=(), outcome="delivered"):
+        ids = [str(value) for value in ledger_ids]
+        return {"ledger_id": ids[0], "source_ledger_ids": ids, "tenant_id": str(tenant),
+                "skill": skill, "outcome": outcome, "cost": 0.0}
+
+    monkeypatch.setattr(skala_savings, "record", record)
+
+
 def test_skill_gate_blocks_another_agents_skill(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     pkg = _package(tmp_path, "tiger")
     monkeypatch.setattr(TANK, "get_package", lambda skill_id, version: pkg)
@@ -424,6 +438,7 @@ def test_skill_gate_allows_own_skill_and_stamps_the_caller(tmp_path: Path, monke
     monkeypatch.setattr(TANK, "skill_state", skill_state)
     monkeypatch.setattr(TANK, "make_ctx", make_ctx)
     monkeypatch.setattr(TANK.skala, "run_skill", run_skill)
+    _stand_in_run_summary(monkeypatch)
 
     async def check():
         out = await TANK.run_one_skill("template.demo", _body(), "template")
@@ -451,6 +466,7 @@ def test_skill_gate_allows_shared_with(tmp_path: Path, monkeypatch: pytest.Monke
     monkeypatch.setattr(TANK, "skill_state", skill_state)
     monkeypatch.setattr(TANK, "make_ctx", make_ctx)
     monkeypatch.setattr(TANK.skala, "run_skill", run_skill)
+    _stand_in_run_summary(monkeypatch)
 
     async def check():
         await TANK.run_one_skill("base.demo", _body(), "template")
@@ -477,6 +493,7 @@ def test_workspace_key_does_not_change_the_skill_agent(tmp_path: Path, monkeypat
     monkeypatch.setattr(TANK, "skill_state", skill_state)
     monkeypatch.setattr(TANK, "make_ctx", make_ctx)
     monkeypatch.setattr(TANK.skala, "run_skill", run_skill)
+    _stand_in_run_summary(monkeypatch)
 
     async def check():
         await TANK.run_one_skill("base.demo", _body(), None)
