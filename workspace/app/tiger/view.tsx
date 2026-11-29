@@ -9,6 +9,11 @@ import { AttemptTime, PageLink, Pill, SimpleTable, useDialogFocus } from "./part
 import { PositionViews } from "./position-views";
 import type { ComparisonData, WatchView } from "./position-model";
 
+function receiptMoney(value: number | null) {
+  if (value === null || !Number.isFinite(value)) return "—";
+  return new Intl.NumberFormat("en-US", {style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 8}).format(value);
+}
+
 function SearchIcon() {
   return (
     <svg className="search-icon" viewBox="0 0 16 16" aria-hidden="true">
@@ -149,6 +154,9 @@ export function TigerApp({
         {!hit && section === "history" ? (
           <section className="block">
             <div className="title-row"><h2>History</h2></div>
+            <SimpleTable heads={["When", "Status", "Cost", "Would have cost"]}
+              rows={(data.receipts ?? []).map(row => [row.created_at, row.status === "failed" ? "Failed" : "Done", receiptMoney(row.cost), receiptMoney(row.would_have_cost)])}
+              empty="Add a product" priceCol={2} />
             <p className="intro">The latest 40 check attempts from your watched pages.</p>
             <SimpleTable heads={["When", "Product", "Price", "Stock", "Status"]}
               rows={data.reads.map((row) => [row.when, <ProductIdentifier key="product" name={row.product} url={row.url} />, row.price, row.stock, row.reason ? `Not checked — ${row.reason}` : "Read"])}

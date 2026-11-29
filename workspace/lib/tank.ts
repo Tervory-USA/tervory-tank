@@ -926,6 +926,13 @@ export function deleteTigerWatch(tenantId: string, watchId: string): Promise<nul
   return tigerCall<null>(`/v1/tiger/watchlist/${encodeURIComponent(watchId)}?${q}`, { method: "DELETE" });
 }
 
+export type TigerSavings = { id: string; tenant_id: string; action: string; status: string;
+  cost: number | null; would_have_cost: number | null; created_at: string; pricing_status: string };
+export function listTigerSavings(tenantId: string): Promise<{ receipts: TigerSavings[] }> {
+  const q = new URLSearchParams({tenant_id: tenantId});
+  return tigerCall(`/v1/tiger/savings?${q}`, {method: "GET"});
+}
+
 export function listTigerObservations(tenantId: string, url: string): Promise<{ observations: TigerObservation[] }> {
   const q = new URLSearchParams({ tenant_id: tenantId, url });
   return tigerCall<{ observations: TigerObservation[] }>(`/v1/tiger/observations?${q}`, { method: "GET" });
