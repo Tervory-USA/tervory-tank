@@ -278,7 +278,7 @@ async def apply_write(actor: Actor, args: CRMWriteArgs) -> dict:
     if item is None:
         item = {"id": result.get("id", str(args.record_id) if args.record_id else None)}
     return {"resource": args.resource, "item": project(item, args.resource), "model_calls": 0, "cost_usd": 0,
-            "ledger_id": str(await code_receipt(actor.tenant_id, "trigger.crm.write", messages=[{"role":"user","content":json.dumps(canonical,default=str)}], content=json.dumps(project(item),default=str)))}
+            "ledger_id": str(await code_receipt(actor.tenant_id, "trigger.crm.write", messages=[{"role":"user","content":json.dumps(args.model_dump(mode="json", exclude_none=True),default=str)}], content=json.dumps(project(item),default=str)))}
 
 
 async def confirmed_bot_lead(actor: Actor, draft_id: UUID, data: dict, arguments: dict) -> dict:
