@@ -368,6 +368,9 @@ def test_room_compose_wires_only_the_proxy_outward():
     box = yaml.safe_load((RADIX / "docker-compose.yml").read_text(encoding="utf-8"))
     app = box["services"]["agent-radix"]
     proxy = box["services"]["egress-proxy"]
+    assert app["cap_drop"] == ["ALL"]
+    assert "no-new-privileges:true" in app["security_opt"]
+    assert not app.get("cap_add")
     assert app["networks"] == ["gw", "proxy-link"]
     assert "egress" not in app["networks"]
     assert list(proxy["networks"]) == ["proxy-link", "egress"]

@@ -6,14 +6,20 @@ built and pushed ghcr.io/tervory-ai/<product>:<commit>. The change goes to Tank 
 so every production image change is reviewed; release.py then pins that digest.
 
   product_lock.py bump --product P --repo R --commit C --digest D [--source DIR --tree T]
+                       [--tank-commit K --tank-paths "a b"]
 
 With --source (a checkout of the product repo at C), a path Tank keeps as a mirror of that
 product (MOVED-PATHS.txt "mirror", e.g. tank/skills for Skala) is replaced by the product's tree
 at C, and the bump is refused unless the staged tree is exactly T (git tree ids compare every
 file's bytes and mode). The mirror path comes from the product's lock line or, for a line that has
 none yet (a product's first bump), from its MOVED-PATHS.txt "mirror" line, so a bump never moves
-the commit and digest while leaving Tank's own copy and an older tree behind. Exit 0 = the lock
-(and mirror) were written and staged.
+the commit and digest while leaving Tank's own copy and an older tree behind.
+
+--tank-commit and --tank-paths (founder, 28 Nov 2026: one Tank) record the Tank commit the image
+was built against and the Tank paths its Dockerfile copies (the image's org.tervory.tank.commit
+and org.tervory.tank.paths labels) as "tank_commit" and "tank_paths"; release.py refuses a release
+whose Tank changed under those paths. Without them an existing line keeps the values it has.
+Exit 0 = the lock (and mirror) were written and staged.
 """
 from __future__ import annotations
 
@@ -69,14 +75,32 @@ def sync_mirror(root: Path, source: Path, path: str, commit: str, tree: str) -> 
         raise SystemExit(f"the synced {path} is tree {staged[:12]}, not {tree[:12]}; nothing is bumped")
 
 
+def tank_paths_value(paths: str) -> str:
+    """Sorted, unique, one space between: the form tank_paths.py prints and the image label holds."""
+    names = paths.split()
+    for name in names:
+        if name.startswith("/") or ".." in name.split("/") or set("*?[]") & set(name):
+            raise SystemExit(f"bad Tank path {name!r}")
+    if names != sorted(set(names)) or paths != " ".join(names):
+        raise SystemExit("--tank-paths must be sorted, unique and joined by one space")
+    return paths
+
+
 def bump(root: Path, product: str, repo: str, commit: str, digest: str, *,
-         source: Path | None = None, tree: str = "") -> dict:
+         source: Path | None = None, tree: str = "",
+         tank_commit: str | None = None, tank_paths: str | None = None) -> dict:
     if not re.fullmatch(r"[a-z][a-z0-9-]*", product):
         raise SystemExit(f"bad product name {product!r}")
     if not re.fullmatch(r"Tervory-AI/tervory-[a-z0-9-]+", repo):
         raise SystemExit(f"{repo} is not a Tervory-AI product repo")
     if not SHA.fullmatch(commit) or not DIGEST.fullmatch(digest):
         raise SystemExit("commit must be a full sha and digest sha256:<64 hex>")
+    if (tank_commit is None) != (tank_paths is None):
+        raise SystemExit("pass --tank-commit and --tank-paths together")
+    if tank_commit is not None and not SHA.fullmatch(tank_commit):
+        raise SystemExit("--tank-commit must be a full 40-character sha")
+    if tank_paths is not None:
+        tank_paths = tank_paths_value(tank_paths)
     path = root / LOCK
     data = json.loads(path.read_text())
     products = data.setdefault("products", {})
@@ -96,6 +120,9 @@ def bump(root: Path, product: str, repo: str, commit: str, digest: str, *,
         entry["mirror"] = {"path": mirror, "tree": tree}
     elif tree:
         raise SystemExit(f"a mirror tree was passed for {product}, but Tank keeps no mirror of it")
+    if tank_commit is not None:
+        entry["tank_commit"] = tank_commit
+        entry["tank_paths"] = tank_paths
     products[product] = entry
     path.write_text(json.dumps(data, indent=2) + "\n")
     git("add", "--", LOCK, cwd=root)
@@ -112,9 +139,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--digest", required=True)
     p.add_argument("--source")
     p.add_argument("--tree", default="")
+    p.add_argument("--tank-commit", default=None)
+    p.add_argument("--tank-paths", default=None)
     args = parser.parse_args(argv)
     entry = bump(ROOT, args.product, args.repo, args.commit, args.digest,
-                 source=Path(args.source).resolve() if args.source else None, tree=args.tree)
+                 source=Path(args.source).resolve() if args.source else None, tree=args.tree,
+                 tank_commit=args.tank_commit, tank_paths=args.tank_paths)
     print(json.dumps({args.product: entry}, indent=2))
     return 0
 

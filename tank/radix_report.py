@@ -101,7 +101,7 @@ async def prepare(actor,scan_id):
     render(scan_id,data)  # Validate a complete file before offering its download.
     url=base_url()+str(scan_id)
     from trigger_routes import code_receipt
-    ledger=await code_receipt(actor.tenant_id,'radix.report',agent='radix')
+    ledger=await code_receipt(actor.tenant_id,'radix.report',agent='radix',input_value={'scan_id':str(scan_id),'data':data},output_value=render(scan_id,data))
     return {'url':url+'/html',**({'pdf_url':url+'/pdf'} if pdf_available() else {}),
             'ledger_id':str(ledger),'cost_usd':0}
 

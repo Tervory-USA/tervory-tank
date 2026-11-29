@@ -1231,6 +1231,7 @@ async def _record_local(req: RouteRequest, policy: dict[str, Any], *, model: str
                         error: str | None = None, route_seat: str | None = None,
                         masked_messages: Any = None, cache_layer: str | None = None) -> RouteResponse:
     ledger_id = uuid.uuid4()
+    radix_baseline = None
     # Retain an example even for code/cache runs, but never raw identifiers/HTML.
     clean = masked_messages if masked_messages is not None else _storage_mask(_plain_messages([m.model_dump() for m in req.messages]))
     output = _storage_mask(content)
@@ -1249,8 +1250,11 @@ async def _record_local(req: RouteRequest, policy: dict[str, Any], *, model: str
                 "INSERT INTO tank.transcripts(ledger_id,tenant_id,task_type,messages,content) VALUES($1,$2,$3,$4::jsonb,$5)",
                 ledger_id, req.tenant_id, req.task_type, json.dumps(clean), output[:20000],
             )
+            if req.agent == 'radix':
+                radix_baseline = await __import__('radix_savings').attach(conn, req.tenant_id, ledger_id,
+                    [m.model_dump() for m in req.messages], content)
     return RouteResponse(ledger_id=ledger_id, model=model, rung=rung, content=content, tokens_in=0,
-                         tokens_out=0, cost_usd=0, latency_ms=latency_ms, escalation=escalation or [],
+                         tokens_out=0, cost_usd=0, latency_ms=latency_ms, escalation=escalation or [], baseline_cost_usd=radix_baseline,
                          cache_layer=cache_layer, cache_backend='tank-sql' if cache_layer else None)
 
 
@@ -1363,6 +1367,9 @@ async def run_route(req: RouteRequest, task_id=None, caller=None, **kwargs):
 
 
 async def _paid_route(req: RouteRequest,task_id=None,caller=None,**kwargs):
+    if req.agent == 'radix' and req.task_type == 'tier0.answer' and not kwargs.pop('_radix_routed', False):
+        return await __import__('radix_savings').guidance(
+            __import__('sys').modules[__name__], req, task_id=task_id, caller=caller, **kwargs)
     import paid_steps
     inherited=paid_steps.current.get()
     req = req.model_copy(update={"paid_run_id": inherited.run_id})

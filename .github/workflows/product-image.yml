@@ -1,18 +1,41 @@
+# ONE-TANK-CONTRACT-1
 # Product images from product repos (founder, 25 Nov 2026: each product on its own repo, Tank
-# focused as the engine). A product repo calls this on a push to its default branch:
+# focused as the engine; 28 Nov 2026: one Tank, no copies). A product repo calls this on a push
+# to its default branch, and on the tank-updated event Tank's rebuild-stale sends:
 #
 #   jobs:
 #     image:
 #       uses: Tervory-AI/tervory-tank/.github/workflows/product-image.yml@<tank commit sha>
-#       with: { product: skala, mirror: tank/skills }
+#       with: { product: skala, mirror: tank/skills, tank_ref: "${{ github.event.client_payload.tank_ref }}" }
 #       secrets: { TANK_READ_TOKEN: "${{ secrets.TANK_READ_TOKEN }}", TANK_LOCK_PR_TOKEN: "${{ secrets.TANK_LOCK_PR_TOKEN }}" }
 #       permissions: { contents: read, packages: write }
 #
+# The contract (identical in every product repo):
+# - Where Tank comes from: no product repo holds a copy of Tank. Its source is supplied at run
+#   time as a git checkout of Tervory-AI/tervory-tank in TANK_SOURCE_DIR (TANK_SOURCE_REPO is set
+#   to the same value). The Tank commit in use is `git -C "$TANK_SOURCE_DIR" rev-parse HEAD`.
+# - Which commit: the tip of Tank's main when the job starts. The one exception is the input
+#   tank_ref, a 40-character commit, set only when Tank asks a product to rebuild. No product
+#   repo stores a Tank commit.
+# - Docker: Tank files enter a product image only through the named build context "tank", one
+#   Tank path per line: COPY --from=tank agents/_chassis/chassis /app/chassis. This workflow
+#   adds --build-context tank=<the checkout> when the Dockerfile has such lines.
+# - Labels: every image carries org.tervory.tank.commit (the Tank commit it was built against)
+#   and org.tervory.tank.paths (the Tank paths of its COPY --from=tank lines: sorted, unique,
+#   joined by one space; empty if there are none).
+# - One Tank at release: the lock pull request copies both labels into the product's line in
+#   ops/servers/products-lock.json (tank_commit, tank_paths). release.py stops a release when
+#   those paths differ between that commit and the release commit; server-release
+#   op=rebuild-stale then sends the product repo a tank-updated event and this workflow rebuilds
+#   against the release commit.
+# A repo that still carries its own copy of Tank keeps building against the commit that copy
+# names until its copy is removed, so the order the pull requests merge in does not matter.
+#
 # 1. check, then image: the product's own check (scripts/check.sh, Tank's hash-locked
-#    dependencies at the vendored SOURCE, read-only token), then build its Dockerfile and
+#    dependencies at the chosen Tank commit, read-only token), then build its Dockerfile and
 #    push ghcr.io/tervory-ai/<product>:<commit> with the product
-#    repo's GITHUB_TOKEN. Labels: the commit, the source repo and, for a product Tank keeps a
-#    mirror of, the git tree of that path (release.py checks it).
+#    repo's GITHUB_TOKEN. Labels: the commit, the source repo, the two Tank labels and, for a
+#    product Tank keeps a mirror of, the git tree of that path (release.py checks them).
 # 2. lock-pr: a pull request in Tank that moves the product's line in
 #    ops/servers/products-lock.json to that commit and digest (and, for a mirror, replaces
 #    Tank's copy with the product's tree at that commit). Nothing reaches production until the
@@ -37,6 +60,10 @@ on:
         default: Dockerfile
       mirror:
         description: "Path Tank keeps as a mirror of this product (MOVED-PATHS.txt), or empty"
+        type: string
+        default: ""
+      tank_ref:
+        description: "A 40-character Tank commit to build against (Tank's rebuild-stale sets it). Empty: the tip of Tank's main."
         type: string
         default: ""
     secrets:
@@ -75,6 +102,9 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+    outputs:
+      tank_sha: ${{ steps.tank-source.outputs.sha }}
+      vendored: ${{ steps.tank-source.outputs.vendored }}
     steps:
       # Full history, as the products' own check.yml (Tiger's) checks out: scripts/check.sh
       # verifies reviewed gitleaks fingerprints are ancestors of HEAD and scans the whole
@@ -89,13 +119,33 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: "22"
-      - name: Read the vendored Tank commit
+      - name: Choose the Tank commit
         id: tank-source
         shell: bash
+        env:
+          TANK_REF: ${{ inputs.tank_ref }}
+          TANK_READ_TOKEN: ${{ secrets.TANK_READ_TOKEN }}
         run: |
-          sha=$(tr -d '[:space:]' < vendor/tervory-tank/SOURCE)
-          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          set -euo pipefail
+          # A repo not converted yet still names its Tank commit in a SOURCE file under this folder.
+          legacy="vendor/tervory""-tank"
+          vendored=false
+          if [ -n "$TANK_REF" ]; then
+            [[ "$TANK_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::tank_ref must be a 40-character commit"; exit 1; }
+            sha="$TANK_REF"
+          elif [ -f "$legacy/SOURCE" ]; then
+            sha=$(tr -d '[:space:]' < "$legacy/SOURCE")
+            vendored=true
+          else
+            # The tip of Tank's main. The token travels in one header for this one command only:
+            # never in the URL, the arguments or the log.
+            sha=$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader \
+                  GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TANK_READ_TOKEN" | base64 -w0)" \
+                  git ls-remote https://github.com/Tervory-AI/tervory-tank refs/heads/main | cut -f1)
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no 40-character Tank commit was found"; exit 1; }
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "vendored=$vendored" >> "$GITHUB_OUTPUT"
       - name: Check out Tank with the organisation read token
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -105,7 +155,7 @@ jobs:
           path: .tank-source-checkout
           fetch-depth: 0
           persist-credentials: false
-      - name: Stage the pinned Tank source outside the product checkout
+      - name: Stage the chosen Tank source outside the product checkout
         env:
           SOURCE_SHA: ${{ steps.tank-source.outputs.sha }}
         run: |
@@ -140,16 +190,35 @@ jobs:
     outputs:
       digest: ${{ steps.push.outputs.digest }}
       tree: ${{ steps.push.outputs.tree }}
+      tank_commit: ${{ steps.push.outputs.tank_commit }}
+      tank_paths: ${{ steps.push.outputs.tank_paths }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Check out Tank at the chosen commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Tervory-AI/tervory-tank
+          ref: ${{ needs.check.outputs.tank_sha }}
+          token: ${{ secrets.TANK_READ_TOKEN }}
+          path: .tank-source-checkout
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Stage that Tank source outside the product checkout
+        env:
+          TANK_SHA: ${{ needs.check.outputs.tank_sha }}
+        run: |
+          test "$(git -C .tank-source-checkout rev-parse HEAD)" = "$TANK_SHA"
+          mv .tank-source-checkout "$RUNNER_TEMP/tank-src"
       - name: Build and push ghcr.io/tervory-ai/${{ inputs.product }}:<commit>
         id: push
         env:
           PRODUCT: ${{ inputs.product }}
           DOCKERFILE: ${{ inputs.dockerfile }}
           MIRROR: ${{ inputs.mirror }}
+          TANK_SHA: ${{ needs.check.outputs.tank_sha }}
+          VENDORED: ${{ needs.check.outputs.vendored }}
           GITHUB_TOKEN: ${{ github.token }}
           ACTOR: ${{ github.actor }}
         run: |
@@ -163,15 +232,38 @@ jobs:
             tree=$(git rev-parse "HEAD:$MIRROR")
             labels+=(--label "org.tervory.mirror.tree=$tree")
           fi
+          # Tank files enter the image only through the build context "tank" (COPY --from=tank).
+          tank_src="$RUNNER_TEMP/tank-src"
+          legacy="vendor/tervory""-tank"
+          if [ "$VENDORED" != true ] && grep -qF "$legacy" "$DOCKERFILE"; then
+            echo "::error::$DOCKERFILE still names a copy of Tank; use COPY --from=tank"; exit 1
+          fi
+          if [ -f "$tank_src/.github/scripts/tank_paths.py" ]; then
+            paths=$(python3 "$tank_src/.github/scripts/tank_paths.py" "$DOCKERFILE")
+          elif [ "$VENDORED" = true ]; then
+            paths=""  # a repo not converted yet, built against a Tank commit older than this contract
+          else
+            echo "::error::Tank at ${TANK_SHA:0:12} is older than the one-Tank contract"; exit 1
+          fi
+          context=()
+          if [ -n "$paths" ]; then
+            for path in $paths; do
+              [ -e "$tank_src/$path" ] || { echo "::error::Tank at ${TANK_SHA:0:12} has no $path"; exit 1; }
+            done
+            context=(--build-context "tank=$tank_src")
+          fi
+          labels+=(--label "org.tervory.tank.commit=$TANK_SHA" --label "org.tervory.tank.paths=$paths")
           printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           docker buildx create --use --driver docker-container --name product-image
           docker buildx build --push --provenance=false --platform linux/amd64 --file "$DOCKERFILE" \
-            --tag "$image:$GITHUB_SHA" "${labels[@]}" .
+            --tag "$image:$GITHUB_SHA" "${labels[@]}" "${context[@]}" .
           digest=$(docker buildx imagetools inspect "$image:$GITHUB_SHA" | awk '/^Digest:/ {print $2; exit}')
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "pushed, but no digest was found"; exit 1; }
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
-          echo "$image:$GITHUB_SHA@$digest" >> "$GITHUB_STEP_SUMMARY"
+          echo "tank_commit=$TANK_SHA" >> "$GITHUB_OUTPUT"
+          echo "tank_paths=$paths" >> "$GITHUB_OUTPUT"
+          echo "$image:$GITHUB_SHA@$digest (Tank $TANK_SHA; Tank paths: ${paths:-none})" >> "$GITHUB_STEP_SUMMARY"
 
   lock-pr:
     needs: image
@@ -199,12 +291,18 @@ jobs:
           MIRROR: ${{ inputs.mirror }}
           DIGEST: ${{ needs.image.outputs.digest }}
           TREE: ${{ needs.image.outputs.tree }}
+          TANK_COMMIT: ${{ needs.image.outputs.tank_commit }}
+          TANK_PATHS: ${{ needs.image.outputs.tank_paths }}
+          TANK_REF: ${{ inputs.tank_ref }}
           GH_TOKEN: ${{ secrets.TANK_LOCK_PR_TOKEN }}
         run: |
           set -euo pipefail
           short=${GITHUB_SHA:0:12}
           branch="lock/$PRODUCT-$short"
-          args=(bump --product "$PRODUCT" --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --digest "$DIGEST")
+          # A rebuild Tank asked for is the same product commit again: its branch names the Tank commit too.
+          if [ -n "$TANK_REF" ]; then branch="$branch-tank-${TANK_COMMIT:0:12}"; fi
+          args=(bump --product "$PRODUCT" --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --digest "$DIGEST"
+                --tank-commit "$TANK_COMMIT" --tank-paths "$TANK_PATHS")
           if [ -n "$MIRROR" ]; then args+=(--source ../product --tree "$TREE"); fi
           python3 .github/scripts/product_lock.py "${args[@]}"
           if git diff --cached --quiet; then echo "Tank already locks $PRODUCT at $short"; exit 0; fi
@@ -219,6 +317,8 @@ jobs:
             if [ -n "$MIRROR" ]; then
               echo "- Mirror: \`$MIRROR\` replaced by the product's tree \`$TREE\` at that commit"
             fi
+            echo "- Tank commit: \`$TANK_COMMIT\`"
+            echo "- Tank paths: \`${TANK_PATHS:-none}\`"
             echo "- Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             echo
             echo "Nothing deploys until this is merged; release.py refuses any other digest."
