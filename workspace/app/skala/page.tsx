@@ -15,6 +15,7 @@ export const metadata: Metadata = { title: "Skala · Tervory" };
 function asSkill(row: Skill): LibrarySkill {
   const state = typeof row.state === "string" ? row.state : "candidate";
   return {
+    receipt: row.receipt,
     id: row.id,
     version: row.version,
     agent: row.agent,

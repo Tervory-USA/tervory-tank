@@ -3,11 +3,11 @@
 // Backend follow-up: claim the key in the action's database transaction and
 // return the stored result for repeats, including after an uncertain response.
 export const replayContracts = [
-  { method: "POST", path: /^\/chats\/api\/threads$/, action: "Create chat", upstream: "/v1/command/threads", source: "vendor/tervory-tank/tank/command.py:384", automatic: false },
-  { method: "PATCH", path: /^\/chats\/api\/threads\/[\w-]+$/, action: "Rename chat", upstream: "/v1/command/threads/{thread}", source: "vendor/tervory-tank/tank/command.py:458", automatic: false },
-  { method: "POST", path: /^\/chats\/api\/threads\/[\w-]+\/turn$/, action: "Chat turn", upstream: "/v1/command/threads/{thread}/turn", source: "vendor/tervory-tank/tank/command.py:685", automatic: false },
-  { method: "POST", path: /^\/chats\/api\/threads\/[\w-]+\/attachments$/, action: "Chat upload", upstream: "/v1/command/threads/{thread}/attachments", source: "vendor/tervory-tank/tank/command.py:2125", automatic: false },
-  { method: "POST", path: /^\/chats\/api\/cards\/[\w-]+$/, action: "Confirm or cancel work, including paid steps", upstream: "/v1/command/cards/{card}", source: "vendor/tervory-tank/tank/command.py:767", automatic: false },
+  { method: "POST", path: /^\/chats\/api\/threads$/, action: "Create chat", upstream: "/v1/command/threads", source: "tervory-tank:tank/command.py:384", automatic: false },
+  { method: "PATCH", path: /^\/chats\/api\/threads\/[\w-]+$/, action: "Rename chat", upstream: "/v1/command/threads/{thread}", source: "tervory-tank:tank/command.py:458", automatic: false },
+  { method: "POST", path: /^\/chats\/api\/threads\/[\w-]+\/turn$/, action: "Chat turn", upstream: "/v1/command/threads/{thread}/turn", source: "tervory-tank:tank/command.py:685", automatic: false },
+  { method: "POST", path: /^\/chats\/api\/threads\/[\w-]+\/attachments$/, action: "Chat upload", upstream: "/v1/command/threads/{thread}/attachments", source: "tervory-tank:tank/command.py:2125", automatic: false },
+  { method: "POST", path: /^\/chats\/api\/cards\/[\w-]+$/, action: "Confirm or cancel work, including paid steps", upstream: "/v1/command/cards/{card}", source: "tervory-tank:tank/command.py:767", automatic: false },
   { method: "POST", path: /^\/api\/base$/, action: "Upload business data or retry a batch", upstream: "/v1/base/run; /v1/base/rerun; /v1/base/retry", source: "workspace/app/api/base/route.ts:28", automatic: false },
   { method: "POST", path: /^\/api\/tasks$/, action: "Propose task; existing explicit Confirm and gates 7 and 8 remain unchanged", upstream: "/v1/command/threads; /v1/command/threads/{thread}/actions", source: "workspace/lib/workspace-gates.ts:147", automatic: false },
   { method: "POST", path: /^\/api\/chat$/, action: "Workspace chat through the existing gates", upstream: "/v1/command/threads/{thread}/turn", source: "workspace/app/api/chat/route.ts:10", automatic: false },
