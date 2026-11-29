@@ -3131,13 +3131,17 @@ CREATE TABLE IF NOT EXISTS tank.trigger_savings (
     basis text NOT NULL,
     PRIMARY KEY(tenant_id,ledger_id)
 );
-ALTER TABLE tank.trigger_savings ENABLE ROW LEVEL SECURITY;
-ALTER TABLE tank.trigger_savings FORCE ROW LEVEL SECURITY;
+-- Row security follows Tank's staged rollout: it is switched on here only where the
+-- rollout has already enforced it (command_threads), as for the Radix receipt tables.
 DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.trigger_savings'::regclass AND polname='tenant_access') THEN
-        CREATE POLICY tenant_access ON tank.trigger_savings
-            USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
-            WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+    IF EXISTS (SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+        ALTER TABLE tank.trigger_savings ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE tank.trigger_savings FORCE ROW LEVEL SECURITY;
+        IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.trigger_savings'::regclass AND polname='tenant_access') THEN
+            CREATE POLICY tenant_access ON tank.trigger_savings
+                USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+        END IF;
     END IF;
 END $$;
 CREATE TABLE IF NOT EXISTS tank.trigger_payee_changes (
@@ -3567,6 +3571,53 @@ END $$;
 
 -- END tisan
 -- BEGIN radix (new blocks for radix go here)
+CREATE TABLE IF NOT EXISTS tank.radix_savings_receipts (
+ ledger_id uuid PRIMARY KEY REFERENCES tank.ledger(id), tenant_id uuid NOT NULL,
+ reference_tokens_in integer NOT NULL CHECK(reference_tokens_in>=0),
+ reference_tokens_out integer NOT NULL CHECK(reference_tokens_out>=0),
+ baseline_model text, baseline_cost_usd numeric(18,8), priced_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS radix_savings_tenant ON tank.radix_savings_receipts(tenant_id,ledger_id);
+CREATE TABLE IF NOT EXISTS tank.radix_run_receipts (
+ tenant_id uuid NOT NULL, source text NOT NULL, run_id uuid NOT NULL, version text NOT NULL, ledger_id uuid NOT NULL,
+ PRIMARY KEY(tenant_id,source,run_id,version), UNIQUE(ledger_id)
+);
+DO $$ DECLARE tab text; BEGIN
+ IF EXISTS (SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+  FOREACH tab IN ARRAY ARRAY['radix_savings_receipts','radix_run_receipts'] LOOP
+   EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY',tab);
+   EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY',tab);
+   IF NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid=('tank.'||tab)::regclass AND polname='tenant_access') THEN
+    EXECUTE format('CREATE POLICY tenant_access ON tank.%I FOR ALL TO PUBLIC USING (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid) WITH CHECK (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)',tab);
+   END IF;
+   IF NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid=('tank.'||tab)::regclass AND polname='tenant_boundary') THEN
+    EXECUTE format('CREATE POLICY tenant_boundary ON tank.%I AS RESTRICTIVE FOR ALL TO PUBLIC USING (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid) WITH CHECK (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)',tab);
+   END IF;
+  END LOOP;
+ END IF;
+END $$;
+-- These estimates use reference payload tokens, not the billed-token fields.
+-- Preserve their recorded price snapshot when the generic zero-token comparison
+-- is repriced. No serving policy or actual usage is changed by this trigger.
+CREATE OR REPLACE FUNCTION tank.radix_savings_snapshot() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE receipt tank.radix_savings_receipts%ROWTYPE;
+BEGIN
+ IF NEW.agent<>'radix' THEN RETURN NEW; END IF;
+ SELECT * INTO receipt FROM tank.radix_savings_receipts WHERE ledger_id=NEW.id AND tenant_id=NEW.tenant_id;
+ IF FOUND THEN
+  NEW.baseline_model:=receipt.baseline_model; NEW.standard_model:=receipt.baseline_model;
+  NEW.baseline_cost_usd:=receipt.baseline_cost_usd; NEW.standard_cost_usd:=receipt.baseline_cost_usd;
+  NEW.baseline_priced_at:=receipt.priced_at;
+  NEW.baseline_status:=CASE WHEN receipt.baseline_cost_usd IS NULL THEN 'unpriced' ELSE 'measured' END;
+ END IF;
+ RETURN NEW;
+END $$;
+DO $$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='zzz_radix_savings' AND tgrelid='tank.ledger'::regclass) THEN
+  CREATE TRIGGER zzz_radix_savings BEFORE UPDATE OF comparison_revision ON tank.ledger
+   FOR EACH ROW EXECUTE FUNCTION tank.radix_savings_snapshot();
+ END IF;
+END $$;
 -- END radix
 -- BEGIN zenas (new blocks for zenas go here)
 -- END zenas

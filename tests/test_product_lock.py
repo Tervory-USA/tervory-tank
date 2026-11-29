@@ -177,3 +177,61 @@ def test_bump_rehashes_files_whose_size_and_mtime_look_unchanged(repos, monkeypa
     lock.bump(tank, "skala", "Tervory-AI/tervory-skala", commit, DIGEST, source=skala, tree=tree)
     assert (tank / "tank/skills/a/run.py").read_text() == "x = 3\n"
     assert _git(tank, "write-tree", "--prefix=tank/skills/") == tree
+
+
+TANK_COMMIT = "c" * 40
+
+
+def test_bump_records_the_tank_commit_and_paths_after_the_existing_keys(repos):
+    skala, commit, tank, _ = repos
+    tree = _git(skala, "rev-parse", f"{commit}:tank/skills")
+    entry = lock.bump(tank, "skala", "Tervory-AI/tervory-skala", commit, DIGEST, source=skala, tree=tree,
+                      tank_commit=TANK_COMMIT, tank_paths="agents/_chassis/chassis tank/request_identity.py")
+    assert list(entry) == ["repo", "commit", "image", "digest", "mirror", "tank_commit", "tank_paths"]
+    stored = json.loads((tank / lock.LOCK).read_text())["products"]["skala"]
+    assert stored["tank_commit"] == TANK_COMMIT
+    assert stored["tank_paths"] == "agents/_chassis/chassis tank/request_identity.py"
+    assert stored["mirror"] == {"path": "tank/skills", "tree": tree}, "the mirror behaves as before"
+
+
+def test_bump_records_an_empty_tank_paths_for_an_image_that_copies_nothing(repos):
+    _, commit, tank, _ = repos
+    entry = lock.bump(tank, "tiger", "Tervory-AI/tervory-tiger", commit, DIGEST, tank_commit=TANK_COMMIT, tank_paths="")
+    assert (entry["tank_commit"], entry["tank_paths"]) == (TANK_COMMIT, "")
+
+
+@pytest.mark.parametrize("tank_commit, tank_paths, message", [
+    ("abc", "", "--tank-commit must be a full 40-character sha"),
+    ("C" * 40, "", "--tank-commit must be a full 40-character sha"),
+    (TANK_COMMIT, None, "together"),
+    (None, "tank/a.py", "together"),
+    (TANK_COMMIT, "tank/b.py tank/a.py", "sorted, unique"),
+    (TANK_COMMIT, "tank/a.py  tank/b.py", "sorted, unique"),
+    (TANK_COMMIT, "../etc", "bad Tank path"),
+    (TANK_COMMIT, "tank/*.py", "bad Tank path"),
+])
+def test_bump_refuses_invalid_tank_values_and_writes_nothing(repos, tank_commit, tank_paths, message):
+    _, commit, tank, _ = repos
+    before = (tank / lock.LOCK).read_text()
+    with pytest.raises(SystemExit, match=message):
+        lock.bump(tank, "tiger", "Tervory-AI/tervory-tiger", commit, DIGEST,
+                  tank_commit=tank_commit, tank_paths=tank_paths)
+    assert (tank / lock.LOCK).read_text() == before
+
+
+def test_bump_without_tank_arguments_leaves_the_recorded_values_alone(repos):
+    _, commit, tank, _ = repos
+    lock.bump(tank, "tiger", "Tervory-AI/tervory-tiger", commit, DIGEST, tank_commit=TANK_COMMIT, tank_paths="tank/a.py")
+    entry = lock.bump(tank, "tiger", "Tervory-AI/tervory-tiger", "d" * 40, "sha256:" + "b" * 64)
+    assert (entry["commit"], entry["tank_commit"], entry["tank_paths"]) == ("d" * 40, TANK_COMMIT, "tank/a.py")
+    fresh = lock.bump(tank, "rig", "Tervory-AI/tervory-rig", commit, DIGEST)
+    assert "tank_commit" not in fresh and "tank_paths" not in fresh
+
+
+def test_cli_passes_the_tank_values_through(repos, monkeypatch, capsys):
+    _, commit, tank, _ = repos
+    monkeypatch.setattr(lock, "ROOT", tank)
+    assert lock.main(["bump", "--product", "tiger", "--repo", "Tervory-AI/tervory-tiger", "--commit", commit,
+                      "--digest", DIGEST, "--tank-commit", TANK_COMMIT, "--tank-paths", ""]) == 0
+    assert json.loads(capsys.readouterr().out)["tiger"]["tank_paths"] == ""
+    assert json.loads((tank / lock.LOCK).read_text())["products"]["tiger"]["tank_commit"] == TANK_COMMIT

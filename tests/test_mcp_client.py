@@ -45,6 +45,7 @@ class Store:
                     'metadata': {'id': IDENT, 'server_url': URL, 'auth_type': 'none', 'status': 'saved'},
                     'sealed': None, 'mcp_tools': [], 'mcp_discovered_at': None, 'mcp_state': 'not_approved'}
         self.receipts, self.queries = [], []
+        self.ledger, self.savings = {}, []
         self.lock = asyncio.Lock()
 
     @asynccontextmanager
@@ -60,6 +61,18 @@ class Store:
         self.queries.append((sql, args))
         if 'tank.mcp_servers' in sql:
             return self.registry.get(args[0])
+        if 'FROM tank.ledger l' in sql:
+            # A Trigger code receipt reads its own ledger row back, locked, inside the write.
+            assert 'l.tenant_id=$1 AND l.id=$2 FOR UPDATE OF l' in sql and self.lock.locked()
+            tenant, region, task, task_id, agent, outcome = self.ledger[args[1]]
+            assert args[0] == tenant
+            return {'agent': agent, 'task_type': task, 'cost_status': 'set', 'cost_usd': 0,
+                    'baseline_cost_usd': None, 'messages': None, 'content': None}
+        if 'FROM tank.trigger_savings' in sql:
+            assert args in self.savings
+            return {'cost': 0, 'would_have_cost': None, 'comparison_model': None, 'basis': 'comparison unavailable'}
+        if 'FROM tank.policy p JOIN tank.proof_prices' in sql:
+            return None  # this stand-in has no comparison price for a tool call
         assert 'tenant_id=$1' in sql and 'vault=$2' in sql and "kind='connections'" in sql
         if 'FOR UPDATE' in sql:
             assert self.lock.locked()
@@ -81,6 +94,15 @@ class Store:
         raise AssertionError(sql)
 
     async def execute(self, sql, *args):
+        if 'UPDATE tank.ledger SET baseline_model' in sql:
+            assert self.lock.locked() and args[:2] in self.savings and args[2:] == (None, None, 'unpriced')
+            return 'UPDATE 1'
+        if 'INSERT INTO tank.trigger_savings' in sql:
+            # One savings row per Trigger code receipt: the real cost, and no comparison without a price.
+            assert self.lock.locked() and args[1] in self.ledger and args[0] == self.ledger[args[1]][0]
+            assert args[2:] == (0, None, None, None, None, 'comparison unavailable')
+            self.savings.append(args[:2])
+            return 'INSERT 0 1'
         self.queries.append((sql, args))
         if 'INSERT INTO tank.mcp_servers' in sql:
             self.registry[args[0]] = {'url': args[0], 'name': args[1], 'allowed_tools': json.loads(args[2])}
@@ -117,7 +139,9 @@ class Store:
             return 1
         assert 'INSERT INTO tank.ledger' in sql and "3,'code',0,0,0" in sql
         self.receipts.append(args)
-        return uuid.uuid4()
+        ident = uuid.uuid4()
+        self.ledger[ident] = args
+        return ident
 
 
 @pytest.fixture
@@ -246,7 +270,8 @@ async def test_initialize_discovery_call_json_and_sse(runtime, server, sse, monk
     action = command.validate_action(command.PlannedAction(tool=TOOL, arguments={'repository': 'Tervory-AI/tervory-tank'}), actor)
     status, result = await connections.dispatch(action, actor)
     assert status == 200 and 'One offline issue' in result['text'] and uuid.UUID(result['ledger_id'])
-    assert runtime.store.receipts == [(OWNER, 'us-east', TOOL, None, 'trigger')]
+    assert runtime.store.receipts == [(OWNER, 'us-east', TOOL, None, 'trigger', 'delivered')]
+    assert [row[0] for row in runtime.store.savings] == [OWNER] and len(runtime.store.ledger) == 1
     assert all('authorization' not in headers for headers, _ in server.calls)
     assert all(sni == 'mcp.example.test' for _, sni in server.pinned)
     assert all(call[0]['accept'] == 'application/json, text/event-stream' for call in server.calls)

@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 import socket
 import struct
-import xml.etree.ElementTree as ET
+from defusedxml import ElementTree as ET
+from defusedxml.common import DefusedXmlException
 
 import httpx
 
@@ -60,7 +61,7 @@ async def collect(target,directory,*,run=command,transport=None,proxy_ip=None):
                 if rc:raise ValueError('nmap incomplete')
                 path=directory/'nmap.xml'
                 if path.stat().st_size>2_000_000:raise ValueError('report limit')
-                root=ET.fromstring(path.read_bytes())
+                root=ET.fromstring(path.read_bytes(), forbid_dtd=True)
                 if root.find('runstats/finished') is None or root.find('runstats/finished').get('exit')!='success':
                     raise ValueError('nmap incomplete')
                 for port in root.findall('host/ports/port'):
@@ -72,7 +73,7 @@ async def collect(target,directory,*,run=command,transport=None,proxy_ip=None):
                             {'port':number,'protocol':'tcp','state':'open','service':service.get('name') if service is not None else None},
                             text=service.get('name') if service is not None else None,item='tcp/'+str(number)))
                 checks['nmap']={'status':'complete'}
-            except (OSError,ValueError,TimeoutError,ET.ParseError):
+            except (OSError,ValueError,TimeoutError,ET.ParseError,DefusedXmlException):
                 checks['nmap']={'status':'partial','reason':'scanner_incomplete'}
             try:
                 rc,output,_=await run(dnsx_command(directory,server.sockets[0].getsockname()[1]),directory,120)

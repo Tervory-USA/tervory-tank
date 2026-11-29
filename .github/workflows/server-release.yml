@@ -17,6 +17,11 @@
 #                        resolve every image and list, by name, what a deploy would stop on
 #                        (missing settings, age public keys, the signing key). Run it before
 #                        server day and again until it is green.
+#   op=rebuild-stale     one Tank (founder, 28 Nov 2026): builds nothing and writes to no server,
+#                        tag or Cloudflare. Each product whose image was built against an older
+#                        Tank than the commit is sent a tank-updated event; its own image workflow
+#                        rebuilds against that commit and opens its lock pull request in Tank.
+#                        A deploy or release-plan names the products that need it.
 # The GPU server (role gpu) is in the Cloudflare plan and in each release only while the
 # variable TERVOR_GPU_SERVER is true; it is deployed on its own (servers: gpu), never by the
 # automatic deploy after a merge, and it is in no load balancer.
@@ -30,9 +35,9 @@ on:
   workflow_dispatch:
     inputs:
       op:
-        description: "deploy, rollback, cloudflare-plan, cloudflare-tunnels, cloudflare-apply or release-plan"
+        description: "deploy, rollback, cloudflare-plan, cloudflare-tunnels, cloudflare-apply, release-plan or rebuild-stale"
         type: choice
-        options: [deploy, rollback, cloudflare-plan, cloudflare-tunnels, cloudflare-apply, release-plan]
+        options: [deploy, rollback, cloudflare-plan, cloudflare-tunnels, cloudflare-apply, release-plan, rebuild-stale]
         default: deploy
       sha:
         description: "Commit on main to deploy (empty: the tip of main)"
@@ -83,7 +88,7 @@ jobs:
           SHA_IN: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || github.event.workflow_run.head_sha }}
           SERVERS: ${{ github.event_name == 'workflow_dispatch' && inputs.servers || 'a b' }}
         run: |
-          case "$OP" in deploy|rollback|cloudflare-plan|cloudflare-tunnels|cloudflare-apply|release-plan) ;; *) echo "::error::unknown op"; exit 1 ;; esac
+          case "$OP" in deploy|rollback|cloudflare-plan|cloudflare-tunnels|cloudflare-apply|release-plan|rebuild-stale) ;; *) echo "::error::unknown op"; exit 1 ;; esac
           case "$SERVERS" in "a b"|a|b|gpu) ;; *) echo "::error::servers must be 'a b', a, b or gpu"; exit 1 ;; esac
           echo "op=$OP" >> "$GITHUB_OUTPUT"
           { echo "OP=$OP"; echo "SHA_IN=$SHA_IN"; echo "SERVERS=$SERVERS"; } >> "$GITHUB_ENV"
@@ -111,6 +116,11 @@ jobs:
           git checkout --quiet "$sha"
           echo "SHA=$sha" >> "$GITHUB_ENV"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Ask each product built against an older Tank to rebuild (events only)
+        if: ${{ env.OP == 'rebuild-stale' }}
+        env:
+          GH_TOKEN: ${{ secrets.TANK_REVENDOR_TOKEN }}
+        run: python3 ops/servers/release.py rebuild-stale --sha "$SHA"
       - name: Cloudflare tunnels and load balancing
         if: ${{ startsWith(env.OP, 'cloudflare-') }}
         env:

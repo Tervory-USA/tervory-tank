@@ -1818,7 +1818,7 @@ def adapter_request(action: PlannedAction, actor: Actor) -> tuple[str, str, dict
     args = dict(action.arguments)
     path = adapter.path
     scope = {"tenant_id": str(actor.tenant_id)}
-    if action.tool == "radix.deploy.override" or action.tool.startswith("radix.repo."):
+    if adapter.path.startswith("/v1/command/radix/"):
         return adapter.method, path, args if adapter.method == "GET" else {}, args if adapter.method == "POST" else None
     if action.tool == "radix.passive.scan":
         args = {"target": args["url"], "artifact": "commit:" + args["commit"]}
@@ -1911,9 +1911,9 @@ async def dispatch_action(action: PlannedAction, actor: Actor, *, paid_run_id=No
     if len(response.content) > response_limit:
         raise ValueError("Tool response is too large; outcome needs reconciliation")
     result = response.json()
-    if action.tool in {"radix.infra.scan", "radix.active.consent", "radix.active.consent.withdraw", "radix.active.scan", "radix.watch", "radix.unwatch", "radix.watches", "radix.changes"} and 200 <= response.status_code < 300:
+    if action.tool in {"radix.infra.scan", "radix.active.consent", "radix.active.consent.withdraw", "radix.active.scan", "radix.watch", "radix.unwatch", "radix.watches", "radix.changes"} and 200 <= response.status_code < 300 and not result.get("ledger_id"):
         from trigger_routes import code_receipt
-        result["ledger_id"] = str(await code_receipt(actor.tenant_id, action.tool, agent="radix"))
+        result["ledger_id"] = str(await code_receipt(actor.tenant_id, action.tool, agent="radix", input_value=action.arguments, output_value=result))
     if action.tool == "zenas.draft" and 200 <= response.status_code < 300:
         from trigger_routes import code_receipt
         result = {**result, "status": result.get("state"), "summary": result.get("legal_notice")}
