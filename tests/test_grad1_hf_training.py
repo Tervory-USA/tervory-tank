@@ -102,8 +102,10 @@ async def test_tank_stays_hf_offline_while_training_child_is_online(monkeypatch)
     process = SimpleNamespace(returncode=0, communicate=AsyncMock(return_value=(b'{"status":"ready"}\n', b'')))
     launch = AsyncMock(return_value=process)
     monkeypatch.setattr(training.asyncio, 'create_subprocess_exec', launch)
+    before = dict(os.environ)
     assert await training._training_subprocess('--agent', 'zenas') == {'status': 'ready'}
-    assert os.environ['HF_HUB_OFFLINE'] == '1' and os.environ['TRANSFORMERS_OFFLINE'] == '1'
+    # Tank's own environment is untouched: both flags still say offline.
+    assert dict(os.environ) == before and os.environ['HF_HUB_OFFLINE'] == '1'
     assert launch.await_args.kwargs['env']['HF_HUB_OFFLINE'] == '0'
     assert launch.await_args.kwargs['env']['TRANSFORMERS_OFFLINE'] == '0'
 
