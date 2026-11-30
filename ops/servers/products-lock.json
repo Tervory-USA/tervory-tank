@@ -15,14 +15,14 @@
     },
     "opli": {
       "repo": "Tervory-AI/tervory-opli",
-      "commit": "d69342ccdabedaf512e4e3688cd95e4b28e74543",
+      "commit": "7a8e91c87a6ca781adbe0651516a1e4c56a74113",
       "image": "ghcr.io/tervory-ai/opli",
-      "digest": "sha256:6b10126ff0db2398048fe9eebaa70e648cf002379cc5939760e02f0da9f959a0",
+      "digest": "sha256:1efc68ab531245b5598df1f4221997216a3c690ac3edd2ccd78e34addfe20ab3",
       "mirror": {
         "path": "cli",
-        "tree": "b038ca9840d4a1e7463bdf549b0baf08ecd858bb"
+        "tree": "d7a40adae4c3b5658747f84b997750a4887e4886"
       },
-      "tank_commit": "b8c415077d6dc3b495bfc69a1d863d81488ee355",
+      "tank_commit": "c3279f4bfa673d581258ca645252f18d55c999e0",
       "tank_paths": ""
     },
     "skala": {

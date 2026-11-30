@@ -249,8 +249,8 @@ The chosen folder stays local; saved sessions contain no folder attachment.
 Active turns cannot be restarted by resume. Older threads created before this
 feature have no resumable code-history marker.
 
-These gate-1 features require the accompanying `tank-patches/opli-agent.patch`
-to arrive through Tank sync. New terminal wording remains subject to founder review.
+These gate-1 features use Tank's Command routes (`tank/command.py`, `tank/code_sessions.py`).
+New terminal wording remains subject to founder review.
 
 The six local tools list files, read text, search text, inspect git status/diff,
 propose a unified diff, and run a command. File tools stay inside the selected
