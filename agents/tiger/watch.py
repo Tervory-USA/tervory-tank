@@ -43,6 +43,28 @@ ROBOTS_TOKEN = "tervorytiger"
 _INTERVAL = re.compile(r"^(\d+)(s|m|h|d)$")
 _SKIP_METHODS = {"blocked", "robots", "error", "none", "unread"}
 
+# Founder, 29 Nov 2026: no watch runs or books to a client without the confirmation the
+# client's own watches use. That confirmation is Tank's confirmed tiger.watch (and its bulk
+# and match commands), which all arrive as POST /watchlist and set confirmed. Rows from before
+# the column are NULL: they run, except the ones the old automatic Rig catalogue sync made
+# (rig_managed, every 6h, threshold 0, no engine, every alert off), which wait until confirmed.
+# Nothing is deleted.
+_LEGACY_RIG_AUTO = """(w.rig_managed AND w.every = '6h' AND w.threshold = 0 AND w.engine = ''
+    AND NOT (w.alert_price OR w.alert_stock OR w.alert_new_product OR w.alert_below_cost OR w.alert_market_gap))"""
+_RUNS = "(w.confirmed IS TRUE OR (w.confirmed IS NULL AND NOT " + _LEGACY_RIG_AUTO + "))"
+SQL_RUNNING_WATCHES = """
+SELECT id, tenant_id, url, label, engine, every, enabled, threshold, alert_price, alert_stock,
+       alert_new_product, alert_below_cost, alert_market_gap
+FROM {schema}.watchlist w
+WHERE w.tenant_id = $1 AND w.enabled AND """ + _RUNS + """
+ORDER BY url
+"""
+SQL_RUNS_URL = "SELECT 1 FROM {schema}.watchlist w WHERE w.tenant_id = $1 AND w.url = $2 AND " + _RUNS
+SQL_CONFIRM_WATCH = """
+UPDATE {schema}.watchlist w SET confirmed=true, label=$3, engine=$4, every=$5, enabled=$6, threshold=$7,
+    alert_price=$8, alert_stock=$9, alert_new_product=$10, alert_below_cost=$11, alert_market_gap=$12
+WHERE w.tenant_id=$1 AND w.url=$2 AND NOT """ + _RUNS + """ RETURNING *
+"""
 SQL_LIST_WATCHES = """
 SELECT id, tenant_id, url, label, engine, every, enabled, threshold, alert_price, alert_stock,
        alert_new_product, alert_below_cost, alert_market_gap
@@ -63,9 +85,9 @@ FROM {schema}.watchlist
 WHERE tenant_id = $1 AND id = $2
 """
 SQL_INSERT_WATCH = """
-INSERT INTO {schema}.watchlist (tenant_id, url, label, engine, every, enabled, threshold, alert_price, alert_stock,
-                               alert_new_product, alert_below_cost, alert_market_gap)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+INSERT INTO {schema}.watchlist (tenant_id, url, label, engine, every, enabled, threshold, confirmed, alert_price,
+                               alert_stock, alert_new_product, alert_below_cost, alert_market_gap)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 RETURNING *
 """
 SQL_UPDATE_WATCH = """
@@ -554,6 +576,8 @@ async def ensure_tables(conn: Any, schema: str = SCHEMA) -> None:
         """,
         f"ALTER TABLE {schema}.watchlist ADD COLUMN IF NOT EXISTS alert_price boolean NOT NULL DEFAULT true",
         f"ALTER TABLE {schema}.watchlist ADD COLUMN IF NOT EXISTS alert_stock boolean NOT NULL DEFAULT true",
+        # Additive, no default: existing rows keep NULL (see _RUNS); the client's confirmed create sets true.
+        f"ALTER TABLE {schema}.watchlist ADD COLUMN IF NOT EXISTS confirmed boolean",
         f"""
         CREATE TABLE IF NOT EXISTS {schema}.observations (
             id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -674,6 +698,7 @@ class PgStore(PgPlaybooks, PgAlerts):
                     row["every"],
                     bool(row["enabled"]),
                     Decimal(str(row["threshold"])),
+                    True if row.get("confirmed") is True else None,
                     bool(row.get("alert_price", True)),
                     bool(row.get("alert_stock", True)),
                     bool(row.get("alert_new_product", True)),
@@ -684,6 +709,25 @@ class PgStore(PgPlaybooks, PgAlerts):
                 raise DuplicateWatch(row["url"]) from exc
             await conn.execute(self._sql(SQL_ENSURE_DISPATCH), uuid.UUID(str(row["tenant_id"])))
         return _watch_out(saved)
+
+    async def confirm_watch(self, row: dict[str, Any]) -> dict[str, Any] | None:
+        """The client's confirmed create for a page whose watch is waiting for confirmation."""
+        async with self.pool.acquire() as conn:
+            await ensure_tables(conn, self.schema)
+            saved = await conn.fetchrow(
+                self._sql(SQL_CONFIRM_WATCH), uuid.UUID(str(row["tenant_id"])), row["url"], row["label"],
+                row["engine"], row["every"], bool(row["enabled"]), Decimal(str(row["threshold"])),
+                *(bool(row.get(name, True)) for name in ("alert_price", "alert_stock", "alert_new_product",
+                                                         "alert_below_cost", "alert_market_gap")))
+            if saved is not None:
+                await conn.execute(self._sql(SQL_ENSURE_DISPATCH), uuid.UUID(str(row["tenant_id"])))
+        return _watch_out(saved) if saved else None
+
+    async def runs(self, tenant_id: str, url: str) -> bool:
+        """Confirmed by the client (or an older row that is not a waiting catalogue watch)."""
+        async with self.pool.acquire() as conn:
+            await ensure_tables(conn, self.schema)
+            return await conn.fetchval(self._sql(SQL_RUNS_URL), uuid.UUID(str(tenant_id)), url) is not None
 
     async def exchange_page(self, tenant_id, after):
         async with self.pool.acquire() as conn:
@@ -746,8 +790,11 @@ class PgStore(PgPlaybooks, PgAlerts):
         return result.endswith(" 1")
 
     async def enabled_watches(self, tenant_id: str) -> list[dict[str, Any]]:
-        rows = await self.list_watches(tenant_id)
-        return [row for row in rows if row["enabled"]]
+        async with self.pool.acquire() as conn:
+            if self.initialize_reads:
+                await ensure_tables(conn, self.schema)
+            rows = await conn.fetch(self._sql(SQL_RUNNING_WATCHES), uuid.UUID(str(tenant_id)))
+        return [_watch_out(row) for row in rows]
 
     async def add_observation(self, row: dict[str, Any]) -> dict[str, Any]:
         async with self.pool.acquire() as conn:
@@ -884,6 +931,8 @@ class PgStore(PgPlaybooks, PgAlerts):
                                             uuid.UUID(str(tenant_id)), url)
                 if not watch or not watch['enabled']:
                     return False
+                if await conn.fetchval(self._sql(SQL_RUNS_URL), uuid.UUID(str(tenant_id)), url) is None:
+                    return False
                 if await conn.fetchval(self._sql(SQL_CHECK_OPEN), uuid.UUID(str(tenant_id)), url):
                     return False
                 await conn.execute(self._sql(SQL_ENQUEUE_CHECK), uuid.UUID(str(tenant_id)),
@@ -901,10 +950,12 @@ class MemoryStore(MemoryPlaybooks, MemoryAlerts):
         self.mail: dict[tuple[str, str], dict] = {}
         self.jobs: list[dict[str, Any]] = []
         self.schedules: list[dict[str, Any]] = []
+        self.confirmed: dict[tuple[str, str], bool | None] = {}
 
     async def create_watch(self, row: dict[str, Any]) -> dict[str, Any]:
         if any(item["tenant_id"] == str(row["tenant_id"]) and item["url"] == row["url"] for item in self.watches):
             raise DuplicateWatch(row["url"])
+        self.confirmed[(str(row["tenant_id"]), row["url"])] = True if row.get("confirmed") is True else None
         saved = {
             "id": str(uuid.uuid4()),
             "tenant_id": str(row["tenant_id"]),
@@ -962,7 +1013,24 @@ class MemoryStore(MemoryPlaybooks, MemoryAlerts):
         return len(self.watches) != before
 
     async def enabled_watches(self, tenant_id: str) -> list[dict[str, Any]]:
-        return [item for item in await self.list_watches(tenant_id) if item["enabled"]]
+        return [item for item in await self.list_watches(tenant_id)
+                if item["enabled"] and await self.runs(tenant_id, item["url"])]
+
+    async def runs(self, tenant_id: str, url: str) -> bool:
+        # The memory store has no Rig catalogue rows; only an explicit False waits.
+        return self.confirmed.get((str(tenant_id), url)) is not False
+
+    async def confirm_watch(self, row: dict[str, Any]) -> dict[str, Any] | None:
+        key = (str(row["tenant_id"]), row["url"])
+        watch = next((item for item in self.watches if (item["tenant_id"], item["url"]) == key), None)
+        if watch is None or self.confirmed.get(key) is not False:
+            return None
+        watch.update({name: row[name] for name in ("label", "engine", "every") if name in row},
+                     enabled=bool(row["enabled"]), threshold=_plain(Decimal(str(row["threshold"]))),
+                     **{name: bool(row.get(name, True)) for name in ("alert_price", "alert_stock", "alert_new_product",
+                                                                     "alert_below_cost", "alert_market_gap")})
+        self.confirmed[key] = True
+        return dict(watch)
 
     async def add_observation(self, row: dict[str, Any]) -> dict[str, Any]:
         saved = {
@@ -1060,7 +1128,7 @@ class MemoryStore(MemoryPlaybooks, MemoryAlerts):
 
     async def enqueue_check(self, tenant_id: str, url: str) -> bool:
         watch = await self.get_watch(tenant_id, url)
-        if not watch or not watch['enabled'] or await self.check_open(tenant_id, url):
+        if not watch or not watch['enabled'] or not await self.runs(tenant_id, url) or await self.check_open(tenant_id, url):
             return False
         self.jobs.append({
             "tenant_id": str(tenant_id),
@@ -1085,7 +1153,7 @@ def _save_png(files: Any, tenant_id: str, png_base64: str | None, stamp: datetim
     return str(files.save_file(tenant_id, name, raw))
 
 
-async def external_observation(store, tenant_id, watch, item, method, receipt, clock):
+async def external_observation(store, tenant_id, watch, item, method, receipt, clock, alerts=True):
     url = watch["url"]
     latest = await store.latest_observation(tenant_id, url)
     fields = _reading_fields(latest.get("evidence") if latest else None)
@@ -1116,20 +1184,22 @@ async def external_observation(store, tenant_id, watch, item, method, receipt, c
     stock_before = await _last_known_stock(store, tenant_id, url, current["id"])
     found = alerts_for(previous, current, watch.get("threshold") or 0, stock_before,
                        price_enabled=watch.get("alert_price", True), stock_enabled=watch.get("alert_stock", True))
-    if issue:
+    if issue or not alerts:
         found = []
     saved = [await store.add_alert({"tenant_id": tenant_id, "url": url, "ts": clock(), **alert,
         "product_name": current.get("product_name"), "currency": current.get("currency")}) for alert in found]
-    from rig_watch import publish_price_changed
-    await publish_price_changed(store, tenant_id, watch, previous, current)
+    if alerts:
+        from rig_watch import publish_price_changed
+        await publish_price_changed(store, tenant_id, watch, previous, current)
     return {"status": "can't read" if issue else "observed", "url": url, "method": saved_method, "price": price,
             "stock": availability, "alerts": saved, "observation": current, "receipt": receipt}
 
 
 async def run_check(
     store, tenant_id, watch, agent, render, extract, ocr, fetch_text, limiter,
-    files=None, now=None, feed=None, product_context=None, skills=None,
+    files=None, now=None, feed=None, product_context=None, skills=None, alerts=True,
 ):
+    """alerts=False: a one-off read with no watch behind it saves the reading and raises no alert."""
     captured = {}
 
     async def rendered(*args):
@@ -1162,9 +1232,9 @@ async def run_check(
         return await ocr(*args)
 
     result = await _run_check(store, tenant_id, watch, agent, rendered, extracted, read_image,
-                              fetch_text, limiter, files=files, now=now, feed=feed, skills=skills)
+                              fetch_text, limiter, files=files, now=now, feed=feed, skills=skills, alerts=alerts)
     observation = result.get("observation")
-    if observation is not None:
+    if observation is not None and alerts:
         listing = captured.get("listing") if captured.get("html") else None
         context = None
         if product_context is not None:
@@ -1190,6 +1260,7 @@ async def _run_check(
     now: Any = None,
     feed: Any = None,
     skills: Any = None,
+    alerts: bool = True,
 ) -> dict[str, Any]:
     async def playbook_call(operation, **payload):
         output = await skills({"operation": operation, **payload}) if skills else None
@@ -1211,7 +1282,7 @@ async def _run_check(
         except FeedUnavailable:
             official = {"found": False}
         if official.get("found") is True:
-            return await external_observation(store, tenant_id, watch, official["item"], "official_feed", official["receipt"], clock)
+            return await external_observation(store, tenant_id, watch, official["item"], "official_feed", official["receipt"], clock, alerts)
         if official.get("found") is not False:
             raise ValueError("Official feed did not confirm whether the product exists.")
     host = host_of(url)
@@ -1225,7 +1296,7 @@ async def _run_check(
         return {"status": "blocked", "url": url, "alerts": [], "observation": row}
     if page.get("portal_item"):
         return await external_observation(store, tenant_id, watch, page["portal_item"], "private_portal",
-            {"source": "client_connection", "fetched_at": clock().isoformat(), "private": True}, clock)
+            {"source": "client_connection", "fetched_at": clock().isoformat(), "private": True}, clock, alerts)
     html = page.get("html") or ""
     if not page.get("ok") or not html:
         detail = str(page.get("error") or "unread")[:300]
@@ -1317,8 +1388,9 @@ async def _run_check(
     stock_before = await _last_known_stock(store, tenant_id, url, current["id"])
     found = alerts_for(previous, current, watch.get("threshold") or 0, stock_before,
                        price_enabled=watch.get("alert_price", True), stock_enabled=watch.get("alert_stock", True))
-    # An incomplete public-page check must not send a price or stock alert.
-    if _known_stock(availability) is None:
+    # An incomplete public-page check must not send a price or stock alert; a one-off read with
+    # no watch behind it sends none either.
+    if _known_stock(availability) is None or not alerts:
         found = []
     saved_alerts = []
     for alert in found:
@@ -1332,8 +1404,9 @@ async def _run_check(
             "product_name": current.get("product_name"),
             "currency": current.get("currency"),
         }))
-    from rig_watch import publish_price_changed
-    await publish_price_changed(store, tenant_id, watch, previous, current)
+    if alerts:
+        from rig_watch import publish_price_changed
+        await publish_price_changed(store, tenant_id, watch, previous, current)
     return {
         "status": "can't read" if method == "unread" else "observed",
         "url": url,
