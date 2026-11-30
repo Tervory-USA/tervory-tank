@@ -131,3 +131,79 @@ def test_list_mode_never_calls_delete(monkeypatch):
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     assert bc.main() == 0
     assert set(seen) == {"GET"}
+
+
+def _workflow():
+    import yaml
+    data = yaml.safe_load((ROOT / ".github/workflows/branch-cleanup.yml").read_text())
+    return data, data.get("on", data.get(True))
+
+
+def test_products_can_call_the_workflow_with_the_same_mode_and_its_own_run_is_kept():
+    data, triggers = _workflow()
+    assert set(triggers) == {"workflow_dispatch", "workflow_call"}
+    dispatch = triggers["workflow_dispatch"]["inputs"]["mode"]
+    assert dispatch["type"] == "choice" and dispatch["options"] == ["list", "delete"] and dispatch["default"] == "list"
+    call = triggers["workflow_call"]
+    assert call["inputs"]["mode"] == {"description": dispatch["description"], "type": "string", "default": "list"}
+    # A call is pinned: it names the Tank commit the rule is read from, and checks it is one.
+    assert call["inputs"]["tank_ref"]["required"] is True and call["inputs"]["tank_ref"]["type"] == "string"
+    # The only secret is the organisation's existing Tank read token, as product-image.yml uses.
+    assert call["secrets"] == {"TANK_READ_TOKEN": {"required": True}}
+    assert data["permissions"] == {"contents": "write", "pull-requests": "read"}
+    steps = data["jobs"]["cleanup"]["steps"]
+    check = next(step for step in steps if step["name"] == "Check the pinned Tank commit")
+    assert "^[0-9a-f]{40}$" in check["run"] and check["if"] == "inputs.tank_ref"
+    assert steps[-1]["run"] == "python3 tank/.github/scripts/branch_cleanup.py"
+
+
+def test_a_call_acts_on_the_calling_repository_with_its_own_token_and_reads_only_the_rule_from_tank():
+    data, _ = _workflow()
+    job = data["jobs"]["cleanup"]
+    # In a called workflow github.repository and github.token are the caller's.
+    assert job["env"] == {"BRANCH_CLEANUP_MODE": "${{ inputs.mode }}", "GITHUB_TOKEN": "${{ github.token }}",
+                          "GITHUB_REPOSITORY": "${{ github.repository }}"}
+    called = next(step for step in job["steps"] if step.get("if") == "inputs.tank_ref" and "uses" in step)
+    assert called["with"] == {
+        "repository": "Tervory-AI/tervory-tank", "ref": "${{ inputs.tank_ref }}",
+        "token": "${{ secrets.TANK_READ_TOKEN }}", "persist-credentials": False, "path": "tank",
+        "sparse-checkout": ".github/scripts/branch_cleanup.py", "sparse-checkout-cone-mode": False}
+    own = next(step for step in job["steps"] if step.get("if") == "${{ !inputs.tank_ref }}")
+    assert "repository" not in own["with"] and "token" not in own["with"]
+    # The Tank read token reaches the checkout only, never the step that calls GitHub's API.
+    for step in job["steps"]:
+        if step is not called:
+            assert "TANK_READ_TOKEN" not in str(step)
+    assert "tervory-tank" not in str(job["env"])
+
+
+def test_the_rule_acts_on_the_repository_it_is_given_and_its_own_default_branch(monkeypatch):
+    product = "Tervory-AI/tervory-zinzan"
+    seen = []
+
+    def fake_request(method, path, token):
+        seen.append((method, path, token))
+        if method == "DELETE":
+            return 204, None
+        if path == f"/repos/{product}":
+            return 200, {"default_branch": "claude/zinzan-start"}
+        if path.startswith(f"/repos/{product}/branches"):
+            return 200, [{"name": "claude/zinzan-start", "commit": {"sha": "z1"}, "protected": False},
+                         {"name": "main", "commit": {"sha": "m1"}, "protected": False},
+                         {"name": "claude/done", "commit": {"sha": "d1"}, "protected": False}]
+        assert path.startswith(f"/repos/{product}/pulls")
+        return 200, [{"number": 1, "state": "closed", "merged_at": "2026-11-30",
+                      "head": {"ref": ref, "sha": sha, "repo": {"full_name": product}}}
+                     for ref, sha in (("main", "m1"), ("claude/done", "d1"))]
+
+    monkeypatch.setattr(bc, "_request", fake_request)
+    monkeypatch.setenv("BRANCH_CLEANUP_MODE", "delete")
+    monkeypatch.setenv("GITHUB_REPOSITORY", product)
+    monkeypatch.setenv("GITHUB_TOKEN", "caller-job-token")
+    monkeypatch.setattr(bc.time, "sleep", lambda seconds: None)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    assert bc.main() == 0
+    assert all(path.startswith(f"/repos/{product}") and token == "caller-job-token" for _, path, token in seen)
+    # "main" is not Zin.Zan's default branch, so it qualifies like any merged branch; its default is kept.
+    deletes = [path for method, path, _ in seen if method == "DELETE"]
+    assert deletes == [f"/repos/{product}/git/refs/heads/claude/done", f"/repos/{product}/git/refs/heads/main"]
