@@ -161,9 +161,11 @@
     },
     "base-browser": {
       "repo": "Tervory-AI/tervory-base",
-      "commit": "d5a362ce12e6efbc60cfd0a279bdc256f54d015d",
+      "commit": "61684f216a409362a35da0c342935c310d667ea0",
       "image": "ghcr.io/tervory-ai/base-browser",
-      "digest": "sha256:d4af4b80f1eb0bf3c686508fcdd8b6c41dbf9357833d02a7358c192cd73d8f6a"
+      "digest": "sha256:898263e769f83699ac7601fa01a244ffa50ceac922cf9aca788dcc4ac742e4a6",
+      "tank_commit": "6ad837053dd7a3c9257d5c68520e7114161dea1c",
+      "tank_paths": "agents/_brain"
     },
     "base": {
       "repo": "Tervory-AI/tervory-base",
