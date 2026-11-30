@@ -135,6 +135,40 @@ def test_first_bump_of_a_moved_mirror_replaces_tanks_copy(repos, monkeypatch):
     assert not gate.check(base, head).blocks
 
 
+def test_a_one_file_mirror_arrives_and_moves_only_through_its_lock_bump(tmp_path, monkeypatch):
+    # Zenas: Tank mirrors one file, agents/zenas/core/engine.py, beside files Tank keeps itself.
+    # The first bump brings the file in; a later bump replaces it; the diff gate takes both and
+    # still refuses the same change outside a lock bump.
+    zenas = tmp_path / "zenas"
+    first = _repo(zenas, {"agents/zenas/core/engine.py": "A = 1\n", "agents/zenas/core/other.py": "B = 1\n"})
+    tank = tmp_path / "tank"
+    _repo(tank, {"MOVED-PATHS.txt": "zenas Tervory-AI/tervory-zenas agents/zenas/core/engine.py mirror\n",
+                 "agents/zenas/core/scope_rules.py": "RULES = 1\n"})
+    base = _write(tank, {lock.LOCK: json.dumps({"schema": 1, "products": {"zenas": {
+        "repo": "Tervory-AI/tervory-zenas", "commit": None, "image": "ghcr.io/tervory-ai/zenas", "digest": None}}})})
+    blob = _git(zenas, "rev-parse", f"{first}:agents/zenas/core/engine.py")
+    entry = lock.bump(tank, "zenas", "Tervory-AI/tervory-zenas", first, DIGEST, source=zenas, tree=blob)
+    assert entry["mirror"] == {"path": "agents/zenas/core/engine.py", "tree": blob}
+    _git(tank, "commit", "-q", "-m", "bump")
+    head = _git(tank, "rev-parse", "HEAD")
+    assert _git(tank, "rev-parse", "HEAD:agents/zenas/core/engine.py") == blob
+    assert (tank / "agents/zenas/core/scope_rules.py").read_text() == "RULES = 1\n", "Tank's own files stay"
+    assert not (tank / "agents/zenas/core/other.py").exists(), "only the mirrored file is copied"
+    monkeypatch.chdir(tank)
+    assert not gate.check(base, head).blocks
+    second = _write(zenas, {"agents/zenas/core/engine.py": "A = 2\n"})
+    blob = _git(zenas, "rev-parse", f"{second}:agents/zenas/core/engine.py")
+    lock.bump(tank, "zenas", "Tervory-AI/tervory-zenas", second, "sha256:" + "b" * 64, source=zenas, tree=blob)
+    _git(tank, "commit", "-q", "-m", "bump again")
+    assert (tank / "agents/zenas/core/engine.py").read_text() == "A = 2\n"
+    assert not gate.check(head, _git(tank, "rev-parse", "HEAD")).blocks
+    with pytest.raises(SystemExit, match="is not tree"):
+        lock.bump(tank, "zenas", "Tervory-AI/tervory-zenas", second, DIGEST, source=zenas, tree="c" * 40)
+    edited = _write(tank, {"agents/zenas/core/engine.py": "A = 3\n"})
+    blocks = gate.check(_git(tank, "rev-parse", "HEAD~1"), edited).blocks
+    assert any("agents/zenas/core/engine.py: zenas moved to Tervory-AI/tervory-zenas" in block for block in blocks)
+
+
 def test_first_bump_of_a_moved_mirror_needs_its_tree(repos):
     _, commit, tank, _ = repos
     data = json.loads((tank / lock.LOCK).read_text())

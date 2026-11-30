@@ -22,6 +22,29 @@ PACKAGE = max((ROOT / "tank/skills/market.series_fetch").glob("*/skill.yaml"),
 # (agents/market_lab/feeds) to /app/agents/market_lab/feeds. From market.series_fetch 1.7.0 the
 # skill bundles no copy and pure._feeds_root() finds this folder instead.
 MIRROR_FEEDS = ROOT / "agents/market_lab/feeds"
+# The owner files the skill packages read instead of bundling a copy, as tank/Dockerfile ships them
+# (Gate 1): (build context, source in the checkout, files or "." for the whole folder, /app target).
+# engine.py is Zenas's mirrored file; it is optional until Zenas's first lock bump brings it in.
+OWNED = [
+    ("market_lab_core", "agents/market_lab/core", ["pure.py"], "agents/market_lab/core"),
+    ("radix_scanlib", "agents/radix/scanlib", ["."], "agents/radix/scanlib"),
+    ("rig_rigbox", "agents/rig/rigbox", ["logic.py", "ground.py"], "agents/rig/rigbox"),
+    ("tiger_room", "agents/tiger", ["page_guard.py"], "agents/tiger"),
+    ("zenas_core", "agents/zenas/core", ["scope_rules.py", "areas.json", "engine.py*"], "agents/zenas/core"),
+]
+
+
+def ship_owned(app: Path) -> None:
+    """Copy the owner files to app exactly as tank/Dockerfile's COPY --from lines do."""
+    for _context, source, files, target in OWNED:
+        for name in files:
+            if name == ".":
+                shutil.copytree(ROOT / source, app / target, dirs_exist_ok=True,
+                                ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+                continue
+            for path in sorted((ROOT / source).glob(name)):
+                (app / target).mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, app / target / path.name)
 
 
 def platform_tenant() -> str:
@@ -35,8 +58,8 @@ def platform_tenant() -> str:
 
 # A fresh interpreter prevents repository feeds imports and cached skill
 # modules from concealing a missing production dependency. Only /app contents
-# shipped by Tank's Dockerfile are available to the evals: Tank's modules, skills and
-# Market Lab's feeds at agents/market_lab/feeds.
+# shipped by Tank's Dockerfile are available to the evals: Tank's modules, skills, Market Lab's
+# feeds at agents/market_lab/feeds and the owner files in OWNED.
 ISOLATED_EVALS = r'''
 import asyncio
 import json
@@ -60,8 +83,9 @@ async def no_model(**kwargs):
     raise AssertionError("Evals must not call a model")
 
 async def main():
-    assert [p.name for p in (root / "agents").iterdir()] == ["market_lab"]
-    assert [p.name for p in (root / "agents/market_lab").iterdir()] == ["feeds"]
+    assert sorted(p.name for p in (root / "agents").iterdir()) == ["market_lab", "radix", "rig", "tiger", "zenas"]
+    assert sorted(p.name for p in (root / "agents/market_lab").iterdir()) == ["core", "feeds"]
+    assert [p.name for p in (root / "agents/market_lab/core").iterdir()] == ["pure.py"]
     assert not (root / "tests").exists()
     os.environ["TANK_REGION"] = "us-east"
     packages = skala.load_packages(root / "skills")
@@ -179,11 +203,14 @@ class CandidateEvalRuntimeTests(unittest.TestCase):
         else:
             # No feeds copy left to drift: the newest version holds no copy of any file in Market
             # Lab's feeds package and resolves that package to Tank's mirror, which Tank's image ships.
-            # (pure.py is still Market Lab's agents/market_lab/core/pure.py; see the series_fetch CHANGELOG.)
+            # From 1.8.0 it holds no copy of Market Lab's pure.py either and reads the mirror's.
             mirror = {p.read_bytes() for p in MIRROR_FEEDS.rglob("*") if p.is_file()}
+            owned_pure = ROOT / "agents/market_lab/core/pure.py"
+            if not (PACKAGE / "pure.py").exists():
+                mirror.add(owned_pure.read_bytes())
             copies = [str(p) for p in PACKAGE.rglob("*") if p.is_file() and p.read_bytes() in mirror]
             self.assertEqual(copies, [])
-            pure = runpy.run_path(str(PACKAGE / "pure.py"))
+            pure = runpy.run_path(str(PACKAGE / "pure.py" if (PACKAGE / "pure.py").exists() else owned_pure))
             self.assertEqual(pure["_feeds_root"](), MIRROR_FEEDS.parent)
             self.assertTrue((MIRROR_FEEDS / "runner.py").is_file())
         fixtures = [p for p in (PACKAGE / "tests/fixtures/feeds").rglob("*") if p.is_file()]
@@ -193,13 +220,22 @@ class CandidateEvalRuntimeTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), original.read_bytes(), str(path))
 
     def test_tank_image_ships_market_labs_feeds(self):
-        # run_isolated copies the same folder, so the evals see what the image holds.
+        # run_isolated copies the same folders and files, so the evals see what the image holds.
         dockerfile = (ROOT / "tank/Dockerfile").read_text(encoding="utf-8")
         self.assertIn("COPY --from=market_lab_feeds . ./agents/market_lab/feeds\n", dockerfile)
+        for context, _source, files, target in OWNED:
+            self.assertIn(f"COPY --from={context} {' '.join(files)} ./{target}{'' if files == ['.'] else '/'}\n",
+                          dockerfile)
+        contexts = {"market_lab_feeds": "./agents/market_lab/feeds",
+                    **{context: "./" + source for context, source, _files, _target in OWNED}}
         for compose in ("docker-compose.yml", "docker-compose.za.yml"):
             tank = yaml.safe_load((ROOT / compose).read_text(encoding="utf-8"))["services"]["tank"]["build"]
             self.assertEqual(tank["context"], "./tank", compose)
-            self.assertEqual(tank["additional_contexts"], {"market_lab_feeds": "./agents/market_lab/feeds"}, compose)
+            self.assertEqual(tank["additional_contexts"], contexts, compose)
+        for _context, source, files, _target in OWNED:
+            for name in files:
+                if name != "engine.py*":
+                    self.assertTrue((ROOT / source / name).exists(), source + "/" + name)
 
     def test_real_eval_runner_in_tank_only_process(self):
         report = self.run_isolated("1.0.0")
@@ -215,11 +251,12 @@ class CandidateEvalRuntimeTests(unittest.TestCase):
     def run_isolated(self, version):
         with tempfile.TemporaryDirectory(prefix="tank-eval-runtime-") as folder:
             app = Path(folder)
-            # These copies match Tank's Dockerfile: top-level modules, skills and Market Lab's feeds.
+            # These copies match Tank's Dockerfile: top-level modules, skills, Market Lab's feeds and OWNED.
             for path in (ROOT / "tank").glob("*.py"):
                 shutil.copyfile(path, app / path.name)
             shutil.copytree(ROOT / "tank/skills", app / "skills", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
             shutil.copytree(MIRROR_FEEDS, app / "agents/market_lab/feeds", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+            ship_owned(app)
             env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
             for name in ("PYTHONPATH", "SKILLS_DIR", "RADIX_SOURCE_CIPC_KEY", "RADIX_SOURCE_REGISTER_KEY", "FRED_API_KEY"):
                 env.pop(name, None)
