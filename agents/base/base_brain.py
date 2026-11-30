@@ -346,7 +346,10 @@ async def results(batch: ActiveBatch, body: Task) -> dict:
                 (("city", "city"), ("state", "state"), ("phone", "phone"), ("zip", "zip"), ("address", "street"))}
         unresolved.append(item)
     return {"pipeline_status": task["status"], "summary": task["result"], "unresolved": unresolved,
-            "skills": batch.cfg.get("refs", {}), "cost_usd": batch.cfg.get("model_spend", 0)}
+            "skills": batch.cfg.get("refs", {}),
+            # A model run with no cost leaves the total unknown, never $0 (pipeline.cost_not_set).
+            "cost_usd": None if batch.cfg.get("unpriced_calls") else batch.cfg.get("model_spend", 0),
+            **({"unpriced_calls": batch.cfg["unpriced_calls"]} if batch.cfg.get("unpriced_calls") else {})}
 
 
 async def pipeline_result(batch: ActiveBatch, body: Task) -> dict:

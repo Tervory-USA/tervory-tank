@@ -167,13 +167,15 @@
     },
     "base": {
       "repo": "Tervory-AI/tervory-base",
-      "commit": "d5a362ce12e6efbc60cfd0a279bdc256f54d015d",
+      "commit": "61684f216a409362a35da0c342935c310d667ea0",
       "image": "ghcr.io/tervory-ai/base",
-      "digest": "sha256:76707faa2945abd7033865b7da3cf1118eb919c9a098f2dbc783a5aee31ebc50",
+      "digest": "sha256:41cee3c9566ca682da03e2154ce719ea0005f853728b8607ddc40fa7f7b0b5e5",
       "mirror": {
         "path": "agents/base",
-        "tree": "807939b56658dc6d96d23ae1f4d47d611e2c52e1"
-      }
+        "tree": "85c59928c58cfdef3b020bed6bd7010498e3f608"
+      },
+      "tank_commit": "6ad837053dd7a3c9257d5c68520e7114161dea1c",
+      "tank_paths": "agents/_brain/security.py agents/_chassis/chassis tank/base_source_scores.py tank/cl100k_base.LICENSE tank/cl100k_base.tiktoken tank/schema.sql tank/skills tank/skills/ffl.ingest/1.0.1/run.py tests/fixtures/base-atf/0925-ffl-list-complete.txt.gz"
     },
     "radix": {
       "repo": "Tervory-AI/tervory-radix",
