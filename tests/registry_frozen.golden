@@ -13490,6 +13490,13 @@
         "name": "rig_tiger_alert_context"
       },
       {
+        "path": "/v1/access/rig/tiger/check",
+        "methods": [
+          "POST"
+        ],
+        "name": "rig_tiger_check"
+      },
+      {
         "path": "/v1/access/feeds/link",
         "methods": [
           "POST"

@@ -1091,6 +1091,146 @@ async def rig_tiger_alert_context(request: Request, tenant_id: uuid.UUID, url: s
     return {"tenant_id": str(tenant_id), "product": result.get("product"), "urls": urls}
 
 
+# Rig asks Tiger for one price check through Tank, as a client's ordinary Tiger job
+# (founder, 29 Nov 2026 14:01 PT). Rig's room key, the tenant's own Locate switch, then
+# one Tiger 'check' job on a page this tenant's Tiger already watches, booked to the tenant.
+RIG_TIGER_CHECK_STATUSES = ("available", "unavailable", "unknown")
+RIG_TIGER_CHECK_BUDGET_S = 45
+RIG_TIGER_CHECK_POLL_S = 2.0
+RIG_TIGER_CHECK_RECORD = "rig.locate"
+
+
+class RigTigerCheck(Body):
+    tenant_id: uuid.UUID
+    request_id: uuid.UUID
+    url: str = Field(min_length=1, max_length=2000)
+
+
+def require_rig_room(request: Request, tenant: uuid.UUID) -> None:
+    from agent_skills import room_key
+    room_key("rig", request.headers.get("authorization", ""), request.headers.get("x-tank-key", ""))
+    try:
+        asserted = uuid.UUID(request.headers.get("x-tervory-tenant", ""))
+    except ValueError:
+        raise HTTPException(403, "Tenant does not match.") from None
+    if asserted != tenant:
+        raise HTTPException(403, "Tenant does not match.")
+
+
+async def rig_outside_search_allowed(tenant: uuid.UUID) -> bool:
+    """The tenant's own Locate switch (agent_rig.retailers.locate_enabled), read from its Rig room."""
+    try:
+        panel = await rig_request(Actor(tenant, "rig-locate", False, frozenset({"rig"})), "panel")
+    except HTTPException:
+        return False
+    settings = panel.get("settings") if isinstance(panel, dict) else None
+    return isinstance(settings, dict) and settings.get("locate_enabled") is True
+
+
+async def tiger_room(method: str, path: str, params: list[tuple[str, str]], body: dict | None) -> Any:
+    from main import _tiger_call
+    return await _tiger_call(method, path, params, None if body is None else json.dumps(body).encode())
+
+
+def tiger_json(response: Any) -> Any:
+    if response.status_code >= 400:
+        raise HTTPException(503, "Tiger is unavailable.")
+    try:
+        return response.json()
+    except ValueError:
+        raise HTTPException(503, "Tiger returned an invalid response.") from None
+
+
+async def book_tiger_check(tenant: uuid.UUID, job_id: uuid.UUID) -> uuid.UUID:
+    """One ledger receipt per Tiger check job, tied to the job. The check's own paid
+    steps are the ordinary tank.ledger rows its Tiger skills write for this tenant."""
+    from main import pool
+    from tenant_db import tenant_scope
+    from trigger_routes import code_receipt
+    with tenant_scope(str(tenant)):
+        async with pool().acquire() as conn:
+            async with conn.transaction():
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", "tiger.check:" + str(job_id))
+                existing = await conn.fetchval("""SELECT id FROM tank.ledger WHERE tenant_id=$1 AND agent='tiger'
+                    AND task_type='tiger.check' AND task_id=$2 ORDER BY id LIMIT 1""", tenant, job_id)
+                if existing is not None:
+                    return existing
+                return await code_receipt(tenant, "tiger.check", task_id=job_id, agent="tiger", conn=conn)
+
+
+def rig_check_answer(tenant: str, url: str, result: Any) -> dict[str, Any]:
+    """Pass on Tiger's own reading only when it is explicit. Anything else is unknown."""
+    answer = result.get("answer") if isinstance(result, dict) else None
+    if not isinstance(answer, dict) or answer.get("status") not in RIG_TIGER_CHECK_STATUSES:
+        return {"status": "unknown", "reason": "unread", "url": url}
+    if answer.get("url") not in (None, url):
+        return {"status": "unknown", "reason": "unread", "url": url}
+    out: dict[str, Any] = {"status": answer["status"], "url": url}
+    for key in ("checked_at", "method", "gtin", "reason"):
+        if isinstance(answer.get(key), str):
+            out[key] = answer[key][:200]
+    if answer["status"] == "available":
+        try:
+            price = Decimal(str(answer.get("price")))
+        except (InvalidOperation, ValueError):
+            return {"status": "unknown", "reason": "no_price", "url": url}
+        currency = str(answer.get("currency") or "")
+        if not price.is_finite() or price < 0 or not re.fullmatch("[A-Z]{3}", currency):
+            return {"status": "unknown", "reason": "no_price", "url": url}
+        out.update(price=str(price), currency=currency)
+    return out
+
+
+@router.post("/rig/tiger/check")
+async def rig_tiger_check(request: Request):
+    body = await parse(request, RigTigerCheck)
+    require_rig_room(request, body.tenant_id)
+    tenant, url = body.tenant_id, body.url
+    origin(url)
+    # The client's permission comes first: refused means no Tiger call and no ledger row.
+    if not await rig_outside_search_allowed(tenant):
+        raise HTTPException(403, "This store has not allowed outside search.")
+    watches = tiger_json(await tiger_room("GET", "/watchlist", [("tenant_id", str(tenant))], None))
+    rows = watches.get("watches") if isinstance(watches, dict) else None
+    if not any(isinstance(row, dict) and row.get("url") == url and row.get("enabled") is True
+               and _same_tenant(row.get("tenant_id"), tenant) for row in rows or []):
+        # Tiger's existing check job adds a daily watch for an unwatched page; never start one here.
+        return {"status": "unknown", "reason": "not_watched", "url": url}
+    # on_demand: Tiger itself refuses to create a watch or do any work for an unwatched page.
+    job_body = {"tenant_id": str(tenant), "batch_id": str(body.request_id), "record_id": RIG_TIGER_CHECK_RECORD,
+                "url": url, "on_demand": True}
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + RIG_TIGER_CHECK_BUDGET_S
+    job = tiger_json(await tiger_room("POST", "/batch/check", [], job_body))
+    if not isinstance(job, dict) or not _same_tenant(job.get("tenant_id"), tenant):
+        raise HTTPException(503, "Tiger returned an invalid response.")
+    if job.get("id") is None:
+        # Tiger started no job (the page is no longer watched): nothing ran, nothing is booked.
+        return {"status": "unknown", "reason": "not_watched", "url": url}
+    try:
+        job_id = uuid.UUID(str(job.get("id")))
+    except ValueError:
+        raise HTTPException(503, "Tiger returned an invalid response.") from None
+    ledger_id = await book_tiger_check(tenant, job_id)
+    while job.get("status") in {"queued", "running"} and loop.time() < deadline:
+        await asyncio.sleep(RIG_TIGER_CHECK_POLL_S)
+        job = tiger_json(await tiger_room("POST", "/batch/check", [], job_body))
+        if not isinstance(job, dict) or not _same_tenant(job.get("tenant_id"), tenant) or str(job.get("id")) != str(job_id):
+            raise HTTPException(503, "Tiger returned an invalid response.")
+    if job.get("status") != "done":
+        answer = {"status": "unknown", "reason": "timeout" if job.get("status") in {"queued", "running"} else "unavailable", "url": url}
+    else:
+        answer = rig_check_answer(str(tenant), url, job.get("result"))
+    return {**answer, "tenant_id": str(tenant), "job_id": str(job_id), "ledger_id": str(ledger_id)}
+
+
+def _same_tenant(value: Any, tenant: uuid.UUID) -> bool:
+    try:
+        return uuid.UUID(str(value)) == tenant
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
 async def refresh_due_rig_feeds() -> None:
     async with db().acquire() as conn:
         async with conn.transaction():
