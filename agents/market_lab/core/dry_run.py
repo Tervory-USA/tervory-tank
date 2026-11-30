@@ -1,8 +1,10 @@
 """Replay every room handler in disposable Postgres; reject all TCP traffic."""
 from contextlib import asynccontextmanager
 import json
+import os
 from pathlib import Path
 import socket
+import subprocess
 import tempfile
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -34,15 +36,9 @@ class Publisher:
 
     def get(self, url):
         from core import intel
-        # Recorded dependency and publisher responses, never fetched here.
         self.downloads.append(url)
-        if url == intel.REPO:
-            data = {'sha': 'a' * 40, 'truncated': False, 'tree': [
-                {'type': 'blob', 'path': 'workspace/package-lock.json'}]}
-        elif url == intel.KEV:
+        if url == intel.KEV:
             data = self.data['kev']
-        elif url.endswith('/workspace/package-lock.json'):
-            data = self.data['lock']
         elif url.endswith('/v1/vulns/' + self.data['osv_advisory']['id']):
             data = self.data['osv_advisory']
         else:
@@ -53,7 +49,12 @@ class Publisher:
         from core import intel
         if url != intel.OSV:
             raise RuntimeError('Unrecorded dry-run publisher request')
-        return json.dumps(self.data['osv_query']).encode()
+        # Only the package/version in the recorded advisory query has a recorded hit.
+        results = [self.data['osv_query']['results'][0]
+                   if query['package'] == {'ecosystem': 'npm', 'name': 'minimist'}
+                   and query['version'] == self.data['lock']['packages']['node_modules/minimist']['version']
+                   else {} for query in payload['queries']]
+        return json.dumps({'results': results}).encode()
 
 
 async def run():
@@ -98,6 +99,11 @@ async def run():
             (replay / 'rss').mkdir(exist_ok=True)
             shutil.copy2(rss, replay / 'feed.xml')
             publisher = Publisher()
+            # One Tank: the Workspace lock and the Tank commit come from the checkout supplied at run time.
+            tank = Path(os.environ['TANK_SOURCE_DIR'])
+            lock = tank / 'workspace/package-lock.json'
+            inventory = intel.locked_packages(lock.name, lock.read_bytes()), subprocess.check_output(
+                ['git', '-C', str(tank), 'rev-parse', 'HEAD'], text=True).strip()
             produce = intel.produce
             refresh_links = feed_links.refresh_links
             calls = []
@@ -133,7 +139,7 @@ async def run():
             results = {}
             with patch.dict('os.environ', settings), patch.object(socket.socket, 'connect', no_tcp), \
                     patch.object(room, '_ledger', connection), \
-                    patch.object(intel, 'produce', lambda: produce(publisher)), \
+                    patch.object(intel, 'produce', lambda: produce(publisher, inventory=inventory)), \
                     patch.object(feed_links, 'refresh_links', subscriptions), \
                     patch.object(warning_bridge, 'call', corridor), patch.object(ml3, 'call', corridor), \
                     patch.object(briefs, 'call', corridor), patch.object(events, 'publish', publish):
