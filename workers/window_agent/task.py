@@ -37,12 +37,23 @@ async def task(job, token, client):
     for argv in git_identity():
         run(argv)
     run(['node', '/opt/tervory/workers/window_agent/loop.mjs'], timeout=5400)
+    session = job.get('kind') == 'session'
+    title = job['prompt'].splitlines()[0]
+    if session:
+        # The owner ends a session with publish (commit, push, ready PR) or end (no PR).
+        choice = json.loads(Path('/work/publish.json').read_text())
+        if choice.get('publish') is not True:
+            return Outcome(status='ended', detail='Session ended without publishing.')
+        title = (str(choice.get('title') or '').strip().splitlines() or [title])[0] or title
     run(['git', 'add', '--all'])
     # A no-change task produces no misleading empty PR.
-    run(['git', 'commit', '-m', 'Apply background task'])
+    run(['git', 'commit', '-m', title[:200] if session else 'Apply background task'])
     sha = run(['git', 'rev-parse', 'HEAD'])
     run(['git', '-c', 'credential.helper=', '-c', HELPER, 'push', 'origin', f'HEAD:refs/heads/{branch}'])
-    created = await github.draft(token, branch, base, job['prompt'].splitlines()[0])
+    if session:
+        created = await github.ready(token, branch, base, title)
+        return Outcome(status='ready', pr_url=created['html_url'], pr_number=created['number'], sha=sha)
+    created = await github.draft(token, branch, base, title)
     return Outcome(status='draft', pr_url=created['html_url'], pr_number=created['number'], sha=sha)
 
 
@@ -60,7 +71,7 @@ def main():
     except Exception:
         result = Outcome(status='failed', detail='Task stopped; inspect its branch before retrying.')
     print(result.line(), flush=True)
-    return 0 if result.pr_url else 1
+    return 0 if result.pr_url or result.status == 'ended' else 1
 
 
 if __name__ == '__main__':

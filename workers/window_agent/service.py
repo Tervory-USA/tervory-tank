@@ -106,7 +106,7 @@ class WindowJobs:
                 await asyncio.wait({launched}, timeout=2)
             _, output, _ = split(await launched)
             outcome = parse_result(output)
-            await self.call(path + '/finish', {**lease, 'status': 'done' if outcome and outcome.pr_number else 'failed',
+            await self.call(path + '/finish', {**lease, 'status': 'done' if outcome and (outcome.pr_number or (job.get('kind') == 'session' and outcome.status == 'ended')) else 'failed',
                                                'pr_number': outcome.pr_number if outcome else None, 'sha': outcome.sha if outcome else None})
         except (OSError, RuntimeError, ValueError, httpx.HTTPError):
             try:
@@ -177,7 +177,10 @@ class WindowJobs:
                         if not update_pending(self.settings) and not (legacy and legacy.busy):
                             job = await self.call('worker/next', {'kind': 'review'})
                             if not job:
+                                # Tasks and owner-steered sessions share the task image and container.
                                 queued = await self.call('worker/next', {'kind': 'task', 'peek': True})
+                                if queued['available'] is not True:
+                                    queued = await self.call('worker/next', {'kind': 'session', 'peek': True})
                                 needs_image = queued['available'] is True
                             self.busy = bool(job or needs_image)
                     if self.busy:
@@ -186,7 +189,7 @@ class WindowJobs:
                                 await self.prepare()
                                 if update_pending(self.settings) or await self.control.paused():
                                     continue
-                                job = await self.call('worker/next', {'kind': 'task'})
+                                job = await self.call('worker/next', {'kind': 'task'}) or await self.call('worker/next', {'kind': 'session'})
                             if job:
                                 try:
                                     if job['kind'] == 'review':
