@@ -219,10 +219,10 @@
     },
     "tiger-room": {
       "repo": "Tervory-AI/tervory-tiger",
-      "commit": "2bd5a23f4ae25bc85420d52ebaccdf1b1483564b",
+      "commit": "85d99d97141aa621f3c34853663a3b071424019e",
       "image": "ghcr.io/tervory-ai/tiger-room",
-      "digest": "sha256:93dd0af34a83853a53a998020fdd80f6eeeec3f2976e74353498ef7d7755a0bc",
-      "tank_commit": "75fc6f5806b86d492899a9ab9a145c7b8d149a67",
+      "digest": "sha256:b5651154fdcb85731c0dd35e3b3b9d5d0f22892021b6883626463fab51883edb",
+      "tank_commit": "c3279f4bfa673d581258ca645252f18d55c999e0",
       "tank_paths": "agents/_chassis/chassis agents/rig/rigbox/reserve.py"
     }
   }
