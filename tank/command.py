@@ -2791,7 +2791,7 @@ async def code_turn(thread_id: uuid.UUID, body: CodeTurn, actor: Actor = Depends
             evidence_ids = await turn_ledgers(conn, actor, turn_id, ledger_id)
             for ledger in evidence_ids:
                 await record_receipts(conn, row, state, turn_id, [ledger])
-            else:
+            if not evidence_ids:
                 await receipt_pending(conn, row, turn_id)
             await step(conn, row, state, {**state['steps'][turn_id], 'label': 'Answer failed', 'status': 'failed',
                                           'receipt_status': 'recorded' if evidence_ids else 'pending'})
