@@ -3,7 +3,7 @@ import { zenasFetch } from "@/app/zenas/request";
 
 import { fetchWithDeadline as fetch } from "../../../lib/request";
 import { useEffect, useRef, useState } from "react";
-import { emptyConvert, type PublicConvert, type PublicScore, type PublicSource } from "@/app/api/zenas/feeds/public";
+import { costCell, emptyConvert, type PublicConvert, type PublicScore, type PublicSource } from "@/app/api/zenas/feeds/public";
 
 type Region = "us-east" | "za";
 
@@ -298,7 +298,7 @@ export function FeedSwitch({
                     <td className="meta">{row.cases > 0 ? `${row.outcome_agreement}%` : "—"}</td>
                     <td className="meta">{row.cases > 0 ? `${row.element_agreement}%` : "—"}</td>
                     <td className="meta">{row.cases > 0 ? `${row.citations_valid}%` : "—"}</td>
-                    <td className="meta">{row.cases > 0 ? row.cost_per_case : "—"}</td>
+                    <td className="meta">{row.cases > 0 ? costCell(row) : "—"}</td>
                   </>
                 )}
               </tr>
