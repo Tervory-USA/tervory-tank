@@ -108,7 +108,8 @@ jobs:
         # by contents here and the served manifest is checked against the served files.
         run: |
           grep -qxF 'COPY --from=cli-release /out/cli ./public/cli' workspace/Dockerfile || { echo "workspace/Dockerfile must copy the CLI release into public/cli"; exit 1; }
-          docker buildx build --build-context cli=cli -f workspace/Dockerfile --target cli-files \
+          # workspace/ is Workspace's mirror: a COPY --from=tank line there reads this checkout.
+          docker buildx build --build-context cli=cli --build-context tank=. -f workspace/Dockerfile --target cli-files \
             --output "type=local,dest=$RUNNER_TEMP/cli-image" workspace
           A="$RUNNER_TEMP/cli-a"; B="$RUNNER_TEMP/cli-image"
           diff -r -x '*.tar.gz' -x manifest.json -x SHA256SUMS "$A" "$B"
