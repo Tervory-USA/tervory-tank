@@ -27,14 +27,14 @@
     },
     "skala": {
       "repo": "Tervory-AI/tervory-skala",
-      "commit": "710d8753b96f9bd1f61fa47ce7ea132bcd44a284",
+      "commit": "cafc6f7c82c76a8a12897790a639fce9aaba5b2b",
       "image": "ghcr.io/tervory-ai/skala",
-      "digest": "sha256:cf61f76ed6468445412b9f546c9017970a8de1fd836f9980c7de716cea30df23",
+      "digest": "sha256:e40a74a3935146a6fd6d064e4c457045b165a5f9fdac3149af6fd2747c971d3e",
       "mirror": {
         "path": "tank/skills",
         "tree": "01d55571e193d9ed6ce03c8d0e4335ef6b0fb30a"
       },
-      "tank_commit": "7fbc6f4fa7403b6e2eff6723e1f65885f312b243",
+      "tank_commit": "75c45ee57052d28a4a3a3e6ccf751bbf352a1773",
       "tank_paths": ""
     },
     "tervor": {
