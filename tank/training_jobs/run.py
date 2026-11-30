@@ -207,6 +207,21 @@ async def check_database_holdouts(conn, prepared, agent, region):
         tervor_dataset.build(PLATFORM, agent, prepared['coding']['validation']['rows'], gold_inputs=forbidden)
 
 
+def ensure_jobs_client():
+    """Only once the command is valid and about to reach Hugging Face: run it on the pinned
+    Jobs client (hf_jobs_runtime.py). Bad arguments still exit 2 and missing settings still
+    report themselves first. Imported (Tank's tests, the SDK probe), run.py never moves."""
+    if __name__ != '__main__':
+        return
+    if __package__:
+        from .hf_jobs_runtime import ensure_jobs_runtime
+    else:
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from hf_jobs_runtime import ensure_jobs_runtime
+    ensure_jobs_runtime(__file__)
+
+
 async def run(args):
     if getattr(args, 'dry_run', False) and (args.submit or args.receipt or getattr(args, 'job_id', '')):
         raise ValueError('Dry run cannot submit a job or record a receipt')
@@ -240,6 +255,7 @@ async def run(args):
             raise ValueError('Training requires an explicit base model and immutable revision')
     if not (args.receipt or getattr(args, 'job_id', '')) and not os.environ.get('HF_TRAIN_MAX_USD', '').strip():
         return {'status': 'not_configured', 'settings': ['HF_TRAIN_MAX_USD']}
+    ensure_jobs_client()
     import asyncpg
     from huggingface_hub import HfApi
     agent = getattr(args, 'agent', '')
@@ -424,6 +440,7 @@ def cli(argv=None):
     if args.quote:
         if not args.hardware or args.submit or args.receipt or args.job_id or args.bundle:
             parser.error('--quote requires --hardware and cannot be combined with a job operation')
+        ensure_jobs_client()
         result = public_quote(args.hardware, args.minutes)
         print(json.dumps(result))
         return result
