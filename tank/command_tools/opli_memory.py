@@ -4,7 +4,7 @@ Memory controls take tenant+user ONLY from the authenticated actor chain
 (identity → authorized_actor). Body/header user selectors are refused.
 VIEW/EDIT/FORGET/SWITCH-OFF verify target record tenant+user match the caller.
 
-Packaged into tank/command_tools/ by tank-patches/gates-7-8.patch (unapplied).
+Tank ships this module as tank/command_tools/opli_memory.py (registered in tank/routes_registry.py).
 Product source of truth: agents/opli/{gates_memory,request_path,product_path,memory_api}.
 """
 from __future__ import annotations
