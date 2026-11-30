@@ -18,8 +18,11 @@ def test_example_com_through_render_with_internal_browser(capsys):
     root = Path(__file__).resolve().parents[1]
     # Build the actual production Dockerfiles. Only Chromium and the gateway are
     # needed; no Hermes model, sandbox image, deployment or external key is used.
+    # agents/base is Base's mirror: its Dockerfiles take Tank files with COPY --from=tank,
+    # so this checkout is passed as the build context "tank", as product-image.yml does.
     for name in ("browser", "gateway"):
-        result = subprocess.run(["docker", "build", "-f", "agents/base/Dockerfile." + name,
+        result = subprocess.run(["docker", "build", "--build-context", "tank=" + str(root),
+            "-f", "agents/base/Dockerfile." + name,
             "-t", "tervory-agent1-" + name + ":cloud", "."], cwd=root, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=240)
         assert result.returncode == 0, result.stdout[-5000:]

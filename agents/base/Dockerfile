@@ -1,7 +1,11 @@
+# Engine files come from the tank build context (--build-context tank=<Tank checkout>).
+FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS engine-data
+# Engine data files only (word lists, tables). Skill code stays in Skala.
+COPY --from=tank tank/skills /tmp/skills
+RUN mkdir -p /skills && cd /tmp/skills \
+    && find . -path './*.profile/*/data/*.json' -exec cp --parents {} /skills/ \;
+
 FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
-# A read-only context mount follows the split repo's pinned vendor symlinks
-# and the monorepo's real directories; both use the same deployment recipe.
-ARG TANK_SOURCE=.
 WORKDIR /app
 COPY agents/base/requirements.room.lock /app/requirements.room.lock
 RUN --mount=type=secret,id=proxy_ca \
@@ -10,39 +14,35 @@ RUN --mount=type=secret,id=proxy_ca \
     && useradd --create-home --uid 1000 agent \
     && mkdir -p /data /browser-evidence \
     && chown agent:agent /data /browser-evidence
-RUN --mount=type=bind,target=/source,ro cp -rL /source/${TANK_SOURCE}/agents/_chassis/chassis /app/chassis
+COPY --from=tank agents/_chassis/chassis /app/chassis
 COPY agents/base/app.py /app/app.py
 COPY agents/base/configuration.py /app/configuration.py
 COPY agents/base/network.py /app/network.py
 COPY agents/base/training_day.py /app/training_day.py
 COPY agents/base/base_run_savings.py agents/base/memo.py agents/base/recovery.py /app/
-RUN --mount=type=bind,target=/source,ro cp -L /source/${TANK_SOURCE}/tank/cl100k_base.tiktoken /source/${TANK_SOURCE}/tank/cl100k_base.LICENSE /app/
+COPY --from=tank tank/cl100k_base.tiktoken /app/cl100k_base.tiktoken
+COPY --from=tank tank/cl100k_base.LICENSE /app/cl100k_base.LICENSE
 # The explicitly offline rehearsal reuses the same recorded worker/resume proof
 # as CI. Keep its small dependency closure; never copy credentials or a checkout.
 COPY tests/base_gate4_dry_run.py tests/test_base_finish_training.py tests/test_b3_base_room.py /app/tests/
-COPY tests/fixtures/base-atf/0925-ffl-list-complete.txt.gz /app/tests/fixtures/base-atf/0925-ffl-list-complete.txt.gz
-RUN mkdir -p /app/tank/skills/ffl.ingest/1.0.1
-RUN --mount=type=bind,target=/source,ro cp -L /source/${TANK_SOURCE}/tank/schema.sql /app/tank/schema.sql
-RUN --mount=type=bind,target=/source,ro cp -L /source/${TANK_SOURCE}/tank/skills/ffl.ingest/1.0.1/run.py /app/tank/skills/ffl.ingest/1.0.1/run.py
+COPY --from=tank tests/fixtures/base-atf/0925-ffl-list-complete.txt.gz /app/tests/fixtures/base-atf/0925-ffl-list-complete.txt.gz
+COPY --from=tank tank/schema.sql /app/tank/schema.sql
+COPY --from=tank tank/skills/ffl.ingest/1.0.1/run.py /app/tank/skills/ffl.ingest/1.0.1/run.py
 COPY agents/base/app.py /app/agents/base/app.py
 COPY agents/base/pipeline.py /app/pipeline.py
-RUN --mount=type=bind,target=/source,ro cp -L /source/${TANK_SOURCE}/tank/base_source_scores.py /app/base_source_scores.py
+COPY --from=tank tank/base_source_scores.py /app/base_source_scores.py
 COPY agents/base/room.py agents/base/record_exchange.py agents/base/exchange.sql /app/
 COPY agents/base/base_brain.py /app/base_brain.py
 COPY agents/base/base_gates_memory.py agents/base/base_brain_route.py agents/base/base_memory_api.py /app/
 COPY agents/base/browser_evidence.py /app/browser_evidence.py
 COPY agents/base/access_sources.py /app/access_sources.py
 COPY agents/base/sources /app/sources
-# Engine data files only (word lists, tables). Skill code stays in Skala.
 # Every version's data is in the image; at runtime Base reads only the approved version's folder.
-RUN --mount=type=bind,target=/source,ro cp -rL /source/${TANK_SOURCE}/tank/skills /tmp/skills
-RUN mkdir -p /app/skills && cd /tmp/skills \
-    && find . -path './*.profile/*/data/*.json' -exec cp --parents {} /app/skills/ \; \
-    && rm -rf /tmp/skills
+COPY --from=engine-data /skills /app/skills
 COPY agents/base/base_gold /app/base_gold
 COPY agents/base/engines /app/engines
 # Reuse the existing public-address validator; no second URL policy.
-RUN --mount=type=bind,target=/source,ro cp -L /source/${TANK_SOURCE}/agents/_brain/security.py /app/reference_security.py
+COPY --from=tank agents/_brain/security.py /app/reference_security.py
 RUN chmod -R a+rX /app
 USER agent
 ENV AGENT_NAME=base \

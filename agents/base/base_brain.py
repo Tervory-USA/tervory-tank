@@ -49,6 +49,38 @@ def receipt_spend(rows):
     return float(total)
 
 
+def brain_costs(rows):
+    """Priced spend and the count of model runs with no cost, from Tank's model receipts.
+
+    A model run whose cost Tank has not set (a ledger entry with no cost) is a finished run
+    with cost not set (founder, 29 Nov 2026): "AI was used", never free, never $0 and not a
+    failure. None when there is no such run or the receipts cannot be trusted: none at all
+    (a ledger outage), a row without a ledger entry, another status, or a malformed or
+    negative figure.
+    """
+    from decimal import Decimal, InvalidOperation
+    if not rows:
+        return None
+    known, unpriced = Decimal(0), 0
+    for row in rows:
+        if not isinstance(row, dict) or not row.get("ledger_id"):
+            return None
+        raw, status = row.get("cost_usd"), row.get("cost_status")
+        if status == "not_set" or (raw is None and status is None):
+            unpriced += 1
+            continue
+        if status not in (None, "set", "recorded", "reported"):
+            return None
+        try:
+            value = Decimal(str(raw))
+        except InvalidOperation:
+            return None
+        if isinstance(raw, bool) or not value.is_finite() or value < 0:
+            return None
+        known += value
+    return (float(known), unpriced) if unpriced else None
+
+
 async def run_code_first(pool: Any, skills: Any, task_id: uuid.UUID, cfg: dict, call: Any) -> None:
     """Run the existing free passes before asking the brain to recover gaps."""
     from room import _run_batch
@@ -257,7 +289,9 @@ async def drive_batch(pool, skills, task_id, cfg, call, *, free_result: dict | N
             receipt.update({field: paid[field] for field in ('cost_usd', 'tokens_in', 'tokens_out', 'tokens_total')})
             receipt.update(paid_calls=len(receipt.get('model_receipts', [])), answered_from_memory=False)
         cfg["brain_receipt"] = receipt
-        if (bracket["cost_usd"] if use_memory else receipt.get("cost_usd")) is None:
+        unknown = (bracket["cost_usd"] if use_memory else receipt.get("cost_usd")) is None
+        costs = brain_costs(receipt.get("model_receipts", [])) if unknown else None
+        if unknown and costs is None:
             # The work already ran. Retain its receipt and unknown spend; never
             # retry a paid edge or publish a zero total after a ledger outage.
             cfg["brain_spend"] = cfg["model_spend"] = None
@@ -268,11 +302,16 @@ async def drive_batch(pool, skills, task_id, cfg, call, *, free_result: dict | N
                     "Base model cost is not recorded. Check the run receipt before retrying.",
                 )
             raise RuntimeError("Base model cost is not recorded. Check the run receipt before retrying.")
-        cost = receipt_spend(receipt.get("model_receipts", []))
+        # Runs with no cost are counted, never added in as $0 (pipeline.cost_not_set).
+        cost, unpriced = costs if costs is not None else (receipt_spend(receipt.get("model_receipts", [])), 0)
         previous_brain_cost = float(cfg.get("brain_spend") or 0)
         cost = max(previous_brain_cost, cost)
         cfg["brain_spend"] = cost
         cfg["model_spend"] = float(cfg.get("model_spend") or 0) - previous_brain_cost + cost
+        previous_unpriced = int(cfg.get("brain_unpriced_calls") or 0)
+        if unpriced or previous_unpriced:
+            cfg["brain_unpriced_calls"] = unpriced
+            cfg["unpriced_calls"] = int(cfg.get("unpriced_calls") or 0) - previous_unpriced + unpriced
         failed = receipt.get("status") != "done"
         async with pool.acquire() as conn:
             await conn.execute(
@@ -346,7 +385,10 @@ async def results(batch: ActiveBatch, body: Task) -> dict:
                 (("city", "city"), ("state", "state"), ("phone", "phone"), ("zip", "zip"), ("address", "street"))}
         unresolved.append(item)
     return {"pipeline_status": task["status"], "summary": task["result"], "unresolved": unresolved,
-            "skills": batch.cfg.get("refs", {}), "cost_usd": batch.cfg.get("model_spend", 0)}
+            "skills": batch.cfg.get("refs", {}),
+            # A model run with no cost leaves the total unknown, never $0 (pipeline.cost_not_set).
+            "cost_usd": None if batch.cfg.get("unpriced_calls") else batch.cfg.get("model_spend", 0),
+            **({"unpriced_calls": batch.cfg["unpriced_calls"]} if batch.cfg.get("unpriced_calls") else {})}
 
 
 async def pipeline_result(batch: ActiveBatch, body: Task) -> dict:

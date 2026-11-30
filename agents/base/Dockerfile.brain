@@ -20,8 +20,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
     && useradd --create-home --uid 1000 brain && chown brain:brain /data
 # The upstream MIT LICENSE is retained in /opt/hermes/LICENSE.
 WORKDIR /app
-COPY vendor/tervory-tank/agents/_brain /app/brain
-COPY vendor/tervory-tank/agents/_chassis/chassis /app/chassis
+COPY --from=tank agents/_brain /app/brain
+COPY --from=tank agents/_chassis/chassis /app/chassis
 COPY agents/base/personal_brain.py /app/personal_brain.py
 RUN chmod -R a+rX /app/brain
 ENV PYTHONPATH=/opt/hermes:/app \

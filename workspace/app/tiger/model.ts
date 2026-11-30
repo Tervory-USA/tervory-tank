@@ -57,6 +57,7 @@ export type AlertRow = {
   live?: boolean;
 };
 export type TigerData = {
+  receipts?: import("@/lib/tank").TigerSavings[];
   example: boolean;
   refreshed: string;
   watchedCount: number;

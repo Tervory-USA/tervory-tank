@@ -54,6 +54,8 @@ class Outcome:
     confidence: int = 0
     error: str | None = None
     cost_usd: float = 0.0
+    # Model runs whose cost Tank has not set. They are not in cost_usd and never $0.
+    unpriced_calls: int = 0
 
 
 def skill_ids(engine: str | None) -> list[str]:
@@ -110,12 +112,49 @@ def cost_of(out: dict[str, Any]) -> float:
         return 0.0
 
 
+# A model run whose cost Tank has not set is neither free nor code (founder, 29 Nov 2026).
+# Tank answers every skill run with its run summary: `_ledger_id` and `_receipt` (since
+# Tank #1148), and `_cost_usd` from that summary, which is None while any model run in it
+# has cost_status 'not_set'. A code run is always priced (0), so a summary with no cost
+# is a model run whose cost is not set. A result without Tank's summary carries no model
+# run at all.
+def model_run(out: dict[str, Any]) -> bool:
+    """Tank's run summary is attached, so Tank booked this run on the ledger."""
+    ledger = out.get("_ledger_id")
+    return (isinstance(ledger, str) and bool(ledger)) or isinstance(out.get("_receipt"), dict)
+
+
+def cost_not_set(out: dict[str, Any]) -> bool:
+    """A model run that Tank has not priced (yet). Never $0, never a code answer."""
+    return model_run(out) and out.get("_cost_usd") is None
+
+
+def unpriced_calls(out: dict[str, Any]) -> int:
+    """Runs in this result with no cost: earlier attempts merged in, plus this one."""
+    try:
+        earlier = max(0, int(out.get("_unpriced_calls") or 0))
+    except (TypeError, ValueError):
+        earlier = 0
+    return earlier + (1 if cost_not_set(out) else 0)
+
+
+def pass_cost(out: dict[str, Any]) -> dict[str, Any]:
+    """The cost cell of one pass: the priced amount, or no amount and 'not_set'."""
+    if cost_not_set(out):
+        return {"cost_usd": None, "cost_status": "not_set"}
+    return {"cost_usd": round(float(out.get("_cost_usd") or 0), 6)}
+
+
 def answer_from_code(ref: str, out: dict[str, Any]) -> bool:
-    """Code wrote the answer when the skill is 2.x, or when no model cost was attached.
+    """Code wrote the answer when the skill is 2.x, or when the result carries no model run.
 
     Tank stamps `_cost_usd` on every skill, including a code skill whose cost is 0.
-    A 2.x ref is the code version. A 1.x answer with no `_cost_usd` is the same.
+    A 2.x ref is the code version. A 1.x answer with no `_cost_usd` and no Tank run
+    summary is the same. A Tank run summary with no cost is a model run whose cost is
+    not set (founder, 29 Nov 2026): AI was used, so it is never a code answer.
     """
+    if cost_not_set(out):
+        return False
     version = ref.rsplit("@", 1)[-1] if "@" in ref else ""
     if version.startswith("2."):
         return True
@@ -136,10 +175,13 @@ _VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 
 
 def _skills_root() -> Path:
-    """Engine data files. SKILLS_DIR in the room image; the repo's tank/skills in tests."""
+    """Engine data files. SKILLS_DIR in the room image; Tank's tank/skills in tests."""
     configured = os.environ.get("SKILLS_DIR")
     if configured:
         return Path(configured)
+    tank = os.environ.get("TANK_SOURCE_DIR")
+    if tank:
+        return Path(tank) / "tank" / "skills"
     source = Path(__file__).resolve()
     if source.parent.name == "base" and source.parent.parent.name == "agents":
         candidate = source.parents[2] / "tank" / "skills"
@@ -194,7 +236,10 @@ def engine_terms(engine: str | None, version: str | None = None) -> dict[str, li
     }
 
 
-def result_line(done: int, ready: int, failed: int, cost: float) -> str:
+def result_line(done: int, ready: int, failed: int, cost: float, unpriced: int = 0) -> str:
+    # A model run with no cost is never added in as $0, so no spend figure is shown then.
+    if unpriced:
+        return f"{done} enriched ({ready} ready), {failed} failed"
     return f"{done} enriched ({ready} ready), {failed} failed, model spend ${float(cost):.4f}"
 
 
@@ -218,9 +263,23 @@ async def prepare_batch(
     engine: str | None,
     registry: list[dict[str, Any]] | None,
     call: SkillCall,
+    counts: dict[str, int] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any] | None], list[dict[str, Any]], float]:
-    """Pass 0 and the registry for pass 1b. Returns inputs, engine rows, registry, cost."""
+    """Pass 0 and the registry for pass 1b. Returns inputs, engine rows, registry, cost.
+
+    counts["unpriced_calls"] gains each model run with no cost; cost holds priced runs only.
+    """
     cost = 0.0
+    if counts is not None:
+        counts.setdefault("unpriced_calls", 0)
+        original = call
+
+        async def counted(skill_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+            out = await original(skill_id, payload)
+            counts["unpriced_calls"] += unpriced_calls(out)
+            return out
+
+        call = counted
     inputs: list[dict[str, Any]] = []
     engine_rows: list[dict[str, Any] | None] = []
     if engine:
@@ -265,6 +324,7 @@ async def enrich_one(
     profile: dict[str, Any] = {}
     passes: dict[str, Any] = {}
     cost = 0.0
+    unpriced = 0
 
     def named(skill_id: str, out: dict[str, Any] | None = None) -> str:
         if out is not None:
@@ -279,7 +339,10 @@ async def enrich_one(
     record_id = raw_input.get("_base_record_id")
 
     async def attributed_call(skill_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-        return await original_call(skill_id, {**payload, **({"_base_record_id": record_id} if record_id else {})})
+        nonlocal unpriced
+        out = await original_call(skill_id, {**payload, **({"_base_record_id": record_id} if record_id else {})})
+        unpriced += unpriced_calls(out)
+        return out
 
     call = attributed_call
 
@@ -431,7 +494,7 @@ async def enrich_one(
                     passes["2c"] = {
                         "skill": named("base.extract", ex),
                         "ms": ex.get("_ms"),
-                        "cost_usd": round(float(ex.get("_cost_usd") or 0), 6),
+                        **pass_cost(ex),
                     }
 
         if not scr.get("archived"):
@@ -582,7 +645,7 @@ async def enrich_one(
             passes["5"] = {
                 "skill": named("base.business_data", biz),
                 "ms": biz.get("_ms"),
-                "cost_usd": round(float(biz.get("_cost_usd") or 0), 6),
+                **pass_cost(biz),
                 "basis": biz.get("basis"),
                 **({"raw": biz.get("raw")} if not biz.get("business_model") and biz.get("raw") else {}),
             }
@@ -599,9 +662,10 @@ async def enrich_one(
             "layers": ver.get("layers"),
             "checks": ver.get("checks"),
         }
-        return Outcome(status="done", profile=profile, passes=passes, confidence=confidence, cost_usd=cost)
+        return Outcome(status="done", profile=profile, passes=passes, confidence=confidence, cost_usd=cost,
+                       unpriced_calls=unpriced)
     except ModelAccountBlocked as exc:
-        return Outcome(status="queued", error=exc.reason, cost_usd=cost)
+        return Outcome(status="queued", error=exc.reason, cost_usd=cost, unpriced_calls=unpriced)
     except Exception as exc:  # noqa: BLE001
         return Outcome(
             status="failed",
@@ -609,6 +673,7 @@ async def enrich_one(
             passes=passes,
             error="Base could not complete this request. Completed work was kept.",
             cost_usd=cost,
+            unpriced_calls=unpriced,
         )
 
 
