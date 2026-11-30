@@ -127,6 +127,7 @@ PRODUCT_HOOKS = (
     ProductHook("_import_task", "import_jobs", "loop"),
     ProductHook("_bank_transfer_task", "trigger_bank_transfer", "bank_loop"),
     ProductHook("_radix_receipts_task", "radix_savings", "loop"),
+    ProductHook("_cost_review_task", "cost_review", "loop"),
 )
 
 

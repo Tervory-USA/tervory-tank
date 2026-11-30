@@ -1,14 +1,13 @@
 """Live gates 7+8 wire for Skala paid/model work.
 
-Paid/model endpoints in Tank (vendor, READ ONLY — wire via UNAPPLIED tank-patches):
+Paid/model endpoints in Tank:
   - POST /v1/skala/{skill_id}/run  → make_ctx → SkillContext.model → _model_for_skill
   - SkillContext.model (tank/skala.py) — every skill model call
   - eval / preview paths that build SkillContext via make_ctx
 
 CURRENT product surface (this module): wrap a paid callable with run_with_memory
-using verified actor + Skala MemoryClient. Tank main/skala import of
-wrap_paid_model / attach_skala_memory_routes stays in tank-patches/gates-7-8.patch
-(UNAPPLIED) until Codex syncs.
+using verified actor + Skala MemoryClient. attach_skala_memory_routes is registered in
+tank/routes_registry.py (late phase), and its route calls wrap_paid_model.
 
 Auth: verified tenant+user from set_verified_actor / request.state.verified_actor only.
 Body/query/header identity selectors are not authority.

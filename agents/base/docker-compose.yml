@@ -5,7 +5,7 @@
 # mode Coolify would attach its own internet-facing network to every service,
 # including the sealed sandbox and browser (SEAL-1). tests/test_room_seal.py fails
 # if this marker is removed while a sealed service is in the file.
-# Build context is the repo root, because the chassis (agents/_chassis) and the engine data files
+# Build context is the repo root; the chassis (agents/_chassis) and the engine data files
 # (tank/skills/*.profile/*/data) both live outside this folder.
 # The room retains its external gateway. Its brain and browser gateway join that
 # corridor; the sandbox exec service and browser each stay on a separate internal net.
@@ -16,6 +16,7 @@ services:
     image: ghcr.io/tervory-ai/tervory-tank/base-agent-base:live
     build:
       context: ../..
+      additional_contexts: {tank: "${TANK_SOURCE_DIR}"}
       dockerfile: agents/base/Dockerfile
     restart: unless-stopped
     mem_limit: 512m
@@ -62,6 +63,7 @@ services:
     image: ghcr.io/tervory-ai/tervory-tank/base-base-brain:live
     build:
       context: ../..
+      additional_contexts: {tank: "${TANK_SOURCE_DIR}"}
       dockerfile: agents/base/Dockerfile.brain
     restart: unless-stopped
     mem_limit: 2g
@@ -96,6 +98,7 @@ services:
     image: ghcr.io/tervory-ai/tervory-tank/base-base-sandbox:live
     build:
       context: ../..
+      additional_contexts: {tank: "${TANK_SOURCE_DIR}"}
       dockerfile: agents/base/Dockerfile.sandbox
     restart: unless-stopped
     mem_limit: 512m
@@ -120,6 +123,7 @@ services:
     image: ghcr.io/tervory-ai/tervory-tank/base-base-browser:live
     build:
       context: ../..
+      additional_contexts: {tank: "${TANK_SOURCE_DIR}"}
       dockerfile: agents/base/Dockerfile.browser
     restart: unless-stopped
     mem_limit: 2g
@@ -144,6 +148,7 @@ services:
     image: ghcr.io/tervory-ai/tervory-tank/base-base-browser-gateway:live
     build:
       context: ../..
+      additional_contexts: {tank: "${TANK_SOURCE_DIR}"}
       dockerfile: agents/base/Dockerfile.gateway
     restart: unless-stopped
     mem_limit: 128m
