@@ -5016,18 +5016,25 @@ CREATE TABLE IF NOT EXISTS tank.cost_reviews (
 );
 CREATE INDEX IF NOT EXISTS cost_reviews_tenant ON tank.cost_reviews(tenant_id,ledger_id);
 -- The ledger lookup index is built online by cost_review.ensure_index (never locks ledger writes).
-DO $$ BEGIN
- IF EXISTS (SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
-  EXECUTE 'ALTER TABLE tank.cost_reviews ENABLE ROW LEVEL SECURITY';
-  EXECUTE 'ALTER TABLE tank.cost_reviews FORCE ROW LEVEL SECURITY';
-  IF NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid='tank.cost_reviews'::regclass AND polname='tenant_access') THEN
-   EXECUTE 'CREATE POLICY tenant_access ON tank.cost_reviews FOR ALL TO PUBLIC USING (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),)::uuid) WITH CHECK (tenant_id=NULLIF(current_setting(app.tenant_id,true),)::uuid)';
-  END IF;
-  IF NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid='tank.cost_reviews'::regclass AND polname='tenant_boundary') THEN
-   EXECUTE 'CREATE POLICY tenant_boundary ON tank.cost_reviews AS RESTRICTIVE FOR ALL TO PUBLIC USING (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),)::uuid) WITH CHECK (tenant_id=NULLIF(current_setting(app.tenant_id,true),)::uuid)';
-  END IF;
- END IF;
-END $$;
+DO $$
+DECLARE
+    policy_name text;
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_class WHERE oid=to_regclass('tank.command_threads') AND relrowsecurity) THEN
+        RETURN;
+    END IF;
+    ALTER TABLE tank.cost_reviews ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE tank.cost_reviews FORCE ROW LEVEL SECURITY;
+    FOREACH policy_name IN ARRAY ARRAY['tenant_access','tenant_boundary'] LOOP
+        IF NOT EXISTS (SELECT FROM pg_policy WHERE polrelid='tank.cost_reviews'::regclass AND polname=policy_name) THEN
+            EXECUTE format($policy$CREATE POLICY %I ON tank.cost_reviews AS %s FOR ALL TO PUBLIC
+                USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)$policy$,
+                policy_name, CASE WHEN policy_name='tenant_boundary' THEN 'RESTRICTIVE' ELSE 'PERMISSIVE' END);
+        END IF;
+    END LOOP;
+END
+$$;
 -- END cost_review
 
 -- BEGIN GENERATED AGENT MEMORY (hermes/record_schema.py)
