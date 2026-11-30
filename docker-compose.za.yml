@@ -195,6 +195,9 @@ services:
     image: ghcr.io/tervory-ai/tervory-tank/za-tank:live
     build:
       context: ./tank
+      # Market Lab's feeds for tank/Dockerfile (COPY --from=market_lab_feeds), from Tank's mirror.
+      additional_contexts:
+        market_lab_feeds: ./agents/market_lab/feeds
       args:
         # A local build can pass GIT_SHA. On Coolify, Tank reads SOURCE_COMMIT at run time
         # (tank_sha in tank/main.py). Do not use SOURCE_COMMIT as a compose variable: Coolify
