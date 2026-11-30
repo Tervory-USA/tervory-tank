@@ -177,3 +177,26 @@ def test_opli_receipt_overlay_never_crosses_tenants():
                **{key: None for key in opli_savings.RECEIPT_KEYS}}
     assert opli_savings.overlay(ledger, summary) == ledger
     assert opli_savings.overlay(ledger, json.dumps({**summary, 'tenant_id': str(TENANT)}))['baseline_status'] == 'estimated'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('with_ledger', [True, False])
+async def test_failed_turn_sends_pending_receipt_only_without_ledger_rows(gate_api, proposed, monkeypatch, with_ledger):
+    # A failed turn that has ledger rows records them and never also sends an empty "pending" receipt.
+    client, pool = gate_api; await prices(pool)
+    async def routed(actor, messages, model, task_id):
+        if not with_ledger:
+            raise HTTPException(502, {'upstream': 'private provider error'})
+        ledger = await pool.fetchval("INSERT INTO tank.ledger(tenant_id,task_id,agent,task_type,model,cost_usd) VALUES($1,$2,'opli','command.code','placeholder-allowed',.001) RETURNING id", actor.tenant_id, task_id)
+        raise HTTPException(502, {'ledger_id': str(ledger), 'upstream': 'private provider error'})
+    monkeypatch.setattr(proposed, 'route_code', routed)
+    thread = (await client.post('/v1/command/threads', json={})).json()['thread_id']; request_id = str(uuid.uuid4())
+    result = await client.post(f'/v1/command/threads/{thread}/code-turn', json={'text': 'inspect the parser', 'request_id': request_id})
+    assert result.status_code == 502, result.text
+    receipts = [json.loads(record['data']) for record in await pool.fetch(
+        "SELECT data::text AS data FROM tank.command_events WHERE thread_id=$1 AND kind='receipt' ORDER BY seq", uuid.UUID(thread))]
+    pending = [r for r in receipts if r.get('status') == 'pending' and not r['rows']]
+    if with_ledger:
+        assert receipts and all(r['rows'] for r in receipts) and pending == []
+    else:
+        assert len(pending) == 1
