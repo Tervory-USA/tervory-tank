@@ -31,10 +31,25 @@ class Text(HTMLParser):
         if not self.hidden: self.parts.append(data)
 
 
+def unpriced_calls(result):
+    """Runs with no cost in a scrape result: pipeline.unpriced_calls, kept here so this
+    module still imports without the pipeline. Tank's run summary with no cost is a model
+    run whose cost is not set; it is counted, never summed in as $0."""
+    try:
+        earlier = max(0, int(result.get("_unpriced_calls") or 0))
+    except (TypeError, ValueError):
+        earlier = 0
+    ledger = result.get("_ledger_id")
+    summary = (isinstance(ledger, str) and bool(ledger)) or isinstance(result.get("_receipt"), dict)
+    return earlier + (1 if summary and result.get("_cost_usd") is None else 0)
+
+
 async def scrape_with_archives(run, http, base, headers, tenant, payload):
     http = BoundedHTTP(http)
     result = await run()
     spent = float(result.get("_cost_usd") or 0)
+    # A retry with no cost is counted, never summed in as $0.
+    unpriced = unpriced_calls(result)
     # Human checks take the queue. Archives are for unreachable/dead sites only.
     def failed(value):
         return not value.get("text") and value.get("error") and not value.get("blocked_by_check") and not value.get("challenge") and not any(word in str(value.get("error", "")).lower() for word in ("human", "captcha", "blocked", "login"))
@@ -43,7 +58,10 @@ async def scrape_with_archives(run, http, base, headers, tenant, payload):
         await asyncio.sleep(delay)
         result = await run()
         spent += float(result.get("_cost_usd") or 0)
+        unpriced += unpriced_calls(result)
         result["_cost_usd"] = spent
+        if unpriced:
+            result["_unpriced_calls"] = unpriced
         if not failed(result): return result
     try:
         response = await http.post(base + "/v1/access/archives", json={"tenant_id": tenant, "url": payload.get("website", "")}, headers=headers, timeout=90)

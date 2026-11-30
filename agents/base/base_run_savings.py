@@ -22,7 +22,10 @@ def encoding():
     from tiktoken.load import load_tiktoken_bpe
     vocabulary = Path(__file__).with_name('cl100k_base.tiktoken')
     if not vocabulary.is_file():
-        vocabulary = Path(__file__).resolve().parent.parent.parent / 'tank/cl100k_base.tiktoken'
+        # Outside the image the vocabulary is Tank's own file: the Tank checkout supplied at run
+        # time (TANK_SOURCE_DIR), or the enclosing checkout when this folder sits inside Tank.
+        tank = os.environ.get('TANK_SOURCE_DIR')
+        vocabulary = (Path(tank) if tank else Path(__file__).resolve().parent.parent.parent) / 'tank/cl100k_base.tiktoken'
     ranks = load_tiktoken_bpe(str(vocabulary), expected_hash='223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7')
     return tiktoken.Encoding(name='base-cl100k', mergeable_ranks=ranks, special_tokens={},
         pat_str=r"'(?i:[sdmt]|ll|ve|re)|[^\r\n\p{L}\p{N}]?+\p{L}++|\p{N}{1,3}+| ?[^\s\p{L}\p{N}]++[\r\n]*+|\s*[\r\n]|\s+(?!\S)|\s")

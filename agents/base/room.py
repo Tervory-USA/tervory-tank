@@ -399,19 +399,23 @@ async def _run_batch(pool: Any, task_id: uuid.UUID, cfg: dict[str, Any], call: S
     raws = [_load(row["raw"]) for row in rows]
     todo = [index for index, row in enumerate(rows) if row["status"] == "queued"]
     supplied = cfg.get("registry") is not None
+    prep_counts = {"unpriced_calls": 0}
     inputs, engine_rows, registry, prep_cost = await prepare_batch(
-        raws, rec_ids, engine, cfg.get("registry"), call
+        raws, rec_ids, engine, cfg.get("registry"), call, prep_counts
     )
     spent = float(cfg.get("model_spend") or 0) + prep_cost
+    # Model runs with no cost are counted, never added to spent as $0.
+    unpriced = int(cfg.get("unpriced_calls") or 0) + prep_counts["unpriced_calls"]
     save_lock = asyncio.Lock()
 
     async def checkpoint(index: int, outcome: Any) -> None:
-        nonlocal spent
+        nonlocal spent, unpriced
         rec_id = uuid.UUID(rec_ids[index])
         saved_at = None
         async with save_lock:
             async with pool.acquire() as conn, conn.transaction():
                 spent += outcome.cost_usd
+                unpriced += int(getattr(outcome, "unpriced_calls", 0) or 0)
                 if outcome.status == "queued":
                     pause_models(outcome.error or "")
                     await conn.execute(
@@ -441,6 +445,8 @@ async def _run_batch(pool: Any, task_id: uuid.UUID, cfg: dict[str, Any], call: S
                         outcome.confidence,
                     )
                 cfg["model_spend"] = spent
+                if unpriced:
+                    cfg["unpriced_calls"] = unpriced
                 await conn.execute(
                     "UPDATE agent_base.tasks SET input=$3::jsonb WHERE id=$1 AND tenant_id=$2",
                     task_id, tenant_id, json.dumps(cfg),
@@ -462,6 +468,8 @@ async def _run_batch(pool: Any, task_id: uuid.UUID, cfg: dict[str, Any], call: S
     )
     async with pool.acquire() as conn:
         cfg["model_spend"] = spent
+        if unpriced:
+            cfg["unpriced_calls"] = unpriced
         waiting = await conn.fetchval(
             "SELECT count(*) FROM agent_base.records WHERE task_id=$1 AND tenant_id=$2 AND status='queued'",
             task_id,
@@ -494,7 +502,7 @@ async def _run_batch(pool: Any, task_id: uuid.UUID, cfg: dict[str, Any], call: S
             "WHERE id=$1 AND tenant_id=$2",
             task_id,
             tenant_id,
-            result_line(int(counts[0]), int(counts[2]), int(counts[1]), spent),
+            result_line(int(counts[0]), int(counts[2]), int(counts[1]), spent, unpriced),
             json.dumps(cfg),
             "running" if planning else "done",
         )
