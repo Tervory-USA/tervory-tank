@@ -421,6 +421,15 @@ def cli(argv=None):
     parser.add_argument('--billed-usd', default='0')
     parser.add_argument('--json', action='store_true')
     args = parser.parse_args(argv)
+    if __name__ == '__main__' and not (args.dry_run and args.agent == 'opli'):
+        # Every operation but OPLI's offline dry run reaches Hugging Face: run it on the
+        # pinned Jobs client first (hf_jobs_runtime.py). Imported, run.py never moves.
+        if __package__:
+            from .hf_jobs_runtime import ensure_jobs_runtime
+        else:
+            from hf_jobs_runtime import ensure_jobs_runtime
+        import sys
+        ensure_jobs_runtime(__file__, argv=list(sys.argv[1:] if argv is None else argv))
     if args.quote:
         if not args.hardware or args.submit or args.receipt or args.job_id or args.bundle:
             parser.error('--quote requires --hardware and cannot be combined with a job operation')
