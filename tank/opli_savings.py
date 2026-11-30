@@ -3,8 +3,9 @@
 Same shape as Skala's run summary (tank/skala_savings.py): the comparison is a snapshot in
 tank.agent_receipts over Tank's immutable ledger, never an edit of a ledger row. It prices the
 full prompt and answer at the paid default's configured prices, frozen before the run, with the
-bundled reference tokenizer. It is an estimate and is labelled as one; it never claims to be
-measured provider usage. No customer text is stored here.
+bundled reference tokenizer. It is an estimate, marked only by the existing
+baseline_status 'estimated' (no new customer wording); it never claims to be measured provider
+usage. No customer text is stored here.
 """
 from __future__ import annotations
 
@@ -21,8 +22,7 @@ _answers: OrderedDict = OrderedDict()
 ANSWER_TTL_S = 300
 ANSWER_CACHE_SIZE = 128
 OPERATIONS = frozenset({'format json', 'sort lines', 'count lines'})
-BASIS = 'Estimated from the full prompt and answer at paid default prices frozen before this run.'
-RECEIPT_KEYS = ('baseline_basis', 'baseline_tokens_in', 'baseline_tokens_out', 'routed_tokens_in',
+RECEIPT_KEYS = ('baseline_tokens_in', 'baseline_tokens_out', 'routed_tokens_in',
                 'baseline_setting', 'baseline_priced_at', 'cache_hit')
 
 
@@ -134,7 +134,7 @@ async def evidence(conn, actor, ledger_id, before, after, content, price, *, cac
                'baseline_model': price['model'] if priced else None,
                'baseline_cost_usd': str(cost) if cost is not None else None,
                'baseline_tokens_in': before, 'baseline_tokens_out': output,
-               'routed_tokens_in': 0 if cached else after, 'baseline_basis': BASIS,
+               'routed_tokens_in': 0 if cached else after,
                'baseline_setting': None if priced else price['task_type'] + '.baseline_model',
                'baseline_priced_at': price['updated_at'], 'cache_hit': bool(cached)}
     # The ledger row must be this tenant's; the receipt cannot move across tenants.

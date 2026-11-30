@@ -290,7 +290,7 @@ def receipt_row(ledger: dict, step_id: str) -> dict:
         "baseline_status": "baseline pending" if pending else "estimated" if (summary or ledger.get("baseline_status") == "estimated") else "recorded",
         **({"paid_step_id": ledger["paid_step_id"], "paid_step_mode": ledger.get("paid_step_mode"),
             "paid_step_approval_id": str(ledger["paid_step_approval_id"])} if ledger.get("paid_step_approval_id") else {}),
-        **({key: ledger.get(key) for key in __import__("opli_savings").RECEIPT_KEYS} if "baseline_basis" in ledger else {}),
+        **({key: ledger.get(key) for key in __import__("opli_savings").RECEIPT_KEYS} if "baseline_tokens_in" in ledger else {}),
     }
 
 
@@ -304,7 +304,7 @@ CUSTOMER_RECEIPT_KEYS = frozenset({
     "step_id", "ledger_id", "tokens_in", "tokens_out", "cost_usd", "baseline_cost_usd", "saved_usd",
     "cost_status", "baseline_status", "auto_cost_usd", "auto_cost_status", "auto_priced_at",
     "auto_cost_label", "auto_cost_basis", "paid_step_id", "paid_step_mode", "paid_step_approval_id",
-    "baseline_basis", "baseline_tokens_in", "baseline_tokens_out", "routed_tokens_in", "baseline_setting",
+    "baseline_tokens_in", "baseline_tokens_out", "routed_tokens_in", "baseline_setting",
     "baseline_priced_at", "cache_hit",
 })
 CUSTOMER_STEP_DROP = frozenset({"auto_comparison", "requested_model", "model"})

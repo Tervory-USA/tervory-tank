@@ -50,6 +50,8 @@ async def test_code_first_cache_receipt_and_retry(gate_api, proposed, monkeypatc
         assert row['cost_usd'] == 0 and row['tokens_in'] == row['tokens_out'] == 0
         assert row['baseline_cost_usd'] > 0 and row['saved_usd'] == row['baseline_cost_usd']
         assert row['baseline_status'] == 'estimated' and row['routed_tokens_in'] == 0
+        # No unapproved wording reaches the CLI: the figure keeps its existing label only.
+        assert 'baseline_basis' not in row
         assert row['cache_hit'] is bool(index)
         assert row['baseline_cost_usd'] == pytest.approx(row['baseline_tokens_in'] * .000001 + row['baseline_tokens_out'] * .000002)
         assert 'model' not in row and 'baseline_model' not in row
