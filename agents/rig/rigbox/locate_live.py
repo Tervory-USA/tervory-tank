@@ -6,7 +6,8 @@ again. Only an explicit in-stock answer with a stated price becomes a hold.
 Unknown, blocked, unreadable or stale answers are never shown as available.
 
 Checkers are pluggable. The product path has two: the approved-source API
-adapter and Tiger's one-shot check-now route. Test doubles live in tests only.
+adapter and a Tiger check asked for through Tank, booked to the client as an
+ordinary Tiger check. Test doubles live in tests only.
 """
 from __future__ import annotations
 
@@ -16,20 +17,21 @@ import hmac
 import os
 import re
 import secrets
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
 from urllib.parse import quote as urlquote, urlsplit
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from rigbox.locate import SupplyStore, gtin, locate, offer_price, stamp
+from rigbox.locate import SupplyStore, enabled, gtin, locate, offer_price, stamp
 
 STATUSES = ("available", "unavailable", "unknown")
 HOLD_SECONDS = 600
 HOLD_MAX_SECONDS = 900
-# Tiger check-now reuses the browser's 45 second request budget (#458).
+# Tank's Tiger check door waits up to Tiger's 45 second browser budget (#458).
 TIGER_BUDGET_SECONDS = 45
+TIGER_CHECK_PATH = "/v1/access/rig/tiger/check"
 
 
 class LocateRefused(Exception):
@@ -127,31 +129,47 @@ class SourceApiChecker:
 
 
 class TigerChecker:
-    """Tiger's one-shot check-now on a store page Tiger already watches.
+    """One Tiger price check, asked for through Tank with Rig's own room key.
 
-    Tiger re-reads the page with its browser (45 second budget), the
-    deterministic structured price reader and its confirmed_value rule.
+    Tank creates an ordinary Tiger check job for this tenant and books it to the
+    tenant. Asked only when this store has switched Locate on and the source is
+    approved for it; otherwise unknown with no call. Never Tiger directly.
     """
 
-    def __init__(self, http: Any, env: dict[str, str] | None = None, clock=lambda: datetime.now(timezone.utc)):
-        self.http, self.env, self.clock = http, os.environ if env is None else env, clock
+    def __init__(self, http: Any, store: Any = None, env: dict[str, str] | None = None,
+                 clock=lambda: datetime.now(timezone.utc)):
+        self.http, self.store, self.env, self.clock = http, store, os.environ if env is None else env, clock
+
+    async def allowed(self, tenant: str, source: dict) -> bool:
+        if self.store is None or source.get("approved") is not True or str(source.get("tenant_id")) != str(tenant):
+            return False
+        return await enabled(self.store, tenant)
 
     async def check(self, tenant: str, source: dict, offer: dict) -> LiveResult:
         url = _https(str(offer.get("url") or ""))
-        base = self.env.get("RIG_TIGER_URL", "")
-        key = self.env.get("RIG_TIGER_CHECK_KEY", "")
+        base = str(self.env.get("TANK_URL") or "").rstrip("/")
+        key = self.env.get("TANK_KEY", "")
         if not url:
             return LiveResult.unknown("tiger", "no_page")
+        if not await self.allowed(tenant, source):
+            return LiveResult.unknown("tiger", "not_allowed")
         if not base or not key:
             return LiveResult.unknown("tiger", "not_configured")
         try:
-            response = await asyncio.wait_for(self.http.post(base.rstrip("/") + "/rig/check-now",
-                                            json={"tenant_id": str(tenant), "url": url},
-                                            headers={"x-rig-check-key": key},
-                                            timeout=TIGER_BUDGET_SECONDS + 5, follow_redirects=False), timeout=TIGER_BUDGET_SECONDS + 5)
+            response = await asyncio.wait_for(self.http.post(base + TIGER_CHECK_PATH,
+                                            json={"tenant_id": str(tenant), "request_id": str(uuid4()), "url": url},
+                                            headers={"x-tank-key": key, "x-tervory-tenant": str(tenant)},
+                                            timeout=TIGER_BUDGET_SECONDS + 10, follow_redirects=False),
+                                            timeout=TIGER_BUDGET_SECONDS + 10)
             if response.status_code != 200:
                 return LiveResult.unknown("tiger", "unavailable")
-            return _result("tiger", response.json(), self.clock())
+            data = response.json()
+            if not isinstance(data, dict) or str(data.get("tenant_id") or tenant) != str(tenant):
+                return LiveResult.unknown("tiger", "unreadable")
+            result = _result("tiger", data, self.clock())
+            # The booked Tiger job, kept with the private live evidence.
+            ids = {key: data[key] for key in ("job_id", "ledger_id") if isinstance(data.get(key), str)}
+            return replace(result, evidence={**result.evidence, **ids}) if ids else result
         except Exception:
             return LiveResult.unknown("tiger", "unavailable")
 
@@ -169,8 +187,8 @@ class Checkers:
         return await checker.check(tenant, source, offer)
 
 
-def product_checkers(http: Any) -> Checkers:
-    return Checkers({"api": SourceApiChecker(http), "tiger": TigerChecker(http)})
+def product_checkers(http: Any, store: Any) -> Checkers:
+    return Checkers({"api": SourceApiChecker(http), "tiger": TigerChecker(http, store)})
 
 
 def hold_secret(env: dict[str, str] | None = None) -> bytes:

@@ -426,11 +426,12 @@ async def _lifespan(app: FastAPI):
         service = QuoteService(store, _TankModels(app.state.tank), RetailerHandoff(app.state.http),
                                PgQuotes(app.state.pool))
         service.models.app = app
-        # Locate confirm re-reads offers live: approved-source API or Tiger
-        # check-now. Accept only hands the quote to the store.
+        # Locate confirm re-reads offers live: approved-source API, or a Tiger
+        # check asked for through Tank and booked to the store. Accept only
+        # hands the quote to the store.
         from rigbox.locate_live import product_checkers
 
-        service.locate_checker = product_checkers(app.state.http)
+        service.locate_checker = product_checkers(app.state.http, store)
         app.state.rig = service
         from rigbox.cart_runtime import install as install_cart
         cart_worker = install_cart(service, app.state.http, app.state.tank)
