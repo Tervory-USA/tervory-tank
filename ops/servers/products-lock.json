@@ -99,10 +99,10 @@
     },
     "zenas": {
       "repo": "Tervory-AI/tervory-zenas",
-      "commit": "3dbd8a7f913c19fdde22f12a9a75a3e88ed2468d",
+      "commit": "9424dae47432ec867ffce0b342566d7f338c8db2",
       "image": "ghcr.io/tervory-ai/zenas",
-      "digest": "sha256:44a677b899e53640c45c0ee5b7b99bf2ca3c729da9b4d65ebc733a7c2dd7be85",
-      "tank_commit": "da2d89b2c73cea6d19e7f6f645afe830c8d4480f",
+      "digest": "sha256:3d858c7026baeadccbc5eb98f6d497bdda701f8e24a276e6be5a6391c7e30a75",
+      "tank_commit": "15bf643e957cdde1aa16f3d059e196258092cf87",
       "tank_paths": "agents/_chassis/chassis agents/_chassis/requirements.txt agents/rig/rigbox/reserve.py agents/tiger/alert_email.py agents/zenas/core/areas.json agents/zenas/core/scope_rules.py agents/zenas/pool/schema.sql agents/zenas/schema.sql"
     },
     "market-lab-researcher": {
