@@ -113,9 +113,11 @@
     },
     "base-brain": {
       "repo": "Tervory-AI/tervory-base",
-      "commit": "d5a362ce12e6efbc60cfd0a279bdc256f54d015d",
+      "commit": "62f789f7f0fae039bb1def69562ef84a6a118322",
       "image": "ghcr.io/tervory-ai/base-brain",
-      "digest": "sha256:05cb8000632b9f20595f2af33dca19fc2cadedd3b9f92c7bf0ab73f5f078c0b4"
+      "digest": "sha256:fe02db14431909ab6f0a0f424d243ea09c1bfd220d4ea1067d7fb969385b7006",
+      "tank_commit": "75c45ee57052d28a4a3a3e6ccf751bbf352a1773",
+      "tank_paths": "agents/_brain agents/_chassis/chassis"
     },
     "rig-forge": {
       "repo": "Tervory-AI/tervory-rig",
