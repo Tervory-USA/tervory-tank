@@ -1050,6 +1050,60 @@ def parse_case_facts(raw: str) -> dict[str, Any]:
     }
 
 
+# A model run with no cost is "AI was used" (founder, 29 Nov 2026): its cost stays unknown,
+# is marked not_set and counted, and is never added in as $0 or treated as a failure.
+NOT_SET = "not_set"
+
+
+def model_cost(value: Any) -> float | None:
+    """A model run's cost as Tank reports it; None when Tank has not set it."""
+    return None if value is None else float(value)
+
+
+def cost_fields(costs: list[float | None]) -> dict[str, Any]:
+    """The total of several model-run costs. One unset cost leaves the total unset and is counted."""
+    unpriced = sum(1 for cost in costs if cost is None)
+    if not unpriced:
+        return {"cost_usd": sum((float(cost) for cost in costs if cost is not None), 0.0)}
+    return {"cost_usd": None, "cost_status": NOT_SET, "unpriced_calls": unpriced}
+
+
+def stored_run_cost(row: dict[str, Any]) -> float | None:
+    """A ladder run's cost; None for a model run whose cost was not set.
+
+    agent_zenas.ladder_runs.cost_usd is NOT NULL, so such a run is stored as 0 with modeled > 0.
+    A priced model run is never $0, so that pair can only mean the cost was not set.
+    """
+    cost = row.get("cost_usd")
+    if cost is None:
+        return None if int(row.get("modeled") or 0) > 0 else 0.0
+    if float(cost) == 0 and int(row.get("modeled") or 0) > 0:
+        return None
+    return float(cost)
+
+
+def stored_card_cost(card: dict[str, Any]) -> float | None:
+    """A rule card's model cost; None when a model drafted it and the cost was not set.
+
+    agent_zenas.rule_cards.cost_usd is NOT NULL as well; a card with model_used and cost 0 is that case.
+    """
+    cost = card.get("cost_usd")
+    if not card.get("model_used"):
+        return float(cost or 0)
+    if cost is None or float(cost) == 0:
+        return None
+    return float(cost)
+
+
+def _total(name: str, costs: list[float | None]) -> dict[str, Any]:
+    total = cost_fields(costs)
+    if total["cost_usd"] is not None:
+        return {f"{name}_cost_usd": round(total["cost_usd"], 6)}
+    # Stored runs, not calls: an apply run's row does not say which of its model calls had no cost.
+    return {f"{name}_cost_usd": None, f"{name}_cost_status": NOT_SET,
+            f"{name}_unpriced_runs": total["unpriced_calls"]}
+
+
 def summarize(
     *,
     runs: list[dict[str, Any]],
@@ -1061,23 +1115,23 @@ def summarize(
     reused = sum(int(row.get("reused") or 0) for row in runs if row.get("kind") == "apply")
     coded = sum(int(row.get("coded") or 0) for row in runs if row.get("kind") == "apply")
     seen: set[str] = set()
-    first = 0.0
-    later = 0.0
+    first: list[float | None] = []
+    later: list[float | None] = []
     for row in runs:
         if row.get("kind") == "rule_card":
             key = str(row.get("question_key") or "")
             if key not in seen:
                 seen.add(key)
-                first += float(row.get("cost_usd") or 0)
+                first.append(stored_run_cost(row))
         if row.get("kind") == "apply":
-            later += float(row.get("cost_usd") or 0)
+            later.append(stored_run_cost(row))
     approved = sum(1 for card in cards if card.get("status") == "lawyer_approved")
     stale = sum(1 for card in cards if card.get("status") == "stale")
     edits = sum(int(card.get("edit_count") or 0) for card in cards)
     per_card = (edits / len(cards)) if cards else 0.0
     return {
-        "first_answer_cost_usd": round(first, 6),
-        "later_matter_cost_usd": round(later, 6),
+        **_total("first_answer", first),
+        **_total("later_matter", later),
         "elements_reused_share": round(reused / elements, 4) if elements else 0.0,
         "elements_coded_share": round(coded / elements, 4) if elements else 0.0,
         "worked_matters": worked_count,
