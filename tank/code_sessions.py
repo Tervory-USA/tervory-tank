@@ -79,7 +79,8 @@ def install(command) -> None:
         history = [{'kind': item['kind'], 'content': code_text(item['content'])}
                    for item in state.get('code_history', []) if item.get('kind') in {'user', 'assistant'}]
         return {'thread_id': str(thread_id), 'history': history, 'active': bool(state.get('active_turn')),
-                'cost_usd': command.thread_totals(state)['cost_usd'], 'savings_usd': savings(state)}
+                'cost_usd': command.thread_totals(state)['cost_usd'], 'savings_usd': savings(state),
+                'baseline_savings_usd': command.thread_totals(state)['saved_usd'] if state['receipts'] else None}
 
 # Client-owned MCP credentials never cross this API. Policy stores identities only.
 from pydantic import BaseModel, ConfigDict, Field, field_validator

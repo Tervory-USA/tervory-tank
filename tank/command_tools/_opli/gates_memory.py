@@ -8,12 +8,12 @@ agent path (code-turn / opli.code).
 
 Opli remembers per repo: the repo map, conventions, commands that work, past
 fixes, and decisions. View/edit/forget and memory-off reuse the existing
-chassis MemoryClient → Hermes /memories|/recall|/records. User scoping is chassis+Hermes (unapplied tank-patches/t51-central-user-memory.patch); Opli only passes the signed-in actor user_id.
+chassis MemoryClient → Hermes /memories|/recall|/records. User scoping is chassis+Hermes (Tank's hermes/user_scope.py, filtered in SQL before vector search); Opli only passes the signed-in actor user_id.
 
 Exact uncorrected repeats (same tenant + user + task_key + input hash) return
 the stored outcome from memory at $0 with zero tokens and no paid call, before
 any Tank agent path. Safe Opli repeats are also marked cache-eligible for
-Tank's semantic cache (tank-patches/gates-7-8.patch, never applied here).
+Tank's semantic cache, which Tank keeps in shadow (no serving policy uses it).
 """
 from __future__ import annotations
 
