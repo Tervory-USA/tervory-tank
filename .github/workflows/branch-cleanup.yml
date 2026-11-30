@@ -1,0 +1,43 @@
+# Branch cleanup. By hand only:
+#   gh api -X POST repos/Tervory-AI/tervory-tank/actions/workflows/branch-cleanup.yml/dispatches \
+#     -f ref=main -f inputs[mode]=list
+# A branch is deleted only if it is not the default branch, not protected, not the head of an open
+# pull request, and a merged pull request from this repository has its name as head ref and its
+# current tip as head sha. The rule and its unit test: .github/scripts/branch_cleanup.py and
+# tests/test_branch_cleanup.py. "list" deletes nothing; both modes write the run summary.
+name: branch-cleanup
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "list (deletes nothing) or delete"
+        required: true
+        default: list
+        type: choice
+        options:
+          - list
+          - delete
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: branch-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      BRANCH_CLEANUP_MODE: ${{ inputs.mode }}
+      GITHUB_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Branch cleanup
+        run: python3 .github/scripts/branch_cleanup.py

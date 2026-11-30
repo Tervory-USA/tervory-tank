@@ -829,6 +829,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `APPLY` | No | The workflow supplies this input for its job. |
 | `ARTIFACT_URL` | No | The workflow supplies this input for its job. |
 | `BEFORE` | No | The workflow supplies this input for its job. |
+| `BRANCH_CLEANUP_MODE` | No | The workflow supplies this input for its job. |
 | `CI_PREPARE_RIG_TOOLS` | No | The workflow supplies this input for its job. |
 | `DEPLOY_BUDGET_S` | No | The workflow supplies this input for its job. |
 | `DEPLOY_PLAN` | No | The workflow supplies this input for its job. |
