@@ -527,7 +527,7 @@ async def task_receipts(task_id: uuid.UUID, actor: Actor = Depends(identity)) ->
             data = [unpack(record["data"]) for record in await conn.fetch(
                 "SELECT to_jsonb(l)||jsonb_build_object('opli_receipt',(SELECT r.receipt FROM tank.agent_receipts r "
                 "WHERE r.ledger_id=l.id AND r.tenant_id=l.tenant_id AND r.room='opli')) AS data FROM tank.ledger l "
-                "WHERE l.tenant_id=$1 AND (l.task_id=$2 OR l.id=$3) ORDER BY l.ts,l.id",
+                "WHERE l.tenant_id=$1 AND (l.task_id=$2 OR l.id=$3) ORDER BY l.id IS NOT DISTINCT FROM $3 DESC,l.ts,l.id",
                 actor.tenant_id, task_id, task["ledger_id"])]
         records = await tisan_savings(conn, actor.tenant_id, data) if data else []
     rows = [receipt_row(r, str(task_id)) for r in records]
@@ -2564,9 +2564,11 @@ async def route_code(actor: Actor, messages: list[dict], model: str, task_id: uu
 
 
 async def turn_ledgers(conn: Any, actor: Actor, turn_id: str, ledger_id) -> list[uuid.UUID]:
-    """Every ledger row of one code turn in this tenant: each route attempt and the answer."""
+    """Every ledger row of one code turn in this tenant. The answer's own row stays first, as
+    clients read receipt rows[0] as the answer's receipt; the route attempts follow in time order."""
     return [record['id'] for record in await conn.fetch(
-        'SELECT id FROM tank.ledger WHERE tenant_id=$1 AND (task_id=$2 OR id=$3)',
+        'SELECT id FROM tank.ledger WHERE tenant_id=$1 AND (task_id=$2 OR id=$3) '
+        'ORDER BY id IS NOT DISTINCT FROM $3 DESC, ts, id',
         actor.tenant_id, uuid.UUID(turn_id), ledger_id)]
 
 
@@ -2754,7 +2756,9 @@ async def code_turn(thread_id: uuid.UUID, body: CodeTurn, actor: Actor = Depends
                     await code_sessions.validate_mcp(tool.inputSchema, request.arguments['arguments'])
                 if request.name == 'tervory':
                     cards.append(public_card(await propose_action(conn, row, state, PlannedAction(**request.arguments), planner_actor, origin="code")))
-            await record_receipts(conn, row, state, turn_id, await turn_ledgers(conn, actor, turn_id, answer.ledger_id))
+            # record_receipts sorts several ids by text; one id per call keeps the answer's row first.
+            for ledger in await turn_ledgers(conn, actor, turn_id, answer.ledger_id):
+                await record_receipts(conn, row, state, turn_id, [ledger])
             await code_preflight.evaluation_receipts(__import__(__name__), conn, row, state, turn_id)
             state['messages'].append({'message_id': turn_id, 'role': 'assistant', 'content': 'Answer ready',
                                       'repeatable': False})
@@ -2785,8 +2789,8 @@ async def code_turn(thread_id: uuid.UUID, body: CodeTurn, actor: Actor = Depends
                 except ValueError:
                     pass
             evidence_ids = await turn_ledgers(conn, actor, turn_id, ledger_id)
-            if evidence_ids:
-                await record_receipts(conn, row, state, turn_id, evidence_ids)
+            for ledger in evidence_ids:
+                await record_receipts(conn, row, state, turn_id, [ledger])
             else:
                 await receipt_pending(conn, row, turn_id)
             await step(conn, row, state, {**state['steps'][turn_id], 'label': 'Answer failed', 'status': 'failed',
