@@ -27,7 +27,6 @@ services:
       CHASSIS_RLS_ADMIN_ROLE: ${CHASSIS_RLS_ADMIN_ROLE:-}
       TANK_URL: http://tank:8000
       TANK_KEY: ${TANK_KEY_TIGER:-}
-      RIG_TIGER_CHECK_KEY: ${RIG_TIGER_CHECK_KEY:-}
       TIGER_URL: http://tiger-browser-gateway:3000
       # Opt-in only. Existing page extraction remains code-only.
       TIGER_BRAIN_ENABLED: ${TIGER_BRAIN_ENABLED:-false}

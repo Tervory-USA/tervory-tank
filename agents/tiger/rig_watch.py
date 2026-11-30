@@ -18,7 +18,10 @@ from uuid import UUID
 
 import httpx
 
-from watch import BadWatch, DuplicateWatch, PgStore, SQL_ENSURE_DISPATCH, _known_stock, ensure_tables
+from watch import BadWatch, PgStore, SQL_ENSURE_DISPATCH, _known_stock, ensure_tables
+
+# A Rig catalogue target marks its own watch as Rig-managed (the tenant's watch only).
+SQL_MARK_RIG_MANAGED = 'UPDATE {schema}.watchlist SET rig_managed=true WHERE tenant_id=$1 AND id=$2'
 
 async def ensure_rig_tables(conn, schema: str) -> None:
     await conn.execute(f'ALTER TABLE {schema}.watchlist ADD COLUMN IF NOT EXISTS rig_managed boolean NOT NULL DEFAULT false')
@@ -29,63 +32,6 @@ async def ensure_rig_tables(conn, schema: str) -> None:
         attempts integer NOT NULL DEFAULT 0, next_attempt_at timestamptz NOT NULL DEFAULT now(),
         PRIMARY KEY (tenant_id, sku))''')
     await conn.execute(f'CREATE INDEX IF NOT EXISTS rig_targets_url ON {schema}.rig_targets(tenant_id,url)')
-
-
-# Rig Locate confirm re-reads one watched page now. Same 45 second browser
-# budget as Tiger's renders (#458). Read only: no observation, alert or delivery.
-CHECK_NOW_BUDGET_S = 45
-
-
-async def check_now(store, tenant_id: str, url: str, render, extract, fetch_text, *,
-                    budget: float = CHECK_NOW_BUDGET_S, clock=None) -> dict:
-    """One live reading of a page Tiger already watches for this tenant.
-
-    Answers available / unavailable only from an explicit schema.org stock
-    state with a stated price (confirmed_value). Everything else is unknown.
-    """
-    from datetime import timezone
-    from urllib.parse import urlsplit
-
-    from watch import ROBOTS_TOKEN, robots_allows
-
-    now = (clock or (lambda: datetime.now(timezone.utc)))()
-    unknown = lambda reason: {"status": "unknown", "reason": reason, "url": url}  # noqa: E731
-    watch = await store.get_watch(tenant_id, url)
-    if watch is None or not watch.get("enabled"):
-        return unknown("not_watched")
-    parts = urlsplit(url)
-    try:
-        robots = await asyncio.wait_for(fetch_text(f"{parts.scheme}://{parts.netloc}/robots.txt"), 10)
-    except Exception:
-        return unknown("robots_unavailable")
-    if not robots_allows(robots or "", url, ROBOTS_TOKEN):
-        return unknown("robots")
-    try:
-        page = await asyncio.wait_for(render(url), budget)
-    except Exception:
-        return unknown("timeout")
-    if not isinstance(page, dict) or not page.get("ok") or page.get("challenge") or not page.get("html"):
-        return unknown("blocked" if isinstance(page, dict) and page.get("challenge") else "unreadable")
-    try:
-        extracted = await asyncio.wait_for(extract(page["html"], url), 15)
-    except Exception:
-        return unknown("unreadable")
-    items = [item for item in (extracted or {}).get("items") or [] if isinstance(item, dict)]
-    if len(items) != 1:
-        return unknown("unreadable" if not items else "ambiguous")
-    item = items[0]
-    value = confirmed_value({"method": item.get("method") or extracted.get("method"),
-                             "product_name": item.get("name"), "availability": item.get("availability"),
-                             "price": item.get("price"), "currency": item.get("currency")})
-    if value is None:
-        return unknown("unconfirmed")
-    result = {"status": "available" if value["active"] else "unavailable", "url": url,
-              "checked_at": now.isoformat(), "method": str(item.get("method") or extracted.get("method") or "")}
-    if value["active"]:
-        result.update(price=value["price"], currency=value["currency"])
-    if item.get("gtin"):
-        result["gtin"] = str(item["gtin"])
-    return result
 
 
 def confirmed_value(observation: dict) -> dict | None:
@@ -208,6 +154,13 @@ class RigWatches:
                 WHERE tenant_id=$1 AND url=$2''', UUID(tenant), url))
 
     async def sync(self, tenant: str, client: TankRig) -> None:
+        """Bind the store's Rig products to the client's own confirmed watches.
+
+        Founder, 29 Nov 2026: no watch is created, and nothing is booked to a client, without
+        the confirmation the client's own watches use (POST /watchlist from Tank's confirmed
+        tiger.watch). This never creates or enables a watch; it only links a product to a
+        watch the client already has for that page.
+        """
         from watch import check_url
         products = await client.products(tenant)  # An unavailable snapshot never means an empty catalogue.
         known = {w['url']: w for w in await self.watches.list_watches(tenant)}
@@ -219,16 +172,8 @@ class RigWatches:
                     url = await asyncio.to_thread(check_url, url)
                 except BadWatch:
                     continue
-                # A concurrent dispatcher must not read it before the Rig binding
-                # and managed flag commit together below.
-                fields = dict(tenant_id=tenant, url=url, label=str(row.get('name') or '')[:200],
-                              engine='', every='6h', enabled=False, threshold=0,
-                              alert_price=False, alert_stock=False, alert_new_product=False,
-                              alert_below_cost=False, alert_market_gap=False)
-                try:
-                    known[url] = await self.watches.create_watch(fields)
-                except DuplicateWatch:
-                    known[url] = await self.watches.get_watch(tenant, url)
+                if url not in known:
+                    continue
             wanted.append((row['sku'], url, UUID(known[url]['id'])))
         fresh = set()
         async with self.pool.acquire() as conn:
@@ -245,8 +190,7 @@ class RigWatches:
                         UUID(tenant), sku, url, watch_id)
                     if changed:
                         fresh.add(url)
-                    await conn.execute(f'UPDATE {self.schema}.watchlist SET rig_managed=true,enabled=true WHERE tenant_id=$1 AND id=$2',
-                                       UUID(tenant), watch_id)
+                    await conn.execute(self.watches._sql(SQL_MARK_RIG_MANAGED), UUID(tenant), watch_id)
                 await conn.execute(f'''UPDATE {self.schema}.watchlist w SET enabled=false
                     WHERE tenant_id=$1 AND rig_managed AND NOT EXISTS
                     (SELECT 1 FROM {self.schema}.rig_targets t WHERE t.tenant_id=w.tenant_id AND t.watch_id=w.id AND t.url=w.url)''', UUID(tenant))

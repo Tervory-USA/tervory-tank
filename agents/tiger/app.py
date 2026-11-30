@@ -22,7 +22,7 @@ from execution import job_pool, once_check
 from savings import receipted
 
 from alert_email import deliver_pending
-from rig_watch import RigWatches, TankRig, check_now, CatalogueDiscovery, DiscoveryGate
+from rig_watch import RigWatches, TankRig, CatalogueDiscovery, DiscoveryGate, confirmed_value
 from chassis.app import create_app
 from chassis.jobs import JobContext
 from watch import (
@@ -32,11 +32,13 @@ from watch import (
     DuplicateWatch,
     FeedUnavailable,
     PgStore,
+    ROBOTS_TOKEN,
     check_every,
     check_text,
     check_threshold,
     check_url,
     dispatch_tenant,
+    robots_allows,
     run_check,
     ensure_tables,
 )
@@ -160,6 +162,38 @@ async def official_feed(tenant: str, url: str) -> dict:
     return data
 
 
+# Answer a check job asked for on demand (Rig through Tank, like any other caller) from
+# the ordinary check's saved observation. Available / unavailable only from an explicit
+# stock state with a stated price (confirmed_value). Everything else is unknown.
+ANSWER_REASONS = {"skipped": "not_watched", "blocked": "blocked", "error": "unreadable", "can't read": "unreadable"}
+
+
+def check_answer(result: dict) -> dict:
+    url = str(result.get("url") or "")
+    observation = result.get("observation") if isinstance(result.get("observation"), dict) else None
+    if result.get("status") != "observed" or observation is None or observation.get("url") != url:
+        return {"status": "unknown", "reason": ANSWER_REASONS.get(str(result.get("status")), "unreadable"), "url": url}
+    value = confirmed_value(observation)
+    if value is None:
+        return {"status": "unknown", "reason": "unconfirmed", "url": url}
+    answer = {"status": "available" if value["active"] else "unavailable", "url": url,
+              "checked_at": str(observation.get("ts") or ""), "method": str(observation.get("method") or "")}
+    if value["active"]:
+        answer.update(price=value["price"], currency=value["currency"])
+    return answer
+
+
+async def on_demand_robots(url: str) -> str | None:
+    """On-demand checks keep check-now's robots rule: no read unless robots.txt allows it."""
+    from urllib.parse import urlsplit
+    parts = urlsplit(url)
+    try:
+        body = await asyncio.wait_for(_fetch_text(f"{parts.scheme}://{parts.netloc}/robots.txt"), 10)
+    except Exception:
+        return "robots_unavailable"
+    return None if robots_allows(body if isinstance(body, str) else "", url, ROBOTS_TOKEN) else "robots"
+
+
 @once_check(lambda: app.state.pool)
 async def check(ctx: JobContext) -> dict:
     url = str(ctx.input.get("url") or "").strip()
@@ -168,12 +202,24 @@ async def check(ctx: JobContext) -> dict:
         return await ctx.tank.approved_skill(ctx.tenant_id, "tiger.playbook", payload)
     store.skill_runner = playbook
     rig = RigWatches(store)
+    on_demand = ctx.input.get("on_demand") is True
     managed = await rig.managed(ctx.tenant_id, url)
-    if managed:
+    # An on-demand check never creates or changes a watch, so it skips the catalogue sync.
+    if managed and not on_demand:
         await rig.sync(ctx.tenant_id, TankRig(app.state.http))
     watch = await store.get_watch(ctx.tenant_id, url)
-    if watch is None or not watch.get("enabled"):
-        return {"status": "skipped", "url": url, "alerts": []}
+    one_read = False
+    # Only a confirmed watch runs or books anything to the client as a watch.
+    if watch is None or not watch.get("enabled") or not await store.runs(ctx.tenant_id, url):
+        if on_demand or not ctx.input.get("batch_id"):
+            skipped = {"status": "skipped", "url": url, "alerts": []}
+            return {**skipped, "answer": check_answer(skipped)}
+        # Base's batch: one read of the page for that batch, with no watch behind it. It reads as
+        # a new watch with the default settings would; it saves the reading but no alert, and it
+        # never creates, enables or confirms a watch.
+        watch, one_read = {"tenant_id": str(ctx.tenant_id), "url": url, "threshold": 0}, True
+    if on_demand and (refused := await on_demand_robots(url)):
+        return {"status": "skipped", "url": url, "alerts": [], "answer": {"status": "unknown", "reason": refused, "url": url}}
 
     skill_receipts = []
     def record_skill(value, name):
@@ -204,8 +250,9 @@ async def check(ctx: JobContext) -> dict:
         _limiter,
         files=ctx.files,
         feed=official_feed,
-        product_context=None if managed else TankRig(app.state.http).alert_context,
+        product_context=None if managed or one_read else TankRig(app.state.http).alert_context,
         skills=playbook,
+        alerts=not one_read,
     )
     try:
         await rig.deliver(ctx.tenant_id, TankRig(app.state.http))
@@ -213,6 +260,7 @@ async def check(ctx: JobContext) -> dict:
         log.warning("Rig watch delivery is unavailable; saved readings remain pending.")
     if skill_receipts:
         result['skill_receipts'] = skill_receipts
+    result['answer'] = check_answer(result)
     return result
 
 
@@ -426,8 +474,7 @@ async def configuration_guard(request, call_next):
 async def room_authority(request, call_next):
     if getattr(app.state, 'configuration_problems', []):
         return await call_next(request)
-    name, header = ('RIG_TIGER_CHECK_KEY', 'x-rig-check-key') if request.url.path == '/rig/check-now' else ('TANK_KEY', 'x-tank-key')
-    expected, supplied = os.environ.get(name, ''), request.headers.get(header, '')
+    expected, supplied = os.environ.get('TANK_KEY', ''), request.headers.get('x-tank-key', '')
     if not expected or not hmac.compare_digest(expected.encode(), supplied.encode()):
         return JSONResponse({'detail': 'room key required'}, status_code=401)
     asserted = request.headers.get('x-tenant-id')
@@ -481,6 +528,9 @@ class BatchCheckIn(BaseModel):
     record_id: str = Field(min_length=1, max_length=200)
     url: str = Field(min_length=1, max_length=2000)
     retry_failed: bool = False
+    # Asked for on someone's behalf through Tank: one check of a page this tenant already
+    # watches. It never creates a watch; an unwatched page answers not_watched with no job.
+    on_demand: bool = False
 
 
 @app.post('/batch/discover', status_code=201)
@@ -518,16 +568,18 @@ async def batch_check(body: BatchCheckIn):
         raise _watch_http(exc) from None
     ident = job_id(tenant, str(body.batch_id), body.record_id, url)
     store = _store()
-    if not await store.get_watch(tenant, url):
-        try:
-            await store.create_watch(dict(tenant_id=tenant, url=url, label='', engine='', every='1d',
-                                          enabled=True, threshold=0))
-        except DuplicateWatch:
-            pass
+    if body.on_demand:
+        watch = await store.get_watch(tenant, url)
+        if watch is None or not watch.get('enabled') or not await store.runs(tenant, url):
+            skipped = {'status': 'skipped', 'url': url, 'alerts': []}
+            return {'id': None, 'tenant_id': tenant, 'status': 'done', 'result': {**skipped, 'answer': check_answer(skipped)}}
+    # Base's batch handoff reads the page once for that batch and creates no watch: no watch is
+    # ever created without the client's confirmation. A later re-read is a new batch request.
     async with app.state.pool.acquire() as conn:
         await conn.execute("""INSERT INTO agent_tiger.jobs(id,tenant_id,kind,input)
             VALUES($1,$2,'check',$3::jsonb) ON CONFLICT(id) DO NOTHING""", ident, body.tenant_id,
-            json.dumps({'url': url, 'batch_id': str(body.batch_id), 'record_id': body.record_id}))
+            json.dumps({'url': url, 'batch_id': str(body.batch_id), 'record_id': body.record_id,
+                        **({'on_demand': True} if body.on_demand else {})}))
         if body.retry_failed:
             await conn.execute("""UPDATE agent_tiger.jobs SET status='queued',attempts=0,error=NULL,
                 started_at=NULL,finished_at=NULL,run_at=now() WHERE id=$1 AND tenant_id=$2 AND status='failed'""",
@@ -589,10 +641,17 @@ def _fields(body: WatchIn | WatchPatch, partial: bool) -> dict[str, Any]:
 
 @app.post("/watchlist", status_code=201)
 async def create_watch(body: WatchIn) -> dict[str, Any]:
-    fields = await _validate(_fields, body, False)
+    # The client's confirmed create (Tank's tiger.watch, bulk and match commands): the one
+    # confirmation every watch needs before it runs or books anything to the client.
+    fields = {**await _validate(_fields, body, False), "confirmed": True}
+    store = _store()
     try:
-        return await _store().create_watch(fields)
+        return await store.create_watch(fields)
     except DuplicateWatch as exc:
+        # A watch waiting for this confirmation becomes the client's watch, as asked.
+        confirmed = await store.confirm_watch(fields)
+        if confirmed is not None:
+            return confirmed
         raise HTTPException(status_code=409, detail="that url is already watched") from exc
 
 
@@ -627,32 +686,6 @@ async def update_watch(watch_id: UUID, body: WatchPatch) -> dict[str, Any]:
 async def delete_watch(watch_id: UUID, tenant_id: UUID = Query()):
     if not await _store().delete_watch(str(tenant_id), str(watch_id)):
         raise HTTPException(status_code=404, detail="no such watch")
-
-
-class CheckNowIn(BaseModel):
-    tenant_id: UUID
-    url: str
-
-
-@app.post("/rig/check-now")
-async def rig_check_now(body: CheckNowIn, x_rig_check_key: str = Header(default="")) -> dict[str, Any]:
-    """Rig Locate confirm: one live read of a page this tenant's Tiger watches."""
-    expected = os.environ.get("RIG_TIGER_CHECK_KEY", "")
-    if not expected or not hmac.compare_digest(expected.encode(), x_rig_check_key.encode()):
-        raise HTTPException(status_code=404, detail="Not found")
-    try:
-        page = await _validate(check_url, body.url)
-    except BadWatch as exc:
-        raise _watch_http(exc) from exc
-    tenant = str(body.tenant_id)
-
-    async def render(url: str) -> dict[str, Any]:
-        return await _render(url, "", AGENT, tenant)
-
-    async def extract(html: str, url: str) -> dict[str, Any]:
-        return await app.state.tank.run_skill(tenant, "tiger.price_structured", {"html": html, "url": url})
-
-    return await check_now(_store(), tenant, page, render, extract, _fetch_text)
 
 
 @app.get("/observations")
