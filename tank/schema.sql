@@ -5003,6 +5003,33 @@ END
 $$;
 -- END tank_request_identity
 
+-- BEGIN cost_review
+-- Automatic review of model runs whose cost is not set (tank/cost_review.py, founder 29 Nov 2026).
+-- One row per reviewed run: settled (the ledger now has the cost and this says where it came from)
+-- or unknowable (the reason; the ledger stays not_set, never zero). Same style as the Radix receipts.
+CREATE TABLE IF NOT EXISTS tank.cost_reviews (
+ ledger_id uuid PRIMARY KEY REFERENCES tank.ledger(id), tenant_id uuid NOT NULL,
+ outcome text NOT NULL CHECK(outcome IN ('settled','unknowable')),
+ reason text NOT NULL, source text, cost_usd numeric(18,8),
+ reviewed_at timestamptz NOT NULL DEFAULT now(),
+ CHECK((outcome='settled') = (source IS NOT NULL AND cost_usd IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS cost_reviews_tenant ON tank.cost_reviews(tenant_id,ledger_id);
+-- The ledger lookup index is built online by cost_review.ensure_index (never locks ledger writes).
+DO $$ BEGIN
+ IF EXISTS (SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+  EXECUTE 'ALTER TABLE tank.cost_reviews ENABLE ROW LEVEL SECURITY';
+  EXECUTE 'ALTER TABLE tank.cost_reviews FORCE ROW LEVEL SECURITY';
+  IF NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid='tank.cost_reviews'::regclass AND polname='tenant_access') THEN
+   EXECUTE 'CREATE POLICY tenant_access ON tank.cost_reviews FOR ALL TO PUBLIC USING (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),)::uuid) WITH CHECK (tenant_id=NULLIF(current_setting(app.tenant_id,true),)::uuid)';
+  END IF;
+  IF NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid='tank.cost_reviews'::regclass AND polname='tenant_boundary') THEN
+   EXECUTE 'CREATE POLICY tenant_boundary ON tank.cost_reviews AS RESTRICTIVE FOR ALL TO PUBLIC USING (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),)::uuid) WITH CHECK (tenant_id=NULLIF(current_setting(app.tenant_id,true),)::uuid)';
+  END IF;
+ END IF;
+END $$;
+-- END cost_review
+
 -- BEGIN GENERATED AGENT MEMORY (hermes/record_schema.py)
 CREATE SCHEMA IF NOT EXISTS agent_tank;
 CREATE TABLE IF NOT EXISTS agent_tank.memory_records (

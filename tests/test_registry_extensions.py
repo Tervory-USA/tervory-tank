@@ -55,10 +55,10 @@ async def test_product_tasks_start_and_cancel_in_original_order(monkeypatch):
     assert [(event, name) for event, name, _ in events] == [
         ('start', 'trigger_bot'), ('start', 'trigger_publisher'),
         ('start', 'morning_report'), ('start', 'import_jobs'), ('start', 'trigger_bank_transfer'),
-        ('start', 'radix_savings'),
+        ('start', 'radix_savings'), ('start', 'cost_review'),
         ('stop', 'trigger_bot'), ('stop', 'trigger_publisher'),
         ('stop', 'morning_report'), ('stop', 'import_jobs'), ('stop', 'trigger_bank_transfer'),
-        ('stop', 'radix_savings')]
+        ('stop', 'radix_savings'), ('stop', 'cost_review')]
     assert all(owner is tank for _, _, owner in events)
     assert all(getattr(tank, hook.slot).cancelled() for hook in registry.PRODUCT_HOOKS)
 
