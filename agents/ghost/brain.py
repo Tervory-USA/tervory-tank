@@ -226,16 +226,25 @@ class Brain:
 
     async def _finish(self, receipt: dict, user: str | None, key: str, answer: str, source: str, text: str) -> dict:
         rows = receipt["model_receipts"]
-        # Unknown billing is never reported as free.
-        if any(r.get("cost_usd") is None or not r.get("ledger_id") for r in rows):
+        # A receipt without a ledger entry is not a Tank model run.
+        if any(not r.get("ledger_id") for r in rows):
             raise RuntimeError("Incomplete Tank receipt")
+        # A model run whose cost Tank has not set is a finished run with cost not set
+        # (founder, 29 Nov 2026): "AI was used", never free and never $0. The total is
+        # unknown and the runs are counted, as Tank's own summary counts them.
+        unpriced = sum(1 for r in rows if r.get("cost_usd") is None)
+        priced = [r for r in rows if r.get("cost_usd") is not None]
         receipt.update(status="done", answer=answer, source=source,
-                       cost_usd=round(sum(float(r["cost_usd"]) for r in rows), 8),
+                       cost_usd=None if unpriced else round(sum(float(r["cost_usd"]) for r in rows), 8),
                        tokens_in=sum(int(r.get("tokens_in") or 0) for r in rows),
                        tokens_out=sum(int(r.get("tokens_out") or 0) for r in rows),
-                       paid_calls=sum(1 for r in rows if float(r["cost_usd"]) > 0))
+                       paid_calls=unpriced + sum(1 for r in priced if float(r["cost_usd"]) > 0))
+        if unpriced:
+            receipt.update(cost_status="not_set", unpriced_calls=unpriced)
         if rows:
-            receipt["would_have_cost_usd"] = sum(float(r.get("would_have_cost_usd", r["cost_usd"])) for r in rows)
+            # With a run of unknown cost, what the work would have cost is unknown too.
+            receipt["would_have_cost_usd"] = None if unpriced else sum(
+                float(r.get("would_have_cost_usd", r["cost_usd"])) for r in rows)
         if contains_secret(answer):
             receipt.update(status="refused", answer=None, memory_status="refused")
             self.memory.state.save(receipt)

@@ -385,7 +385,7 @@ async def run(args):
             api.upload_file(repo_id=repo, path_in_repo='training-config.json', path_or_fileobj=json.dumps(config).encode())
             job = api.run_uv_job(str(Path(__file__).with_name('train.py')), namespace=org,
                                 flavor=flavor, timeout=args.minutes * 60,
-                                env={'HF_ORG': org, 'TRAIN_DAY': args.day, 'OUTPUT_REPO': repo,
+                                env={'HF_HUB_OFFLINE': '0', 'TRANSFORMERS_OFFLINE': '0', 'HF_ORG': org, 'TRAIN_DAY': args.day, 'OUTPUT_REPO': repo,
                                      'TRAIN_AGENT': agent, 'TIGER_DATASET_REVISION': tiger_revision if agent == 'tiger' else ''},
                                 secrets={'HF_TOKEN': os.environ['HF_TOKEN']})
             await conn.execute('UPDATE tank.training_jobs SET id=$1 WHERE id=$2 AND tenant_id=$3', job.id, pending, PLATFORM)
@@ -400,6 +400,11 @@ async def run(args):
 
 
 def cli(argv=None):
+    # Imported launchers must cross the same fresh-process boundary as the
+    # script entry point: Hugging Face caches its offline flag at import.
+    if any(os.environ.get(name, '').upper() in {'1', 'ON', 'YES', 'TRUE'}
+           for name in ('HF_HUB_OFFLINE', 'TRANSFORMERS_OFFLINE')):
+        return online_cli(argv)
     parser = argparse.ArgumentParser()
     parser.add_argument('--minutes', type=int, default=120)
     parser.add_argument('--total-cap', type=Decimal, help='Optional cumulative platform training cap, including all prior bills')
@@ -440,5 +445,22 @@ def cli(argv=None):
         raise SystemExit('Training operation failed; check configuration, budget and provenance. Credentials are not logged.') from None
 
 
+def online_cli(argv=None):
+    """The standalone launch has the same narrow online boundary as Tank's route."""
+    import subprocess
+    import sys
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if any(os.environ.get(name, '').upper() in {'1', 'ON', 'YES', 'TRUE'}
+           for name in ('HF_HUB_OFFLINE', 'TRANSFORMERS_OFFLINE')):
+        child_env = dict(os.environ, HF_HUB_OFFLINE='0', TRANSFORMERS_OFFLINE='0')
+        # A fresh process is essential: HF caches its offline flag at import.
+        result = subprocess.run([sys.executable, str(Path(__file__).resolve()), *arguments],
+                                env=child_env, check=False)
+        if result.returncode:
+            raise SystemExit(result.returncode)
+        return None
+    return cli(arguments)
+
+
 if __name__ == '__main__':
-    cli()
+    online_cli()

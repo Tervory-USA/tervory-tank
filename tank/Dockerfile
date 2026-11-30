@@ -42,6 +42,11 @@ COPY tax_data ./tax_data
 COPY command_tools ./command_tools
 COPY fonts ./fonts
 COPY skills ./skills
+# Market Lab's feeds package, from Tank's mirror of Market Lab (build context market_lab_feeds:
+# ./agents/market_lab/feeds in docker-compose.yml and docker-compose.za.yml). Skills that bundle
+# no copy of it (market.series_fetch 1.7.0 on) find it here: their pure.py walks up to
+# /app/agents/market_lab/feeds. Market Lab changes reach it through Market Lab's lock pull request.
+COPY --from=market_lab_feeds . ./agents/market_lab/feeds
 COPY training_jobs ./training_jobs
 COPY quality ./quality
 COPY plugin_packages ./plugin_packages
