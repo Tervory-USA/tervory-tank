@@ -13,6 +13,36 @@ import zipfile
 from pathlib import Path
 
 
+def https_open(url: str, timeout: int):
+    """Fetch only https:// addresses; the opener carries no file, ftp, data or plain-http handler."""
+    if not isinstance(url, str) or not url.startswith("https://"):
+        raise RuntimeError("Only https:// artifact addresses are allowed")
+    opener = urllib.request.OpenerDirector()
+    # ProxyHandler keeps the build's https proxy settings, as urlopen did.
+    for handler in (urllib.request.ProxyHandler(), urllib.request.HTTPSHandler(), urllib.request.HTTPRedirectHandler(),
+                    urllib.request.HTTPErrorProcessor(), urllib.request.HTTPDefaultErrorHandler()):
+        opener.add_handler(handler)
+    return opener.open(url, timeout=timeout)
+
+
+def checked_members(packed: tarfile.TarFile, target: Path) -> list[tarfile.TarInfo]:
+    """Every member must be a plain file, folder or in-tree link that lands inside target."""
+    root = target.resolve()
+    members = []
+    for member in packed.getmembers():
+        if not (member.isfile() or member.isdir() or member.issym() or member.islnk()):
+            raise RuntimeError("Archive holds a special file: " + member.name)
+        path = (root / member.name).resolve()
+        if not path.is_relative_to(root):
+            raise RuntimeError("Archive path escaped destination: " + member.name)
+        if member.issym() or member.islnk():
+            base = path.parent if member.issym() else root
+            if not (base / member.linkname).resolve().is_relative_to(root):
+                raise RuntimeError("Archive link escaped destination: " + member.name)
+        members.append(member)
+    return members
+
+
 def main(destination: Path) -> None:
     lock = json.loads(Path(__file__).with_name("tools.lock.json").read_text())
     destination.mkdir(parents=True, exist_ok=True)
@@ -24,7 +54,7 @@ def main(destination: Path) -> None:
         archive = cache / asset["url"].rsplit("/", 1)[1]
         if not archive.exists():
             temporary = archive.with_suffix(archive.suffix + ".partial")
-            with urllib.request.urlopen(asset["url"], timeout=120) as source, temporary.open("wb") as output:
+            with https_open(asset["url"], timeout=120) as source, temporary.open("wb") as output:
                 shutil.copyfileobj(source, output)
             temporary.replace(archive)
         data = archive.read_bytes()
@@ -45,7 +75,7 @@ def main(destination: Path) -> None:
                 zipped.extractall(target)
         else:
             with tarfile.open(archive) as packed:
-                packed.extractall(target, filter="data")
+                packed.extractall(target, members=checked_members(packed, target), filter="data")
         names = {"blender": ["blender"], "gltfpack": ["gltfpack"], "ktx": ["toktx", "ktx"]}[asset["name"]]
         for name in names:
             matches = [p for p in target.rglob(name) if p.is_file()]
