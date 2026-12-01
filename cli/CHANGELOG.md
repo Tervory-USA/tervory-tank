@@ -1,3 +1,7 @@
+## 0.14.3 — 2026-11-30
+
+- Add the OPLI live check script (`cli/scripts/live-check.mjs`) and its offline dry run. The CLI itself is unchanged.
+
 ## 0.14.2 — 2026-11-27
 
 - Use the prepared standalone Python for macOS benchmark tests when the host puts system tools first.
