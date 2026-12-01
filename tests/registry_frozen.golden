@@ -12006,6 +12006,13 @@
         "name": "bind"
       },
       {
+        "path": "/v1/services/tngo/zinzan/binding",
+        "methods": [
+          "POST"
+        ],
+        "name": "lookup"
+      },
+      {
         "path": "/v1/services/tngo/zinzan/unbind",
         "methods": [
           "POST"
