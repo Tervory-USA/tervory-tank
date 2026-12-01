@@ -52,5 +52,25 @@ test('ship signed installers and updates work on both release hosts and refuse t
     const current=join(home,'cli',versions[1]);await rm(join(current,'TRUSTED-RELEASE.pem'));await assert.rejects(update({root:current,transport,io:{write(){}}}),/trust key missing/);
     const archiveSig=join(site,'releases',versions[0],`tervory-cli-${versions[0]}-${platform}.tar.gz.sig`);const before=await readFile(archiveSig);await writeFile(archiveSig,Buffer.alloc(64).toString('base64'));
     const fresh=join(root,name+'-bad');await assert.rejects(execute('sh',[installer],{env:{...env,TERVORY_HOME:fresh,TERVORY_BIN_DIR:join(fresh,'bin')}}));await assert.rejects(access(join(fresh,'cli/current')));await writeFile(archiveSig,before);
+    // A signed installer refuses an unsigned release: no signature files are served at all.
+    const release=join(site,'releases',versions[0]);const archive=join(release,`tervory-cli-${versions[0]}-${platform}.tar.gz`);
+    const signatures=[archiveSig,join(release,'manifest.json.sig')];const kept=await Promise.all(signatures.map(file=>readFile(file)));
+    await Promise.all(signatures.map(file=>rm(file)));
+    const unsigned=join(root,name+'-unsigned');
+    await assert.rejects(execute('sh',[installer],{env:{...env,TERVORY_HOME:unsigned,TERVORY_BIN_DIR:join(unsigned,'bin')}}),error=>/Release signature missing\./.test(error.stderr));
+    await assert.rejects(access(join(unsigned,'cli/current')));await assert.rejects(access(join(unsigned,'bin/tervory')));
+    await Promise.all(signatures.map((file,index)=>writeFile(file,kept[index])));
+    // A swapped archive whose manifest and SHA256SUMS were re-hashed passes the checksum but not the signature.
+    const manifestFile=join(release,'manifest.json');const sumsFile=join(release,'SHA256SUMS');
+    const original={archive:await readFile(archive),manifest:await readFile(manifestFile),sums:await readFile(sumsFile)};
+    const swapped=Buffer.from(original.archive);swapped[swapped.length-20]^=0xff;await writeFile(archive,swapped);
+    const {createHash}=await import('node:crypto');const digest=createHash('sha256').update(swapped).digest('hex');
+    const manifest=JSON.parse(original.manifest);manifest.artifacts[platform].sha256=digest;manifest.artifacts[platform].size=swapped.length;
+    await writeFile(manifestFile,JSON.stringify(manifest,null,2)+'\n');await writeFile(sumsFile,`${digest}  tervory-cli-${versions[0]}-${platform}.tar.gz\n`);
+    const swappedHome=join(root,name+'-swapped');
+    await assert.rejects(execute('sh',[installer],{env:{...env,TERVORY_HOME:swappedHome,TERVORY_BIN_DIR:join(swappedHome,'bin')}}),error=>/SHA-256 verified/.test(error.stdout)&&/Release signature refused\. Nothing was installed\./.test(error.stderr));
+    await assert.rejects(access(join(swappedHome,'cli/current')));await assert.rejects(access(join(swappedHome,'bin/tervory')));
+    assert.throws(()=>verifyRelease(release,pair.publicKey,platform,versions[0]),/signature refused/);
+    await writeFile(archive,original.archive);await writeFile(manifestFile,original.manifest);await writeFile(sumsFile,original.sums);
   }
 });

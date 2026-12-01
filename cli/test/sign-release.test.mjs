@@ -22,6 +22,9 @@ test('every platform archive, checksum and manifest is signed; tampering and ano
       assert(!verify(null, bytes, other.publicKey, signature));
     }
     assert.throws(() => signRelease(root, pair.privateKey, other.publicKey), /key refused/);
+    // The tag workflow stops before any artifact upload when either setting is missing.
+    assert.throws(() => signRelease(root, '', pair.publicKey), /CLI_RELEASE_SIGNING_KEY/);
+    assert.throws(() => signRelease(root, pair.privateKey, ''), /CLI_RELEASE_SIGNING_PUBLIC_KEY/);
     assert(!readdirSync(root).some(name => name.endsWith('.pem')));
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

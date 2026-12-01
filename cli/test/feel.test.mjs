@@ -27,7 +27,7 @@ test('feel plain mode and NO_COLOR avoid control codes and show accessible tool 
     let output='';const ui=new TerminalUI({write:text=>{output+=text;},tty:true,...settings});
     ui.preview('partial answer ');ui.write('-old\n+new\n');ui.status({model:'Auto',mode:'ask',cost_usd:null,savings_usd:null});
     ui.tool({phase:'start',name:'read_file',arguments:{path:'file'}});ui.tool({phase:'end',result:{text:'details'}});
-    assert(!output.includes('\x1b'));assert(output.includes('details'));assert(output.includes('cost pending'));assert(!output.includes('partial answer'));
+    assert(!output.includes('\x1b'));assert(output.includes('details'));assert(output.includes('cost AI was used'));assert(!output.includes('cost $0'));assert(!output.includes('partial answer'));
   }
 });
 
