@@ -299,6 +299,26 @@ async def test_brand_control_rebinding_and_admin_notifications(room, monkeypatch
         assert (await client.get(base)).status_code == 403
         assert (await client.post(base + "/link")).status_code == 403
         assert (await client.delete(base)).status_code == 403
+        lookup = "/v1/services/tngo/zinzan/binding"
+        assert (
+            await client.post(lookup, json={"channel_id": "channel-id"})
+        ).status_code == 403
+        assert (
+            await client.post(lookup, json={"channel_id": ""}, headers=service)
+        ).status_code == 422
+        assert (
+            await client.post(
+                lookup, json={"channel_id": "channel-id", "tenant": str(a)}, headers=service
+            )
+        ).status_code == 422
+        found = (
+            await client.post(lookup, json={"channel_id": "channel-id"}, headers=service)
+        ).json()["binding"]
+        assert found["binding_id"] == second.json()["binding"]["binding_id"]
+        assert found["slug"] == "offline-channel" and "tenant_id" not in found
+        assert (
+            await client.post(lookup, json={"channel_id": "other"}, headers=service)
+        ).json() == {"binding": None}
         release = {k: payload[k] for k in ("channel_id", "approved_at", "approved_by")}
         release["binding_id"] = first.json()["binding"]["binding_id"]
         path = "/v1/services/tngo/zinzan/unbind"
@@ -312,6 +332,9 @@ async def test_brand_control_rebinding_and_admin_notifications(room, monkeypatch
         ).status_code == 200
         actor = command.Actor(b, "other", False, tenant_admin=True)
         assert (await client.get(base)).json()["binding"] is None
+        assert (
+            await client.post(lookup, json={"channel_id": "channel-id"}, headers=service)
+        ).json() == {"binding": None}
         await paid_steps.register(
             room.owner, "zinzan.tracking", "rig", "gpu", "tank/zinzan_tracking.py"
         )

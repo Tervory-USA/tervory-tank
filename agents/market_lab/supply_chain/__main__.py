@@ -20,6 +20,12 @@ def main() -> int:
     report = scan(inventory(args.root), read_client)
     args.report.write_text(json.dumps(report, indent=2) + "\n")
     print(f"Locks: {len(report['coverage'])}; dependencies: {report['dependency_count']}; matches: {len(report['findings'])}")
+    # The reasons go to the log too, so an incomplete run says why without the report.
+    for path, status in sorted(report["coverage"].items()):
+        if not status.startswith(("software", "data-only")):
+            print(f"Coverage: {path}: {status}")
+    for error in report["errors"]:
+        print(f"Incomplete: {error}")
     if not report["complete"]:
         print("Supply-chain scan incomplete; see the report. No changes made.")
         return 1
