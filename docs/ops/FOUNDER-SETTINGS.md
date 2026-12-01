@@ -6,11 +6,11 @@ The optional section includes host, CI and test inputs for reference. Leave thos
 
 Run `python scripts/settings_inventory.py` from the checkout for every discovered read, including its service, file, line and behavior at that location. It uses PyYAML and the TypeScript dependency from `npm ci --prefix workspace`. The checklist also keeps existing deployment settings that a provider, workflow or image consumes.
 
-[To go live](#to-go-live) · [To switch on an engine feature](#to-switch-on-an-engine-feature) · [Optional](#optional) · [Regional setup and accounts](#a-coolify-settings-boston-the-main-app-unless-noted)
+[To go live](#to-go-live) · [To switch on an engine feature](#to-switch-on-an-engine-feature) · [Optional](#optional) · [Regional setup and accounts](#regional-setup-and-accounts)
 
 ## To go live
 
-Configure room-specific entries only for the rooms you launch. Configure the sign-in authority in Boston and the documented consumer credentials in each region. For model-backed service, choose the providers for the active routes in the feature section.
+Configure room-specific entries only for the rooms you launch. Configure the sign-in authority on servers a and b and the documented consumer credentials in each region. For model-backed service, choose the providers for the active routes in the feature section.
 
 ### Zin.Zan edge
 
@@ -198,6 +198,7 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `SERVER_B_AGE_RECIPIENT` | No | server-release variable: server b's age public key, printed at the end of its bootstrap. The release stops before encrypting anything and names it. |
 | `SERVER_GPU_AGE_RECIPIENT` | No | server-release variable: the GPU server's age public key, printed at the end of its bootstrap. With TERVOR_GPU_SERVER true, the release stops and names it. |
 | `SERVER_STEERING` | No | server-release variable. Uses off: server a while it is healthy, server b the moment it is not (failover). random spreads traffic over both. |
+| `SERVERS_LIVE` | No | Repository variable. Set it to `true` on server day, after the first release is healthy on both servers. Until then the scheduled watchdog, signed-in-check, engine-live-proof and engine-side-by-side runs stop green and open no issue; a run by hand still checks. |
 | `BACKUP_AGE_KEY` | Yes | restore-to-managed secret (production environment): the age identity that decrypts the R2 backups. The restore stops before reading a backup. |
 | `GHCR_PULL_TOKEN` | Yes | Required organisation secret, set once in Tervory-AI → Settings → Secrets and variables → Actions with repository access covering Tank. Use a classic PAT with only `read:packages`, owned by the organisation owner used for server pulls. Product image checks stop and name this secret if missing. Enter the same PAT once per server at the masked `sudo tervory-settings ghcr` prompt. |
 | `GHCR_PULL_USER` | No | Set the bootstrap username to the GitHub login of the PAT owner. Actions discovers this login from the PAT unless the organisation variable supplies it. |
@@ -445,7 +446,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `RIG_COOLIFY_GITHUB_APP_UUID` | No | The lifecycle service cannot authenticate or provision the isolated room. |
 | `RIG_COOLIFY_PROJECT_UUID` | No | The lifecycle service cannot authenticate or provision the isolated room. |
 | `RIG_COOLIFY_SERVER_UUID` | No | The lifecycle service cannot authenticate or provision the isolated room. |
-| `RIG_COOLIFY_TOKEN` | Yes | Rig store lifecycle operations cannot authenticate to the dedicated Coolify scope. |
+| `RIG_COOLIFY_TOKEN` | Yes | Rig store lifecycle operations cannot authenticate to the dedicated deployment-service scope at RIG_COOLIFY_URL. |
 | `RIG_COOLIFY_URL` | No | The lifecycle service cannot authenticate or provision the isolated room. |
 | `RIG_FORGE_TRELLIS_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
 | `RIG_LIFECYCLE_KEY` | Yes | The lifecycle service cannot authenticate or provision the isolated room. |
@@ -628,7 +629,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `SANDBOX_KEY_TISAN` | Yes | The corresponding brain and sandbox cannot authenticate executor requests. |
 | `TISAN_BRAIN_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
 | `TISAN_COOLIFY_TOKEN` | Yes | Operations that require this credential cannot authenticate. |
-| `TISAN_COOLIFY_URL` | No | Tisan cannot publish to the configured Coolify resource. |
+| `TISAN_COOLIFY_URL` | No | Tisan cannot publish to the configured deployment service. |
 | `TISAN_FIGMA_FILES` | No | Tisan has no permitted tenant-to-file mapping for live Figma reads. |
 | `TISAN_GITHUB_TOKEN` | Yes | Operations that require this credential cannot authenticate. |
 | `TISAN_SITES_REPO` | No | The publish pipeline lacks its configured sites repository. |
@@ -1031,6 +1032,14 @@ Configure only the integrations you plan to run. In particular, each model provi
 | Name | Secret | When unset |
 | --- | --- | --- |
 | `NEXT_TELEMETRY_DISABLED` | No | The Node consumer receives no override. |
+| `RELEASE_RATE_PER_IP` | No | Staging and production supply 10 per IP per window. |
+| `RELEASE_RATE_PER_ADDRESS` | No | Staging and production supply 3 per address per window. |
+| `RELEASE_RATE_WINDOW_SECONDS` | No | Staging and production supply a 3600-second window. |
+| `RELEASE_CONFIRMATION_TTL_SECONDS` | No | Staging and production supply an 86400-second lifetime. |
+| `RELEASE_CONFIRMATION_ENABLED` | No | The D9 widget, Siteverify and confirmation endpoint are off. |
+| `RELEASE_CONFIRMATION_KEY` | Yes | Confirmation links cannot be issued or redeemed. |
+| `TURNSTILE_SITE_KEY` | No | Server-side Turnstile verification is off. |
+| `TURNSTILE_SECRET_KEY` | Yes | Server-side Turnstile verification is off. |
 
 ### Skala
 
@@ -1615,15 +1624,21 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `ZENAS_URL` | No | The consumer receives no configured setting. |
 | `ZENAS_ZA_ARCHIVE_MAX` | No | Uses the consumer’s built-in fallback. |
 
-## A. Coolify settings, Boston (the main app unless noted)
+## Regional setup and accounts
 
-**Trigger sign-in, Boston resource (names only):** TRIGGER_SIGNIN_MASTERKEY, TRIGGER_SIGNIN_SESSION_COOKIE_SECRET, TRIGGER_SIGNIN_POSTGRES_ADMIN_PASSWORD, TRIGGER_SIGNIN_DB_PASSWORD, TRIGGER_SIGNIN_ADMIN_EMAIL, TRIGGER_SIGNIN_ADMIN_TEMP_PASSWORD, TRIGGER_SIGNIN_BOOTSTRAP_KEY_EXPIRATION, TRIGGER_SIGNIN_LOGIN_CLIENT_PAT_EXPIRATION, TRIGGER_SIGNIN_MACHINE_TOKEN, TRIGGER_SIGNIN_SETUP_TOKEN, TRIGGER_SIGNIN_CONFIG_TOKEN
+Settings reach the servers one way. The `server-release` workflow, in the GitHub `production` environment, reads the repository variables, then the `production` secret `SERVER_SETTINGS` (one `NAME=value` per line), then its own named secrets. It encrypts each server's settings to that server's age key (`SERVER_A_AGE_RECIPIENT`, `SERVER_B_AGE_RECIPIENT`, later `SERVER_GPU_AGE_RECIPIENT`), signs the release, and each server's updater applies it to the services in `ops/servers/docker-compose.production.yml`. `op=release-plan` lists by name every required setting that is still missing. Engine switches come only from `ops/servers/engine-switches.json`.
 
-**Trigger sign-in, Boston Tank/Workspace (names only):** TRIGGER_SIGNIN_SETUP_TOKEN, TRIGGER_SIGNIN_CONFIG_TOKEN, TRIGGER_SIGNIN_WORKSPACE_SECRET, TRIGGER_SIGNIN_DIRECTORY_TOKEN, TRIGGER_SIGNIN_SESSIONS_KEY
+Organisation-level GitHub secrets and variables are set once in Tervory-AI → Settings → Secrets and variables → Actions and reach every product repo: `GHCR_PULL_TOKEN`, `GHCR_PULL_USER`, `TANK_READ_TOKEN`, `TANK_REVENDOR_TOKEN`. Cloudflare holds the tunnels, load balancers and DNS that `server-release` sets up (`op=cloudflare-plan`, `op=cloudflare-tunnels`, `op=cloudflare-apply`) with `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_ZONE_ID`. The Workspace Worker's own settings belong to its deploy in tervory-workspace.
 
-**Trigger sign-in, Boston routing (names only):** TRIGGER_SIGNIN_PROXY_NETWORK
+## A. App settings on servers a and b (in `SERVER_SETTINGS` unless noted)
 
-One Boston resource serves every country. Setup emails the founder a link to set their own password and, if wanted, a passkey; nobody uses the Coolify-generated initial password. Setup binds the native subject, never email. Only Boston Tank/setup receive the setup token; Workspace receives the read-only configuration token, not a setup credential. The ZA Tank is a consumer, not a second sign-in server.
+**Trigger sign-in, the trigger-signin services on the servers (names only):** TRIGGER_SIGNIN_MASTERKEY, TRIGGER_SIGNIN_SESSION_COOKIE_SECRET, TRIGGER_SIGNIN_POSTGRES_ADMIN_PASSWORD, TRIGGER_SIGNIN_DB_PASSWORD, TRIGGER_SIGNIN_ADMIN_EMAIL, TRIGGER_SIGNIN_ADMIN_TEMP_PASSWORD, TRIGGER_SIGNIN_BOOTSTRAP_KEY_EXPIRATION, TRIGGER_SIGNIN_LOGIN_CLIENT_PAT_EXPIRATION, TRIGGER_SIGNIN_MACHINE_TOKEN, TRIGGER_SIGNIN_SETUP_TOKEN, TRIGGER_SIGNIN_CONFIG_TOKEN
+
+**Trigger sign-in, Tank and Workspace (names only):** TRIGGER_SIGNIN_SETUP_TOKEN, TRIGGER_SIGNIN_CONFIG_TOKEN, TRIGGER_SIGNIN_WORKSPACE_SECRET, TRIGGER_SIGNIN_DIRECTORY_TOKEN, TRIGGER_SIGNIN_SESSIONS_KEY
+
+**Trigger sign-in, routing (names only):** TRIGGER_SIGNIN_PROXY_NETWORK
+
+One sign-in service serves every country, at auth.tervory.com on the servers. Setup emails the founder a link to set their own password and, if wanted, a passkey; nobody uses a generated initial password. Setup binds the native subject, never email. Only Tank and setup receive the setup token; Workspace receives the read-only configuration token, not a setup credential. A ZA Tank, when there is one, is a consumer, not a second sign-in server.
 
 **Shared email** (the morning report and default alerts): SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM
 
@@ -1651,14 +1666,14 @@ One Boston resource serves every country. Setup emails the founder a link to set
 **Trigger WhatsApp** (#624): TRIGGER_WHATSAPP_APP_SECRET, TRIGGER_WHATSAPP_VERIFY_TOKEN, TRIGGER_WHATSAPP_TOKEN_CONNECTOR, TRIGGER_WHATSAPP_BINDINGS (includes each number's timezone)
 **Trigger chat bot:** TRIGGER_BOT_HANDOVER_ADDRESSES, TRIGGER_BOT_TRUSTED_PROXY_CIDRS
 
-**Tisan:** TISAN_COOLIFY_URL, TISAN_COOLIFY_TOKEN, TISAN_SITES_REPO, TISAN_GITHUB_TOKEN, FIGMA_TOKEN, TISAN_FIGMA_FILES
+**Tisan:** TISAN_COOLIFY_URL, TISAN_COOLIFY_TOKEN, TISAN_SITES_REPO, TISAN_GITHUB_TOKEN, FIGMA_TOKEN, TISAN_FIGMA_FILES. The first two name the deployment service Tisan promotes generated sites through; the current layout runs none, so promotion has no target until one is chosen.
 
 **Autumbra (Ghost app):**
 - Edge: CLOUDFLARE_API_TOKEN_ENFORCE, AUTUMBRA_EDGE_CREDENTIAL, AUTUMBRA_EDGE_WEBHOOK_SECRET, AUTUMBRA_CLOUDFLARE_WEBHOOK_SECRET
 - Google Workspace alerts: AUTUMBRA_GOOGLE_PUSH_AUDIENCE, AUTUMBRA_GOOGLE_PUSH_SERVICE_ACCOUNT
 - Health and Undo: AUTUMBRA_HEALTH_SECRET, AUTUMBRA_HEALTH_URL (#649), AUTUMBRA_UNDO_TOKEN_SECRET, AUTUMBRA_MAILBOX_WEBHOOK_SECRET
 - Email: AUTUMBRA_SMTP_HOST, AUTUMBRA_SMTP_PORT, AUTUMBRA_SMTP_USER, AUTUMBRA_SMTP_PASSWORD, AUTUMBRA_SMTP_FROM
-- One Enforce per client (#622; on the enforce-lifecycle service only, never on Watch): AUTUMBRA_COOLIFY_URL, AUTUMBRA_COOLIFY_TOKEN (read and write, no deploy), AUTUMBRA_COOLIFY_PROJECT_UUID, AUTUMBRA_COOLIFY_SERVER_UUID, AUTUMBRA_COOLIFY_ENVIRONMENT, AUTUMBRA_COOLIFY_GITHUB_APP_UUID, AUTUMBRA_LIFECYCLE_KEY (on Tank and enforce-lifecycle only)
+- One Enforce per client (#622; on the enforce-lifecycle service only, never on Watch; the current layout runs no enforce-lifecycle service or deployment service, so this waits until one is chosen): AUTUMBRA_COOLIFY_URL, AUTUMBRA_COOLIFY_TOKEN (read and write, no deploy), AUTUMBRA_COOLIFY_PROJECT_UUID, AUTUMBRA_COOLIFY_SERVER_UUID, AUTUMBRA_COOLIFY_ENVIRONMENT, AUTUMBRA_COOLIFY_GITHUB_APP_UUID, AUTUMBRA_LIFECYCLE_KEY (on Tank and enforce-lifecycle only)
 - Code-fix PRs: GHOST_GITHUB_TOKEN, GHOST_PATCH_PR_ENABLED
 
 **Radix own-repository scan** (on Tank): TANK_GITHUB_READ_TOKEN, read access to Tervory-AI/tervory-tank for verifying the current main commit.
@@ -1669,7 +1684,9 @@ One Boston resource serves every country. Setup emails the founder a link to set
 
 **Rig** (only at Custom Nation go-live): RIG_WIDGET_PUBLISHABLE_KEY. Rig 3D (off): HF_JOBS_TOKEN, HF_JOBS_NAMESPACE.
 
-## B. Coolify settings, ZA box
+## B. ZA
+
+The current layout has no ZA server: `ops/servers` has roles a, b and gpu, and za.tervory.com still points at the old ZA box. These are the names the ZA rooms read. They go in that server's settings once a ZA server is added.
 
 
 **Trigger sign-in, ZA Tank consumer (names only):** TRIGGER_SIGNIN_CONFIG_TOKEN, TRIGGER_SIGNIN_SESSIONS_KEY
@@ -1685,19 +1702,19 @@ One Boston resource serves every country. Setup emails the founder a link to set
 - Zenas training: HF_TOKEN, HF_ORG; HF_TRAIN_MAX_USD is optional (default 50); ZENAS_OWN_MODEL_KEY (dedicated ZA llama.cpp server key)
 - ZENAS_BRAIN_ENABLED (leave off), SANDBOX_KEY_ZENAS
 
-## C. Domains and accounts (once, in Coolify or the provider)
+## C. Domains and accounts (once, in GitHub, Cloudflare or the provider)
 
-Public project/client IDs, native founder subjects and organisation links are produced by the Trigger sign-in setup job. They are not founder-entered settings. The generated setting names are TRIGGER_SIGNIN_ISSUER and TRIGGER_SIGNIN_CLIENT_ID. Tank stores the organisation-to-existing-tenant links; no JSON mapping is entered in Coolify.
+Public project/client IDs, native founder subjects and organisation links are produced by the Trigger sign-in setup job. They are not founder-entered settings. The generated setting names are TRIGGER_SIGNIN_ISSUER and TRIGGER_SIGNIN_CLIENT_ID. Tank stores the organisation-to-existing-tenant links; no JSON mapping is entered as a setting.
 
-1. Coolify: attach **trigger.tervory.com** and **rig.tervory.com** to the app.tervory.com application, after those two PRs merge. agent-rig keeps rig.tervory.com as well.
+1. Cloudflare: the public hosts move to the servers' load balancers with `server-release` `op=cloudflare-apply` (hosts listed in `ops/servers/cloudflare_setup.py`). rig.tervory.com is one of them and goes to agent-rig for its paths. trigger.tervory.com is not in that list yet.
 2. Database: the restricted database role that turns RLS on (#573).
 3. Backups: a second offsite bucket (B2) for the 3-2-1 copy.
 4. Meta: the Meta app and the WhatsApp business number (they produce the Trigger Facebook and WhatsApp values above).
 5. Google Cloud: the project with Business Profile API access (it produces TRIGGER_GOOGLE_OAUTH_*).
-6. GitHub repository secrets (not Coolify): CLI_RELEASE_SIGNING_KEY, CLI_RELEASE_SIGNING_PUBLIC_KEY. Only needed to sign CLI releases.
+6. GitHub repository secrets: CLI_RELEASE_SIGNING_KEY, CLI_RELEASE_SIGNING_PUBLIC_KEY. Only needed to sign CLI releases.
 
-7. Radix deploy gate in GitHub (not Coolify): repository variable RADIX_DEPLOY_TENANT_ID is the founder workspace id; repository secret TANK_API_KEY reuses the existing Tank service key. No new key is created.
-8. Diff gate in GitHub (not Coolify): add **diff-gate** as a required status check on main, beside ci-ok. To approve a protected change on a PR, apply the label **founder-unlock** yourself; a label applied by anyone else is ignored. Optional repository variable FOUNDER_LOGIN (default zenascapetown-code).
+7. Radix deploy gate in GitHub: repository variable RADIX_DEPLOY_TENANT_ID is the founder workspace id; repository secret TANK_API_KEY reuses the existing Tank service key. No new key is created.
+8. Diff gate in GitHub: add **diff-gate** as a required status check on main, beside ci-ok. To approve a protected change on a PR, apply the label **founder-unlock** yourself; a label applied by anyone else is ignored. Optional repository variable FOUNDER_LOGIN (default zenascapetown-code).
 
 ## D. Wording only you can write (legal text)
 
@@ -1729,7 +1746,7 @@ mobile session and deletes its registrations via `DELETE /api/mobile/session`.
 
 **Street Law (ZA):** ZENAS_REVIEW is the existing room-wide review setting; Street Law still requires human review while pre-launch even when that setting is off. No Street Law key or bypass switch is added.
 
-## WINDOW-AGENTS (user settings; no new Coolify variables)
+## WINDOW-AGENTS (user settings; no new server settings)
 
 `credential_name` selects a GitHub token saved by the user in their own existing
 Tank vault. `repo` selects their GitHub repository. `enabled` is the user's
@@ -1740,7 +1757,7 @@ in their vault. The founder never collects users' GitHub tokens in chat.
 The worker continues to use the existing Tank worker key, pause, region, resource
 limits and code directory. There is no new model provider or paid route setting.
 
-## Paid ladder decisions (tenant settings; no Coolify value)
+## Paid ladder decisions (tenant settings; no server setting)
 
 `paid_step_settings.mode`: `ask` (default) or `auto`, stored separately for each tenant and exact `step_id`. The authenticated founder or tenant administrator can list steps at `GET /v1/command/paid-steps` and save one at `PUT /v1/command/paid-steps/{step_id}`. Workspace backend: `GET/PUT /settings/paid-steps/api`. These are database preferences, not new environment variables or paid-service keys. Pending approvals use existing /chats Confirm/Cancel cards. The platform control `paid_paused` (“Pause all paid work”) overrides every Auto setting and every prior approval. Settings screens await the Proposed paid-step frames in `codex/figma-w5`; see `docs/paid-steps/FRAMES.md`.
 ## E. Existing Tank tool controls
@@ -1749,7 +1766,7 @@ limits and code directory. There is no new model provider or paid route setting.
 
 ## Rig store rooms (layout B)
 
-On the existing isolated enforce-lifecycle service only: RIG_COOLIFY_URL, RIG_COOLIFY_TOKEN, RIG_COOLIFY_PROJECT_UUID, RIG_COOLIFY_SERVER_UUID, RIG_COOLIFY_ENVIRONMENT, RIG_COOLIFY_GITHUB_APP_UUID. Use a dedicated Rig-only team/project/environment and the same server UUID as shared Rig. Token permissions: read, write and deploy (Coolify requires deploy for application DELETE); no root or read:sensitive. Do not reuse Autumbra’s token.
+On the isolated enforce-lifecycle service only (the current layout runs none; Rig store rooms wait until one is chosen): RIG_COOLIFY_URL, RIG_COOLIFY_TOKEN, RIG_COOLIFY_PROJECT_UUID, RIG_COOLIFY_SERVER_UUID, RIG_COOLIFY_ENVIRONMENT, RIG_COOLIFY_GITHUB_APP_UUID. Use a dedicated Rig-only team/project/environment and the same server UUID as shared Rig. Token permissions: read, write and deploy (the deployment service's API needs deploy to delete an application); no root or read:sensitive. Do not reuse Autumbra’s token.
 
 On Tank and enforce-lifecycle only: RIG_LIFECYCLE_KEY. It must differ from AUTUMBRA_LIFECYCLE_KEY and all room keys.
 

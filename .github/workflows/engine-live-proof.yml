@@ -29,7 +29,33 @@ permissions:
   contents: read
 
 jobs:
+  servers:
+    # Server day sets the repository variable SERVERS_LIVE to true. Until then a scheduled run
+    # stops here, green, and nothing below runs or opens an issue. A run by hand always checks.
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    outputs:
+      live: ${{ steps.gate.outputs.live }}
+    steps:
+      - name: Are the servers live?
+        id: gate
+        env:
+          EVENT: ${{ github.event_name }}
+          SERVERS_LIVE: ${{ vars.SERVERS_LIVE }}
+        run: |
+          if [ "$EVENT" != schedule ] || [ "$SERVERS_LIVE" = true ]; then
+            echo "live=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "live=false" >> "$GITHUB_OUTPUT"
+            reason="Skipped: no servers are live yet. Server day sets the repository variable SERVERS_LIVE to true; a run by hand still checks."
+            echo "$reason"
+            echo "$reason" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   proof:
+    needs: servers
+    if: ${{ needs.servers.outputs.live == 'true' }}
     runs-on: ubuntu-latest
     # Up to 40 minutes waiting out a proof already running, then 40 for this one.
     timeout-minutes: 90
@@ -62,7 +88,8 @@ jobs:
           retention-days: 30
 
   client-semantic-receipt:
-    if: ${{ vars.ENGINE_SEMANTIC_LIVE_URL != '' }}
+    needs: servers
+    if: ${{ needs.servers.outputs.live == 'true' && vars.ENGINE_SEMANTIC_LIVE_URL != '' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
