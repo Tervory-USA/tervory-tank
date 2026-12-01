@@ -317,6 +317,9 @@ Configure only the integrations you plan to run. In particular, each model provi
 | --- | --- | --- |
 | `CLI_RELEASE_SIGNING_KEY` | Yes | The release workflow cannot sign or verify distribution artifacts. |
 | `CLI_RELEASE_SIGNING_PUBLIC_KEY` | No | The release workflow cannot sign or verify distribution artifacts. |
+| `OPLI_LIVE_CHECK_CREDENTIAL` | No | The OPLI live check stops before it starts and names the missing setting. |
+| `OPLI_LIVE_CHECK_REPO` | No | The OPLI live check stops before it starts and names the missing setting. |
+| `OPLI_LIVE_CHECK_TOKEN` | Yes | The OPLI live check stops before it starts and names the missing setting. |
 
 ### Deployment verification
 
