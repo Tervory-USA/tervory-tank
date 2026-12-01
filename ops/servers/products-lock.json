@@ -143,14 +143,14 @@
     },
     "market-lab": {
       "repo": "Tervory-AI/tervory-market-lab",
-      "commit": "69e91eb298a634c7422481eef2ab6158024440f8",
+      "commit": "230902f0187a85afdaa5ef9c335fcf61eb96056a",
       "image": "ghcr.io/tervory-ai/market-lab",
-      "digest": "sha256:9496ef58c6cbb8443ed9c7da5ab28a9ed60b788d596537a6df91817dad9b6bd1",
+      "digest": "sha256:71c2d91a095eb7b67981b1f756fb91ab37755c3672ab433794df4db0daea2fb3",
       "mirror": {
         "path": "agents/market_lab",
-        "tree": "10a2f7eee7dff615b900cad19a768075e6ae432e"
+        "tree": "7f2a63ff94d4c6738060d43417f6a03ab7858de4"
       },
-      "tank_commit": "da2d89b2c73cea6d19e7f6f645afe830c8d4480f",
+      "tank_commit": "5f54ee6efae0fbec90536c9c45227ebf20be8f24",
       "tank_paths": "agents/_chassis/chassis agents/_chassis/requirements.txt agents/radix/scanlib/dependencies.py agents/rig/rigbox/reserve.py agents/tiger/alert_email.py"
     },
     "base-browser-gateway": {
