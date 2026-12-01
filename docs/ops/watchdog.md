@@ -4,6 +4,8 @@ A GitHub Action named **watchdog** checks the live sites every 10 minutes. It al
 
 The schedule starts after this workflow is on `main`. Until then, run it by hand from the branch or from `main` once it is merged.
 
+Scheduled runs also wait for the servers. Until the repository variable `SERVERS_LIVE` is `true`, a scheduled run stops at its first job, green, says why in the run summary and opens no issue. A run by hand always checks. The same switch holds back the scheduled signed-in-check, engine-live-proof and engine-side-by-side runs. On server day, set `SERVERS_LIVE` to `true` once the first release is healthy on both servers.
+
 ## What it checks
 
 - `https://app.tervory.com/api/health` must return HTTP 200. The site root returns 404 to a signed-out visitor because sign-in is required, so the check uses the public health probe.
