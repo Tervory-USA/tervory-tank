@@ -308,6 +308,7 @@ async def migrate(tank, sql, tables):
         'window_agent_deliveries': """DO $$ BEGIN EXECUTE format('GRANT SELECT,INSERT,UPDATE,DELETE ON TABLE tank.window_agent_deliveries TO %I', current_setting('window_agents.tenant_role')); END $$""",
         'window_agent_asks': """DO $$ BEGIN EXECUTE format('GRANT SELECT,INSERT,UPDATE,DELETE ON TABLE tank.window_agent_asks TO %I', current_setting('window_agents.tenant_role')); END $$""",
         'window_agent_inputs': """DO $$ BEGIN EXECUTE format('GRANT SELECT,INSERT,UPDATE,DELETE ON TABLE tank.window_agent_inputs TO %I', current_setting('window_agents.tenant_role')); END $$""",
+        'window_agent_capture': """DO $$ BEGIN EXECUTE format('GRANT SELECT,INSERT,UPDATE,DELETE ON TABLE tank.window_agent_capture TO %I', current_setting('window_agents.tenant_role')); END $$""",
     }
     if any(table not in grants for table in tables):
         raise RuntimeError('Feature table name was refused')
@@ -332,3 +333,4 @@ def install(app, tank):
     app.router.lifespan_context = lifespan
     __import__('window_agent_reviews').install(app, tank)
     __import__('window_sessions').install(app, tank)
+    __import__('window_capture').install(app, tank)

@@ -25,7 +25,7 @@ Timeout 7200s. `python -m agents.zenas.pool.nightly` does **not** run `main()` b
 | Market Lab refresh / resolve | Chassis daily | `agent_market_lab.schedules` |
 | Market Lab opportunities | Chassis `40 6 1 * *` (monthly) | rows present; `last_run` null until due |
 | r2-backup nightly | Compose service `r2-backup` (`--nightly`) on Boston tank | container `r2-backup-xnmc0jkz8j9i5jh1jwanbsfv-*` |
-| GitHub watchdog | `.github/workflows/watchdog.yml` `*/10` | Actions schedule |
+| GitHub watchdog | `.github/workflows/watchdog.yml` `*/10` | Actions schedule, while the repository variable `SERVERS_LIVE` is `true` |
 | GitHub live-check | `.github/workflows/live-check.yml` `*/30` | Actions schedule |
 | Ghost inventory nightly | In-process `asyncio` task in agent-ghost | process lifespan |
 

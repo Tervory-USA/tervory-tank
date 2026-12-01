@@ -163,7 +163,7 @@ def test_limited_role_can_start_when_the_schema_already_exists():
     async def run():
         conn = Conn()
         assert await ensure_schema(conn, "template") == "agent_template"
-        assert any("CREATE TABLE IF NOT EXISTS agent_template.jobs" in sql for sql in conn.calls)
+        assert any('CREATE TABLE IF NOT EXISTS "agent_template".jobs' in sql for sql in conn.calls)
 
     import asyncio
 

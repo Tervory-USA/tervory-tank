@@ -861,7 +861,20 @@ LEDGER_CALLS_SINCE_SQL = (
     "day, tenant_id, agent, task_type, rung, model, calls, cost_usd, outcomes, booked_usd, cache_hits, proven_calls, unpriced_calls"
     ") SELECT s.day, s.tenant_id, s.agent, s.task_type, s.rung, s.model, s.calls, s.cost, 0, 0, s.cache_hits, "
     "CASE WHEN e.proven IS TRUE THEN s.calls ELSE 0 END, s.unpriced_calls "
-    "FROM (" + _CALL_SELECT + " WHERE ts >= $1::timestamptz GROUP BY 1, 2, 3, 4, 5, 6) s "
+    "FROM (\n"
+    'SELECT\n'
+    "    (timezone('UTC', ts))::date AS day,\n"
+    '    tenant_id,\n'
+    "    CASE WHEN task_type LIKE '%#shadow' THEN 'tank' ELSE agent END AS agent,\n"
+    '    task_type,\n'
+    "    CASE WHEN task_type LIKE '%#shadow' THEN 1 ELSE rung END AS rung,\n"
+    '    model,\n'
+    "    count(*) FILTER (WHERE task_type NOT LIKE '%#shadow' AND agent <> 'bench')::int AS calls,\n"
+    "    coalesce(sum(cost_usd) FILTER (WHERE cost_status='set'), 0) AS cost,\n"
+    "    count(*) FILTER (WHERE cost_status='not_set')::int AS unpriced_calls,\n"
+    "    count(*) FILTER (WHERE cache_hit AND agent <> 'bench' AND task_type NOT LIKE '%#shadow')::int AS cache_hits\n"
+    'FROM tank.ledger\n'
+    " WHERE ts >= $1::timestamptz GROUP BY 1, 2, 3, 4, 5, 6) s "
     "LEFT JOIN tank.route_evidence e ON e.task_type = s.task_type AND e.model = s.model AND e.rung = s.rung AND e.proven "
     "WHERE s.calls <> 0 OR s.cost <> 0 OR s.cache_hits <> 0"
 )
@@ -871,7 +884,20 @@ LEDGER_CALLS_ALL_SQL = (
     "day, tenant_id, agent, task_type, rung, model, calls, cost_usd, outcomes, booked_usd, cache_hits, proven_calls, unpriced_calls"
     ") SELECT s.day, s.tenant_id, s.agent, s.task_type, s.rung, s.model, s.calls, s.cost, 0, 0, s.cache_hits, "
     "CASE WHEN e.proven IS TRUE THEN s.calls ELSE 0 END, s.unpriced_calls "
-    "FROM (" + _CALL_SELECT + " GROUP BY 1, 2, 3, 4, 5, 6) s "
+    "FROM (\n"
+    'SELECT\n'
+    "    (timezone('UTC', ts))::date AS day,\n"
+    '    tenant_id,\n'
+    "    CASE WHEN task_type LIKE '%#shadow' THEN 'tank' ELSE agent END AS agent,\n"
+    '    task_type,\n'
+    "    CASE WHEN task_type LIKE '%#shadow' THEN 1 ELSE rung END AS rung,\n"
+    '    model,\n'
+    "    count(*) FILTER (WHERE task_type NOT LIKE '%#shadow' AND agent <> 'bench')::int AS calls,\n"
+    "    coalesce(sum(cost_usd) FILTER (WHERE cost_status='set'), 0) AS cost,\n"
+    "    count(*) FILTER (WHERE cost_status='not_set')::int AS unpriced_calls,\n"
+    "    count(*) FILTER (WHERE cache_hit AND agent <> 'bench' AND task_type NOT LIKE '%#shadow')::int AS cache_hits\n"
+    'FROM tank.ledger\n'
+    " GROUP BY 1, 2, 3, 4, 5, 6) s "
     "LEFT JOIN tank.route_evidence e ON e.task_type = s.task_type AND e.model = s.model AND e.rung = s.rung AND e.proven "
     "WHERE s.calls <> 0 OR s.cost <> 0 OR s.cache_hits <> 0"
 )
@@ -908,8 +934,29 @@ OUTCOME_ZERO_SQL = "UPDATE tank.econ_daily SET outcomes = 0, booked_usd = 0 WHER
 OUTCOME_UPSERT_ALL_SQL = (
     "INSERT INTO tank.econ_daily ("
     "day, tenant_id, agent, task_type, rung, model, calls, cost_usd, outcomes, booked_usd, cache_hits, proven_calls"
-    ") SELECT day, tenant_id, agent, task_type, rung, model, 0, 0, outcomes, booked, 0, 0 FROM ("
-    + _OUTCOME_SELECT + " GROUP BY 1, 2, 3, 4, 5, 6) bucket "
+    ") SELECT day, tenant_id, agent, task_type, rung, model, 0, 0, outcomes, booked, 0, 0 FROM (\n"
+    'SELECT\n'
+    "    COALESCE((timezone('UTC', g.ts))::date, (timezone('UTC', o.ts))::date) AS day,\n"
+    '    COALESCE(g.tenant_id, o.tenant_id) AS tenant_id,\n'
+    "    CASE WHEN g.id IS NOT NULL AND g.task_type NOT LIKE '%#shadow' THEN g.agent ELSE o.agent END AS agent,\n"
+    "    CASE WHEN g.id IS NOT NULL AND g.task_type NOT LIKE '%#shadow' THEN g.task_type ELSE o.outcome_type END AS task_type,\n"
+    "    CASE WHEN g.id IS NOT NULL AND g.task_type NOT LIKE '%#shadow' THEN g.rung ELSE 0 END AS rung,\n"
+    "    CASE WHEN g.id IS NOT NULL AND g.task_type NOT LIKE '%#shadow' THEN g.model ELSE '' END AS model,\n"
+    '    sum(o.quantity) AS outcomes,\n'
+    '    sum(o.quantity * COALESCE(price.unit_price, 0)) AS booked\n'
+    'FROM tank.outcomes o\n'
+    'LEFT JOIN tank.ledger g ON g.id = o.ledger_ids[1]\n'
+    'LEFT JOIN LATERAL (\n'
+    "    SELECT CASE WHEN p.price_status='set' THEN p.unit_price ELSE NULL END AS unit_price\n"
+    '    FROM tank.price_book p\n'
+    '    WHERE p.outcome_type = o.outcome_type\n'
+    '      AND p.effective_from <= o.ts\n'
+    '      AND (p.effective_to IS NULL OR p.effective_to > o.ts)\n'
+    '      AND (p.tenant_id IS NULL OR p.tenant_id = o.tenant_id)\n'
+    '    ORDER BY (p.tenant_id IS NOT NULL) DESC, p.effective_from DESC, p.created_at DESC\n'
+    '    LIMIT 1\n'
+    ') price ON true\n'
+    " GROUP BY 1, 2, 3, 4, 5, 6) bucket "
     "ON CONFLICT (day, tenant_id, agent, task_type, rung, model) DO UPDATE SET "
     "outcomes = EXCLUDED.outcomes, booked_usd = EXCLUDED.booked_usd"
 )

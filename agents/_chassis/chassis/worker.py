@@ -8,11 +8,9 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
-from asyncpg.utils import _quote_ident
-
 from chassis.task_identity import current_job
 from chassis.cron import is_due
-from chassis.db import as_json, schema_for
+from chassis.db import as_json, schema_for, schema_statement
 from chassis.tenant_db import tenant_scope
 from chassis.jobs import JobContext, decide_retry, decide_timeout, timeout_for
 from chassis.logs import log_line
@@ -23,16 +21,12 @@ SCHEDULE_POLL_S = 15
 RETRY_BACKOFF_S = 30
 
 
-def _schema(agent: str) -> str:
-    return schema_for(agent)
-
-
 def _job_statement(agent: str, template: str) -> str:
     """Compose only a validated, PostgreSQL-quoted schema identifier.
 
     Job values remain separate asyncpg parameters at every call site.
     """
-    return template.format(schema=_quote_ident(schema_for(agent)))
+    return schema_statement(schema_for(agent), template)
 
 
 def retry_backoff_s(attempts: int) -> int:
@@ -58,15 +52,14 @@ async def run_with_timeout(handler: Handler, ctx: JobContext, timeout_s: int) ->
 
 
 async def reclaim_timed_out(conn: Any, agent: str, now: datetime | None = None) -> None:
-    schema = _schema(agent)
     clock = now or datetime.now(timezone.utc)
     rows = await conn.fetch(
-        f"""
+        _job_statement(agent, """
         SELECT id, tenant_id, status, attempts, max_attempts, timeout_s, started_at
         FROM {schema}.jobs
         WHERE status = 'running' AND tenant_id IS NOT NULL
         LIMIT 100
-        """
+        """)
     )
     for row in rows:
         nxt = decide_timeout(
@@ -83,23 +76,23 @@ async def reclaim_timed_out(conn: Any, agent: str, now: datetime | None = None) 
         job_id = row["id"]
         if nxt == "queued":
             await conn.execute(
-                f"""
+                _job_statement(agent, """
                 UPDATE {schema}.jobs
                 SET status = 'queued', started_at = NULL, error = 'timed out',
                     run_at = now() + ($3::int * interval '1 second')
                 WHERE id = $1 AND tenant_id = $2 AND status = 'running'
-                """,
+                """),
                 job_id,
                 tenant_id,
                 retry_backoff_s(int(row["attempts"])),
             )
         else:
             await conn.execute(
-                f"""
+                _job_statement(agent, """
                 UPDATE {schema}.jobs
                 SET status = 'failed', error = 'timed out', finished_at = now()
                 WHERE id = $1 AND tenant_id = $2 AND status = 'running'
-                """,
+                """),
                 job_id,
                 tenant_id,
             )
@@ -107,27 +100,26 @@ async def reclaim_timed_out(conn: Any, agent: str, now: datetime | None = None) 
 
 
 async def claim_next(conn: Any, agent: str) -> Any:
-    schema = _schema(agent)
     async with conn.transaction():
         row = await conn.fetchrow(
-            f"""
+            _job_statement(agent, """
             SELECT id, tenant_id
             FROM {schema}.jobs
             WHERE status = 'queued' AND run_at <= now() AND tenant_id IS NOT NULL
             ORDER BY run_at, id
             FOR UPDATE SKIP LOCKED
             LIMIT 1
-            """
+            """)
         )
         if row is None:
             return None
         return await conn.fetchrow(
-            f"""
+            _job_statement(agent, """
             UPDATE {schema}.jobs
             SET status = 'running', started_at = now(), attempts = attempts + 1
             WHERE id = $1 AND tenant_id = $2 AND status = 'queued'
             RETURNING id, tenant_id, kind, input, attempts, max_attempts, timeout_s
-            """,
+            """),
             row["id"],
             row["tenant_id"],
         )
@@ -215,14 +207,13 @@ async def enqueue_due(
     now: datetime | None = None,
     job_timeouts: dict[str, int] | None = None,
 ) -> None:
-    schema = _schema(agent)
     clock = now or datetime.now(timezone.utc)
     rows = await conn.fetch(
-        f"""
+        _job_statement(agent, """
         SELECT id, tenant_id, cron, kind, input, last_run
         FROM {schema}.schedules
         WHERE enabled AND tenant_id IS NOT NULL
-        """
+        """)
     )
     for row in rows:
         tenant_id = row["tenant_id"]
@@ -230,11 +221,11 @@ async def enqueue_due(
             continue
         async with conn.transaction():
             current = await conn.fetchrow(
-                f"""
+                _job_statement(agent, """
                 SELECT last_run FROM {schema}.schedules
                 WHERE id = $1 AND tenant_id = $2 AND enabled
                 FOR UPDATE SKIP LOCKED
-                """,
+                """),
                 row["id"],
                 tenant_id,
             )
@@ -243,20 +234,20 @@ async def enqueue_due(
             timeout_s = timeout_for(str(row["kind"]), job_timeouts)
             if timeout_s is None:
                 await conn.execute(
-                    f"""
+                    _job_statement(agent, """
                     INSERT INTO {schema}.jobs (tenant_id, kind, input, status, run_at)
                     VALUES ($1, $2, $3::jsonb, 'queued', now())
-                    """,
+                    """),
                     tenant_id,
                     row["kind"],
                     json.dumps(as_json(row["input"])),
                 )
             else:
                 await conn.execute(
-                    f"""
+                    _job_statement(agent, """
                     INSERT INTO {schema}.jobs (tenant_id, kind, input, status, run_at, timeout_s)
                     VALUES ($1, $2, $3::jsonb, 'queued', now(), $4)
-                    """,
+                    """),
                     tenant_id,
                     row["kind"],
                     json.dumps(as_json(row["input"])),
@@ -264,7 +255,7 @@ async def enqueue_due(
                 )
             slot = clock.astimezone(timezone.utc).replace(second=0, microsecond=0)
             await conn.execute(
-                f"UPDATE {schema}.schedules SET last_run = $3 WHERE id = $1 AND tenant_id = $2",
+                _job_statement(agent, "UPDATE {schema}.schedules SET last_run = $3 WHERE id = $1 AND tenant_id = $2"),
                 row["id"],
                 tenant_id,
                 slot,

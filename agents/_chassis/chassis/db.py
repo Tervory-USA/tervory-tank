@@ -7,7 +7,10 @@ import re
 import uuid
 from typing import Any
 
+from asyncpg.utils import _quote_ident
+
 _AGENT = re.compile(r"^[a-z][a-z0-9_]{0,40}$")
+_SCHEMA = re.compile(r"^agent_[a-z][a-z0-9_]{0,40}$")
 
 
 def schema_for(agent: str) -> str:
@@ -16,12 +19,22 @@ def schema_for(agent: str) -> str:
     return f"agent_{agent}"
 
 
+def schema_statement(schema: str, template: str) -> str:
+    """Fill {schema} in constant SQL text with a validated, PostgreSQL-quoted agent schema.
+
+    Every value stays a separate asyncpg parameter at the call site.
+    """
+    if not isinstance(schema, str) or _SCHEMA.fullmatch(schema) is None:
+        raise ValueError("schema must be an agent schema from schema_for")
+    return template.format(schema=_quote_ident(schema))
+
+
 async def ensure_schema(conn: Any, agent: str) -> str:
     schema = schema_for(agent)
     # Tank creates the schema. The agent's own role may not be allowed to, and
     # CREATE SCHEMA IF NOT EXISTS is a no-op when it is already there.
     try:
-        await conn.execute(f"CREATE SCHEMA IF NOT EXISTS {schema}")
+        await conn.execute(schema_statement(schema, "CREATE SCHEMA IF NOT EXISTS {schema}"))
     except Exception:
         present = None
         try:
@@ -31,7 +44,7 @@ async def ensure_schema(conn: Any, agent: str) -> str:
         if present != 1:
             raise
     await conn.execute(
-        f"""
+        schema_statement(schema, """
         CREATE TABLE IF NOT EXISTS {schema}.jobs (
             id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
             tenant_id       uuid NOT NULL,
@@ -48,13 +61,13 @@ async def ensure_schema(conn: Any, agent: str) -> str:
             started_at      timestamptz,
             finished_at     timestamptz
         )
-        """
+        """)
     )
     await conn.execute(
-        f"CREATE INDEX IF NOT EXISTS jobs_tenant_status ON {schema}.jobs (tenant_id, status, run_at)"
+        schema_statement(schema, "CREATE INDEX IF NOT EXISTS jobs_tenant_status ON {schema}.jobs (tenant_id, status, run_at)")
     )
     await conn.execute(
-        f"""
+        schema_statement(schema, """
         CREATE TABLE IF NOT EXISTS {schema}.schedules (
             id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
             tenant_id       uuid NOT NULL,
@@ -64,13 +77,13 @@ async def ensure_schema(conn: Any, agent: str) -> str:
             enabled         boolean NOT NULL DEFAULT true,
             last_run        timestamptz
         )
-        """
+        """)
     )
     await conn.execute(
-        f"""
+        schema_statement(schema, """
         CREATE UNIQUE INDEX IF NOT EXISTS schedules_tenant_kind_cron
         ON {schema}.schedules (tenant_id, kind, cron)
-        """
+        """)
     )
     return schema
 
@@ -78,11 +91,11 @@ async def ensure_schema(conn: Any, agent: str) -> str:
 async def ensure_schedules(conn: Any, schema: str, schedules: list[dict[str, Any]]) -> None:
     for item in schedules:
         await conn.execute(
-            f"""
+            schema_statement(schema, """
             INSERT INTO {schema}.schedules (tenant_id, cron, kind, input, enabled)
             VALUES ($1, $2, $3, $4::jsonb, true)
             ON CONFLICT (tenant_id, kind, cron) DO NOTHING
-            """,
+            """),
             uuid.UUID(str(item["tenant_id"])),
             item["cron"],
             item["kind"],

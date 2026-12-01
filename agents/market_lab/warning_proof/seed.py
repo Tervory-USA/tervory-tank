@@ -58,11 +58,14 @@ async def port(ledger, tenant, clock):
         )
     from uuid import UUID
 
-    for table in ("feed_checks", "feed_documents"):
-        await ledger.conn.execute(
-            f"UPDATE agent_market_lab.{table} SET fixture=false WHERE tenant_id=$1 AND fixture=true",
-            UUID(tenant),
-        )
+    await ledger.conn.execute(
+        "UPDATE agent_market_lab.feed_checks SET fixture=false WHERE tenant_id=$1 AND fixture=true",
+        UUID(tenant),
+    )
+    await ledger.conn.execute(
+        "UPDATE agent_market_lab.feed_documents SET fixture=false WHERE tenant_id=$1 AND fixture=true",
+        UUID(tenant),
+    )
 
 
 async def product(
