@@ -184,6 +184,7 @@ async def decide(job_id: uuid.UUID, ask_id: uuid.UUID, body: Decide, actor: comm
                 if len(set(body.accept)) != len(body.accept) or not set(body.accept) <= allowed:
                     raise HTTPException(422, 'Accept only hunks from this edit.')
                 decision = {'accept': sorted(body.accept)}
+                await __import__('window_capture').capture(conn, row, ask_id, command.unpack(ask['payload']), decision['accept'])  # opt-in; off writes nothing
             else:
                 if body.approve is None:
                     raise HTTPException(422, 'Send approve for a command.')
