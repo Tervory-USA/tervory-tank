@@ -51,14 +51,14 @@
     },
     "tiger": {
       "repo": "Tervory-AI/tervory-tiger",
-      "commit": "85d99d97141aa621f3c34853663a3b071424019e",
+      "commit": "21699121a3715dbd0346353bee49c8802e2d6a68",
       "image": "ghcr.io/tervory-ai/tiger",
-      "digest": "sha256:a85b021e706b8e9f7363ebc0a56abb51e0e7112865412cc3c457faebc40ad80d",
+      "digest": "sha256:f63c12f1da32009d060654ad622bfe8f6483f35ec806727350cb58a31100b201",
       "mirror": {
         "path": "agents/tiger",
         "tree": "3e853d55bbc25394580e9c112da1a572890c9211"
       },
-      "tank_commit": "c3279f4bfa673d581258ca645252f18d55c999e0",
+      "tank_commit": "5f54ee6efae0fbec90536c9c45227ebf20be8f24",
       "tank_paths": ""
     },
     "tisan": {
