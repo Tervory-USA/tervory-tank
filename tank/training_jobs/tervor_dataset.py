@@ -79,6 +79,22 @@ def admit(rows: list, excluded: dict, kind: str, provider, **values) -> None:
     excluded[key] = excluded.get(key, 0) + 1
 
 
+def pair_values(item, tenant, product: str) -> tuple[str, dict]:
+    """One tank.training_pairs row as (author, dataset values).
+
+    A pair without a teacher model is our own approved data, except a teacher answer
+    whose model was not recorded: that one fails closed. OPLI session rows
+    (tank/window_capture.py) carry their tenant's licence and their proposing model,
+    'unknown' when none was recorded; other pairs carry no licence and read 'unknown'.
+    """
+    author = item['teacher_model'] or ('unknown' if item['source'] == 'teacher' else 'tervory')
+    licence = item.get('licence') if hasattr(item, 'get') else None
+    return author, dict(tenant=tenant, product=product, source=item['source'],
+                        licence=licence if isinstance(licence, str) and licence.strip() else 'unknown',
+                        source_ref=item['source_ref'], task_type=item['task_type'],
+                        input=obj(item['input']), output=obj(item['output']))
+
+
 async def collect(conn, tenant: UUID, product: str, region: str, *, public_rows=()) -> dict:
     """Read masked training evidence and explicit corrections under one tenant.
 
@@ -100,12 +116,8 @@ async def collect(conn, tenant: UUID, product: str, region: str, *, public_rows=
         WHERE tenant_id=$1 AND agent=$2 AND region=$3 AND active AND NOT holdout
         AND polarity='positive' ORDER BY id LIMIT 100001''', tenant, product, region)
     for item in pairs:
-        # A pair without a teacher model is our own approved data, except a
-        # teacher answer whose model was not recorded: that one fails closed.
-        author = item['teacher_model'] or ('unknown' if item['source'] == 'teacher' else 'tervory')
-        admit(rows, excluded, 'teacher', author,
-            tenant=tenant, product=product, source=item['source'], licence='unknown', source_ref=item['source_ref'],
-            task_type=item['task_type'], input=obj(item['input']), output=obj(item['output']))
+        author, values = pair_values(item, tenant, product)
+        admit(rows, excluded, 'teacher', author, **values)
     shadows = await conn.fetch('''SELECT s.*,t.messages,l.region FROM tank.shadow s
         JOIN tank.ledger l ON l.id=s.ledger_id AND l.tenant_id=s.tenant_id
         JOIN tank.transcripts t ON t.ledger_id=l.id AND t.tenant_id=l.tenant_id
