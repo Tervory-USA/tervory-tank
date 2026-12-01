@@ -53,6 +53,11 @@ class Unbind(ChannelAction):
     binding_id: UUID
 
 
+class Lookup(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    channel_id: str = Field(min_length=1)
+
+
 def require_service(request: Request):
     expected = os.environ.get("ZINZAN_TNGO_SERVICE_TOKEN")
     if not expected:
@@ -217,6 +222,19 @@ def build_router(tank):
                 "binding": await current(conn, tenant),
                 "state_key": "tngo.connected",
             }
+
+    @router.post(
+        "/v1/services/tngo/zinzan/binding", dependencies=[Depends(require_service)]
+    )
+    async def lookup(body: Lookup):
+        # Brand Studio keeps no copy of the binding: it reads it here to show the state or to unbind.
+        async with service_transaction(tank) as conn:
+            row = await conn.fetchrow(
+                """SELECT binding_id,channel_id,slug,approved_at FROM tank.zinzan_channels
+                WHERE channel_id=$1""",
+                body.channel_id,
+            )
+        return {"binding": dict(row) if row else None}
 
     @router.post(
         "/v1/services/tngo/zinzan/unbind", dependencies=[Depends(require_service)]
