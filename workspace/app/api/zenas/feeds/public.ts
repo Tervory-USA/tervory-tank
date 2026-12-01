@@ -1,5 +1,5 @@
 /** What may cross from the other region's box: names, counts, dates, errors. */
-import { noCostWords } from "../../../../lib/no-cost";
+import { noCostWords } from "../../../../lib/no-cost.ts";
 
 export type PublicSource = {
   id: string;

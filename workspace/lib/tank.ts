@@ -202,9 +202,13 @@ export async function personalCommandRequest(request: Request, path: string[],
     DELETE: new RegExp(`^imports/${id}$`),
   };
   const agentRoutes: Record<string, RegExp[]> = {
-    GET: [/^window-agents\/jobs$/, new RegExp(`^window-agents/jobs/${id}/receipt$`), /^window-agents\/vault\/github$/],
+    GET: [/^window-agents\/jobs$/, new RegExp(`^window-agents/jobs/${id}/(receipt|asks)$`), /^window-agents\/vault\/github$/,
+      /^window-agents\/training-capture$/],
     POST: [/^window-agents\/jobs$/, new RegExp(`^window-agents/jobs/${id}/cancel$`),
-      /^window-agents\/reviews$/, /^window-agents\/webhooks$/, /^window-agents\/vault\/github$/],
+      /^window-agents\/reviews$/, /^window-agents\/webhooks$/, /^window-agents\/vault\/github$/,
+      // OPLI cloud sessions (Tank window_sessions.py): the owner steers each edit and command.
+      /^window-agents\/sessions$/, new RegExp(`^window-agents/jobs/${id}/(messages|asks/${id})$`)],
+    PUT: [/^window-agents\/training-capture$/],
   };
   if (path.some(segment => !/^[a-z0-9-]+$/.test(segment)) ||
       !(routes[request.method]?.test(target) || exchangeRoutes[request.method]?.test(target) || importRoutes[request.method]?.test(target) || agentRoutes[request.method]?.some(route => route.test(target)))) return refused(404);
@@ -1463,7 +1467,8 @@ export async function commandRequest(identity: { tenantId: string; userId: strin
     if (error instanceof DeadlineError) throw new CommandRequestError(504, "timeout", "The conversation service did not answer in time. Reload the chat before trying again.");
     throw new CommandRequestError(503, "home_unavailable", "This workspace home is unavailable.");
   }
-  const url = new URL(`/v1/command/${path}`, target.url);
+  // OPLI cloud sessions live at /v1/window-agents/ in Tank, as in the CLI corridor.
+  const url = new URL(path.startsWith("window-agents/") ? `/v1/${path}` : `/v1/command/${path}`, target.url);
   url.searchParams.delete("tenant_id");
   url.searchParams.delete("user_id");
   const headers = new Headers(init.headers);
