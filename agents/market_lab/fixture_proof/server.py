@@ -62,8 +62,8 @@ async def seed(*, history: bool = False) -> None:
         # Explicitly classify only this tenant's seeded records for the normal
         # serving path. No application read filter or route is overridden.
         # Never use this script against any deployed or shared database.
-        for table in ("feed_checks", "feed_documents"):
-            await conn.execute(f"UPDATE agent_market_lab.{table} SET fixture = false WHERE tenant_id = $1 AND fixture = true", UUID(TENANT))
+        await conn.execute("UPDATE agent_market_lab.feed_checks SET fixture = false WHERE tenant_id = $1 AND fixture = true", UUID(TENANT))
+        await conn.execute("UPDATE agent_market_lab.feed_documents SET fixture = false WHERE tenant_id = $1 AND fixture = true", UUID(TENANT))
         if history:
             from fixture_proof.mixed_source import seed_mixed_source
             await seed_mixed_source(ledger, TENANT)
