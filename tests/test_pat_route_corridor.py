@@ -58,6 +58,9 @@ WINDOW_CORRIDOR = {
     ('POST', '/v1/window-agents/jobs/{job_id}/cancel'),
     ('GET', '/v1/window-agents/vault/github'), ('POST', '/v1/window-agents/vault/github'),
     ('POST', '/v1/window-agents/reviews'), ('POST', '/v1/window-agents/webhooks'),
+    # OPLI cloud sessions (tank/window_sessions.py): the owner's own session only.
+    ('POST', '/v1/window-agents/sessions'), ('POST', '/v1/window-agents/jobs/{job_id}/messages'),
+    ('GET', '/v1/window-agents/jobs/{job_id}/asks'), ('POST', '/v1/window-agents/jobs/{job_id}/asks/{ask_id}'),
 }
 
 # Device-login routes authenticate the code, refresh token or presented credential

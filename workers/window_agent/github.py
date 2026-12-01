@@ -47,3 +47,14 @@ class UserGitHub(GitHub):
         if not isinstance(created, dict) or created.get('draft') is not True:
             raise GitHubError('GitHub did not acknowledge a draft pull request')
         return created
+
+    async def ready(self, token, branch, base, title):
+        """A session's pull request: opened ready for review, never merged here."""
+        assert_push_branch(branch)
+        created = await self._send('POST', f'{API}/repos/{self.repo}/pulls', token, {
+            'head': branch, 'base': base, 'title': title[:200], 'draft': False,
+            'body': 'Opened from an OPLI session; every change was accepted by its owner. See the Tervory receipt for model usage.',
+        })
+        if not isinstance(created, dict) or created.get('draft') is not False or not isinstance(created.get('number'), int):
+            raise GitHubError('GitHub did not acknowledge a ready pull request')
+        return created
