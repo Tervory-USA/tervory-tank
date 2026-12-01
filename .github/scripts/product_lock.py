@@ -60,8 +60,10 @@ def sync_mirror(root: Path, source: Path, path: str, commit: str, tree: str) -> 
     if git("rev-parse", f"{commit}:{path}", cwd=source) != tree:
         raise SystemExit(f"{path} at {commit[:8]} in the product repo is not tree {tree[:12]}")
     target = root / path
-    if target.exists():
+    if target.is_dir() and not target.is_symlink():
         shutil.rmtree(target)
+    elif target.exists() or target.is_symlink():
+        target.unlink()  # a mirror may be one file (Zenas's agents/zenas/core/engine.py)
     archive = subprocess.run(["git", "archive", "--format=tar", commit, path], cwd=source,
                              capture_output=True, check=True).stdout
     subprocess.run(["tar", "-x", "-C", str(root)], input=archive, check=True)
@@ -70,7 +72,9 @@ def sync_mirror(root: Path, source: Path, path: str, commit: str, tree: str) -> 
     # which hashes every file again.
     git("rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", path, cwd=root)
     git("add", "-A", "--", path, cwd=root)
-    staged = git("write-tree", f"--prefix={path}/", cwd=root)
+    # A folder's staged tree, or a file's staged blob: either is what rev-parse <commit>:<path> gives.
+    staged = (git("write-tree", f"--prefix={path}/", cwd=root) if (root / path).is_dir()
+              else git("rev-parse", f":{path}", cwd=root))
     if staged != tree:
         raise SystemExit(f"the synced {path} is tree {staged[:12]}, not {tree[:12]}; nothing is bumped")
 

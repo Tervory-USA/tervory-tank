@@ -89,9 +89,10 @@ tiger Tervory-AI/tervory-tiger docs/cursor/TG2-tiger-watchlist-page.md
 
 # Zenas (founder, 25 Nov 2026 18:22 PT; reconfirmed 26 Nov 00:08 PT). The room, its law pool, Moot's
 # hearing code and Street Law, their tests, fixtures, acceptance sheets and Figma evidence live in
-# Tervory-AI/tervory-zenas; Tank's servers run its image from ops/servers/products-lock.json. No
-# mirror: the engine loads none of it (tank/main.py, tank/moot and tank/zenas_commands.py use the
-# zenas.* skill packages in Skala's tank/skills mirror). Stay in Tank because they are shared:
+# Tervory-AI/tervory-zenas; Tank's servers run its image from ops/servers/products-lock.json. One file
+# is a mirror: agents/zenas/core/engine.py, which the zenas.* skill packages (Skala's zenas.shared)
+# load instead of keeping a copy, so the engine image ships it. It changes only through Zenas's lock
+# pull request (Zenas's image.yml passes it as the mirror). The rest the engine does not load. Stay in Tank because they are shared:
 # agents/zenas/core/scope_rules.py and areas.json (Trigger bakes and tests them); agents/zenas/schema.sql,
 # agents/zenas/pool/schema.sql and tests/test_zenas_schema_apply.py (the tables tank/main.py, moa.py,
 # skala.py, training.py and case_study_sources.py read, and the tenant RLS, billing, ledger and training
@@ -123,7 +124,7 @@ zenas Tervory-AI/tervory-zenas agents/zenas/core/deadlines.py
 zenas Tervory-AI/tervory-zenas agents/zenas/core/docx_redline.py
 zenas Tervory-AI/tervory-zenas agents/zenas/core/drafting.py
 zenas Tervory-AI/tervory-zenas agents/zenas/core/dry_run.py
-zenas Tervory-AI/tervory-zenas agents/zenas/core/engine.py
+zenas Tervory-AI/tervory-zenas agents/zenas/core/engine.py mirror
 zenas Tervory-AI/tervory-zenas agents/zenas/core/erasure.py
 zenas Tervory-AI/tervory-zenas agents/zenas/core/freshness.py
 zenas Tervory-AI/tervory-zenas agents/zenas/core/job_lock.py

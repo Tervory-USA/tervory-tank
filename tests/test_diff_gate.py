@@ -312,6 +312,11 @@ def test_repository_moved_list_and_lock_agree():
         assert not any((ROOT / p).exists() for p in [m.pattern] if not m.mirror and "*" not in p and not p.endswith("/")), m
         if m.mirror:
             entry = lock[m.product]
+            if "mirror" not in entry:
+                # A mirror whose first lock bump is still to come (Zenas's engine.py): Tank holds no
+                # copy of it yet, so nothing can drift. That bump brings the file and records its tree.
+                assert entry["repo"] == m.repo and not (ROOT / m.pattern.rstrip("/")).exists(), m
+                continue
             assert entry["repo"] == m.repo and entry["mirror"]["path"] == m.pattern.rstrip("/")
             tree = subprocess.run(["git", "-C", str(ROOT), "rev-parse", f"HEAD:{entry['mirror']['path']}"],
                                   capture_output=True, text=True).stdout.strip()

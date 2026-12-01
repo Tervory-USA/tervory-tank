@@ -47,6 +47,17 @@ COPY skills ./skills
 # no copy of it (market.series_fetch 1.7.0 on) find it here: their pure.py walks up to
 # /app/agents/market_lab/feeds. Market Lab changes reach it through Market Lab's lock pull request.
 COPY --from=market_lab_feeds . ./agents/market_lab/feeds
+# Files the skill packages read from their owning product instead of bundling a copy (Gate 1: no
+# other product's files inside a skill). Each comes from Tank's mirror of its owner (agents/zenas/core:
+# Tank's shared scope_rules.py and areas.json, and Zenas's mirrored engine.py) through a build context
+# named in docker-compose.yml and docker-compose.za.yml, and lands at /app/<path>, where a skill's
+# _owned() finds it. An owner's change reaches the image through its own lock pull request.
+# engine.py* matches nothing until Zenas's first lock pull request brings the mirrored file in.
+COPY --from=market_lab_core pure.py ./agents/market_lab/core/
+COPY --from=radix_scanlib . ./agents/radix/scanlib
+COPY --from=rig_rigbox logic.py ground.py ./agents/rig/rigbox/
+COPY --from=tiger_room page_guard.py ./agents/tiger/
+COPY --from=zenas_core scope_rules.py areas.json engine.py* ./agents/zenas/core/
 COPY training_jobs ./training_jobs
 COPY quality ./quality
 COPY plugin_packages ./plugin_packages
