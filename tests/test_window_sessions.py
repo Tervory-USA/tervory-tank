@@ -30,6 +30,7 @@ async def agent_db(monkeypatch):
     from window_agents import SCHEMA
     from window_agent_reviews import SCHEMA as REVIEW_SCHEMA
     from window_sessions import SCHEMA as SESSION_SCHEMA
+    from window_capture import SCHEMA as CAPTURE_SCHEMA
 
     url = os.environ.get('POOL_SCHEMA_DATABASE_URL')
     if not url:
@@ -49,6 +50,7 @@ async def agent_db(monkeypatch):
             await conn.execute(REVIEW_SCHEMA)
             await conn.execute(SESSION_SCHEMA)
             await conn.execute(SESSION_SCHEMA)  # Every Tank restart is safe.
+            await conn.execute(CAPTURE_SCHEMA)  # capture stays off: no training_pairs table is needed
         monkeypatch.setattr(command, 'db', lambda: pool)
         monkeypatch.setenv('TANK_VAULT_KEY', base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())
         yield pool

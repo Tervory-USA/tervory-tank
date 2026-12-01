@@ -61,6 +61,8 @@ WINDOW_CORRIDOR = {
     # OPLI cloud sessions (tank/window_sessions.py): the owner's own session only.
     ('POST', '/v1/window-agents/sessions'), ('POST', '/v1/window-agents/jobs/{job_id}/messages'),
     ('GET', '/v1/window-agents/jobs/{job_id}/asks'), ('POST', '/v1/window-agents/jobs/{job_id}/asks/{ask_id}'),
+    # OPLI training capture switch (tank/window_capture.py): tenant admins only.
+    ('GET', '/v1/window-agents/training-capture'), ('PUT', '/v1/window-agents/training-capture'),
 }
 
 # Device-login routes authenticate the code, refresh token or presented credential
