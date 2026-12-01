@@ -204,8 +204,8 @@ class PostgresLedger:
 
     async def save_series(self, row: dict[str, Any]) -> None:
         await self.conn.execute(
-            f"""
-            INSERT INTO {SCHEMA}.series (id, tenant_id, source, ref, unit, engine)
+            """
+            INSERT INTO agent_market_lab.series (id, tenant_id, source, ref, unit, engine)
             VALUES ($1, $2, $3, $4, $5, $6)
             ON CONFLICT (id) DO NOTHING
             """,
@@ -232,9 +232,9 @@ class PostgresLedger:
             return 0
         owner = uuid.UUID(str(tenant_id))
         series = await self.conn.fetchrow(
-            f"""
+            """
             SELECT id, source, unit, region, currency, jump_limit
-            FROM {SCHEMA}.series WHERE id = $1 AND tenant_id = $2
+            FROM agent_market_lab.series WHERE id = $1 AND tenant_id = $2
             """,
             series_id,
             owner,
@@ -243,7 +243,7 @@ class PostgresLedger:
             raise RuntimeError("series is not in this tenant")
         book = Pool()
         official_rows = await self.conn.fetch(
-            f"SELECT date, value FROM {SCHEMA}.official_values WHERE tenant_id = $1 AND series_id = $2",
+            "SELECT date, value FROM agent_market_lab.official_values WHERE tenant_id = $1 AND series_id = $2",
             owner,
             series_id,
         )
@@ -259,7 +259,7 @@ class PostgresLedger:
             official=official,
         )
         last = await self.conn.fetchrow(
-            f"SELECT p.value FROM {SCHEMA}.points p JOIN {SCHEMA}.series s ON s.id = p.series_id WHERE p.series_id = $1 AND s.tenant_id = $2 ORDER BY p.date DESC LIMIT 1",
+            "SELECT p.value FROM agent_market_lab.points p JOIN agent_market_lab.series s ON s.id = p.series_id WHERE p.series_id = $1 AND s.tenant_id = $2 ORDER BY p.date DESC LIMIT 1",
             series_id,
             owner,
         )
@@ -277,8 +277,8 @@ class PostgresLedger:
         result = book.ingest(series_id, str(tenant_id), stamped)
         batch_id = result["id"]
         await self.conn.execute(
-            f"""
-            INSERT INTO {SCHEMA}.batches (
+            """
+            INSERT INTO agent_market_lab.batches (
                 id, tenant_id, series_id, source, fetched_at, region, currency, unit, status, reason, jump_limit
             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
             ON CONFLICT (id) DO NOTHING
@@ -297,8 +297,8 @@ class PostgresLedger:
         )
         for point in book.batch_points.get(batch_id) or []:
             await self.conn.execute(
-                f"""
-                INSERT INTO {SCHEMA}.batch_points (
+                """
+                INSERT INTO agent_market_lab.batch_points (
                     batch_id, tenant_id, series_id, date, value, source, fetched_at, region, currency, unit
                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
                 ON CONFLICT (batch_id, series_id, date) DO NOTHING
@@ -319,8 +319,8 @@ class PostgresLedger:
         added = 0
         for point in book.batch_points.get(batch_id) or []:
             written = await self.conn.execute(
-                f"""
-                INSERT INTO {SCHEMA}.points (
+                """
+                INSERT INTO agent_market_lab.points (
                     series_id, date, value, fetched_at, source, region, currency, unit, batch_id
                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
                 ON CONFLICT (series_id, date) DO NOTHING
@@ -339,8 +339,8 @@ class PostgresLedger:
                 added += 1
         if not (series["currency"] or "").strip() or not (series["region"] or "").strip():
             await self.conn.execute(
-                f"""
-                UPDATE {SCHEMA}.series
+                """
+                UPDATE agent_market_lab.series
                 SET currency = CASE WHEN currency = '' THEN $3 ELSE currency END,
                     region = CASE WHEN region = '' THEN $4 ELSE region END
                 WHERE id = $1 AND tenant_id = $2
@@ -363,9 +363,9 @@ class PostgresLedger:
 
     async def held_batches(self, tenant_id: str) -> list[dict[str, Any]]:
         rows = await self.conn.fetch(
-            f"""
+            """
             SELECT id, tenant_id, series_id, source, fetched_at, region, currency, unit, status, reason, jump_limit
-            FROM {SCHEMA}.batches
+            FROM agent_market_lab.batches
             WHERE tenant_id = $1 AND status = 'held'
             ORDER BY created_at, id
             """,
@@ -376,7 +376,7 @@ class PostgresLedger:
     async def _decide_batch(self, tenant_id: str, batch_id: str, action: str) -> dict[str, Any]:
         owner = uuid.UUID(str(tenant_id))
         row = await self.conn.fetchrow(
-            f"SELECT * FROM {SCHEMA}.batches WHERE id = $1 AND tenant_id = $2",
+            "SELECT * FROM agent_market_lab.batches WHERE id = $1 AND tenant_id = $2",
             batch_id,
             owner,
         )
@@ -387,7 +387,7 @@ class PostgresLedger:
             if status != "held":
                 raise RuntimeError("only a held batch can be rejected")
             await self.conn.execute(
-                f"UPDATE {SCHEMA}.batches SET status = 'rejected' WHERE id = $1 AND tenant_id = $2",
+                "UPDATE agent_market_lab.batches SET status = 'rejected' WHERE id = $1 AND tenant_id = $2",
                 batch_id,
                 owner,
             )
@@ -395,14 +395,14 @@ class PostgresLedger:
             if status != "held":
                 raise RuntimeError("only a held batch can be released")
             held = await self.conn.fetch(
-                f"SELECT * FROM {SCHEMA}.batch_points WHERE batch_id = $1 AND tenant_id = $2",
+                "SELECT * FROM agent_market_lab.batch_points WHERE batch_id = $1 AND tenant_id = $2",
                 batch_id,
                 owner,
             )
             for point in held:
                 await self.conn.execute(
-                    f"""
-                    INSERT INTO {SCHEMA}.points (
+                    """
+                    INSERT INTO agent_market_lab.points (
                         series_id, date, value, fetched_at, source, region, currency, unit, batch_id
                     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
                     ON CONFLICT (series_id, date) DO NOTHING
@@ -418,30 +418,30 @@ class PostgresLedger:
                     batch_id,
                 )
             await self.conn.execute(
-                f"UPDATE {SCHEMA}.batches SET status = 'pooled', reason = '' WHERE id = $1 AND tenant_id = $2",
+                "UPDATE agent_market_lab.batches SET status = 'pooled', reason = '' WHERE id = $1 AND tenant_id = $2",
                 batch_id,
                 owner,
             )
         elif action == "remove":
             if status != "rejected":
                 await self.conn.execute(
-                    f"""
-                    DELETE FROM {SCHEMA}.points p
-                    USING {SCHEMA}.series s
+                    """
+                    DELETE FROM agent_market_lab.points p
+                    USING agent_market_lab.series s
                     WHERE p.series_id = s.id AND s.tenant_id = $1 AND p.batch_id = $2
                     """,
                     owner,
                     batch_id,
                 )
                 await self.conn.execute(
-                    f"UPDATE {SCHEMA}.batches SET status = 'removed' WHERE id = $1 AND tenant_id = $2",
+                    "UPDATE agent_market_lab.batches SET status = 'removed' WHERE id = $1 AND tenant_id = $2",
                     batch_id,
                     owner,
                 )
         else:
             raise RuntimeError("unknown batch action")
         fresh = await self.conn.fetchrow(
-            f"SELECT * FROM {SCHEMA}.batches WHERE id = $1 AND tenant_id = $2",
+            "SELECT * FROM agent_market_lab.batches WHERE id = $1 AND tenant_id = $2",
             batch_id,
             owner,
         )
@@ -449,15 +449,15 @@ class PostgresLedger:
 
     async def save_event(self, series_id: str, tenant_id: str, event: dict[str, Any]) -> bool:
         owned = await self.conn.fetchval(
-            f"SELECT 1 FROM {SCHEMA}.series WHERE id = $1 AND tenant_id = $2",
+            "SELECT 1 FROM agent_market_lab.series WHERE id = $1 AND tenant_id = $2",
             series_id,
             uuid.UUID(str(tenant_id)),
         )
         if owned != 1:
             raise RuntimeError("series is not in this tenant")
         result = await self.conn.execute(
-            f"""
-            INSERT INTO {SCHEMA}.events (series_id, date, kind, size)
+            """
+            INSERT INTO agent_market_lab.events (series_id, date, kind, size)
             VALUES ($1, $2, $3, $4)
             ON CONFLICT (series_id, date, kind) DO NOTHING
             """,
@@ -470,8 +470,8 @@ class PostgresLedger:
 
     async def save_opportunity(self, row: dict[str, Any]) -> None:
         await self.conn.execute(
-            f"""
-            INSERT INTO {SCHEMA}.opportunities (
+            """
+            INSERT INTO agent_market_lab.opportunities (
                 id, tenant_id, made_at, area, segment, demand_idx, supply_idx,
                 gap, saturation, reachability, trend, rank, evidence
             ) VALUES (
@@ -604,9 +604,9 @@ class PostgresLedger:
 
     async def series_for(self, tenant_id: str) -> list[dict[str, Any]]:
         rows = await self.conn.fetch(
-            f"""
+            """
             SELECT id, tenant_id, source, ref, unit, engine
-            FROM {SCHEMA}.series
+            FROM agent_market_lab.series
             WHERE tenant_id = $1
             ORDER BY id
             """,
@@ -617,10 +617,10 @@ class PostgresLedger:
     async def points_for(self, tenant_id: str, series_id: str | None = None) -> list[dict[str, Any]]:
         if series_id is None:
             rows = await self.conn.fetch(
-                f"""
+                """
                 SELECT p.series_id, p.date, p.value, p.fetched_at
-                FROM {SCHEMA}.points p
-                JOIN {SCHEMA}.series s ON s.id = p.series_id
+                FROM agent_market_lab.points p
+                JOIN agent_market_lab.series s ON s.id = p.series_id
                 WHERE s.tenant_id = $1
                 ORDER BY p.series_id, p.date
                 """,
@@ -628,10 +628,10 @@ class PostgresLedger:
             )
         else:
             rows = await self.conn.fetch(
-                f"""
+                """
                 SELECT p.series_id, p.date, p.value, p.fetched_at
-                FROM {SCHEMA}.points p
-                JOIN {SCHEMA}.series s ON s.id = p.series_id
+                FROM agent_market_lab.points p
+                JOIN agent_market_lab.series s ON s.id = p.series_id
                 WHERE s.tenant_id = $1 AND p.series_id = $2
                 ORDER BY p.date
                 """,
@@ -642,11 +642,11 @@ class PostgresLedger:
 
     async def predictions_for(self, tenant_id: str) -> list[dict[str, Any]]:
         rows = await self.conn.fetch(
-            f"""
+            """
             SELECT id, tenant_id, made_at, statement, metric_series_id, comparator,
                    target, resolve_by, rationale, sources, outcome, resolved_at, score,
                    horizon_seconds, confidence, realised_value, realised_date, kind, feed
-            FROM {SCHEMA}.predictions
+            FROM agent_market_lab.predictions
             WHERE tenant_id = $1
             ORDER BY made_at, id
             """,
