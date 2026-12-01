@@ -1,4 +1,5 @@
 /** What may cross from the other region's box: names, counts, dates, errors. */
+import { noCostWords } from "../../../../lib/no-cost";
 
 export type PublicSource = {
   id: string;
@@ -20,13 +21,31 @@ export type PublicScore = {
   outcome_agreement: number;
   element_agreement: number;
   citations_valid: number;
-  cost_per_case: number;
+  /** Null when Zenas sent no figure: never read as $0 (founder, 29 Nov 2026). */
+  cost_per_case: number | null;
+  /** "not_set" when a model cost was not set; the count stays in the data. */
+  cost_status: string;
+  unpriced_calls: number;
   set: string;
   scored_by: string;
   label: string;
   error: boolean;
   reason: string;
 };
+
+/** A run whose model cost was not set has no average; a missing figure is not zero. */
+function costPerCase(row: Record<string, unknown>): number | null {
+  if (row.cost_status === "not_set" || row.cost_per_case === null || row.cost_per_case === undefined) return null;
+  const value = Number(row.cost_per_case);
+  return Number.isFinite(value) ? value : null;
+}
+
+/** The self-test average: a run with a model cost not set shows the ledger's words, never a number. */
+export function costCell(row: PublicScore): string | number {
+  // Self-test runs are model runs only: Zenas sends no vendor fee here.
+  if (row.cost_status === "not_set") return noCostWords({ vendor: null });
+  return row.cost_per_case ?? "—";
+}
 
 const SCORE_REASONS = new Set(["no rule card", "criminal law is refused", "the ladder did not run"]);
 
@@ -111,7 +130,9 @@ export function publicScores(payload: unknown): { region: string; runs: PublicSc
       outcome_agreement: Number(row.outcome_agreement ?? 0),
       element_agreement: Number(row.element_agreement ?? 0),
       citations_valid: Number(row.citations_valid ?? 0),
-      cost_per_case: Number(row.cost_per_case ?? 0),
+      cost_per_case: costPerCase(row),
+      cost_status: String(row.cost_status ?? ""),
+      unpriced_calls: Number(row.unpriced_calls ?? 0),
       set: String(row.set ?? ""),
       scored_by: codeBaseline ? "code baseline" : "",
       label: codeBaseline ? "LegalBench code baseline" : error ? "error" : "",
