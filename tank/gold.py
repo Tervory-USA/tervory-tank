@@ -208,27 +208,27 @@ async def settle_auto_source(conn, row: dict[str, Any]) -> str:
     from training import pair_from_gold
     args = (row["tenant_id"], row["region"], row["skill_id"], row["source"], label_group(row))
     sample = await conn.fetch(
-        f"""SELECT status FROM tank.gold_examples WHERE tenant_id=$1 AND region=$2
-        AND skill_id=$3 AND source=$4 AND {FAMILY_SQL} IS NOT DISTINCT FROM $5 AND auto_label ORDER BY created_at,id LIMIT 10""", *args,
+        """SELECT status FROM tank.gold_examples WHERE tenant_id=$1 AND region=$2
+        AND skill_id=$3 AND source=$4 AND CASE WHEN label_family IS NULL THEN 'source:' || label_source ELSE 'family:' || label_family END IS NOT DISTINCT FROM $5 AND auto_label ORDER BY created_at,id LIMIT 10""", *args,
     )
     verdict = source_verdict([r["status"] for r in sample])
     if verdict == "pending":
         return verdict
     if verdict == "review":
         await conn.execute(
-            f"""UPDATE tank.gold_examples SET status='rejected',note='Source needs code review'
-            WHERE tenant_id=$1 AND region=$2 AND skill_id=$3 AND source=$4 AND {FAMILY_SQL} IS NOT DISTINCT FROM $5
+            """UPDATE tank.gold_examples SET status='rejected',note='Source needs code review'
+            WHERE tenant_id=$1 AND region=$2 AND skill_id=$3 AND source=$4 AND CASE WHEN label_family IS NULL THEN 'source:' || label_source ELSE 'family:' || label_family END IS NOT DISTINCT FROM $5
             AND auto_label AND status='candidate'""", *args,
         )
         return verdict
     await conn.execute(
-        f"""UPDATE tank.gold_examples SET status='checked',auto_approved=true,checked_by=coalesce(checked_by,'source spot check'),checked_at=coalesce(checked_at,now())
-        WHERE tenant_id=$1 AND region=$2 AND skill_id=$3 AND source=$4 AND {FAMILY_SQL} IS NOT DISTINCT FROM $5
+        """UPDATE tank.gold_examples SET status='checked',auto_approved=true,checked_by=coalesce(checked_by,'source spot check'),checked_at=coalesce(checked_at,now())
+        WHERE tenant_id=$1 AND region=$2 AND skill_id=$3 AND source=$4 AND CASE WHEN label_family IS NULL THEN 'source:' || label_source ELSE 'family:' || label_family END IS NOT DISTINCT FROM $5
         AND auto_label AND status IN ('candidate','checked')""", *args,
     )
     rows = await conn.fetch(
-        f"""SELECT * FROM tank.gold_examples WHERE tenant_id=$1 AND region=$2
-        AND skill_id=$3 AND source=$4 AND {FAMILY_SQL} IS NOT DISTINCT FROM $5 AND auto_label AND status='checked'""", *args,
+        """SELECT * FROM tank.gold_examples WHERE tenant_id=$1 AND region=$2
+        AND skill_id=$3 AND source=$4 AND CASE WHEN label_family IS NULL THEN 'source:' || label_source ELSE 'family:' || label_family END IS NOT DISTINCT FROM $5 AND auto_label AND status='checked'""", *args,
     )
     for checked in rows:
         await pair_from_gold(conn, dict(checked))
@@ -237,9 +237,9 @@ async def settle_auto_source(conn, row: dict[str, Any]) -> str:
 
 async def sample_queue(conn, actor: Reviewer, agent: str, skill: str) -> list[dict]:
     rows = await conn.fetch(
-        f"""WITH ranked AS (
-          SELECT *,{FAMILY_SQL} AS family,
-          row_number() OVER (PARTITION BY skill_id,source,{FAMILY_SQL},auto_label ORDER BY created_at,id) AS sample_n
+        """WITH ranked AS (
+          SELECT *,CASE WHEN label_family IS NULL THEN 'source:' || label_source ELSE 'family:' || label_family END AS family,
+          row_number() OVER (PARTITION BY skill_id,source,CASE WHEN label_family IS NULL THEN 'source:' || label_source ELSE 'family:' || label_family END,auto_label ORDER BY created_at,id) AS sample_n
           FROM tank.gold_examples WHERE tenant_id=$1 AND region=$2 AND agent=$3 AND skill_id=$4
         ), waiting AS (
           SELECT * FROM ranked WHERE status='candidate' AND (NOT auto_label OR sample_n<=10)
@@ -289,8 +289,8 @@ async def check(example_id: uuid.UUID, body: Verdict,
             raise HTTPException(422, "A corrected JSON answer is required.")
         if row["auto_label"]:
             sample = await conn.fetch(
-                f"""SELECT id FROM tank.gold_examples WHERE tenant_id=$1 AND region=$2
-                AND skill_id=$3 AND source=$4 AND {FAMILY_SQL} IS NOT DISTINCT FROM $5 AND auto_label ORDER BY created_at,id LIMIT 10""",
+                """SELECT id FROM tank.gold_examples WHERE tenant_id=$1 AND region=$2
+                AND skill_id=$3 AND source=$4 AND CASE WHEN label_family IS NULL THEN 'source:' || label_source ELSE 'family:' || label_family END IS NOT DISTINCT FROM $5 AND auto_label ORDER BY created_at,id LIMIT 10""",
                 actor.tenant, row["region"], row["skill_id"], row["source"], label_group(dict(row)),
             )
             if example_id not in {r["id"] for r in sample}:
