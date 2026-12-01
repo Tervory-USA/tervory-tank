@@ -23,15 +23,20 @@ from watch import BadWatch, PgStore, SQL_ENSURE_DISPATCH, _known_stock, ensure_t
 # A Rig catalogue target marks its own watch as Rig-managed (the tenant's watch only).
 SQL_MARK_RIG_MANAGED = 'UPDATE {schema}.watchlist SET rig_managed=true WHERE tenant_id=$1 AND id=$2'
 
+
+def _rig_sql(statement: str, schema: str) -> str:
+    """Constant statement text; only the room's own schema is filled in."""
+    return statement.format(schema=schema)
+
 async def ensure_rig_tables(conn, schema: str) -> None:
-    await conn.execute(f'ALTER TABLE {schema}.watchlist ADD COLUMN IF NOT EXISTS rig_managed boolean NOT NULL DEFAULT false')
-    await conn.execute(f'''CREATE TABLE IF NOT EXISTS {schema}.rig_targets (
+    await conn.execute(_rig_sql('ALTER TABLE {schema}.watchlist ADD COLUMN IF NOT EXISTS rig_managed boolean NOT NULL DEFAULT false', schema))
+    await conn.execute(_rig_sql('''CREATE TABLE IF NOT EXISTS {schema}.rig_targets (
         tenant_id uuid NOT NULL, sku text NOT NULL, url text NOT NULL,
         watch_id uuid NOT NULL REFERENCES {schema}.watchlist(id) ON DELETE CASCADE,
         observed_at timestamptz, last_value jsonb, pending jsonb,
         attempts integer NOT NULL DEFAULT 0, next_attempt_at timestamptz NOT NULL DEFAULT now(),
-        PRIMARY KEY (tenant_id, sku))''')
-    await conn.execute(f'CREATE INDEX IF NOT EXISTS rig_targets_url ON {schema}.rig_targets(tenant_id,url)')
+        PRIMARY KEY (tenant_id, sku))''', schema))
+    await conn.execute(_rig_sql('CREATE INDEX IF NOT EXISTS rig_targets_url ON {schema}.rig_targets(tenant_id,url)', schema))
 
 
 def confirmed_value(observation: dict) -> dict | None:
@@ -77,12 +82,12 @@ async def record_observation(conn, schema: str, observation: dict) -> None:
         return
     stamp = datetime.fromisoformat(observation['ts'].replace('Z', '+00:00'))
     payload = {**value, 'url': observation['url'], 'observed_at': stamp.isoformat()}
-    await conn.execute(f'''UPDATE {schema}.rig_targets SET
+    await conn.execute(_rig_sql('''UPDATE {schema}.rig_targets SET
         pending=CASE WHEN last_value IS DISTINCT FROM $3::jsonb THEN $4::jsonb ELSE pending END,
         attempts=CASE WHEN last_value IS DISTINCT FROM $3::jsonb THEN 0 ELSE attempts END,
         next_attempt_at=CASE WHEN last_value IS DISTINCT FROM $3::jsonb THEN now() ELSE next_attempt_at END,
         last_value=$3::jsonb, observed_at=$5
-        WHERE tenant_id=$1 AND url=$2 AND (observed_at IS NULL OR observed_at<$5)''',
+        WHERE tenant_id=$1 AND url=$2 AND (observed_at IS NULL OR observed_at<$5)''', schema),
         UUID(observation['tenant_id']), observation['url'], json.dumps(value), json.dumps(payload), stamp)
 
 
@@ -150,8 +155,8 @@ class RigWatches:
     async def managed(self, tenant: str, url: str) -> bool:
         async with self.pool.acquire() as conn:
             await ensure_tables(conn, self.schema)
-            return bool(await conn.fetchval(f'''SELECT rig_managed FROM {self.schema}.watchlist
-                WHERE tenant_id=$1 AND url=$2''', UUID(tenant), url))
+            return bool(await conn.fetchval(self.watches._sql('''SELECT rig_managed FROM {schema}.watchlist
+                WHERE tenant_id=$1 AND url=$2'''), UUID(tenant), url))
 
     async def sync(self, tenant: str, client: TankRig) -> None:
         """Bind the store's Rig products to the client's own confirmed watches.
@@ -179,25 +184,25 @@ class RigWatches:
         async with self.pool.acquire() as conn:
             async with conn.transaction():
                 await conn.execute('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', 'tiger-rig:' + tenant)
-                await conn.execute(f'DELETE FROM {self.schema}.rig_targets WHERE tenant_id=$1 AND NOT(sku=ANY($2::text[]))',
+                await conn.execute(self.watches._sql('DELETE FROM {schema}.rig_targets WHERE tenant_id=$1 AND NOT(sku=ANY($2::text[]))'),
                                    UUID(tenant), [r[0] for r in wanted])
                 for sku, url, watch_id in wanted:
-                    changed = await conn.fetchval(f'''INSERT INTO {self.schema}.rig_targets(tenant_id,sku,url,watch_id)
+                    changed = await conn.fetchval(self.watches._sql('''INSERT INTO {schema}.rig_targets(tenant_id,sku,url,watch_id)
                         VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,sku) DO UPDATE SET
                         url=EXCLUDED.url,watch_id=EXCLUDED.watch_id,observed_at=NULL,last_value=NULL,pending=NULL,
                         attempts=0,next_attempt_at=now()
-                        WHERE rig_targets.url<>EXCLUDED.url OR rig_targets.watch_id<>EXCLUDED.watch_id RETURNING sku''',
+                        WHERE rig_targets.url<>EXCLUDED.url OR rig_targets.watch_id<>EXCLUDED.watch_id RETURNING sku'''),
                         UUID(tenant), sku, url, watch_id)
                     if changed:
                         fresh.add(url)
                     await conn.execute(self.watches._sql(SQL_MARK_RIG_MANAGED), UUID(tenant), watch_id)
-                await conn.execute(f'''UPDATE {self.schema}.watchlist w SET enabled=false
+                await conn.execute(self.watches._sql('''UPDATE {schema}.watchlist w SET enabled=false
                     WHERE tenant_id=$1 AND rig_managed AND NOT EXISTS
-                    (SELECT 1 FROM {self.schema}.rig_targets t WHERE t.tenant_id=w.tenant_id AND t.watch_id=w.id AND t.url=w.url)''', UUID(tenant))
-                await conn.execute(f'''UPDATE {self.schema}.jobs j SET status='cancelled'
+                    (SELECT 1 FROM {schema}.rig_targets t WHERE t.tenant_id=w.tenant_id AND t.watch_id=w.id AND t.url=w.url)'''), UUID(tenant))
+                await conn.execute(self.watches._sql('''UPDATE {schema}.jobs j SET status='cancelled'
                     WHERE tenant_id=$1 AND kind='check' AND status='queued' AND EXISTS
-                    (SELECT 1 FROM {self.schema}.watchlist w WHERE w.tenant_id=j.tenant_id
-                     AND w.url=j.input->>'url' AND w.rig_managed AND NOT w.enabled)''', UUID(tenant))
+                    (SELECT 1 FROM {schema}.watchlist w WHERE w.tenant_id=j.tenant_id
+                     AND w.url=j.input->>'url' AND w.rig_managed AND NOT w.enabled)'''), UUID(tenant))
         for url in fresh:
             if not await self.watches.check_open(tenant, url):
                 await self.watches.enqueue_check(tenant, url)
@@ -206,19 +211,19 @@ class RigWatches:
         # Reconcile before every retry as well as before every read.
         await self.sync(tenant, client)
         async with self.pool.acquire() as conn:
-            rows = await conn.fetch(f'''SELECT sku,url,pending,attempts FROM {self.schema}.rig_targets
+            rows = await conn.fetch(self.watches._sql('''SELECT sku,url,pending,attempts FROM {schema}.rig_targets
                 WHERE tenant_id=$1 AND pending IS NOT NULL AND attempts<3 AND next_attempt_at<=now()
-                ORDER BY next_attempt_at,sku LIMIT 20''', UUID(tenant))
+                ORDER BY next_attempt_at,sku LIMIT 20'''), UUID(tenant))
         sent = 0
         for row in rows:
             payload = json.loads(row['pending']) if isinstance(row['pending'], str) else row['pending']
             # Commit the claim before the network boundary. The backoff exceeds
             # the whole-call timeout, so concurrent dispatches cannot send it.
             async with self.pool.acquire() as conn:
-                claimed = await conn.fetchval(f'''UPDATE {self.schema}.rig_targets SET attempts=attempts+1,
+                claimed = await conn.fetchval(self.watches._sql('''UPDATE {schema}.rig_targets SET attempts=attempts+1,
                     next_attempt_at=now()+make_interval(secs=>60 * power(2, attempts)::integer)
                     WHERE tenant_id=$1 AND sku=$2 AND pending=$3::jsonb AND attempts<3 AND next_attempt_at<=now()
-                    RETURNING sku''', UUID(tenant), row['sku'], json.dumps(payload))
+                    RETURNING sku'''), UUID(tenant), row['sku'], json.dumps(payload))
             if claimed is None:
                 continue
             try:
@@ -228,14 +233,14 @@ class RigWatches:
                 continue
             async with self.pool.acquire() as conn:
                 # Do not acknowledge a newer reading that arrived during this request.
-                await conn.execute(f'''UPDATE {self.schema}.rig_targets SET pending=NULL,attempts=0,
+                await conn.execute(self.watches._sql('''UPDATE {schema}.rig_targets SET pending=NULL,attempts=0,
                     last_value=CASE WHEN $4 THEN last_value ELSE NULL END
-                    WHERE tenant_id=$1 AND sku=$2 AND pending=$3::jsonb''', UUID(tenant), row['sku'], json.dumps(payload), accepted)
+                    WHERE tenant_id=$1 AND sku=$2 AND pending=$3::jsonb'''), UUID(tenant), row['sku'], json.dumps(payload), accepted)
             sent += int(accepted)
         async with self.pool.acquire() as conn:
-            pending = await conn.fetchrow(f'''SELECT count(*) FILTER (WHERE attempts<3) AS pending,
-                count(*) FILTER (WHERE attempts>=3) AS failed FROM {self.schema}.rig_targets
-                WHERE tenant_id=$1 AND pending IS NOT NULL''', UUID(tenant))
+            pending = await conn.fetchrow(self.watches._sql('''SELECT count(*) FILTER (WHERE attempts<3) AS pending,
+                count(*) FILTER (WHERE attempts>=3) AS failed FROM {schema}.rig_targets
+                WHERE tenant_id=$1 AND pending IS NOT NULL'''), UUID(tenant))
         self.receipt = {'sent': sent, 'pending': pending['pending'], 'failed': pending['failed']}
         if self.receipt['pending'] or self.receipt['failed']:
             self.receipt['error'] = 'Tiger is not reachable right now.'
