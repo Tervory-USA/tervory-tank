@@ -14430,6 +14430,55 @@
         "name": "receive_hook"
       },
       {
+        "path": "/v1/window-agents/sessions",
+        "methods": [
+          "POST"
+        ],
+        "name": "start_session"
+      },
+      {
+        "path": "/v1/window-agents/jobs/{job_id}/messages",
+        "methods": [
+          "POST"
+        ],
+        "name": "send_message"
+      },
+      {
+        "path": "/v1/window-agents/jobs/{job_id}/asks",
+        "methods": [
+          "GET"
+        ],
+        "name": "pending_asks"
+      },
+      {
+        "path": "/v1/window-agents/jobs/{job_id}/asks/{ask_id}",
+        "methods": [
+          "POST"
+        ],
+        "name": "decide"
+      },
+      {
+        "path": "/v1/window-agents/worker/{tenant_id}/{job_id}/ask",
+        "methods": [
+          "POST"
+        ],
+        "name": "worker_ask"
+      },
+      {
+        "path": "/v1/window-agents/worker/{tenant_id}/{job_id}/answer",
+        "methods": [
+          "POST"
+        ],
+        "name": "worker_answer"
+      },
+      {
+        "path": "/v1/window-agents/worker/{tenant_id}/{job_id}/input",
+        "methods": [
+          "POST"
+        ],
+        "name": "worker_input"
+      },
+      {
         "path": "/v1/command/complete",
         "methods": [
           "POST"
