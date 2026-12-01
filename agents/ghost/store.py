@@ -154,10 +154,13 @@ class Store:
         return {"source": source, "current": len(keys), "retired": len(stale), "seen_at": seen_at}
 
     def inventory(self, tenant: str, current_only: bool = True) -> list[dict]:
-        sql = "SELECT app, kind, name, version, ecosystem, source, first_seen, seen_at, current FROM ghost_inventory WHERE tenant=?"
         if current_only:
-            sql += " AND current=1"
-        rows = self.db.execute(sql + " ORDER BY app, kind, name, version", (tenant,))
+            rows = self.db.execute("SELECT app, kind, name, version, ecosystem, source, first_seen, seen_at, current "
+                                   "FROM ghost_inventory WHERE tenant=? AND current=1 ORDER BY app, kind, name, version",
+                                   (tenant,))
+        else:
+            rows = self.db.execute("SELECT app, kind, name, version, ecosystem, source, first_seen, seen_at, current "
+                                   "FROM ghost_inventory WHERE tenant=? ORDER BY app, kind, name, version", (tenant,))
         return [dict(row) for row in rows]
 
     # ---------- GHOST-2 advisories and matches ----------
@@ -221,10 +224,12 @@ class Store:
                             (item["state"], json.dumps(item), tenant, item["id"]))
 
     def matches(self, tenant: str, state: str | None = None, limit: int = 500) -> list[dict]:
-        sql, args = "SELECT payload FROM ghost_matches WHERE tenant=?", [tenant]
         if state:
-            sql, args = sql + " AND state=?", [*args, state]
-        rows = self.db.execute(sql + " ORDER BY flagged_at DESC LIMIT ?", (*args, limit))
+            rows = self.db.execute("SELECT payload FROM ghost_matches WHERE tenant=? AND state=? "
+                                   "ORDER BY flagged_at DESC LIMIT ?", (tenant, state, limit))
+        else:
+            rows = self.db.execute("SELECT payload FROM ghost_matches WHERE tenant=? "
+                                   "ORDER BY flagged_at DESC LIMIT ?", (tenant, limit))
         return [json.loads(row[0]) for row in rows]
 
     def save_shield(self, tenant: str, shield: dict) -> None:
