@@ -293,14 +293,12 @@ jobs:
           TREE: ${{ needs.image.outputs.tree }}
           TANK_COMMIT: ${{ needs.image.outputs.tank_commit }}
           TANK_PATHS: ${{ needs.image.outputs.tank_paths }}
-          TANK_REF: ${{ inputs.tank_ref }}
           GH_TOKEN: ${{ secrets.TANK_LOCK_PR_TOKEN }}
         run: |
           set -euo pipefail
           short=${GITHUB_SHA:0:12}
-          branch="lock/$PRODUCT-$short"
-          # A rebuild Tank asked for is the same product commit again: its branch names the Tank commit too.
-          if [ -n "$TANK_REF" ]; then branch="$branch-tank-${TANK_COMMIT:0:12}"; fi
+          # Each build can resolve a different Tank commit and image digest, even on a rerun.
+          branch="lock/$PRODUCT-$short-run-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           args=(bump --product "$PRODUCT" --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --digest "$DIGEST"
                 --tank-commit "$TANK_COMMIT" --tank-paths "$TANK_PATHS")
           if [ -n "$MIRROR" ]; then args+=(--source ../product --tree "$TREE"); fi
