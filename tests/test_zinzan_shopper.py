@@ -14,13 +14,16 @@ from fastapi import FastAPI
 from command_tools._user_assertion import HEADER, SignedUser, sign_assertion
 from storage import PLATFORM_TENANT
 from tenant_db import bind_tenant_endpoints
-from test_idempotency_replay import database, server_url  # noqa: F401 -- shared pytest fixtures
+import test_idempotency_replay as postgres
 from test_zinzan_edge import enable_channel_rls
 import zinzan_edge
 
+server_url = postgres.server_url
+database = postgres.database
+
 
 @pytest.mark.asyncio
-async def test_published_fragrance_authority(database, monkeypatch):  # noqa: F811
+async def test_published_fragrance_authority(database, monkeypatch):
     await enable_channel_rls(database.raw)
     tenant = str(uuid.uuid4())
     service_key, edge_key = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
