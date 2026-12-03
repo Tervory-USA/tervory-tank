@@ -60,10 +60,11 @@ def build_router(tank, authenticate):
         if member.role != "member" or any(c.isspace() for c in member.user_id):
             raise HTTPException(403, "member required")
         async with service_transaction(tank) as conn:
+            # Keep this binding and its enablement stable until the grant commits.
             tenant = await conn.fetchval(
                 """SELECT c.tenant_id FROM tank.zinzan_channels c
                    JOIN tank.zinzan_grants g USING (tenant_id)
-                   WHERE binding_id=$1 AND channel_id=$2 AND g.enabled FOR SHARE OF g""",
+                   WHERE binding_id=$1 AND channel_id=$2 AND g.enabled FOR SHARE OF c, g""",
                 body.binding_id,
                 body.channel_id,
             )

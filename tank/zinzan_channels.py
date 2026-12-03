@@ -81,12 +81,10 @@ async def require_channel_rls(conn):
 
 @asynccontextmanager
 async def service_transaction(tank):
-    # A verified Brand Studio callback may move its own channel between two tenants.
-    # Use Tank's separately provisioned admin pool only for this atomic handover.
+    # TNGO identifies the channel before its store tenant is known.
     with tenant_scope(None, administrative=True):
         async with tank.pool().acquire() as conn, conn.transaction():
             await require_channel_rls(conn)
-            await lock_changes(conn)
             yield conn
 
 
@@ -176,6 +174,7 @@ def build_router(tank):
         except ValueError:
             raise HTTPException(403, "link unavailable") from None
         async with service_transaction(tank) as conn:
+            await lock_changes(conn)
             await conn.execute(
                 "SELECT set_config('app.tenant_id',$1,true)", str(tenant)
             )
@@ -241,6 +240,7 @@ def build_router(tank):
     )
     async def release(body: Unbind):
         async with service_transaction(tank) as conn:
+            await lock_changes(conn)
             row = await conn.fetchrow(
                 """DELETE FROM tank.zinzan_channels
                 WHERE binding_id=$1 AND channel_id=$2 AND approved_at<=$3 RETURNING tenant_id,slug""",
