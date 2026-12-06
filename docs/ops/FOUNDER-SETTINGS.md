@@ -844,7 +844,6 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `EVENT_NAME` | No | The workflow supplies this input for its job. |
 | `FORCE_FAIL` | No | The workflow supplies this input for its job. |
 | `FOUNDER_LOGIN` | No | The diff gate uses its default founder login. |
-| `FOUNDER_UNLOCK` | No | Set by the authorized review workflow. The diff gate enforces the protected-change rules. |
 | `GITHUB_EVENT_NAME` | No | The workflow supplies this input for its job. |
 | `GITHUB_EVENT_PATH` | No | The workflow supplies this input for its job. |
 | `GITHUB_OUTPUT` | No | The workflow supplies this input for its job. |
@@ -1717,7 +1716,7 @@ Public project/client IDs, native founder subjects and organisation links are pr
 6. GitHub repository secrets: CLI_RELEASE_SIGNING_KEY, CLI_RELEASE_SIGNING_PUBLIC_KEY. Only needed to sign CLI releases.
 
 7. Radix deploy gate in GitHub: repository variable RADIX_DEPLOY_TENANT_ID is the founder workspace id; repository secret TANK_API_KEY reuses the existing Tank service key. No new key is created.
-8. Diff gate in GitHub: add **diff-gate** as a required status check on main, beside ci-ok. To approve a protected change on a PR, apply the label **founder-unlock** yourself; a label applied by anyone else is ignored. Optional repository variable FOUNDER_LOGIN (default zenascapetown-code).
+8. Diff gate in GitHub: add **diff-gate** as a required status check on main, beside ci-ok. Protected-file changes and removed tests are listed in the diff gate's receipt for review; there is no founder-unlock label (founder, 6 Dec 2026).
 
 ## D. Wording only you can write (legal text)
 
