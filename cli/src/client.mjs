@@ -1,6 +1,7 @@
 import { assistantImport } from './import.mjs';
-import { basename } from 'node:path';
-import { codeSession, dollars } from './code-mode.mjs';
+import { basename, resolve } from 'node:path';
+import { gateTransport } from './gate.mjs';
+import { codeSession, spent } from './code-mode.mjs';
 import { redactSecrets, LIMITS } from './code-tools.mjs';
 import { inputText } from './input-file.mjs';
 import { keyringEntry } from './keyring.mjs';
@@ -358,6 +359,8 @@ export async function* events(response, { idleMs = STREAM_IDLE_MS, totalMs = JSO
 }
 
 const amount = value => value === null || value === undefined ? 'pending' : String(value);
+// The cost of a step that ran a model: never $0 or a guess when Tank has not recorded it.
+const runCost = (value, model) => value === null || value === undefined ? (model === 'code' ? 'pending' : 'AI was used') : String(value);
 export function receiptLines(receipt, { empty = false } = {}) {
   const rows = receipt.rows ?? [];
   if (!rows.length) return empty ? [...EMPTY.receipts] : ['Receipt pending'];
@@ -370,7 +373,7 @@ export function receiptLines(receipt, { empty = false } = {}) {
     // Tank sends model names only to the founder (as the Workspace receipt shows them only
     // to the founder). Without them this is a customer receipt: dollar figures only.
     if (typeof row.model !== 'string') {
-      return `Step ${index + 1} | cost ${amount(row.cost_usd)} | would have cost ${amount(row.baseline_cost_usd)}`
+      return `Step ${index + 1} | cost ${runCost(row.cost_usd)} | would have cost ${amount(row.baseline_cost_usd)}`
         + (row.baseline_basis ? ` | ${safe(row.baseline_basis)}` : '')
         + (row.baseline_setting ? ` | Missing setting: ${safe(row.baseline_setting)}` : '')
         + ` | saved ${amount(row.saved_usd)}`
@@ -379,7 +382,7 @@ export function receiptLines(receipt, { empty = false } = {}) {
     const auto = priced
       ? `would have cost ${amount(row.auto_cost_usd)} (${row.auto_model ?? 'policy model'}, same tokens at policy model prices)` : 'comparison pending';
     return `${row.model === 'code' ? 'code (no model)' : row.model} | tokens ${row.tokens_in}/${row.tokens_out}`
-      + ` | cost ${amount(row.cost_usd)} | baseline ${row.baseline_model ? `${row.baseline_model} ` : ''}${amount(row.baseline_cost_usd)}`
+      + ` | cost ${runCost(row.cost_usd, row.model)} | baseline ${row.baseline_model ? `${row.baseline_model} ` : ''}${amount(row.baseline_cost_usd)}`
       + ` | would have cost ${amount(row.baseline_cost_usd)}`
       + (row.baseline_basis ? ` | ${safe(row.baseline_basis)}` : '')
       + (row.baseline_setting ? ` | Missing setting: ${safe(row.baseline_setting)}` : '')
@@ -491,6 +494,22 @@ export function options(argv) {
   return { args, flags };
 }
 
+// The desktop panel's quote and hold card (tervory-window panel.html), as terminal lines.
+export function quoteText(info, held) {
+  const q = info.quote;
+  const lines = [held ? 'Stopped before the model call' : info.waiting ? 'Cost quote · waiting for approval' : 'Cost quote'];
+  if (Number.isInteger(info.tasks) && Number.isInteger(info.task)) lines.push(`Task ${info.task} of ${info.tasks}`);
+  if (q) {
+    lines.push(`Rung ${safe(String(q.rung))} · about ${safe(String(q.tokens_in_estimate))} tokens in, up to ${safe(String(q.tokens_out_limit))} out`);
+    lines.push(typeof q.cost_usd_estimate === 'number' && Number.isFinite(q.cost_usd_estimate)
+      ? `Estimated cost: $${q.cost_usd_estimate.toFixed(4)}` : `Estimated cost: ${safe(String(q.price_status || 'not known'))}`);
+    const files = (Array.isArray(q.files) ? q.files : []).slice(0, 20).map(file => safe(redactSecrets(String(file))));
+    if (files.length) lines.push('Files', ...files);
+  }
+  lines.push(safe(redactSecrets(String(info.reason ?? ''))));
+  return lines.join('\n') + '\n';
+}
+
 export async function run(argv, { store, transport, io, env = process.env }) {
   const [command, first] = argv;
   if (command === 'import' || command === 'export') {
@@ -525,7 +544,7 @@ export async function run(argv, { store, transport, io, env = process.env }) {
         ...(error instanceof ConfigurationError ? { missing_settings: error.settings } : {}) };
     }
     io.write(output === 'json' ? JSON.stringify(result) + '\n'
-      : `${safe(redactSecrets(result.answer ?? ''))}\n${result.turns.map(turn => `Model ${turn.model} | cost ${dollars(turn.cost_usd)}\n`).join('')}Status ${result.status}\nCost ${dollars(result.cost_usd)}\n${receiptLines(result.receipt ?? {}).map(safe).join('\n')}\n`);
+      : `${safe(redactSecrets(result.answer ?? ''))}\n${result.turns.map(turn => `Model ${turn.model} | cost ${spent(turn.cost_usd, turn.model !== 'code')}\n`).join('')}Status ${result.status}\nCost ${spent(result.cost_usd, result.turns.some(turn => turn.model !== 'code'))}\n${receiptLines(result.receipt ?? {}).map(safe).join('\n')}\n`);
     if (result.status !== 'completed') {
       const error = new Error('Code task needs attention.'); error.reported = true; error.exitCode = result.status === 'needs_input' ? 2 : 1; throw error;
     }
@@ -624,7 +643,17 @@ export async function run(argv, { store, transport, io, env = process.env }) {
 
   if (name === 'code') {
     if (rest.length > 1 || Object.keys(flags).some(flag => !['model', 'resume','plain'].includes(flag))) throw new Error('Invalid command option.');
-    return codeSession(tank, rest[0] ?? '.', flags.model ?? 'auto', io, receiptLines, safe, { resume: flags.resume });
+    const root = resolve(rest[0] ?? '.');
+    const gated = new Tank(token, gateTransport(transport ?? fetch, {
+      folder: () => root, slice: false, autoQuote: false,
+      onQuote: info => { if (!info.waiting) io.write(quoteText(info, false)); },
+      onHold: info => io.write(quoteText(info, true)),
+      decide: async info => {
+        io.write(quoteText(info, false));
+        return io.interactive === true && (await io.prompt('Approve [y/N] '))?.trim().toLowerCase() === 'y';
+      },
+    }), io.signal);
+    return codeSession(gated, rest[0] ?? '.', flags.model ?? 'auto', io, receiptLines, safe, { resume: flags.resume });
   }
   if (name === 'models') {
     // Founder-only and unadvertised: Tank answers 404 to everyone else (and the
@@ -646,7 +675,7 @@ export async function run(argv, { store, transport, io, env = process.env }) {
     const threads = await tank.json('/v1/command/threads');
     if (!Array.isArray(threads)) throw new Error('Tank sent an invalid answer.');
     if (!threads.length) io.write(emptyState('threads'));
-    for (const thread of threads) io.write(`${safe(thread.thread_id)} ${safe(thread.title)} | spent ${amount(thread.spent_usd)} | saved ${amount(thread.saved_usd)}\n`);
+    for (const thread of threads) io.write(`${safe(thread.thread_id)} ${safe(thread.title)} | spent ${runCost(thread.spent_usd)} | saved ${amount(thread.saved_usd)}\n`);
     return;
   }
   if (name === 'receipts') {

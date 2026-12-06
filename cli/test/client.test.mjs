@@ -208,6 +208,21 @@ test('pinned model shows Tank-priced Auto comparison and never computes one', as
   assert(!unpriced.join('').includes('42'));
 });
 
+test('a model step without a recorded cost reads "AI was used", never $0 or a guess', async () => {
+  const { model, baseline_model, ...customer } = row;
+  const founder = receiptLines({ rows: [{ ...row, cost_usd: null }] }).join('');
+  assert.match(founder, / \| cost AI was used \| baseline /);
+  assert(!/cost (\$?0|pending) \| baseline/.test(founder));
+  assert.match(receiptLines({ rows: [{ ...customer, cost_usd: null }] }).join(''), /^Step 1 \| cost AI was used \| /);
+  // A code-only step used no model: its unknown cost stays "pending".
+  assert.match(receiptLines({ rows: [{ ...row, model: 'code', cost_usd: null }] }).join(''), /^code \(no model\) .* \| cost pending \| /);
+  // Comparisons are not a run's cost: they keep "pending".
+  assert.match(receiptLines({ rows: [{ ...row, cost_usd: null, baseline_cost_usd: null }] }).join(''), /would have cost pending/);
+  const { spent } = await import('../src/code-mode.mjs');
+  assert.equal(spent(null), 'AI was used'); assert.equal(spent(undefined), 'AI was used'); assert.equal(spent(-1), 'AI was used');
+  assert.equal(spent(null, false), 'pending'); assert.equal(spent(0), '$0.000000'); assert.equal(spent(0.25), '$0.250000');
+});
+
 test('customer receipt (no model names from Tank) shows dollar figures and the Auto label only', () => {
   const { model, baseline_model, ...customer } = row;
   const lines = receiptLines({ rows: [{ ...customer, requested_model: 'fake-model', auto_cost_status: 'priced', auto_cost_usd: 0.05 }] }).join('\n');

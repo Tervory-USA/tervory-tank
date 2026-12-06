@@ -793,3 +793,46 @@ test('approved commands execute on Windows and every host fallback', async () =>
   const timeout = await f.tool({ name: 'run_command', arguments: { command: `"${process.execPath}" -e "setTimeout(()=>{},10000)"` } }, io(), { timeoutMs: 100 });
   assert(timeout.timed_out);
 });
+
+test('p chooses hunks one by one: only literal y keeps a hunk; undo restores; approval-time changes refuse', async () => {
+  const answers = list => { const queue = [...list]; const labels = []; let shown = '';
+    return { labels, shown: () => shown, io: { interactive: true, write: text => { shown += text; }, prompt: async label => { labels.push(label); return queue.shift() ?? null; } } }; };
+  const lines = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`);
+  const two = async () => {
+    const f = await folder();
+    await writeFile(join(f.root, 'file.txt'), lines.join('\n') + '\n'); await f.read('file.txt');
+    return f;
+  };
+  const diff = '--- a/file.txt\n+++ b/file.txt\n@@ -2 +2 @@\n-line 2\n+line two\n@@ -11 +11 @@\n-line 11\n+line eleven\n';
+  let f = await two(); let a = answers(['p', 'n', 'y']);
+  assert.deepEqual(await f.edit('file.txt', diff, a.io), { applied: true, partial: true, hunks_applied: 1, hunks_total: 2 });
+  assert.deepEqual(a.labels, ['Apply [y/N] ', 'Hunk 1/2 [y/N] ', 'Hunk 2/2 [y/N] ']);
+  assert(a.shown().includes('Type p to choose hunks.\n'));
+  const expected = [...lines]; expected[10] = 'line eleven';
+  assert.equal(await readFile(join(f.root, 'file.txt'), 'utf8'), expected.join('\n') + '\n');
+  await f.undo(io());
+  assert.equal(await readFile(join(f.root, 'file.txt'), 'utf8'), lines.join('\n') + '\n');
+
+  for (const [list, applied] of [[['p', 'n', 'yes'], false], [['p', null], false], [['p', 'y', 'y'], true]]) {
+    f = await two(); a = answers(list);
+    const result = await f.edit('file.txt', diff, a.io);
+    assert.equal(result.applied, applied); assert.equal(result.partial, undefined);
+    const content = await readFile(join(f.root, 'file.txt'), 'utf8');
+    assert.equal(content, applied ? content.replace('line 2\n', '') && lines.map((l, i) => i === 1 ? 'line two' : i === 10 ? 'line eleven' : l).join('\n') + '\n' : lines.join('\n') + '\n');
+  }
+
+  const set = await changeSet(); a = answers(['p', 'y', 'n', 'y']);
+  assert.deepEqual(await set.f.edit(undefined, set.diff, a.io), { applied: true, partial: true, hunks_applied: 2, hunks_total: 3 });
+  assert.deepEqual(await Promise.all(set.names.map(name => readFile(join(set.f.root, name), 'utf8'))), ['new\n', 'old\n', 'new\n']);
+
+  f = await folder(); await f.read('file.txt'); a = answers(['p']);
+  assert.equal((await f.edit('file.txt', patch, a.io)).applied, false);
+  assert(!a.shown().includes('Type p')); assert.deepEqual(a.labels, ['Apply [y/N] ']);
+
+  f = await two(); let round = 0;
+  await assert.rejects(f.edit('file.txt', diff, { interactive: true, write() {}, prompt: async () => {
+    if (++round === 3) await writeFile(join(f.root, 'file.txt'), 'during approval\n');
+    return round === 1 ? 'p' : 'y';
+  } }));
+  assert.equal(await readFile(join(f.root, 'file.txt'), 'utf8'), 'during approval\n');
+});
