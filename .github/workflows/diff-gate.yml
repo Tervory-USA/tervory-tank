@@ -1,12 +1,12 @@
 # Diff gate (founder, 6 Nov 2026): blocks suppressions, eval/exec, wildcard CORS,
 # Pydantic extra="allow", risky container settings, protected-file changes and weakened
-# tests before a PR can merge. Its own workflow so applying the founder-unlock label
-# re-runs only this check, never the full suite. Make "diff-gate" a required check.
+# tests before a PR can merge. Protected-file changes and removed tests are listed for review
+# but do not block (founder, 6 Dec 2026: no founder-unlock label). Make "diff-gate" a required check.
 name: diff-gate
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
     types: [checks_requested]
 
@@ -30,22 +30,6 @@ jobs:
         if: github.event_name == 'pull_request'
         with:
           fetch-depth: 0
-      - name: Founder unlock (only when the founder applied the label)
-        if: github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-          FOUNDER: ${{ vars.FOUNDER_LOGIN || 'zenascapetown-code' }}
-        run: |
-          has=$(gh api "repos/$REPO/issues/$PR/labels" --jq '[.[].name] | index("founder-unlock") != null')
-          who=$(gh api --paginate "repos/$REPO/issues/$PR/events?per_page=100" \
-            --jq '.[] | select(.event == "labeled" and .label.name == "founder-unlock") | .actor.login' | tail -n1)
-          if [ "$has" = "true" ] && [ "$who" = "$FOUNDER" ]; then
-            echo "FOUNDER_UNLOCK=1" >> "$GITHUB_ENV"; echo "Unlocked by the founder."
-          elif [ "$has" = "true" ]; then
-            echo "::warning::founder-unlock was applied by '$who', not the founder; ignored."
-          fi
       - name: Check the diff
         if: github.event_name == 'pull_request'
         env:
