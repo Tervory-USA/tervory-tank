@@ -1,0 +1,5 @@
+{"name": "turn on with the default minimum age", "input": {"enabled": true}, "expected": {"zinzan": {"route": "PUT /v1/zinzan/admin/skills/regulated-brands", "body": {"enabled": true, "minimum_age": 18}}, "steps": ["dealer", "age", "state"], "issues": []}}
+{"name": "turn on at 21", "input": {"enabled": true, "minimum_age": 21}, "expected": {"zinzan": {"route": "PUT /v1/zinzan/admin/skills/regulated-brands", "body": {"enabled": true, "minimum_age": 21}}, "steps": ["dealer", "age", "state"], "issues": []}}
+{"name": "turn off", "input": {"enabled": false}, "expected": {"zinzan": {"route": "PUT /v1/zinzan/admin/skills/regulated-brands", "body": {"enabled": false}}, "steps": [], "issues": []}}
+{"name": "a minimum age other than 18 or 21 is refused", "input": {"enabled": true, "minimum_age": 19}, "expected": {"zinzan": null, "steps": [], "issues": ["minimum_age_18_or_21"]}}
+{"name": "enabled is required", "input": {}, "expected": {"zinzan": null, "steps": [], "issues": ["enabled_required"]}}

@@ -1,0 +1,20 @@
+id: regulated.brands
+version: 1.0.0
+agent: tank
+rung: 3
+description: >
+  Turn a regulated brand's own checkout steps on or off in Zin.Zan: the dealer (FFL) step and the
+  age and state rules. Pure code. Zin.Zan adds no rules of its own; a brand without this skill has
+  no steps, and every product checks out like any other.
+input:
+  type: object
+  properties:
+    enabled: {type: boolean}
+    minimum_age: {type: integer, enum: [18, 21]}
+output:
+  type: object
+  properties:
+    zinzan: {type: object}
+    steps: {type: array}
+    issues: {type: array}
+eval_threshold: 1.0
