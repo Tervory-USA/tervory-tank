@@ -28,7 +28,7 @@ def test_manifests_load_and_bad_manifest_fails(tmp_path):
     assert set(PLUGIN.servers[0].tools.values()) == {'read'}
     target = tmp_path / 'github/1.0.0'
     target.mkdir(parents=True)
-    for change in [{'products': ['placeholder']}, {'code_mode': 'true'}, {'skills': ['placeholder']}, {'servers': []}, {'version': '2.0.0'}]:
+    for change in [{'products': ['placeholder']}, {'code_mode': 'true'}, {'skills': ['placeholder']}, {'servers': [], 'skills': []}, {'install_when': ['placeholder']}, {'version': '2.0.0'}]:
         value = {**PLUGIN.model_dump(), **change}
         (target / 'plugin.yaml').write_text(json.dumps(value))
         with pytest.raises(ValueError):
