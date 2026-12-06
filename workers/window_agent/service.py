@@ -43,12 +43,11 @@ def argv_for(settings, name, runtime, directory, job):
 
 
 class WindowJobs:
-    def __init__(self, settings, control, client, runner=None, legacy=None):
+    def __init__(self, settings, control, client, runner=None):
         self.settings, self.control, self.client = settings, control, client
         self.runner = runner or ContainerRunner()
         self.built = False
         self.busy = False
-        self.legacy = legacy or (lambda: None)
         self.guard = asyncio.Lock()
 
     async def call(self, path, body=None, *, timeout=30):
@@ -159,13 +158,6 @@ class WindowJobs:
                 pending.cancel()
                 await asyncio.gather(pending, return_exceptions=True)
 
-    async def poll_legacy(self, service, token):
-        # A shared claim lock prevents issue workers and window jobs racing for
-        # the same server slot. Existing running workers finish without changes.
-        async with self.guard:
-            if not self.busy:
-                await service.poll_once(token)
-
     async def serve(self):
         while True:
             try:
@@ -173,8 +165,7 @@ class WindowJobs:
                     job = None
                     needs_image = False
                     async with self.guard:
-                        legacy = self.legacy()
-                        if not update_pending(self.settings) and not (legacy and legacy.busy):
+                        if not update_pending(self.settings):
                             job = await self.call('worker/next', {'kind': 'review'})
                             if not job:
                                 # Tasks and owner-steered sessions share the task image and container.

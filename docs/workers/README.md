@@ -1,5 +1,7 @@
 # Workers
 
+> **Dropped on 1 Dec 2026 (founder decision):** the Aider issue worker and the chat-build worker described below no longer exist. `workers/task/Dockerfile` is now only the slim, non-root base image for window agent task containers (`workers/window_agent/`), with no coding tool in it. The worker server runs window agent jobs, the heartbeat and the loopback status page. The sections below about issues, briefs, Aider and its proxy are kept as history.
+
 Tervory's own build workers take a brief off GitHub and open a draft pull request. Each task runs in a fresh container that is thrown away at the end. Model calls go through Tank. The worker never merges and never pushes to `main`.
 
 The service runs on the Boston host itself, not in Docker. It runs as the dedicated user `tervory-workers` under a systemd user unit, and task containers are rootless podman under that user. It does not run on the ZA server. The old Coolify app `tervory-workers` (from `docker-compose.workers.yml`, now removed) is stopped and will be retired. Do not redeploy it. See [Host install](#host-install-boston).

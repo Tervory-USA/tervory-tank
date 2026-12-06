@@ -5,6 +5,7 @@ from trigger_signin_fakes import set_founders
 
 import asyncio
 import logging
+import importlib
 import os
 import socket
 import sqlite3
@@ -25,9 +26,9 @@ os.environ.setdefault("TANK_API_KEY", "test")
 import controls  # noqa: E402
 import workers_status  # noqa: E402
 from workers import tank_status, updater  # noqa: E402
-from workers.service import Service  # noqa: E402
 from workers.settings import PLATFORM_TENANT, Settings  # noqa: E402
 
+update_pending = importlib.import_module("workers.service").update_pending
 ROOT = Path(__file__).resolve().parents[1]
 WORKER_KEY = "workers-key-" + "x" * 20
 FOUNDER = {"x-tank-key": "offline-workspace-key", "x-tervory-admin": "founder-one"}
@@ -363,53 +364,6 @@ def test_last_error_handler_keeps_one_redacted_line():
     assert handler.line and "qqqq" not in handler.line and "211" in handler.line
 
 
-class _GitHub:
-    def __init__(self) -> None:
-        from workers.issues import WorkerIssue
-
-        self.task = WorkerIssue(number=211, title="first run", body="docs/cursor/WORKER-0.md", brief="docs/cursor/WORKER-0.md")
-
-    async def list_issues(self, token):
-        return [{}]
-
-    def malformed(self, payloads):
-        return []
-
-    def tasks(self, payloads):
-        return [self.task]
-
-    async def open_pulls(self, token, branch):
-        return []
-
-
-class _Pause:
-    def __init__(self, paused: bool) -> None:
-        self.value = paused
-        self.calls = 0
-
-    async def paused(self) -> bool:
-        self.calls += 1
-        return self.value
-
-
-def test_service_takes_no_task_while_paused(tmp_path):
-    for paused, expected in ((True, set()), (False, {211})):
-        pause = _Pause(paused)
-        service = Service(_settings(tmp_path), _GitHub(), object(), pause)  # type: ignore[arg-type]
-        service._run = lambda task: asyncio.sleep(0)  # type: ignore[method-assign]
-
-        async def go() -> None:
-            await service.poll_once("t")
-            await asyncio.gather(*service.jobs)
-
-        asyncio.run(go())
-        assert pause.calls == 1
-        assert service.inflight == expected
-    service = Service(_settings(tmp_path), _GitHub(), object())  # type: ignore[arg-type]
-    asyncio.run(service.poll_once("t"))
-    assert service.inflight == set()
-
-
 # ---------- auto-update ----------
 
 
@@ -556,22 +510,12 @@ def test_update_pending_stops_new_tasks_until_applied(tmp_path, monkeypatch):
     plan = updater.update(settings, token, srv=srv, cache=cache, restart=False, remote=str(origin))
     assert plan == updater.Plan("skip", "task running")
     assert (srv / "UPDATE_PENDING").exists()
-    # The service, whose code lives in srv/app, takes no new task while the flag is there.
-    pause = _Pause(False)
-    service = Service(_settings(srv / "app"), _GitHub(), object(), pause)  # type: ignore[arg-type]
-    service._run = lambda task: asyncio.sleep(0)  # type: ignore[method-assign]
-    asyncio.run(service.poll_once("t"))
-    assert service.inflight == set()
+    # The worker server, whose code lives in srv/app, takes no new job while the flag is there.
+    assert update_pending(_settings(srv / "app"))
     monkeypatch.setattr(updater, "busy", lambda port: False)
     assert updater.update(settings, token, srv=srv, cache=cache, restart=False, remote=str(origin)).action == "update"
     assert not (srv / "UPDATE_PENDING").exists()
-
-    async def go() -> None:
-        await service.poll_once("t")
-        await asyncio.gather(*service.jobs)
-
-    asyncio.run(go())
-    assert service.inflight == {211}
+    assert not update_pending(_settings(srv / "app"))
 
 
 def test_fix_modes_skips_symlinks(tmp_path):
