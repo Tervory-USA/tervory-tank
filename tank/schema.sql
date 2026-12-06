@@ -2978,6 +2978,9 @@ BEGIN
     END IF;
 END
 $$;
+-- The Tactical Nation, Inc group's own sites (founder, 6 Dec 2026). Only these get the full
+-- checkout flow, sales tax included; on client sites Tervory stops at add to cart. Set by the founder only.
+ALTER TABLE tank.signon_profile ADD COLUMN IF NOT EXISTS group_owned boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS tank.plugin_installs (
     tenant_id uuid NOT NULL,
     plugin_id text NOT NULL,
