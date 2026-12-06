@@ -23,6 +23,14 @@ class Suspension(Body):
     suspended: StrictBool
 
 
+class Profile(Body):
+    ships_across_states: StrictBool
+    sells_regulated: StrictBool
+    # The store's own checkout (Shopify, WooCommerce, BigCommerce...) already charges sales tax.
+    # Tax skills then only estimate and report; they never add tax to the store's total.
+    store_checkout_charges_tax: StrictBool
+
+
 async def lock_organisation(conn, tenant_id):
     await conn.execute("INSERT INTO tank.signon_organisations(tenant_id) VALUES($1) ON CONFLICT DO NOTHING", tenant_id)
     return await conn.fetchval("SELECT suspended FROM tank.signon_organisations WHERE tenant_id=$1 FOR UPDATE", tenant_id)
@@ -180,3 +188,33 @@ async def store_status(response: Response, actor: Actor = Depends(identity)):
     return {"store": identifier if connected else None, "connection": "connected" if connected else "pending",
             "catalogue": "pending" if not counts else "needs_attention" if counts["rejected"] else "done",
             "counts": counts}
+
+
+@router.get("/profile")
+async def read_profile(response: Response, actor: Actor = Depends(identity)):
+    response.headers["Cache-Control"] = "no-store"
+    async with db().acquire() as conn:
+        row = await conn.fetchrow("""SELECT ships_across_states,sells_regulated,store_checkout_charges_tax
+            FROM tank.signon_profile WHERE tenant_id=$1""", actor.tenant_id)
+    return dict(row) if row else {"ships_across_states": False, "sells_regulated": False, "store_checkout_charges_tax": False}
+
+
+@router.put("/profile")
+async def save_profile(profile: Profile, request: Request, actor: Actor = Depends(identity)):
+    """Save the sign-up answers and switch on the plugins (and skills) they call for."""
+    import plugins
+    principal = getattr(request.state, "trigger_signin", {})
+    if principal.get("credential_type") != "native" or not actor.tenant_admin:
+        raise HTTPException(403, "signon.admin_required")
+    async with db().acquire() as conn, conn.transaction():
+        if await lock_organisation(conn, actor.tenant_id):
+            raise HTTPException(403, "signon.organisation_suspended")
+        await conn.execute("""INSERT INTO tank.signon_profile(tenant_id,ships_across_states,sells_regulated,
+                store_checkout_charges_tax,updated_by) VALUES($1,$2,$3,$4,$5)
+            ON CONFLICT(tenant_id) DO UPDATE SET ships_across_states=$2,sells_regulated=$3,
+                store_checkout_charges_tax=$4,updated_by=$5,updated_at=now()""",
+            actor.tenant_id, profile.ships_across_states, profile.sells_regulated,
+            profile.store_checkout_charges_tax, actor.user_id)
+        result = await plugins.auto_install(conn, actor, profile.model_dump())
+        await audit(conn, actor, "profile", [item["name"] for item in result["installed"]], "saved")
+    return {**profile.model_dump(), **result}

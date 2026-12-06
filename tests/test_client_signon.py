@@ -125,3 +125,30 @@ async def test_registration_storage_after_rls_rollout(command_pool):
         await conn.execute("REVOKE ALL ON tank.signon_attempts,tank.signon_registrations FROM signon_isolation_fixture")
         await conn.execute("REVOKE USAGE ON SCHEMA tank FROM signon_isolation_fixture")
         await conn.execute("DROP ROLE signon_isolation_fixture")
+
+
+@pytest.mark.asyncio
+async def test_profile_answers_switch_on_matching_plugins(signon, command_pool):
+    client, native, version = signon
+    path = "/v1/workspace/signon/profile"
+    customer, other = native(), native(tenant=OTHER)
+    answers = {"ships_across_states": True, "sells_regulated": False, "store_checkout_charges_tax": True}
+    assert (await client.put(path, headers=native(role="member"), json=answers)).status_code == 403
+    assert (await client.put(path, headers=customer, json={**answers, "ships_across_states": "yes"})).status_code == 422
+    choice = {"products": ["rig"], "terms_version": version, "accepted": True}
+    assert (await client.post("/v1/workspace/signon/products", headers=customer, json=choice)).is_success
+    # The skill is not approved yet, so the plugin waits rather than installing.
+    first = (await client.put(path, headers=customer, json=answers)).json()
+    assert first["installed"] == [] and first["waiting"] == [{"name": "tax-across-states", "version": "1.0.0"}]
+    await command_pool.execute("INSERT INTO tank.skills(id,version,agent,state) VALUES('tax.sales_use','1.0.0','tier0','approved') "
+                               "ON CONFLICT DO NOTHING")
+    second = (await client.put(path, headers=customer, json=answers)).json()
+    assert second["installed"] == [{"name": "tax-across-states", "version": "1.0.0"}] and second["waiting"] == []
+    installs = "SELECT count(*) FROM tank.plugin_installs WHERE tenant_id=$1 AND plugin_id='tax-across-states'"
+    assert await command_pool.fetchval(installs, TENANT) == 1 and await command_pool.fetchval(installs, OTHER) == 0
+    # Saying no later keeps the install: removal is always an explicit plugins.remove.
+    off = (await client.put(path, headers=customer, json={**answers, "ships_across_states": False})).json()
+    assert off["installed"] == [] and await command_pool.fetchval(installs, TENANT) == 1
+    assert (await client.get(path, headers=customer)).json() == {**answers, "ships_across_states": False}
+    assert (await client.get(path, headers=other)).json() == {
+        "ships_across_states": False, "sells_regulated": False, "store_checkout_charges_tax": False}
