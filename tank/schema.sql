@@ -2951,6 +2951,33 @@ END
 $$;
 
 -- First-party plugin installs: tenant records only, never credentials.
+-- Sign-up profile answers that switch on matching plugins (and their skills) before first run.
+CREATE TABLE IF NOT EXISTS tank.signon_profile (
+    tenant_id uuid PRIMARY KEY,
+    ships_across_states boolean NOT NULL DEFAULT false,
+    sells_regulated boolean NOT NULL DEFAULT false,
+    store_checkout_charges_tax boolean NOT NULL DEFAULT false,
+    updated_by text NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+        ALTER TABLE tank.signon_profile ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE tank.signon_profile FORCE ROW LEVEL SECURITY;
+        IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.signon_profile'::regclass AND polname='tenant_access') THEN
+            CREATE POLICY tenant_access ON tank.signon_profile FOR ALL TO PUBLIC
+                USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.signon_profile'::regclass AND polname='tenant_boundary') THEN
+            CREATE POLICY tenant_boundary ON tank.signon_profile AS RESTRICTIVE FOR ALL TO PUBLIC
+                USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+        END IF;
+    END IF;
+END
+$$;
 CREATE TABLE IF NOT EXISTS tank.plugin_installs (
     tenant_id uuid NOT NULL,
     plugin_id text NOT NULL,
