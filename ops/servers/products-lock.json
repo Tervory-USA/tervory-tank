@@ -211,10 +211,10 @@
     },
     "autumbra-browser": {
       "repo": "Tervory-AI/tervory-autumbra",
-      "commit": "5c836a7b13b7d12de344e9e36908f257fad7d092",
+      "commit": "05e1fcbf7da870ef664b25f6ed73e8fcdcad9462",
       "image": "ghcr.io/tervory-ai/autumbra-browser",
-      "digest": "sha256:5ebf7f948895275440aa4a0976e7a039b49bca562500643c33025dcc74879d14",
-      "tank_commit": "98051a4ac9ceca88a0ab34be32174ee411d7a8dd",
+      "digest": "sha256:3ee63cfcc20ceb43feaca71b45bfa88e9cee857c54745715981758e67877e218",
+      "tank_commit": "2ecd2ee6b221ea4467b6ebe266188ab0ff624a75",
       "tank_paths": "agents/_chassis/chassis agents/rig/rigbox/reserve.py"
     },
     "tiger-room": {
