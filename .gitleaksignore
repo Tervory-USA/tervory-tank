@@ -74,3 +74,17 @@ ea4c7adacf9a47127945c677763170a824d7f219:docs/figma/homepage-frame-inventory.jso
 # PR #436: exact historical Figma document identifier from the founder-supplied
 # design URL; grants no access. Preserve the evidence bytes; no path/rule exemption.
 314bf2737c49a69c651412c9b339a196225a8f01:docs/figma/crm/evidence/2026-11-03-fix4/final-checks.json:generic-api-key:2
+
+# Founder, 6 Dec 2026 (decision card): reviewed dummy values, not credentials. Seven are Clerk's public
+# dummy publishable key (decodes to dummy.clerk.accounts.dev) with sk_test_dummy, one is an env-var name
+# (E2E_TANK_KEY), two are random cache keys in a test log. Exact fingerprints only.
+6cadffb509edb02c8fedf0a2b933e2090f50bdd0:docs/ops/TISAN-PUBLISH.md:generic-api-key:224
+77b505aecadc1716e9d792005046981ac4caba70:tests/command_acceptance_20261031/local_e2e.cjs:generic-api-key:25
+d5533de6b783d8cd74929e62a1007328a3af3b12:tests/market_lab_keyless_feeds/keyless_proof.py:generic-api-key:83
+241d802905a567a552229ec44f798e6e21f10834:tests/tenant_bus/PROOF.txt:generic-api-key:55
+73a0e2f58ca02c51f5cea2501dc8178b869877a0:tests/case_study_reports/PR.md:generic-api-key:96
+5559b2750a724d73b61f96086897c779d2d1c318:tests/trigger_second_build/PR.md:generic-api-key:126
+678d47efcfc8002149870452996419293235be42:tests/rig_no_live_demo/README.md:generic-api-key:63
+a1b3a1677bc6889461b975e3130b779063cbb48b:tests/command_streaming/PR.md:generic-api-key:68
+0dc98c9efe822fbb3f38b87f981061e62f84254e:tests/tank_batch_providers/batch-tests-initial.txt:generic-api-key:61
+0dc98c9efe822fbb3f38b87f981061e62f84254e:tests/tank_batch_providers/batch-tests-initial.txt:generic-api-key:97
