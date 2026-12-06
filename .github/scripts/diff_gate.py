@@ -20,9 +20,9 @@ Checks only what a pull request adds or changes against its merge-base with main
     request that moves that product's line in ops/servers/products-lock.json to a built commit
     and digest whose recorded tree is exactly the tree this pull request leaves at that path.
 
-A protected-file change or a removed test passes only with FOUNDER_UNLOCK=1, which CI sets
-when the founder (and nobody else) has applied the "founder-unlock" label. Nothing else
-unlocks the gate. Warnings (file size, files touched, large rewrites) never block.
+A protected-file change or a removed test is listed for review (REVIEW lines) but does not
+block (founder, 6 Dec 2026: no founder-unlock label). Only the hard checks above block.
+Warnings (file size, files touched, large rewrites) never block.
 
 Usage: diff_gate.py [BASE] [HEAD]   (defaults: merge-base of origin/main and HEAD; HEAD)
 Exit 0 = pass, 1 = blocked.
@@ -335,7 +335,7 @@ def check(base: str, head: str) -> Report:
     return rep
 
 
-def receipt(rep: Report, unlocked: bool) -> tuple[str, int]:
+def receipt(rep: Report) -> tuple[str, int]:
     out = ["## Diff gate", f"Files touched: {len(rep.files)}"]
     touched = {"schema": any(p.endswith("schema.sql") for p in rep.files),
                "auth": any(matches(p, ["**/auth.py", "auth/*", "**/auth/*"]) for p in rep.files),
@@ -345,10 +345,10 @@ def receipt(rep: Report, unlocked: bool) -> tuple[str, int]:
     for b in rep.blocks:
         out.append(f"- BLOCK {b}")
     for u in rep.unlockable:
-        out.append(f"- {'UNLOCKED' if unlocked else 'BLOCK (founder-unlock)'} {u}")
+        out.append(f"- REVIEW {u}")
     for w in rep.warnings:
         out.append(f"- warn {w}")
-    failed = bool(rep.blocks) or (bool(rep.unlockable) and not unlocked)
+    failed = bool(rep.blocks)
     out.append("Result: blocked" if failed else "Result: passed")
     return "\n".join(out), 1 if failed else 0
 
@@ -357,7 +357,7 @@ def main(argv: list[str]) -> int:
     head = argv[2] if len(argv) > 2 else "HEAD"
     base = argv[1] if len(argv) > 1 else git("merge-base", "origin/main", head).strip()
     rep = check(base, head)
-    text, code = receipt(rep, os.environ.get("FOUNDER_UNLOCK") == "1")
+    text, code = receipt(rep)
     print(text)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:

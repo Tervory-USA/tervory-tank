@@ -45,7 +45,7 @@ def _run(repo, before, after, unlocked=False):
     base = _commit(repo, before)
     head = _commit(repo, after)
     rep = gate.check(base, head)
-    _, code = gate.receipt(rep, unlocked)
+    _, code = gate.receipt(rep)
     return rep, code
 
 
@@ -84,10 +84,10 @@ def test_wildcard_cors_and_extra_allow_block(repo):
 
 @pytest.mark.parametrize("path", [".github/workflows/ci.yml", ".gitleaks.toml", "hermes/auth.py",
                                   "agents/x/requirements.txt", "cli/package.json", "ops/seal-check.sh"])
-def test_protected_files_need_the_founder(repo, path):
+def test_protected_files_are_listed_for_review(repo, path):
     rep, code = _run(repo, {path: "a\n"}, {path: "b\n"})
-    assert code == 1 and rep.unlockable
-    _, code = gate.receipt(rep, True)
+    assert code == 0 and rep.unlockable
+    _, code = gate.receipt(rep)
     assert code == 0
 
 
@@ -109,14 +109,14 @@ LOCK = "pytest==9.0.1 \\\n    --hash=sha256:" + "a" * 64 + "\n"
 ])
 def test_hash_locks_and_ci_scripts_need_the_founder(repo, path):
     rep, code = _run(repo, {path: LOCK}, {path: LOCK.replace("9.0.1", "9.0.2").replace("a" * 64, "b" * 64)})
-    assert code == 1 and any(f"{path}: protected file changed" in u for u in rep.unlockable)
-    _, code = gate.receipt(rep, True)
+    assert code == 0 and any(f"{path}: protected file changed" in u for u in rep.unlockable)
+    _, code = gate.receipt(rep)
     assert code == 0
 
 
 def test_deleting_or_renaming_a_hash_lock_needs_the_founder(repo):
     rep, code = _run(repo, {"tools/pins.lock": LOCK}, {"tools/pins.lock": None, "tools/pins2.lock": "pytest\n"})
-    assert code == 1 and any("tools/pins.lock: protected file deleted" in u for u in rep.unlockable)
+    assert code == 0 and any("tools/pins.lock: protected file deleted" in u for u in rep.unlockable)
 
 
 @pytest.mark.parametrize("path", ["Cargo.lock", "web/Gemfile.lock", "flake.lock", "composer.lock",
@@ -126,10 +126,10 @@ def test_unrelated_lock_files_pass(repo, path):
     assert code == 0 and not rep.unlockable
 
 
-def test_rls_lines_in_nested_schema_need_the_founder(repo):
+def test_rls_lines_in_nested_schema_are_listed_for_review(repo):
     rep, code = _run(repo, {"agents/z/schema.sql": "CREATE TABLE t(a int);\n"},
                      {"agents/z/schema.sql": "CREATE TABLE t(a int);\nCREATE POLICY p ON t USING (true);\n"})
-    assert code == 1
+    assert code == 0 and any("RLS" in u for u in rep.unlockable)
     rep, code = _run(repo, {"tank/schema.sql": "CREATE TABLE t(a int);\n"},
                      {"tank/schema.sql": "CREATE TABLE t(a int);\nCREATE INDEX i ON t(a);\n"})
     assert code == 0
@@ -144,7 +144,7 @@ def test_policy_table_columns_pass_but_access_rules_need_the_founder(repo):
     for line in ("ALTER TABLE tank.policy ENABLE ROW LEVEL SECURITY;", "DROP POLICY p ON tank.policy;",
                  "  GRANT SELECT ON tank.policy TO app;", "REVOKE ALL ON tank.policy FROM app;"):
         rep, code = _run(repo, {"tank/schema.sql": base}, {"tank/schema.sql": base + line + "\n"})
-        assert code == 1 and rep.unlockable, line
+        assert code == 0 and rep.unlockable, line
 
 
 def test_nested_compose_risks_block_but_plain_edits_pass(repo):
@@ -159,7 +159,7 @@ def test_nested_compose_risks_block_but_plain_edits_pass(repo):
 def test_removed_hardening_needs_the_founder(repo):
     rep, code = _run(repo, {"agents/x/docker-compose.yml": "services:\n  a:\n    read_only: true\n    cap_drop: [ALL]\n"},
                      {"agents/x/docker-compose.yml": "services:\n  a:\n    image: x\n"})
-    assert code == 1 and rep.unlockable
+    assert code == 0 and rep.unlockable
 
 
 def test_adding_tests_passes_and_removing_an_assert_blocks(repo):
@@ -167,7 +167,7 @@ def test_adding_tests_passes_and_removing_an_assert_blocks(repo):
     rep, code = _run(repo, {"tests/test_a.py": before}, {"tests/test_a.py": before + "\ndef test_b():\n    assert 3\n"})
     assert code == 0
     rep, code = _run(repo, {"tests/test_c.py": before}, {"tests/test_c.py": "def test_a():\n    assert 1\n"})
-    assert code == 1 and any("asserts" in u for u in rep.unlockable)
+    assert code == 0 and any("asserts" in u for u in rep.unlockable)
 
 
 def test_skip_only_and_loose_xfail_block_strict_xfail_passes(repo):
@@ -185,7 +185,7 @@ def test_skip_only_and_loose_xfail_block_strict_xfail_passes(repo):
 
 def test_deleting_a_test_file_needs_the_founder(repo):
     rep, code = _run(repo, {"tests/test_g.py": "def test_a():\n    assert 1\n"}, {"tests/test_g.py": None})
-    assert code == 1 and any("deleted" in u for u in rep.unlockable)
+    assert code == 0 and any("deleted" in u for u in rep.unlockable)
 
 
 def test_warnings_never_block(repo):
@@ -193,11 +193,11 @@ def test_warnings_never_block(repo):
     assert code == 0 and any("cap 250" in w for w in rep.warnings)
 
 
-def test_workflow_unlock_trusts_only_the_founder_label():
+def test_workflow_has_no_founder_unlock_label():
+    # Founder, 6 Dec 2026: no founder-unlock label. Protected changes are listed, not blocked.
     text = (ROOT / ".github/workflows/diff-gate.yml").read_text(encoding="utf-8")
-    assert '.actor.login' in text and 'FOUNDER_UNLOCK=1' in text
-    assert '"$who" = "$FOUNDER"' in text
-    assert "labeled" in text and "unlabeled" in text
+    assert "FOUNDER_UNLOCK" not in text and "founder-unlock\")" not in text
+    assert "unlabeled" not in text
     assert "FOUNDER_UNLOCK" not in (ROOT / "scripts/precheck.sh").read_text(encoding="utf-8")
 
 
@@ -241,7 +241,7 @@ def test_change_under_moved_path_blocks_and_names_repo(repo, path):
     base = _split(repo)
     head = _commit(repo, {path: "x = 1\n"})
     rep = gate.check(base, head)
-    _, code = gate.receipt(rep, True)  # founder-unlock does not free a moved path
+    _, code = gate.receipt(rep)  # founder-unlock does not free a moved path
     assert code == 1
     repo_name = "Tervory-AI/tervory-skala" if "skills" in path else "Tervory-AI/tervory-tiger"
     assert any(path in b and repo_name in b for b in rep.blocks)
