@@ -194,9 +194,10 @@ async def store_status(response: Response, actor: Actor = Depends(identity)):
 async def read_profile(response: Response, actor: Actor = Depends(identity)):
     response.headers["Cache-Control"] = "no-store"
     async with db().acquire() as conn:
-        row = await conn.fetchrow("""SELECT ships_across_states,sells_regulated,store_checkout_charges_tax
+        row = await conn.fetchrow("""SELECT ships_across_states,sells_regulated,store_checkout_charges_tax,group_owned
             FROM tank.signon_profile WHERE tenant_id=$1""", actor.tenant_id)
-    return dict(row) if row else {"ships_across_states": False, "sells_regulated": False, "store_checkout_charges_tax": False}
+    return dict(row) if row else {"ships_across_states": False, "sells_regulated": False,
+                                  "store_checkout_charges_tax": False, "group_owned": False}
 
 
 @router.put("/profile")
@@ -215,6 +216,32 @@ async def save_profile(profile: Profile, request: Request, actor: Actor = Depend
                 store_checkout_charges_tax=$4,updated_by=$5,updated_at=now()""",
             actor.tenant_id, profile.ships_across_states, profile.sells_regulated,
             profile.store_checkout_charges_tax, actor.user_id)
-        result = await plugins.auto_install(conn, actor, profile.model_dump())
+        group = await conn.fetchval("SELECT group_owned FROM tank.signon_profile WHERE tenant_id=$1", actor.tenant_id)
+        result = await plugins.auto_install(conn, actor, {**profile.model_dump(), "group_owned": bool(group)})
         await audit(conn, actor, "profile", [item["name"] for item in result["installed"]], "saved")
     return {**profile.model_dump(), **result}
+
+
+class GroupSite(Body):
+    group_owned: StrictBool
+
+
+@router.put("/group-site")
+async def group_site(policy: GroupSite, actor: Actor = Depends(identity)):
+    """Founder only: mark this organisation as one of the Tactical Nation, Inc group's own sites.
+
+    Group sites get the full checkout flow, sales tax included. Client sites stop at add to cart,
+    so the tax plugin never installs for them. Unmarking never removes an install.
+    """
+    import plugins
+    require_founder(actor)
+    async with db().acquire() as conn, conn.transaction():
+        await lock_organisation(conn, actor.tenant_id)
+        row = await conn.fetchrow("""INSERT INTO tank.signon_profile(tenant_id,group_owned,updated_by) VALUES($1,$2,$3)
+            ON CONFLICT(tenant_id) DO UPDATE SET group_owned=$2,updated_by=$3,updated_at=now()
+            RETURNING ships_across_states,sells_regulated,store_checkout_charges_tax""",
+            actor.tenant_id, policy.group_owned, actor.user_id)
+        result = await plugins.auto_install(conn, actor, {**dict(row), "group_owned": policy.group_owned})
+        await audit(conn, actor, "group_site", [item["name"] for item in result["installed"]],
+                    "group_owned" if policy.group_owned else "client")
+    return {"group_owned": policy.group_owned, **result}
