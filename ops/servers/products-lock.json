@@ -203,10 +203,10 @@
     },
     "autumbra-room": {
       "repo": "Tervory-AI/tervory-autumbra",
-      "commit": "5c836a7b13b7d12de344e9e36908f257fad7d092",
+      "commit": "05e1fcbf7da870ef664b25f6ed73e8fcdcad9462",
       "image": "ghcr.io/tervory-ai/autumbra-room",
-      "digest": "sha256:22fb42f6f098f189132c20c2f0c9207789f16c5e564048d509129fffda4258ba",
-      "tank_commit": "98051a4ac9ceca88a0ab34be32174ee411d7a8dd",
+      "digest": "sha256:938e64cb0e1d0e739afd413046b32cff525744310609c98f6540a53a53517409",
+      "tank_commit": "2ecd2ee6b221ea4467b6ebe266188ab0ff624a75",
       "tank_paths": "agents/_chassis/chassis agents/rig/docker-compose.room.yml agents/rig/rigbox/reserve.py"
     },
     "autumbra-browser": {
