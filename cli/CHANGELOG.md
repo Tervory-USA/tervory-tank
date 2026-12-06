@@ -1,3 +1,12 @@
+## 0.15.0 — 2026-12-06
+
+- Choose hunks one by one: when a proposed change has more than one hunk, typing p at `Apply [y/N]` shows each hunk with its own `Hunk n/m [y/N]`. Only a literal y keeps a hunk; kept hunks apply through the same checks, atomic write and undo as a whole change. The tool result tells the model which part was applied.
+- cross-spawn 7.0.6 → 7.1.2 (used by the MCP SDK) for three advisories; same licence (MIT).
+
+## 0.14.4 — 2026-12-01
+
+- A model step, turn, session or thread whose cost Tank has not recorded now reads "AI was used" instead of "pending": never $0 and never a guess. Comparisons (would have cost, saved, baseline) and steps that used no model still read "pending".
+
 ## 0.14.3 — 2026-11-30
 
 - Add the OPLI live check script (`cli/scripts/live-check.mjs`) and its offline dry run. The CLI itself is unchanged.

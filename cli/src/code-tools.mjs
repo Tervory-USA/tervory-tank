@@ -312,14 +312,43 @@ export class CodeFolder {
       const before = value?.text ?? null;
       const after = await applyDiff(before ?? '', file.patch, file.name, before === null, this.root);
       if (Buffer.byteLength(after) > LIMITS.fileBytes || redactSecrets(after) !== after) throw refused();
-      entries.push({ name: file.name, before, after, mode: before === null ? 0o600 : (await lstat(path)).mode & 0o777 });
+      entries.push({ name: file.name, before, after, patch: file.patch, mode: before === null ? 0o600 : (await lstat(path)).mode & 0o777 });
     }
     io.write(patch + '\n');
-    if (io.interactive !== true || (await io.prompt('Apply [y/N] '))?.trim().toLowerCase() !== 'y') return { applied: false };
-    await this.writeSet(entries);
-    this.#undo.push(entries);
+    const total = entries.reduce((n, entry) => n + splitHunks(entry.patch).hunks.length, 0);
+    if (io.interactive === true && total > 1) io.write('Type p to choose hunks.\n');
+    const answer = io.interactive === true ? (await io.prompt('Apply [y/N] '))?.trim().toLowerCase() : undefined;
+    if (answer === 'p' && total > 1) return this.applyChosen(entries, total, io);
+    if (answer !== 'y') return { applied: false };
+    const written = entries.map(({ name, before, after, mode }) => ({ name, before, after, mode }));
+    await this.writeSet(written);
+    this.#undo.push(written);
     if (this.#undo.length > 10) this.#undo.shift();
     return { applied: true };
+  }
+  // Ask once per hunk. Only the literal y keeps a hunk; the kept hunks are
+  // applied through the same Git path as a whole diff, so nothing else changes.
+  async applyChosen(entries, total, io) {
+    const chosen = []; let index = 0; let kept = 0;
+    for (const entry of entries) {
+      const { header, hunks } = splitHunks(entry.patch);
+      const keep = [];
+      for (const hunk of hunks) {
+        io.write(`${entry.name}\n${hunk}`);
+        if ((await io.prompt(`Hunk ${++index}/${total} [y/N] `))?.trim().toLowerCase() === 'y') keep.push(hunk);
+      }
+      if (!keep.length) continue;
+      kept += keep.length;
+      const after = keep.length === hunks.length ? entry.after
+        : await applyDiff(entry.before ?? '', header + keep.join(''), entry.name, entry.before === null, this.root);
+      if (Buffer.byteLength(after) > LIMITS.fileBytes || redactSecrets(after) !== after) throw refused();
+      chosen.push({ name: entry.name, before: entry.before, after, mode: entry.mode });
+    }
+    if (!chosen.length) return { applied: false };
+    await this.writeSet(chosen);
+    this.#undo.push(chosen);
+    if (this.#undo.length > 10) this.#undo.shift();
+    return kept === total ? { applied: true } : { applied: true, partial: true, hunks_applied: kept, hunks_total: total };
   }
   async undo(io) {
     const entries = this.#undo.at(-1);
@@ -560,6 +589,16 @@ export function splitDiff(patch) {
   }
   if (!result.length || lines.at(-1) !== '' || i !== lines.length - 1) throw refused();
   return result;
+}
+
+// One file's patch (already checked by splitDiff) as its two header lines and its hunks.
+// A hunk's old start never depends on another hunk, so any subset still applies.
+export function splitHunks(patch) {
+  const lines = patch.split('\n'); const header = lines.slice(0, 2).join('\n') + '\n'; const hunks = [];
+  for (const line of lines.slice(2, -1)) {
+    if (line.startsWith('@@')) hunks.push(line + '\n'); else hunks[hunks.length - 1] += line + '\n';
+  }
+  return { header, hunks };
 }
 
 // Use Git's existing unified-diff parser/applicator, not a second patch engine.

@@ -11,6 +11,9 @@ export const CODE_HELP = '/help | /mode ask|auto-edit|plan | /model [name] | /re
 const MODES = new Set(['ask', 'auto-edit', 'plan']);
 const READS = new Set(['list_files', 'read_file', 'search', 'git']);
 export const dollars = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? `$${value.toFixed(6)}` : 'pending';
+// A model run whose cost Tank has not recorded is never $0 and never a guess (founder, 30 Nov 2026).
+export const spent = (value, aiUsed = true) => typeof value === 'number' && Number.isFinite(value) && value >= 0
+  ? `$${value.toFixed(6)}` : aiUsed ? 'AI was used' : 'pending';
 
 export async function codeSession(tank, folder, model, io, formatReceipt, sanitize,
   { createFolder = CodeFolder.create, resume = false, task, headless = false, createMCP = (tank, io) => new MCPClients(tank, io) } = {}) {
@@ -104,7 +107,7 @@ export async function codeSession(tank, folder, model, io, formatReceipt, saniti
       } else if (slash === '/model') await chooseModel(value);
       else if (slash === '/resume') await reopen(value);
       else if (slash === '/cost') {
-        io.write(`Session cost ${dollars(knownCost ? cost : null)}\n`);
+        io.write(`Session cost ${spent(knownCost ? cost : null)}\n`);
         if (!history.length && knownCost && cost === 0) io.write(emptyState('code'));
       }
       else if (slash === '/steps') io.steps?.(value);
@@ -159,7 +162,7 @@ export async function codeSession(tank, folder, model, io, formatReceipt, saniti
       if (typeof saved === 'number' && Number.isFinite(saved)) savings += saved; else knownSavings = false;
       // Older servers still expose their existing receipt; the patch adds the
       // actual permitted model and cost for every code turn, including Auto.
-      if (plan.turn) io.write(`Model ${turnModel} | cost ${dollars(turnCost)}\n`);
+      if (plan.turn) io.write(`Model ${turnModel} | cost ${spent(turnCost, turnModel !== 'code')}\n`);
       io.write(formatReceipt(plan.receipt ?? {}).map(sanitize).join('\n') + '\n');
       statusLine();
       if (!plan.requests.length) {
