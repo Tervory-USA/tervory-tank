@@ -1,3 +1,7 @@
+## 0.14.4 — 2026-12-01
+
+- A model step, turn, session or thread whose cost Tank has not recorded now reads "AI was used" instead of "pending": never $0 and never a guess. Comparisons (would have cost, saved, baseline) and steps that used no model still read "pending".
+
 ## 0.14.3 — 2026-11-30
 
 - Add the OPLI live check script (`cli/scripts/live-check.mjs`) and its offline dry run. The CLI itself is unchanged.
