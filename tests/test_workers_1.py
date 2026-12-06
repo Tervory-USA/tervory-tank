@@ -13,11 +13,10 @@ import pytest
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
-from workers.briefs import allowed_rules, outside_rules, path_allowed
 from workers.egress import HostRefused, Policy, nft_script
 from workers.egress_apply import apply
 from workers.git_guard import clone_command, credential_fill, push_command
-from workers.github_api import GitHub, GitHubError, ci_state, draft_body, ready_body
+from workers.github_api import GitHub, GitHubError, ci_state, ready_body
 from workers.github_app import (
     APP_PERMISSIONS,
     JWT_TTL_S,
@@ -31,22 +30,12 @@ from workers.github_app import (
     merge_pull_request,
     sign_app_jwt,
 )
-from workers.issues import WorkerIssue, briefs_named, issue_from_api
 from workers.podman_run import choose_runtime, kill_argv, task_argv
-from workers.proxy import forward_chat
 from workers.redact import redact
 from workers.secrets_io import stage
-from workers.service import Service
 from workers.settings import PLATFORM_TENANT, Settings, SettingsError, from_mapping
 from workers.status_page import render
-from workers.tank_route import assert_tank_destination, normalize_messages, route_body
-from workers.task_run import (
-    aider_argv,
-    changed_paths,
-    commit_paths,
-    finish_from_ci,
-    parse_result,
-)
+from workers.task_run import parse_result
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "ghs_example"
@@ -98,39 +87,6 @@ def test_boston_defaults_and_wireguard_and_za() -> None:
         from_mapping({"TANK_URL": "http://8.8.8.8:8000"})
     with pytest.raises(SettingsError):
         from_mapping({"TANK_REGION": "za"})
-
-
-def test_issue_label_names_one_brief() -> None:
-    body = "Please run docs/cursor/EXAMPLE.md today."
-    payload = {"number": 7, "title": "Fix the line", "body": body, "labels": [{"name": "worker"}]}
-    task = issue_from_api(payload)
-    assert task is not None
-    assert task.brief == "docs/cursor/EXAMPLE.md"
-    assert task.branch == "worker/EXAMPLE-7"
-    assert issue_from_api({**payload, "labels": [{"name": "bug"}]}) is None
-    assert issue_from_api({**payload, "pull_request": {"url": "x"}}) is None
-    assert issue_from_api({**payload, "body": "docs/cursor/A.md and docs/cursor/B.md"}) is None
-    assert briefs_named("docs/cursor/A.md\ndocs/cursor/A.md") == ["docs/cursor/A.md"]
-    assert ".." not in "".join(briefs_named("docs/cursor/../../.env"))
-
-
-def test_brief_file_list_matches_this_brief() -> None:
-    text = (ROOT / "docs/cursor/WORKERS-1-own-build-agents.md").read_text(encoding="utf-8")
-    rules = allowed_rules(text)
-    assert "workers/" in rules
-    assert "docker-compose.workers.yml" in rules
-    assert ".env.example" in rules
-    assert "docs/workers/README.md" in rules
-    assert "tests/" in rules
-    assert path_allowed("workers/task/Dockerfile", rules)
-    assert path_allowed("tests/test_workers_1.py", rules)
-    assert outside_rules(["tank/main.py", "workspace/app/tank/view.tsx"], rules) == [
-        "tank/main.py",
-        "workspace/app/tank/view.tsx",
-    ]
-    assert commit_paths(["docs/workers/README.md"], rules) == ["docs/workers/README.md"]
-    with pytest.raises(RuntimeError):
-        commit_paths(["tank/main.py"], rules)
 
 
 def test_container_cannot_reach_a_host_outside_the_allow_list() -> None:
@@ -269,12 +225,10 @@ def test_fresh_podman_container_is_sealed() -> None:
     text = (ROOT / "workers/task/Dockerfile").read_text(encoding="utf-8")
     assert "node:22-bookworm-slim" in text
     assert "playwright==1.64.1" in (ROOT / "workers/task/requirements.txt").read_text(encoding="utf-8")
-    assert "aider-chat==0.86.2" in (ROOT / "workers/task/requirements.txt").read_text(encoding="utf-8")
+    assert "aider" not in (ROOT / "workers/task/requirements.txt").read_text(encoding="utf-8").lower()
     assert "playwright install --with-deps chromium" in text
-    entry = (ROOT / "workers/task/entrypoint.sh").read_text(encoding="utf-8")
-    assert "workers.egress_apply" in entry
-    assert "setpriv" in entry
-    assert "--inh-caps=-all" in entry
+    # The base image runs as the unprivileged task user; there is no root entrypoint.
+    assert "USER 1001:1001" in text and "ENTRYPOINT" not in text
     service_entry = (ROOT / "workers/entrypoint.sh").read_text(encoding="utf-8")
     assert "setpriv --reuid=worker" in service_entry
     for path in ROOT.joinpath("workers").rglob("*.py"):
@@ -287,64 +241,10 @@ def test_fresh_podman_container_is_sealed() -> None:
                     raise AssertionError(f"{path} runs a shell")
 
 
-def test_aider_and_model_calls_go_only_to_tank() -> None:
-    argv = aider_argv("/tmp/worker-message.txt", ["docs/workers/README.md"], proxy_port=8765)
-    blob = " ".join(argv)
-    assert argv[:4] == ["python3", "-P", "-m", "workers.task.aider_entry"]
-    assert argv[argv.index("--edit-format") + 1] == "whole"
-    assert "--architect" not in argv
-    assert "--message-file" in argv
-    assert "http://127.0.0.1:8765/v1" in blob
-    assert "--openai-api-key" not in argv
-    for banned in ("api.openai.com", "anthropic.com", "openrouter.ai"):
-        assert banned not in blob
-    settings = _settings()
-    seen: list[tuple[str, dict[str, object]]] = []
-
-    async def send(url: str, payload: dict[str, object], key: str) -> dict[str, object]:
-        seen.append((url, payload))
-        assert key == "tank-key-example"
-        return {
-            "content": "done",
-            "cost_usd": 0.125,
-            "ledger_id": "11111111-1111-1111-1111-111111111111",
-            "tokens_in": 3,
-            "tokens_out": 4,
-        }
-
-    result = asyncio.run(
-        forward_chat(
-            {"messages": [{"role": "user", "content": "edit the line"}]},
-            settings,
-            issue=7,
-            key="tank-key-example",
-            send=send,
-        )
-    )
-    assert seen[0][0] == "http://tank:8000/v1/route"
-    assert seen[0][1]["tenant_id"] == PLATFORM_TENANT
-    assert seen[0][1]["agent"] == "workers"
-    assert seen[0][1]["skill"] == "worker.7"
-    assert result["choices"][0]["message"]["content"] == "done"
-    assert assert_tank_destination(settings).endswith("/v1/route")
-    body = route_body(settings, normalize_messages([{"role": "user", "content": "hi"}]), issue=7, max_tokens=None)
-    assert body["tenant_id"] == PLATFORM_TENANT
-
-
-def test_draft_then_ready_only_when_ci_is_green() -> None:
+def test_ci_state_and_ready_body() -> None:
     assert ci_state([], "pending") == "pending"
     assert ci_state([{"status": "completed", "conclusion": "failure"}], "failure") == "red"
-    state, body = finish_from_ci(
-        check_runs=[{"status": "completed", "conclusion": "success"}],
-        combined="success",
-        summary="Changed one line.",
-    )
-    assert state == "green"
-    assert body is not None and body.startswith("ready for review\n")
-    pending, nothing = finish_from_ci(check_runs=[{"status": "in_progress", "conclusion": None}], combined="pending", summary="x")
-    assert pending == "pending" and nothing is None
-    issue = WorkerIssue(7, "Fix the line", "docs/cursor/EXAMPLE.md", "docs/cursor/EXAMPLE.md")
-    assert "draft" in draft_body(issue).lower()
+    assert ci_state([{"status": "completed", "conclusion": "success"}], "success") == "green"
     assert ready_body("Ship the line.").startswith("ready for review\n")
 
 
@@ -397,239 +297,12 @@ def test_host_env_template_names_the_settings() -> None:
     assert "BEGIN PRIVATE KEY" not in (ROOT / "docs/workers/README.md").read_text(encoding="utf-8")
 
 
-class _Open:
-    """The founder's workers pause, switched off."""
-
-    async def paused(self) -> bool:
-        return False
-
-
-class _Launcher:
-    def __init__(self, outcome_status: str = "draft") -> None:
-        self.calls = 0
-        self.outcome_status = outcome_status
-        self.started = asyncio.Event()
-        self.release = asyncio.Event()
-        self.release.set()
-
-    async def run(self, settings: Settings, task: WorkerIssue, token: str) -> object:
-        from workers.task_run import Outcome
-
-        self.calls += 1
-        self.started.set()
-        await self.release.wait()
-        return Outcome(
-            status=self.outcome_status,
-            pr_url="https://github.com/Tervory-AI/tervory-tank/pull/4",
-            pr_number=4,
-            node_id="PR_NODE",
-            sha=SHA,
-            minutes=2.5,
-            cost_usd=0.02,
-            ledger_ids=["11111111-1111-1111-1111-111111111111"],
-        )
-
-
 def _client(handler) -> GitHub:
     transport = httpx.MockTransport(handler)
     return GitHub("Tervory-AI/tervory-tank", httpx.AsyncClient(transport=transport))
 
 
-@pytest.mark.asyncio
-async def test_worker_label_opens_a_draft_and_marks_ready(tmp_path: Path) -> None:
-    seen: list[tuple[str, str, bytes]] = []
-    pem = _key_pem()
-    key_file = tmp_path / "app.pem"
-    key_file.write_bytes(pem)
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        body = request.read()
-        seen.append((request.method, str(request.url), body))
-        url = str(request.url)
-        if url.endswith("/access_tokens"):
-            sent = json.loads(body)
-            assert sent["permissions"] == APP_PERMISSIONS
-            assert "administration" not in sent["permissions"]
-            return httpx.Response(201, json={"token": TOKEN, "permissions": APP_PERMISSIONS})
-        if "/issues?" in url and request.method == "GET":
-            return httpx.Response(
-                200,
-                json=[
-                    {
-                        "number": 7,
-                        "title": "Fix the line",
-                        "body": "Run docs/cursor/EXAMPLE.md",
-                        "labels": [{"name": "worker"}],
-                    }
-                ],
-            )
-        if "/pulls?" in url and request.method == "GET":
-            return httpx.Response(200, json=[])
-        if url.endswith("/comments") and request.method == "POST":
-            return httpx.Response(201, json={"id": 1})
-        if url.endswith("/check-runs?per_page=100"):
-            return httpx.Response(200, json={"check_runs": [{"name": "ci", "status": "completed", "conclusion": "success"}]})
-        if url.endswith("/status"):
-            return httpx.Response(200, json={"state": "success"})
-        if url.endswith("/graphql"):
-            query = json.loads(body)["query"]
-            assert "mergePullRequest" not in query
-            assert "markPullRequestReadyForReview" in query
-            return httpx.Response(200, json={"data": {"markPullRequestReadyForReview": {"pullRequest": {"isDraft": False}}}})
-        if request.method == "PATCH" and "/pulls/4" in url:
-            patched = json.loads(body)
-            assert patched["body"].startswith("ready for review\n")
-            return httpx.Response(200, json={"number": 4, "draft": False})
-        return httpx.Response(404, json={"error": url})
-
-    github = _client(handler)
-    launcher = _Launcher()
-    settings = _settings(private_key_file=str(key_file), state_dir=str(tmp_path))
-    service = Service(settings, github, launcher, _Open())  # type: ignore[arg-type]
-    service.pause_s = 0
-    await service.poll_once(TOKEN)
-    await asyncio.gather(*service.jobs)
-    assert launcher.calls == 1
-    assert service.records[0]["status"] == "ready"
-    assert service.records[0]["pr_url"].endswith("/pull/4")
-    assert service.records[0]["minutes"] == 2.5
-    assert service.records[0]["cost_usd"] == 0.02
-    comments = [json.loads(body)["body"] for method, url, body in seen if method == "POST" and url.endswith("/comments")]
-    assert any(item.startswith("Worker draft:") for item in comments)
-    assert any(item.startswith("Worker ready:") for item in comments)
-    assert all(TOKEN not in item for item in comments)
-    page = render(service.records)
-    assert "Workers" in page
-    assert "Fix" not in page or "EXAMPLE.md" in page
-    assert "https://github.com/Tervory-AI/tervory-tank/pull/4" in page
-    await github.client.aclose()
-
-
-@pytest.mark.asyncio
-async def test_ci_failure_stays_a_draft(tmp_path: Path) -> None:
-    pem = _key_pem()
-    key_file = tmp_path / "app.pem"
-    key_file.write_bytes(pem)
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        url = str(request.url)
-        if url.endswith("/access_tokens"):
-            return httpx.Response(201, json={"token": TOKEN, "permissions": APP_PERMISSIONS})
-        if "/issues?" in url:
-            return httpx.Response(
-                200,
-                json=[{"number": 7, "title": "Fix", "body": "docs/cursor/EXAMPLE.md", "labels": [{"name": "worker"}]}],
-            )
-        if "/pulls?" in url and request.method == "GET":
-            return httpx.Response(200, json=[])
-        if url.endswith("/comments"):
-            return httpx.Response(201, json={})
-        if "check-runs" in url:
-            return httpx.Response(200, json={"check_runs": [{"status": "completed", "conclusion": "failure"}]})
-        if url.endswith("/status"):
-            return httpx.Response(200, json={"state": "failure"})
-        if url.endswith("/graphql") or request.method == "PATCH":
-            raise AssertionError("a red check must not mark the pull request ready")
-        return httpx.Response(404)
-
-    github = _client(handler)
-    service = Service(_settings(private_key_file=str(key_file)), github, _Launcher(), _Open())  # type: ignore[arg-type]
-    service.pause_s = 0
-    await service.poll_once(TOKEN)
-    await asyncio.gather(*service.jobs)
-    assert service.records[0]["status"] == "ci_failed"
-    await github.client.aclose()
-
-
-@pytest.mark.asyncio
-async def test_one_task_at_a_time_and_bad_issue_gets_one_comment(tmp_path: Path) -> None:
-    comments: list[int] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        url = str(request.url)
-        if "/issues?" in url and request.method == "GET":
-            return httpx.Response(
-                200,
-                json=[
-                    {"number": 3, "title": "A", "body": "no brief here", "labels": [{"name": "worker"}]},
-                    {"number": 7, "title": "B", "body": "docs/cursor/EXAMPLE.md", "labels": [{"name": "worker"}]},
-                    {"number": 8, "title": "C", "body": "docs/cursor/OTHER.md", "labels": [{"name": "worker"}]},
-                ],
-            )
-        if url.endswith("/access_tokens"):
-            return httpx.Response(201, json={"token": TOKEN, "permissions": APP_PERMISSIONS})
-        if "/pulls?" in url:
-            return httpx.Response(200, json=[])
-        if url.endswith("/comments"):
-            comments.append(int(url.rstrip("/").split("/")[-2]))
-            return httpx.Response(201, json={})
-        return httpx.Response(404)
-
-    key_file = tmp_path / "workers-app-test.pem"
-    key_file.write_bytes(_key_pem())
-    github = _client(handler)
-    launcher = _Launcher()
-    launcher.release.clear()
-    service = Service(_settings(private_key_file=str(key_file)), github, launcher, _Open())  # type: ignore[arg-type]
-    await service.poll_once(TOKEN)
-    await launcher.started.wait()
-    await service.poll_once(TOKEN)
-    assert launcher.calls == 1
-    assert comments.count(3) == 1
-    launcher.release.set()
-    await asyncio.gather(*service.jobs)
-    await github.client.aclose()
-
-
-@pytest.mark.asyncio
-async def test_existing_green_draft_is_marked_ready_without_a_new_container() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        url = str(request.url)
-        if "/issues?" in url:
-            return httpx.Response(
-                200,
-                json=[{"number": 7, "title": "Fix", "body": "docs/cursor/EXAMPLE.md", "labels": [{"name": "worker"}]}],
-            )
-        if "/pulls?" in url and request.method == "GET":
-            return httpx.Response(
-                200,
-                json=[
-                    {
-                        "number": 4,
-                        "draft": True,
-                        "node_id": "PR_NODE",
-                        "html_url": "https://github.com/Tervory-AI/tervory-tank/pull/4",
-                        "head": {"sha": SHA},
-                    }
-                ],
-            )
-        if "check-runs" in url:
-            return httpx.Response(200, json={"check_runs": [{"status": "completed", "conclusion": "success"}]})
-        if url.endswith("/status"):
-            return httpx.Response(200, json={"state": "success"})
-        if url.endswith("/graphql"):
-            return httpx.Response(200, json={"data": {}})
-        if request.method == "PATCH":
-            assert json.loads(request.read())["body"].startswith("ready for review\n")
-            return httpx.Response(200, json={})
-        if url.endswith("/comments"):
-            return httpx.Response(201, json={})
-        return httpx.Response(404)
-
-    github = _client(handler)
-    launcher = _Launcher()
-    service = Service(_settings(), github, launcher, _Open())  # type: ignore[arg-type]
-    await service.poll_once(TOKEN)
-    assert launcher.calls == 0
-    assert service.records[0]["status"] == "ready"
-    await github.client.aclose()
-
-
-def test_changed_paths_and_panel_escapes() -> None:
-    assert changed_paths("docs/workers/README.md\n", "workers/task/Dockerfile\n") == [
-        "docs/workers/README.md",
-        "workers/task/Dockerfile",
-    ]
+def test_panel_escapes() -> None:
     page = render([{"issue": 1, "brief": "<script>", "status": "draft", "pr_url": "https://example.com", "minutes": 1, "cost_usd": 0}])
     assert "<script>" not in page
     assert "&lt;script&gt;" in page
@@ -731,21 +404,3 @@ def test_redact_hides_the_whole_current_token():
     assert "ghs_" not in cleaned and token[10:40] not in cleaned and cleaned.endswith(" done")
 
 
-def test_worker_removes_architect_before_aider_dispatch(monkeypatch):
-    import sys
-    from types import ModuleType, SimpleNamespace
-
-    from workers.task import aider_entry
-
-    architect, whole = object(), object()
-    aider = ModuleType("aider")
-    registry = SimpleNamespace(ArchitectCoder=architect, __all__=[architect, whole])
-    monkeypatch.setattr(aider, "coders", registry, raising=False)
-    monkeypatch.setitem(sys.modules, "aider", aider)
-
-    def dispatch():
-        assert registry.__all__ == [whole]
-        return 0
-
-    monkeypatch.setitem(sys.modules, "aider.main", SimpleNamespace(main=dispatch))
-    assert aider_entry.main() == 0

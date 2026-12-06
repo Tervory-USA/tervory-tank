@@ -1,5 +1,7 @@
-# One sealed computer: Python, Node 22, Chromium via Playwright, and Aider.
-# The repo is cloned at run time. No keys are baked into this image.
+# The slim base for window agent task containers: Python, Node 22, Git and Chromium via
+# Playwright. No coding tool is installed here (the old Aider worker was dropped on 1 Dec 2026);
+# workers/window_agent/Dockerfile builds on this image and adds the Tervory CLI.
+# The repo is cloned at run time. No keys are baked into this image. It runs as UID 1001.
 FROM node:22-bookworm-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -20,7 +22,6 @@ RUN pip install --no-cache-dir -r /tmp/requirements.txt \
     && rm /tmp/requirements.txt
 
 COPY workers /opt/tervory/workers
-RUN chmod 755 /opt/tervory/workers/task/entrypoint.sh
 
 WORKDIR /work
-ENTRYPOINT ["/opt/tervory/workers/task/entrypoint.sh"]
+USER 1001:1001

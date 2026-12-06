@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
-import logging
 import re
 import subprocess
 from pathlib import Path
@@ -20,7 +18,7 @@ from workers.podman_run import (
     task_argv,
     task_tank_url,
 )
-from workers.service import Launcher, podman_tail
+from workers.service import podman_tail
 from workers.settings import PLATFORM_TENANT, Settings, SettingsError, from_mapping, validate_tank_url
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -166,30 +164,6 @@ def test_podman_tail_is_redacted_and_short() -> None:
     assert len(tail.splitlines()) == 20
     assert fake not in tail and "[redacted]" in tail
     assert podman_tail("") == "(no output)"
-
-
-def test_build_failure_logs_podman_tail(caplog: pytest.LogCaptureFixture) -> None:
-    async def runner(argv: list[str], *, timeout_s: int, kill: list[str] | None = None) -> tuple[int, str]:
-        return 125, 'STEP 3/9\nError: building at STEP "RUN useradd": exit status 4'
-
-    launcher = Launcher(runner)  # type: ignore[arg-type]
-    with caplog.at_level(logging.WARNING, logger="workers"):
-        with pytest.raises(RuntimeError, match="task image build failed"):
-            asyncio.run(launcher.run(_settings(), object(), "t"))  # type: ignore[arg-type]
-    assert "exit status 4" in caplog.text
-
-
-def test_podman_info_failure_stops_the_task(caplog: pytest.LogCaptureFixture) -> None:
-    async def runner(argv: list[str], *, timeout_s: int, kill: list[str] | None = None) -> tuple[int, str]:
-        if argv[1] == "build":
-            return 0, ""
-        return 125, "Error: cannot set up namespace"
-
-    launcher = Launcher(runner)  # type: ignore[arg-type]
-    with caplog.at_level(logging.WARNING, logger="workers"):
-        with pytest.raises(RuntimeError, match="podman info failed"):
-            asyncio.run(launcher.run(_settings(), object(), "t"))  # type: ignore[arg-type]
-    assert "cannot set up namespace" in caplog.text
 
 
 # ---------- compose: Tank on host loopback only ----------
@@ -399,30 +373,3 @@ def test_e_install_runs_as_user_in_a_new_session() -> None:
     assert "runuser -u \"$WORKER_USER\" -- setsid -w env -i" in body
 
 
-def test_f_secret_dir_is_removed_when_staging_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from workers import service
-
-    async def runner(argv: list[str], *, timeout_s: int, kill: list[str] | None = None) -> tuple[int, str]:
-        if argv[1] == "info":
-            return 0, '{"host": {"ociRuntime": {"name": "crun"}}}'
-        raise AssertionError("no container may start when staging failed")
-
-    def broken_stage(directory: Path, *, token: str, tank_key: str) -> None:
-        directory.mkdir(parents=True)
-        (directory / "token").write_text("partial")
-        raise RuntimeError("disk full")
-
-    class Task:
-        number = 7
-        brief = "docs/cursor/EXAMPLE.md"
-        branch = "worker/EXAMPLE-7"
-        title = "Fix the line"
-
-    monkeypatch.setattr(service, "stage", broken_stage)
-    monkeypatch.setenv("TANK_KEY_WORKERS", "tank-key-example")
-    monkeypatch.delenv("TANK_KEY_FILE", raising=False)
-    launcher = Launcher(runner)  # type: ignore[arg-type]
-    launcher._built = True
-    with pytest.raises(RuntimeError, match="disk full"):
-        asyncio.run(launcher.run(_settings(state_dir=str(tmp_path)), Task(), "t"))  # type: ignore[arg-type]
-    assert list(tmp_path.iterdir()) == []
