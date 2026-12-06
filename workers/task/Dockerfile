@@ -16,10 +16,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && python3 -m venv /opt/venv \
     && useradd --create-home --uid 1001 --shell /usr/sbin/nologin worker
 
-COPY workers/task/requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir -r /tmp/requirements.txt \
+COPY workers/task/requirements.lock /tmp/requirements.lock
+RUN pip install --no-cache-dir --require-hashes -r /tmp/requirements.lock \
     && playwright install --with-deps chromium \
-    && rm /tmp/requirements.txt
+    && rm /tmp/requirements.lock
 
 COPY workers /opt/tervory/workers
 

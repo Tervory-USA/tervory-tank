@@ -5,6 +5,7 @@ from trigger_signin_fakes import set_founders
 
 import asyncio
 import logging
+import importlib
 import os
 import socket
 import sqlite3
@@ -25,9 +26,9 @@ os.environ.setdefault("TANK_API_KEY", "test")
 import controls  # noqa: E402
 import workers_status  # noqa: E402
 from workers import tank_status, updater  # noqa: E402
-from workers.service import update_pending  # noqa: E402
 from workers.settings import PLATFORM_TENANT, Settings  # noqa: E402
 
+update_pending = importlib.import_module("workers.service").update_pending
 ROOT = Path(__file__).resolve().parents[1]
 WORKER_KEY = "workers-key-" + "x" * 20
 FOUNDER = {"x-tank-key": "offline-workspace-key", "x-tervory-admin": "founder-one"}
