@@ -492,3 +492,21 @@ def test_the_enforce_template_keeps_the_room_sealed():
     assert template["volumes"]["queues"] == {"external": True, "name": updater.QUEUE_VOLUME}
     assert template["networks"]["private"]["internal"] is True and template["networks"]["health"]["internal"] is True
     assert set(services["egress-proxy"]["networks"]) == {"private", "egress"}
+
+
+def test_an_enforce_room_takes_its_clients_site_and_token_and_nothing_else(rooms):
+    fake, up, _ = rooms
+    given = {"AUTUMBRA_ROOM_SITE": "shop.example", "AUTUMBRA_ROOM_EDGE_TOKEN": "cf-Placeholder_token.123"}
+    fake.orders = [{**order(15, "create", room=ENFORCE, product="autumbra"), "settings": given}]
+    assert up.check() == 0
+    env = Path(fake.room_calls[-1][5]).read_text()
+    assert "AUTUMBRA_ROOM_SITE=shop.example\n" in env and "AUTUMBRA_ROOM_EDGE_TOKEN=cf-Placeholder_token.123\n" in env
+    bad = [{**given, "TANK_KEY_GHOST": "x"}, {"AUTUMBRA_ROOM_EDGE_TOKEN": "a\nSETTING_FOR_A=evil"},
+           {"AUTUMBRA_ROOM_EDGE_TOKEN": "${SETTING_FOR_A}"}]
+    calls = len(fake.room_calls)
+    fake.orders = [{**order(16 + i, "create", room=ENFORCE, product="autumbra"), "settings": s} for i, s in enumerate(bad)]
+    assert up.check() == 1
+    assert len(fake.room_calls) == calls and all(r[1] == "failed" for r in fake.reports[-3:])
+    assert not any("evil" in r[2] or "SETTING_FOR_A}" in r[2] for r in fake.reports), "values are never echoed"
+    fake.orders = [{**order(19, "create"), "settings": given}]
+    assert up.check() == 1, "a Rig room takes no client settings"

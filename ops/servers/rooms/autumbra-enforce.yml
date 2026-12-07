@@ -8,7 +8,9 @@
 #     by agent-ghost at /queues): Watch writes /queues/<tenant>, Enforce sees only that folder.
 #   - the health observer reaches tervory.com only, through its own proxy.
 # No published ports, no host paths, no Docker socket. Every network is the room's own.
-# The updater fills the AUTUMBRA_ROOM_* names per room; the rest are the server's settings.
+# The updater fills the AUTUMBRA_ROOM_* names per room; the rest are the server's settings. The
+# client's own site and Cloudflare token (what it connected in the Workspace, kept sealed in its
+# ghost.vault) come with Tank's order: without them Enforce runs on the fixture edge only.
 services:
   enforce:
     image: ${IMAGE_PRODUCT_AUTUMBRA_ROOM:?release sets the image}
@@ -28,10 +30,9 @@ services:
       TENANT_ID: ${AUTUMBRA_ROOM_TENANT:?}
       THREAT_PAYLOAD_QUEUE: /queue
       DATA_DIR: /data
-      SITE_NAME: ${SITE_NAME:-}
-      AUTUMBRA_EDGE_CREDENTIAL: ${AUTUMBRA_EDGE_CREDENTIAL:-}
+      SITE_NAME: ${AUTUMBRA_ROOM_SITE:-}
       AUTUMBRA_UNDO_TOKEN_SECRET: ${AUTUMBRA_UNDO_TOKEN_SECRET:-}
-      CLOUDFLARE_API_TOKEN_ENFORCE: ${CLOUDFLARE_API_TOKEN_ENFORCE:-}
+      CLOUDFLARE_API_TOKEN_ENFORCE: ${AUTUMBRA_ROOM_EDGE_TOKEN:-}
       AUTUMBRA_HEALTH_SECRET: ${AUTUMBRA_HEALTH_SECRET:-}
       AUTUMBRA_HEALTH_URL: ${AUTUMBRA_HEALTH_URL:-}
       HTTPS_PROXY: http://egress-proxy:8080
@@ -93,9 +94,7 @@ services:
     environment:
       AUTUMBRA_HEALTH_SECRET: ${AUTUMBRA_HEALTH_SECRET:-}
       AUTUMBRA_HEALTH_URL: ${AUTUMBRA_HEALTH_URL:-}
-      SITE_NAME: ${SITE_NAME:-}
-      HTTPS_PROXY: http://health-egress-proxy:8080
-      NO_PROXY: localhost,127.0.0.1
+      SITE_NAME: ${AUTUMBRA_ROOM_SITE:-}
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
       - health:/data

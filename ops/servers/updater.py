@@ -66,7 +66,11 @@ ROOMS = {"rig": {"file": "files/agents/rig/docker-compose.room.yml", "images": (
          # Autumbra Enforce: one room per client. Its template names the server images itself.
          "autumbra": {"file": "files/ops/servers/rooms/autumbra-enforce.yml",
                       "images": ("IMAGE_PRODUCT_AUTUMBRA_ROOM", "IMAGE_PRODUCT_RADIX"),
-                      "prefix": "AUTUMBRA_ROOM_", "queue": True}}
+                      "prefix": "AUTUMBRA_ROOM_", "queue": True,
+                      # The client's own site and Cloudflare token, from Tank with the order.
+                      "settings": ("AUTUMBRA_ROOM_SITE", "AUTUMBRA_ROOM_EDGE_TOKEN")}}
+# A per-client setting value: plain token characters, so the settings file can hold it as is.
+ROOM_SETTING = re.compile(r"[A-Za-z0-9._-]{1,2000}")
 # The network Tank reaches every Rig room on (the production compose names it).
 ROOM_CORRIDOR = "tervory-gw-rig"
 # The room's own Postgres: the digest Tank's docker-compose.yml pins for postgres:16.15.
@@ -381,7 +385,12 @@ class Updater:
         images = [(manifest.get("images") or {}).get(var, "") for var in spec["images"]]
         if not all(images) or not (release / spec["file"]).is_file():
             raise ReleaseError(f"the release has no {product} room template or image")
-        room_env = self.room_env(env, spec, name, match[2])
+        given = order.get("settings") or {}
+        if not isinstance(given, dict) or not set(given) <= set(spec.get("settings", ())) or not all(
+                isinstance(v, str) and ROOM_SETTING.fullmatch(v) for v in given.values()):
+            # Never echo a value: one of them may be a client's token.
+            raise ReleaseError("room order has settings this room does not take")
+        room_env = self.room_env(env, spec, name, match[2], given)
         compose = ["docker", "compose", "--project-name", name, "--env-file", str(room_env),
                    "--file", str(release / spec["file"])]
         if spec.get("service"):
@@ -417,7 +426,7 @@ class Updater:
             raise ReleaseError(f"{ROOM_CORRIDOR} has no subnet")
         return ",".join(subnets)
 
-    def room_env(self, env: Path, spec: dict, name: str, tenant: str) -> Path:
+    def room_env(self, env: Path, spec: dict, name: str, tenant: str, given: dict | None = None) -> Path:
         """The server's settings plus the room's own names. Its database password is made once
         here, kept in /var/lib/tervory/rooms (mode 600), and never leaves the server."""
         prefix = spec["prefix"]
@@ -440,6 +449,7 @@ class Updater:
         if spec.get("proxies"):
             # Forwarded headers are trusted only from the room corridor Tank reaches it on.
             room[spec["proxies"]] = self.corridor()
+        room.update(given or {})
         target_dir = self.paths.run_dir / "rooms"
         target_dir.mkdir(parents=True, exist_ok=True)
         os.chmod(target_dir, 0o700)

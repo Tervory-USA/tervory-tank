@@ -116,7 +116,8 @@ RELEASE_PROVIDED = {"RELEASE_SHA", "RELEASE_ID", "SERVER_ROLE", "COMPOSE_PROFILE
                     "RIG_ROOM_TENANT", "RIG_ROOM_NAME", "RIG_ROOM_DATA_VOLUME", "RIG_ROOM_DB_VOLUME",
                     "RIG_ROOM_NETWORK", "RIG_ROOM_DB_PASSWORD", "RIG_TRUSTED_PROXY_CIDRS",
                     "AUTUMBRA_ROOM_TENANT", "AUTUMBRA_ROOM_NAME", "AUTUMBRA_ROOM_DATA_VOLUME",
-                    "AUTUMBRA_ROOM_HEALTH_VOLUME", "AUTUMBRA_ROOM_NETWORK"}
+                    "AUTUMBRA_ROOM_HEALTH_VOLUME", "AUTUMBRA_ROOM_NETWORK", "AUTUMBRA_ROOM_SITE",
+                    "AUTUMBRA_ROOM_EDGE_TOKEN"}
 RELEASE_ID = re.compile(r"[0-9a-f]{16}")
 # A required setting of a service that does not run on the servers still has to be set,
 # because Compose reads every service of a file it extends. It gets this value instead.
