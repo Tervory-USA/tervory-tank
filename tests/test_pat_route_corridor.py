@@ -39,7 +39,7 @@ CORRIDOR = {
     ("DELETE", "/v1/command/imports/{job}"),
     ("GET", "/v1/command/code-models"), ("GET", "/v1/command/code-sessions"),
     ("GET", "/v1/command/code-sessions/{thread_id}"), ("GET", "/v1/command/code-mcp-policy"),
-    ("PUT", "/v1/command/code-mcp-policy"), ("POST", "/v1/command/code-attachments"),
+    ("PUT", "/v1/command/code-mcp-policy"), ("GET", "/v1/command/code-merge"), ("PUT", "/v1/command/code-merge"), ("POST", "/v1/command/code-attachments"),
     ("POST", "/v1/command/threads/{thread_id}/code-stream"),
     ("POST", "/v1/command/complete"),
     ("GET", "/v1/command/models"), ("GET", "/v1/command/tools"), ("GET", "/v1/command/threads"),
@@ -121,10 +121,10 @@ def lookups(monkeypatch):
 
 def test_corridor_list_matches_the_workspace_proxy_plus_founder_roster():
     source = open("workspace/lib/tank.ts").read()
-    assert "GET: new RegExp(`^(tools|code-mcp-policy|code-models|code-sessions|code-sessions/${id}|threads|threads/${id}(/events)?|tasks/${id}/receipts)$`)" in source
+    assert "GET: new RegExp(`^(tools|code-mcp-policy|code-merge|code-models|code-sessions|code-sessions/${id}|threads|threads/${id}(/events)?|tasks/${id}/receipts)$`)" in source
     assert "POST: new RegExp(`^(code-attachments|complete|threads|threads/${id}/(turn|actions|code-turn|code-stream)|cards/${id}|build)$`)" in source
     assert "PATCH: new RegExp(`^threads/${id}$`)" in source
-    assert "PUT: /^code-mcp-policy$/" in source
+    assert "PUT: /^code-(mcp-policy|merge)$/" in source
     routes = set(endpoints())
     assert CORRIDOR | WINDOW_CORRIDOR <= routes
     for method, path in CORRIDOR:
