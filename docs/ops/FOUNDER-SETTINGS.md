@@ -1706,7 +1706,7 @@ One sign-in service serves every country, at auth.tervory.com on the servers. Se
 
 **Radix** (#651, breach watch): HIBP_API_KEY, only if Have I Been Pwned's domain search is free for your domains.
 
-**Brains** (leave off until a brain is tested): MARKET_LAB_BRAIN_ENABLED, RADIX_BRAIN_ENABLED, TIGER_BRAIN_ENABLED, TISAN_BRAIN_ENABLED, GHOST_BRAIN_ENABLED, RIG_BRAIN_ENABLED, ZENAS_BRAIN_ENABLED. Each brain runs on the servers beside its room, with its own sandbox, and does nothing until its switch is true. SANDBOX_KEY_MARKET_LAB, SANDBOX_KEY_RADIX, SANDBOX_KEY_TIGER, SANDBOX_KEY_TISAN, SANDBOX_KEY_GHOST, SANDBOX_KEY_RIG (a release stops without this one), SANDBOX_KEY_ZENAS: a long random value each (fill these now; the brain and its sandbox share it).
+**Brains** (leave off until a brain is tested): MARKET_LAB_BRAIN_ENABLED, RADIX_BRAIN_ENABLED, TIGER_BRAIN_ENABLED, TISAN_BRAIN_ENABLED, GHOST_BRAIN_ENABLED, RIG_BRAIN_ENABLED, ZENAS_BRAIN_ENABLED, TRIGGER_BRAIN_ENABLED. Each brain runs on the servers beside its room, with its own sandbox, and does nothing until its switch is true. SANDBOX_KEY_MARKET_LAB, SANDBOX_KEY_RADIX, SANDBOX_KEY_TIGER, SANDBOX_KEY_TISAN, SANDBOX_KEY_GHOST, SANDBOX_KEY_RIG (a release stops without this one), SANDBOX_KEY_ZENAS, SANDBOX_KEY_TRIGGER: a long random value each (fill these now; the brain and its sandbox share it).
 
 **Rig** (only at Custom Nation go-live): RIG_WIDGET_PUBLISHABLE_KEY. Rig 3D (off): HF_JOBS_TOKEN, HF_JOBS_NAMESPACE.
 

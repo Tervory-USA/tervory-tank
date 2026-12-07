@@ -51,6 +51,12 @@ def test_off_by_default_hardened_and_no_shared_data(room):
         assert brain['command'][1] == 'market_lab_brain_service:app'
         assert brain['environment']['MARKET_LAB_BRAIN_ENABLED'] == '${MARKET_LAB_BRAIN_ENABLED:-false}'
         assert brain['environment']['DATABASE_URL'] == services['agent-market-lab']['environment']['DATABASE_URL']
+    elif room == 'trigger':
+        assert brain['build'] == {'context': '..', 'dockerfile': 'trigger/Dockerfile'}
+        assert brain['command'][1] == 'trigger.trigger_brain_service:app'
+        image = (ROOT / 'agents/trigger/Dockerfile').read_text()
+        assert 'COPY trigger /app/trigger' in image and 'USER agent' in image
+        assert brain['environment']['TRIGGER_BRAIN_ENABLED'] == '${TRIGGER_BRAIN_ENABLED:-false}'
     else:
         assert brain['build']['dockerfile'] == 'agents/rig/Dockerfile.brain'
         assert 'HERMES_COMMIT=d923a5eb487a17c0a68801bba9ef0f56c81040a8' in (ROOT / brain['build']['dockerfile']).read_text()
