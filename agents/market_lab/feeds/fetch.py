@@ -20,6 +20,7 @@ from feeds.adapters import (
     ingest_climate,
     ingest_legiscan,
     ingest_state_month_pdf,
+    ingest_uspto,
     tally_listing,
 )
 from feeds.geo import STATE_FIPS
@@ -36,6 +37,7 @@ from feeds.live import (
     ncei_url,
     nws_alerts_url,
     require_env,
+    uspto_search_url,
 )
 from feeds.models import SourceSpec
 from feeds.reader import iter_dicts
@@ -441,6 +443,28 @@ def _live_sec_submissions(source: SourceSpec, client: PoliteClient, store: Store
     return inserted
 
 
+def _live_uspto(source: SourceSpec, client: PoliteClient, store: Store, *, backfill: bool) -> int:
+    """Completed months only, so a month's count does not move after it is stored.
+
+    The key is sent in the X-API-KEY header. Records per window are capped at
+    the engine's page limit; the month's count is USPTO's total either way.
+    """
+    key = require_env("USPTO_API_KEY")
+    months = _recent_months(int(source.config.get("backfill_months", 24)) if backfill else 1,
+                            datetime.now(timezone.utc).date())
+    field = str(source.config["date_field"])
+    limit = int(source.config.get("page_limit", 100))
+    inserted = 0
+    for query in source.config["queries"]:
+        for month in months:
+            year, number = int(month[:4]), int(month[5:7])
+            start, end = _day(year, number, 1), _day(year, number, monthrange(year, number)[1])
+            url = uspto_search_url(str(query), field, start, end, limit=limit)
+            response = json.loads(client.get_text(url, headers={"X-API-KEY": key, "Accept": "application/json"}))
+            inserted += ingest_uspto(source, store, {"query": query, "month": month, "response": response})
+    return inserted
+
+
 from feeds.keyless import fetch_comtrade, fetch_rss, fetch_searxng
 
 
@@ -464,4 +488,5 @@ _HANDLERS = {
     "port_csv": _live_table,
     "annual_csv": _live_table,
     "month_index": _live_table,
+    "uspto": _live_uspto,
 }

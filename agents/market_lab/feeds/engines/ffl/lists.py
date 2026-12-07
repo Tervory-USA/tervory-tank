@@ -117,3 +117,7 @@ LISTING_COLUMNS = {
 LISTING_FILES = ["listing/2024-01.tsv", "listing/2024-02.tsv"]
 CHECK_FILES = ["checks/counts.csv"]
 LEGISCAN_FILES = ["legiscan/search.json"]
+
+# USPTO Open Data Portal search terms: monthly grant counts per term, plus the
+# granted records themselves. Plain words; the core adapter knows no industry.
+USPTO_QUERIES = ["firearm", "ammunition", "suppressor", "holster"]
