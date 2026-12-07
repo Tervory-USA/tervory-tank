@@ -167,7 +167,8 @@ def test_every_state_return_gets_a_worksheet_and_coverage_is_honest():
     lines, amount = tax_returns.layout_values(tax_returns.STATE_WORKSHEET, values)
     assert amount == "82.00" and lines[0] == {"line": "1", "field": "taxable_sales", "value": "1000"}
     cover = tr.coverage()
-    assert "TX" in cover["local_rates_loaded"] and "NY" in cover["statewide_only"]
+    assert {"TX", "NY", "FL", "IL", "AZ", "LA"} <= set(cover["local_rates_loaded"])
+    assert set(cover["statewide_only"]) == set(cover["why_not_loaded"])  # every gap says why
     assert not set(cover["local_rates_loaded"]) & set(cover["statewide_only"])
 
 
@@ -290,3 +291,253 @@ async def test_nevada_style_combined_county_rates_keep_only_the_local_part(pool)
     assert got == {"Churchill": "0.0075", "Clark": "0.01525"}
     assert [(r["id"], r["end_date"]) for r in state] == [("nv-state-2026", None)]
     assert counts["added"] == 2
+
+
+NY_TEXT = """Publication 718
+ New York State only 4 0021
+ Albany 8 0181
+ Allegany 8½ 0221
+ *Bronx – see New York City
+ Cattaraugus – except 8 0481
+  Olean (city) 8 0441
+ *New York City 8⅞ 8081
+ Oneida – except 8¾ 3010
+  Rome (city) 8¾ 3015
+ *Westchester – except 8⅜ 5581
+  *Yonkers (city) 8⅞ 6511
+\t *Suffolk\t 8¾\t 4711
+"""
+
+
+def test_new_york_publication_718_becomes_county_and_city_parts():
+    read = tr.parse_ny(NY_TEXT, tr.NY_PUB, date(2026, 12, 7), minimum=1)
+    got = {(r.county, r.city, r.rate) for r in read.rules}
+    assert ("Albany", None, Decimal("0.04")) in got
+    assert ("Allegany", None, Decimal("0.045")) in got
+    assert ("Kings", None, Decimal("0.04875")) in got and ("Richmond", None, Decimal("0.04875")) in got
+    assert ("Westchester", "Yonkers", Decimal("0.005")) in got
+    assert ("Oneida", "Rome", Decimal("0")) in got
+    assert ("Suffolk", None, Decimal("0.0475")) in got
+    assert all(r.start == date(2026, 10, 1) for r in read.rules)
+
+
+FL_TEXT = """Discretionary Sales Surtax Information
+for Calendar Year 2026
+Alachua 1.5%          (.5%) Jan 1, 2019    Dec 31, 2030
+(1%) Jan 1, 2023    Dec 31, 2032
+Citrus None
+Miami-Dade 1% (.5%) Jan 1, 1992    None
+(.5%) Jan 1, 2003    None
+St. Johns .5% Jan 1, 2016    Dec 31, 2035
+  County       Surtax Rate    Date   Date
+"""
+
+
+def test_florida_surtax_table_is_one_rate_per_county_for_its_year():
+    read = tr.parse_fl(FL_TEXT, "https://floridarevenue.com/x.pdf", 2026, minimum=1)
+    got = {(r.county, r.rate, r.start, r.end) for r in read.rules}
+    assert got == {("Alachua", Decimal("0.015"), date(2026, 1, 1), date(2026, 12, 31)),
+                   ("Miami-Dade", Decimal("0.01"), date(2026, 1, 1), date(2026, 12, 31)),
+                   ("St. Johns", Decimal("0.005"), date(2026, 1, 1), date(2026, 12, 31))}
+    with pytest.raises(ValueError):
+        tr.parse_fl(FL_TEXT, "x", 2027, minimum=1)
+
+
+IL_TEXT = "\n".join([
+    "022-0002-3ADDISON                  DUPAGE                   N2026080109000020000900002000N06250010000625001000"
+    "N08500072500000000000Y202507012026073108750017500875001750N06250010000625001000N08250070000000000000Y",
+    "043-5000-0DUPAGE COUNTY            DUPAGE                   N2025070107000010000700001000N06250010000625001000"
+    "N06250062500000000000N201507012025063007000010000700001000N06250010000625001000N06250062500000000000N",
+    "019-0010-1SYCAMORE                 DE KALB                  N2026070108750010000875001000N06250010000625001000"
+    "N06250062500000000000N201507012026063008250010000825001000N06250010000625001000N06250062500000000000N",
+    "019-5000-7DE KALB COUNTY           DE KALB                  N2015070106250010000625001000N06250010000625001000"
+    "N06250062500000000000N199001012015063006250010000625001000N06250010000625001000N06250062500000000000N",
+])
+
+
+def test_illinois_rate_file_gives_county_and_city_parts_for_each_period():
+    read = tr.parse_il(IL_TEXT, tr.IL_FILE, date(2026, 7, 15), ["DuPage", "DeKalb"], minimum=1)
+    got = {(r.county, r.city, r.rate, r.start) for r in read.rules}
+    assert ("DuPage", None, Decimal("0.0075"), date(2025, 7, 1)) in got
+    assert ("DuPage", "Addison", Decimal("0.0175"), date(2025, 7, 1)) in got   # 8.75% before 1 Aug 2026
+    assert ("DuPage", "Addison", Decimal("0.02"), date(2026, 8, 1)) in got     # 9% from 1 Aug 2026
+    assert ("DeKalb", "Sycamore", Decimal("0.025"), date(2026, 7, 1)) in got
+    assert ("DeKalb", None, Decimal("0"), date(2015, 7, 1)) in got
+
+
+LA_ROWS = [
+    ("Posted Rates Effective 7/1/2025", None, None, None, None),
+    ("Jurisdiction Code", "Jurisdiction Name", "Domicile Code", "Domicile Name", "Tax Rate"),
+    (0, "Louisiana State", 0, "Louisiana State", 0.05),
+    (100, "Acadia Parish", 108, "Eunice city limits in Acadia Parish (included in St. Landry Parish)", 0.0325),
+    (100, "Acadia Parish", 100, "Unincorporated Acadia Parish", 0.0425),
+    (100, "Acadia Parish", 101, "City of Crowley", 0.055),
+    (100, "Acadia Parish", 102, "Church Point ", 0.0525),
+    (200, "Allen Parish", 200, "Balance of Allen Parish", 0.047),
+    (200, "Allen Parish", 203, "Town of Oberlin ", 0.06),
+    (300, "Ascension Parish", 304, "East Ascension Outside Gonzales or Sorrento", 0.045),
+]
+
+
+def test_louisiana_domicile_listing_gives_parish_and_city_parts():
+    read = tr.parse_la(LA_ROWS, tr.LA_FILE, date(2025, 7, 1), ["Acadia", "Allen", "Ascension"], minimum=1)
+    got = {(r.county, r.city, r.rate) for r in read.rules}
+    assert ("Acadia", None, Decimal("0.0425")) in got
+    assert ("Acadia", "Crowley", Decimal("0.0125")) in got
+    assert ("Acadia", "Church Point", Decimal("0.01")) in got
+    assert ("Allen", "Oberlin", Decimal("0.013")) in got
+    assert read.skipped == 2  # Eunice's part of Acadia is below the parish rate; Ascension has no balance row
+
+
+SC_PAGE = """<table><tr><td></td><td>5/1/26 &amp; after</td><td>7/1/25 - 4/30/26</td></tr>
+<tr><td>Abbeville</td><td>7%</td><td>7%</td></tr>
+<tr><td>Clarendon</td><td>7%</td><td>8%</td></tr>
+<tr><td>Greenville</td><td>6%</td><td>6%</td></tr></table>"""
+
+
+def test_south_carolina_county_totals_become_dated_local_parts():
+    read = tr.parse_sc(SC_PAGE, tr.SC_PAGE, minimum=1)
+    got = {(r.county, r.rate, r.start, r.end) for r in read.rules}
+    assert ("Abbeville", Decimal("0.01"), date(2026, 5, 1), None) in got
+    assert ("Clarendon", Decimal("0.02"), date(2025, 7, 1), date(2026, 4, 30)) in got
+    assert not any(r.county == "Greenville" for r in read.rules)
+
+
+VA_ROWS = [
+    ("State Code (FIPS)", "County or City Code (FIPS)", "Locality Name", "Total General Sales Tax"),
+    ("51", "001", "Accomack County", 0.053),
+    ("51", "013", "Arlington County", 0.06),
+    ("51", "037", "Charlotte County", 0.063),
+    ("51", "830", "Williamsburg City", 0.07),
+]
+
+
+def test_virginia_localities_keep_only_what_is_over_the_statewide_rate():
+    read = tr.parse_va(VA_ROWS, tr.VA_FILE, date(2026, 10, 1), minimum=1)
+    got = {(r.county, r.city, r.rate) for r in read.rules}
+    assert got == {("Arlington", None, Decimal("0.007")), ("Charlotte", None, Decimal("0.01")),
+                   (None, "Williamsburg", Decimal("0.017"))}
+
+
+HI_PAGE = """<p>The following counties have adopted the surcharge: City and County of Honolulu: The county
+surcharge at the rate of 0.5% is effective from January 1, 2007 to December 31, 2030. County of Kauai: The
+county surcharge at the rate of 0.5% is effective from January 1, 2019 to December 31, 2030. County of Hawaii:
+The county surcharge at the rate of 0.25% is effective from January 1, 2019 to December 31, 2019, and at the rate
+of 0.5% from January 1, 2020 &#8211; December 31, 2030. County of Maui: The county surcharge at the rate of 0.5%
+is effective from January 1, 2024 to December 31, 2030.</p><h2>Maximum Pass-On Rates</h2>"""
+
+
+def test_hawaii_county_surcharges_carry_their_dates():
+    read = tr.parse_hi(HI_PAGE, tr.HI_PAGE)
+    got = {(r.county, r.rate, r.start, r.end) for r in read.rules}
+    assert ("Honolulu", Decimal("0.005"), date(2007, 1, 1), date(2030, 12, 31)) in got
+    assert ("Hawaii", Decimal("0.0025"), date(2019, 1, 1), date(2019, 12, 31)) in got
+    assert ("Hawaii", Decimal("0.005"), date(2020, 1, 1), date(2030, 12, 31)) in got
+    assert ("Maui", Decimal("0.005"), date(2024, 1, 1), date(2030, 12, 31)) in got
+
+
+def test_pennsylvania_and_alabama_read_their_official_statements():
+    pa = tr.parse_pa("<p>The Pennsylvania sales tax rate is 6 percent. By law, a 1 percent local tax is added to"
+                     " purchases made in Allegheny County, and 2 percent local tax is added to purchases made in"
+                     " Philadelphia.</p>", tr.PA_PAGE, date(2026, 12, 7))
+    assert {(r.county, r.rate) for r in pa.rules} == {("Allegheny", Decimal("0.01")), ("Philadelphia", Decimal("0.02"))}
+    al = tr.parse_al("<p>allows eligible sellers to participate in a program to collect, report and remit a flat 8"
+                     " percent sellers use tax on all sales made into Alabama.</p>", tr.AL_SSUT, date(2026, 12, 7))
+    assert [(r.county, r.city, r.rate) for r in al.rules] == [(None, None, Decimal("0.04"))]
+    with pytest.raises(ValueError):
+        tr.parse_pa("<p>changed</p>", tr.PA_PAGE, date(2026, 12, 7))
+
+
+AZ_CSV = """﻿RegionCode,RegionName,BusinessCode,BusinessCodesName,TaxRate,TaxRateType,RateStartDate,RateEndDate
+AJ,APACHE JUNCTION,605,MARKETPLACE FACILITATED OR REMOTE RETAIL SALES,2.4,Percent,10/01/2019 0:00,12/31/9999 0:00
+AJ,APACHE JUNCTION,017,RETAIL,2.4,Percent,3/01/2015 0:00,12/31/9999 0:00
+MAR,MARICOPA,605,MARKETPLACE FACILITATED OR REMOTE RETAIL SALES,6.3,Percent,10/01/2019 0:00,12/31/9999 0:00
+MP,MARICOPA,605,MARKETPLACE FACILITATED OR REMOTE RETAIL SALES,2.5,Percent,10/01/2025 0:00,12/31/9999 0:00
+MAH,GILA RIVER (MARICOPA),605,MARKETPLACE FACILITATED OR REMOTE RETAIL SALES,6.3,Percent,10/01/2019 0:00,12/31/9999 0:00
+PZ,SPECIAL TAX DISTRICT PHOENIX,605,MARKETPLACE FACILITATED OR REMOTE RETAIL SALES,2.8,Percent,10/01/2025 0:00,12/31/2055 0:00
+"""
+
+
+def test_arizona_remote_retail_rates_split_counties_from_cities():
+    read = tr.parse_az(AZ_CSV, "https://azdor.gov/x.csv", minimum=1)
+    got = {(r.county, r.city, r.rate, r.start) for r in read.rules}
+    assert got == {(None, "Apache Junction", Decimal("0.024"), date(2019, 10, 1)),
+                   ("Maricopa", None, Decimal("0.007"), date(2019, 10, 1)),
+                   (None, "Maricopa", Decimal("0.025"), date(2025, 10, 1))}
+    assert read.skipped == 2  # tribal area and special district need an address
+
+
+AK_ROWS = [
+    ("ALASKA REMOTE SELLERS SALES TAX",),
+    ("Borough / Census Tract Name", "Borough Tax Rate", "Tax Filing Code", None, None, None, "City/Taxing Area",
+     "City / Taxing Area Sales Tax Rate", "Tax Filing Code"),
+    ("Aleutians West", None, None, None, None, None, "Adak City", 0.04, 9001),
+    ("Haines Borough", 0.045, 800032, None, None, None, None, None, None),
+    ("Haines Borough - Rural", 0.03, 800034, None, None, None, None, None, None),
+    ("Prince of Wales", None, None, None, None, None, "Craig City", "7% April - September", 9015),
+]
+
+
+def test_alaska_member_rates_and_what_needs_more_than_a_name():
+    read = tr.parse_ak(AK_ROWS, "https://arsstc.org/x.xlsx", date(2026, 11, 1), minimum=1)
+    got = {(r.county, r.city, r.rate) for r in read.rules}
+    assert got == {(None, "Adak", Decimal("0.04")), ("Haines", None, Decimal("0.045"))}
+    assert read.skipped == 2  # rural area and seasonal rate
+
+
+MO_ROWS = [
+    (None, "Jurisdiction Name", "Jurisdiction Code", "Sales\nTax\nRate \n(0000) ", "Use\nTax\nRate\n(0000) \n(0010) "),
+    (None, "ADAIR COUNTY \nADAIR COUNTY AMBULANCE DISTRICT", "00000-001-000", 0.05975, "5.4750%"),
+    (None, "BATES COUNTY", "00000-013-000", "5.2250%", "5.2250%"),
+    (None, "BATES COUNTY \nSOME AMBULANCE DISTRICT", "00000-013-001", "5.7250%", "5.2250%"),
+    (None, "ST LOUIS COUNTY", "00000-189-000", "7.7380%", "7.2250%"),
+    (None, "ST LOUIS COUNTY (T1) \nST LOUIS COUNTY\nAFFTON FIR", "90001-189-000", "8.7380%", "4.2250%"),
+    (None, "ADRIAN \nBATES COUNTY", "00244-013-000", "7.9750%", "5.2250%"),
+    (None, "AMSTERDAM \nBATES COUNTY", "01090-013-000", "7.2250%", "6.2250%"),
+    (None, "AMSTERDAM \nBATES COUNTY\nAMSTERDAM CID", "01090-013-001", "8.2250%", "6.2250%"),
+]
+
+
+def test_missouri_use_tax_rates_give_county_and_city_parts():
+    read = tr.parse_mo(MO_ROWS, "https://dor.mo.gov/pdf/rates/2026/october2026.xlsx", date(2026, 10, 1),
+                       ["Adair", "Bates", "St. Louis"], minimum=1)
+    got = {(r.county, r.city, r.rate) for r in read.rules}
+    assert ("Adair", None, Decimal("0.0125")) in got
+    assert ("Bates", None, Decimal("0.01")) in got
+    assert ("St. Louis", None, Decimal("0.03")) in got
+    assert ("Bates", "Adrian", Decimal("0")) in got  # no city use tax
+    assert ("Bates", "Amsterdam", Decimal("0.01")) in got
+    assert read.skipped == 2  # an unincorporated tax area and a district inside a city need an address
+    assert tr.mo_files('<a href="/pdf/rates/2026/october2026.xlsx">x</a><a href="/pdf/rates/2026/july2026.xlsx">')[-1] \
+        == (date(2026, 10, 1), "https://dor.mo.gov/pdf/rates/2026/october2026.xlsx")
+
+
+NM_FEATURES = [
+    {"attributes": {"name": "Remainder of County - Dona Ana", "county": "Dona Ana", "locat_cdr": "07-007",
+                    "locat_cd1": " ", "grt_rate": 6.4975}},
+    {"attributes": {"name": "Las Cruces", "county": "Dona Ana", "locat_cdr": "07-104", "locat_cd1": " ",
+                    "grt_rate": 8.3125}},
+    {"attributes": {"name": "Remainder of County - Harding", "county": "Harding", "locat_cdr": "31-031",
+                    "locat_cd1": " ", "grt_rate": 5.875}},
+    {"attributes": {"name": "Mosquero (Harding)", "county": "Harding", "locat_cdr": "31-208", "locat_cd1": " ",
+                    "grt_rate": 6.6875}},
+    {"attributes": {"name": "Los Alamos City and County*", "county": "Los Alamos", "locat_cdr": "32-032",
+                    "locat_cd1": " ", "grt_rate": 7.6875}},
+    {"attributes": {"name": "Isleta Pueblo", "county": "Bernalillo", "locat_cdr": "02-302", "locat_cd1": "02-902",
+                    "grt_rate": 7.1}},
+]
+
+
+def test_new_mexico_locations_give_county_and_town_parts():
+    read = tr.parse_nm(NM_FEATURES, tr.NM_MAP, date(2026, 7, 1), ["Doña Ana", "Harding", "Los Alamos"], minimum=1)
+    got = {(r.county, r.city, r.rate) for r in read.rules}
+    assert ("Doña Ana", None, Decimal("0.016225")) in got
+    assert ("Doña Ana", "Las Cruces", Decimal("0.01815")) in got
+    assert ("Harding", "Mosquero", Decimal("0.008125")) in got
+    assert ("Los Alamos", None, Decimal("0.028125")) in got
+    assert read.skipped == 1  # tribal area
+    listing = {"services": [{"name": "New_Mexico_gross_receipts_tax_July_2026_June_2027_pub_WM"},
+                            {"name": "New_Mexico_gross_receipts_tax_Jan_June_2026_pub_WM"},
+                            {"name": "New_Mexico_gross_receipts_tax_July_2026_June_2027_pub_Spanish_WM"}]}
+    assert tr.nm_service(listing, date(2026, 12, 7))[0] == date(2026, 7, 1)
+    assert tr.nm_service(listing, date(2026, 3, 1))[0] == date(2026, 1, 1)
