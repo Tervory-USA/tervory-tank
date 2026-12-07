@@ -38,7 +38,7 @@ import logging
 import os
 import re
 import zipfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Iterable
@@ -426,6 +426,27 @@ async def apply(conn: Any, read: Read, checked: date) -> dict[str, int]:
     """Write one source's rules for its states as dated versions. Returns counts."""
     added = closed = corrected = 0
     present: set[str] = set()
+    states = [r for r in read.rules if r.code == "state"]
+    if states and all(r.rate == 0 for r in states):
+        # Nevada's file puts 0 against the state and each county's full combined rate (state
+        # share included). Keep only the local part over the statewide rate already in force.
+        (state,) = {r.state for r in states}
+        floor = await conn.fetchval(
+            "SELECT rate FROM tank.tax_rules WHERE id=$1 AND (end_date IS NULL OR end_date>=$2)",
+            state.lower() + "-state-2026", checked)
+        if floor is None:
+            raise ValueError("local rates include the state rate, but no statewide rate is in force")
+        kept = []
+        for rule in read.rules:
+            if rule.code == "state":
+                continue
+            if rule.rate < floor:
+                if rule.end is None or rule.end >= checked:
+                    read.skipped += 1
+                continue
+            kept.append(replace(rule, rate=rule.rate - Decimal(floor)))
+        read.rules = kept
+        read.notes.append(f"local rates include the state rate; {floor} taken off each")
     async with conn.transaction():
         for rule in read.rules:
             if rule.end is not None and rule.end < rule.start:

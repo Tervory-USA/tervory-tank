@@ -219,3 +219,23 @@ async def test_state_worksheet_lists_tax_by_jurisdiction(pool):
     assert schedule["local:city:41000"]["jurisdiction"] == ["AR", "Little Rock"]
     assert schedule["local:county:119"]["tax"] == "1.00" and schedule["state"]["taxable_sales"] == "100.00"
     assert draft["instructions"].startswith("https://") and "does not file" in draft["notice"]
+
+
+@pytest.mark.asyncio
+async def test_nevada_style_combined_county_rates_keep_only_the_local_part(pool):
+    rows = """32,45,32,0,0,0,0,20051001,99991231
+32,00,001,.07600,.07600,.07600,.07600,20090701,99991231
+32,00,003,.08375,.08375,.08375,.08375,20240101,99991231
+32,00,005,.06000,.06000,.06000,.06000,20200101,20201231
+"""
+    counties = {("32", "001"): "Churchill", ("32", "003"): "Clark", ("32", "005"): "Douglas"}
+    url = "https://streamlinedsalestax.org/ratesandboundry/Rates/NVR2025Q4NOV05.zip"
+    async with pool.acquire() as conn:
+        await tr.load_portals(conn)
+        counts = await tr.apply(conn, tr.parse_sst("NV", rows, url, counties, {}), date(2026, 12, 7))
+        got = {r["county"]: str(r["rate"]) for r in await conn.fetch(
+            "SELECT county,rate FROM tank.tax_rules WHERE state='NV' AND county IS NOT NULL")}
+        state = await conn.fetch("SELECT id,end_date FROM tank.tax_rules WHERE state='NV' AND county IS NULL")
+    assert got == {"Churchill": "0.0075", "Clark": "0.01525"}
+    assert [(r["id"], r["end_date"]) for r in state] == [("nv-state-2026", None)]
+    assert counts["added"] == 2
