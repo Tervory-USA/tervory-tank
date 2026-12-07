@@ -26,6 +26,5 @@ jobs:
       - name: Probe
         run: >
           python .github/scripts/tax_probe.py
-          "https://services5.arcgis.com/f4lpEvI6fkgVYigk/arcgis/rest/services/New_Mexico_gross_receipts_tax_July_2026_June_2027_pub_WM/FeatureServer?f=json"
-          "https://services5.arcgis.com/f4lpEvI6fkgVYigk/arcgis/rest/services/New_Mexico_gross_receipts_tax_July_2026_June_2027_pub_WM/FeatureServer/2?f=json"
-          "https://services5.arcgis.com/f4lpEvI6fkgVYigk/arcgis/rest/services/New_Mexico_gross_receipts_tax_July_2026_June_2027_pub_WM/FeatureServer/2/query?where=1%3D1&outFields=*&returnGeometry=false&resultRecordCount=40&f=json"
+          "https://services5.arcgis.com/f4lpEvI6fkgVYigk/arcgis/rest/services/New_Mexico_gross_receipts_tax_July_2026_June_2027_pub_WM/FeatureServer/2/query?where=name+LIKE+%27%25County%25%27+OR+name+LIKE+%27%25emainder%25%27+OR+name+LIKE+%27%25ncorporated%25%27&outFields=name,county,locat_cdr,locat_cd1,grt_rate&returnGeometry=false&f=json"
+          "https://services5.arcgis.com/f4lpEvI6fkgVYigk/arcgis/rest/services/New_Mexico_gross_receipts_tax_July_2026_June_2027_pub_WM/FeatureServer/2/query?where=1%3D1&returnCountOnly=true&f=json"
