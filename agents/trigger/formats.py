@@ -9,7 +9,7 @@ from typing import Literal
 FormatName = Literal[
     'product description', 'Google Business Profile post', 'Facebook post',
     'Instagram caption', 'LinkedIn post', 'X post', 'email',
-    'page meta description', 'article',
+    'page meta description', 'article', 'TikTok caption', 'YouTube description',
 ]
 
 
@@ -44,6 +44,10 @@ FORMATS = {
     'LinkedIn post': Format(3000, 'https://www.linkedin.com/help/linkedin/answer/a527226'),
     'X post': Format(280, 'https://docs.x.com/fundamentals/counting-characters',
         note='Standard post; twitter-text weighted length, NFC, URLs and emoji.'),
+    'TikTok caption': Format(2200, 'https://developers.tiktok.com/doc/content-posting-api-reference-direct-post',
+        checked='2026-12-07', note='post_info.title: at most 2200 UTF-16 runes.'),
+    'YouTube description': Format(5000, 'https://developers.google.com/youtube/v3/docs/videos',
+        checked='2026-12-07', note='snippet.description: at most 5000 characters; no < or >.'),
     'email': Format(None, None, note='Subject and body; no provider specified, no universal draft limit.'),
     'page meta description': Format(None, 'https://developers.google.com/search/docs/appearance/snippet',
         note='Google explicitly specifies no length limit; display truncation varies.'),
@@ -131,9 +135,15 @@ def _x_length(text: str, *, discount_emoji: bool = True) -> int:
     return total + _x_plain(text[start:], discount_emoji)
 
 
+UNITS = {'X post': 'weighted characters', 'TikTok caption': 'UTF-16 code units'}
+FORBIDDEN = {'YouTube description': '<>'}
+
+
 def length(text: str, name: str) -> int:
     if name == 'X post':
         return _x_length(text)
+    if name == 'TikTok caption':
+        return len(text.encode('utf-16-le')) // 2
     return len(text)
 
 
@@ -143,7 +153,8 @@ def instruction(name: str | None) -> str:
     spec = FORMATS[name]
     return (f'Format: {name}' + (' (subject and body)' if name == 'email' else '')
             + f'. Length limit: {spec.limit if spec.limit is not None else "none verified"}.'
-            + (' Count with X weighted character rules.' if name == 'X post' else ''))
+            + (' Count with X weighted character rules.' if name == 'X post' else '')
+            + (' Do not use < or >.' if name in FORBIDDEN else ''))
 
 
 def check_limit(report: dict, text: str, name: str | None) -> dict:
@@ -152,7 +163,7 @@ def check_limit(report: dict, text: str, name: str | None) -> dict:
     spec = FORMATS[name]
     count = length(text, name)
     report = {**report, 'format': name, 'length': {'count': count, 'limit': spec.limit,
-              'unit': 'weighted characters' if name == 'X post' else 'Unicode code points',
+              'unit': UNITS.get(name, 'Unicode code points'),
               'source': spec.source, 'checked': spec.checked}}
     if spec.limit is not None and count > spec.limit:
         issue = {'source': 'format', 'rule': 'over_limit', 'count': count, 'limit': spec.limit,
@@ -160,4 +171,12 @@ def check_limit(report: dict, text: str, name: str | None) -> dict:
         report['issues'] = [issue, *report['issues']][:200]
         report['issue_count'] += 1
         report['truncated'] = report['issue_count'] > 200 or report['truncated']
+    banned = sorted({c for c in text if c in FORBIDDEN.get(name, '')})
+    if banned:
+        # YouTube refuses these; counting the text as over the limit keeps it unschedulable.
+        issue = {'source': 'format', 'rule': 'forbidden_character', 'characters': banned,
+                 'message': 'Remove ' + ' and '.join(banned) + '; ' + name + ' cannot contain them.'}
+        report['issues'] = [issue, *report['issues']][:200]
+        report['issue_count'] += 1
+        report['length']['count'] = max(count, spec.limit + 1)
     return report
