@@ -17,7 +17,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCTION = ROOT / "ops/servers/docker-compose.production.yml"
-ZA = {"za-postgres", "za-agent-roles", "za-hermes", "za-litellm", "za-tank", "agent-zenas-za"}
+ZA = {"za-postgres", "za-agent-roles", "za-hermes", "za-litellm", "za-tank", "agent-zenas-za", "zenas-brain-za"}
 VALUES = {"ZA_MANAGED_POSTGRES_HOSTPORT": "za-db.example:5432", "ZA_POSTGRES_PASSWORD": "p",
           "ZA_REDIS_URL": "rediss://za-redis.example:6379", "ZA_QDRANT_URL": "https://za-qdrant.example",
           "ZA_QDRANT_API_KEY": "q", "ZA_AGENT_DB_PASSWORD_ZENAS": "z"}
@@ -66,7 +66,7 @@ def test_za_stack_runs_only_under_its_profile(stacks):
 def test_za_stack_keeps_its_own_region_stores_and_networks(stacks):
     _, on = stacks
     s = on["services"]
-    for name in ("za-tank", "za-hermes", "za-litellm", "agent-zenas-za", "za-agent-roles"):
+    for name in ("za-tank", "za-hermes", "za-litellm", "agent-zenas-za", "za-agent-roles", "zenas-brain-za"):
         assert s[name]["environment"]["TANK_REGION"] == "za", name
     tank = s["za-tank"]["environment"]
     assert "@za-postgres:5432/" in tank["DATABASE_URL"]
@@ -88,6 +88,11 @@ def test_za_stack_keeps_its_own_region_stores_and_networks(stacks):
     for name in ZA:
         assert set(s[name]["networks"]) <= za_nets, name
     assert set(s["agent-zenas-za"]["networks"]) == {"tervory-gw-zenas-za"}
+    # ZA's Tank finds the ZA brain under the same name the main Tank uses, on the ZA corridor only.
+    assert set(s["zenas-brain-za"]["networks"]) == {"tervory-gw-zenas-za"}
+    assert s["zenas-brain-za"]["networks"]["tervory-gw-zenas-za"]["aliases"] == ["zenas-brain"]
+    assert "@za-postgres:5432/" in s["zenas-brain-za"]["environment"]["DATABASE_URL"]
+    assert s["zenas-brain-za"]["environment"]["TANK_URL"] == "http://za-tank:8000"
     assert on["networks"]["tervory-gw-zenas-za"].get("internal") is True
     joined = {name for name, svc in s.items() if set(svc.get("networks") or {}) & za_nets} - ZA
     assert joined == {"cloudflared", "crawler-egress"}, "only the tunnel and the egress proxy join ZA's networks"
