@@ -648,8 +648,6 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `FIGMA_TOKEN` | Yes | Operations that require this credential cannot authenticate. |
 | `SANDBOX_KEY_TISAN` | Yes | The corresponding brain and sandbox cannot authenticate executor requests. |
 | `TISAN_BRAIN_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
-| `TISAN_COOLIFY_TOKEN` | Yes | Operations that require this credential cannot authenticate. |
-| `TISAN_COOLIFY_URL` | No | Tisan cannot publish to the configured deployment service. |
 | `TISAN_FIGMA_FILES` | No | Tisan has no permitted tenant-to-file mapping for live Figma reads. |
 | `TISAN_GITHUB_TOKEN` | Yes | Operations that require this credential cannot authenticate. |
 | `TISAN_SITES_REPO` | No | The publish pipeline lacks its configured sites repository. |
@@ -1702,7 +1700,7 @@ One sign-in service serves every country, at auth.tervory.com on the servers. Se
 **Trigger WhatsApp** (#624): TRIGGER_WHATSAPP_APP_SECRET, TRIGGER_WHATSAPP_VERIFY_TOKEN, TRIGGER_WHATSAPP_TOKEN_CONNECTOR, TRIGGER_WHATSAPP_BINDINGS (includes each number's timezone)
 **Trigger chat bot:** TRIGGER_BOT_HANDOVER_ADDRESSES, TRIGGER_BOT_TRUSTED_PROXY_CIDRS
 
-**Tisan:** TISAN_COOLIFY_URL, TISAN_COOLIFY_TOKEN, TISAN_SITES_REPO, TISAN_GITHUB_TOKEN, FIGMA_TOKEN, TISAN_FIGMA_FILES. The first two name the deployment service Tisan promotes generated sites through; the current layout runs none, so promotion has no target until one is chosen.
+**Tisan:** TISAN_SITES_REPO, TISAN_GITHUB_TOKEN, FIGMA_TOKEN, TISAN_FIGMA_FILES. Sites are reviewed on Cloudflare: TISAN_SITES_REPO is Tervory-AI/tervory-client-sites, and TISAN_GITHUB_TOKEN is a fine-grained token for that repository only with Contents, Workflows and Actions read/write. The review deploy uses the org Cloudflare secrets (CLOUDFLARE_API_TOKEN with Workers Scripts and D1 edit, CLOUDFLARE_ACCOUNT_ID), made available to that repository.
 
 **Autumbra (Ghost app):**
 - Edge: CLOUDFLARE_API_TOKEN_ENFORCE, AUTUMBRA_EDGE_CREDENTIAL, AUTUMBRA_EDGE_WEBHOOK_SECRET, AUTUMBRA_CLOUDFLARE_WEBHOOK_SECRET
