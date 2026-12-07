@@ -48,6 +48,7 @@ export const REST_LINKS: readonly NavLink[] = [
 ];
 
 export const FOUNDER_LINKS: readonly NavLink[] = [
+  { href: "/control", label: "Control" },
   { href: "/admin", label: "Admin" },
   { href: "/admin/autumbra", label: "Autumbra" },
   { href: "/admin/feeds", label: "Feeds" },
@@ -56,10 +57,21 @@ export const FOUNDER_LINKS: readonly NavLink[] = [
   { href: "/zenas/feeds", label: "Law feeds" },
 ];
 
+/** Tenant-admin settings pages, listed under Settings in the sidebar. */
+export const SETTINGS_LINKS: NavLink[] = [
+  { href: "/settings/profile", label: "Business profile" },
+  { href: "/settings/paid-steps", label: "Paid steps" },
+  { href: "/settings/developers", label: "Developer keys" },
+  { href: "/settings/vouch", label: "Agent purchases" },
+  { href: "/onboarding", label: "Workspace setup" },
+];
+
 export const REVIEW_LINK: NavLink = { href: "/review", label: "Review" };
 
 /** Signed-in routes that share the workspace sidebar shell. */
 export const SHELL_ROUTES: readonly string[] = [
+  "/",
+  "/control",
   "/chats",
   "/matters",
   "/tasks",
@@ -77,37 +89,24 @@ export const SHELL_ROUTES: readonly string[] = [
   "/review",
 ];
 
-/** SigninDirectory auth and Figma squad product roots that already render their own left panel. */
+/** Public, auth, mobile-bridge, and signed-out email-link routes that bypass the workspace sidebar shell. */
 const OWN_SHELL = [
-  "/settings/paid-steps",
-  "/settings/developers",
-  "/settings/vouch",
-  "/settings/profile",
-  "/", // Frame 12:2 client dashboard owns its five-item navigation.
-  "/trigger",
   "/sign-in",
   "/sign-up",
   "/autumbra",
-  "/base",
-  "/tiger",
-  "/market-lab",
-  "/rig",
-  "/tisan",
-  "/radix",
-  "/zenas",
-  "/skala",
-  "/tank",
+  "/mobile",
+  "/moot",
 ] as const;
 
-/** Auth + Autumbra owner pages keep nested screens under the own-shell root (no workspace menu). */
-const OWN_SHELL_NESTED = new Set<string>(["/trigger", "/sign-in", "/sign-up", "/autumbra", "/tiger", "/radix"]);
+/** Public/auth roots keep nested screens under the own-shell root (no workspace menu). */
+const OWN_SHELL_NESTED = new Set<string>(["/sign-in", "/sign-up", "/autumbra", "/mobile", "/moot"]);
 
 export function cleanPath(pathname: string): string {
   if (!pathname) return "/";
   return pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
 }
 
-/** Auth and Figma squad product roots skip the workspace sidebar. Nested founder pages like /zenas/feeds and /skala/gold stay on it. */
+/** Public, auth, and signed-out email-link routes skip the workspace sidebar; every signed-in screen shares it. */
 export function usesOwnShell(pathname: string): boolean {
   const path = cleanPath(pathname);
   return OWN_SHELL.some((route) => path === route || (OWN_SHELL_NESTED.has(route) && path.startsWith(`${route}/`)));
@@ -125,6 +124,15 @@ export function logoWidth(member: Pick<SquadMember, "width" | "height">, heightP
 export type PageSection = { title: string; links: NavLink[] };
 
 const PAGE_SECTIONS: { prefix: string; title: string; links: NavLink[] }[] = [
+  {
+    prefix: "/control",
+    title: "Control",
+    links: [
+      { href: "/control", label: "Overview" },
+      { href: "/control/signups", label: "Sign-ups" },
+    ],
+  },
+  { prefix: "/admin/autumbra", title: "Autumbra", links: [{ href: "/admin/autumbra", label: "Watch & Enforce" }] },
   { prefix: "/admin/feeds", title: "Feeds", links: [{ href: "/admin/feeds", label: "Feed status" }] },
   { prefix: "/admin/homes", title: "Homes", links: [{ href: "/admin/homes", label: "Home region" }] },
   {
@@ -164,6 +172,8 @@ const PAGE_SECTIONS: { prefix: string; title: string; links: NavLink[] }[] = [
   { prefix: "/tisan", title: "Tisan", links: [{ href: "/tisan", label: "Overview" }] },
   { prefix: "/radix", title: "Radix", links: [{ href: "/radix", label: "Overview" }] },
   { prefix: "/zenas", title: "Zenas", links: [{ href: "/zenas", label: "Overview" }] },
+  { prefix: "/trigger", title: "Trigger CRM", links: [{ href: "/trigger/crm/leads", label: "Leads" }, { href: "/trigger/crm/contacts", label: "Contacts" }, { href: "/trigger/crm/estimates", label: "Quotes" }, { href: "/trigger/crm/invoices", label: "Invoices" }] },
+  { prefix: "/zinzan", title: "Zin.Zan", links: [{ href: "/zinzan", label: "Videos" }, { href: "/zinzan/analytics", label: "Analytics" }] },
   { prefix: "/skala", title: "Skala", links: [{ href: "/skala", label: "Library" }] },
   { prefix: "/tank", title: "Tank", links: [{ href: "/tank", label: "Overview" }] },
   {
@@ -176,20 +186,87 @@ const PAGE_SECTIONS: { prefix: string; title: string; links: NavLink[] }[] = [
     ],
   },
   { prefix: "/review", title: "Review", links: [{ href: "/review", label: "Queue" }] },
+  { prefix: "/settings", title: "Settings", links: SETTINGS_LINKS },
+  { prefix: "/onboarding", title: "Settings", links: SETTINGS_LINKS },
 ];
+
+export type PageMeta = {
+  title: string;
+  subtitle: string;
+  product?: SquadMember;
+};
+
+const ROUTE_TITLES: readonly { prefix: string; title: string; subtitle: string; founderOnly?: boolean; reviewerOnly?: boolean }[] = [
+  { prefix: "/control/signups", title: "Sign-ups", subtitle: "Account registrations and onboarding progress", founderOnly: true },
+  { prefix: "/control", title: "Control panel", subtitle: "Live sign-ups, squad queues, and platform switches", founderOnly: true },
+  { prefix: "/admin/feeds", title: "Feeds", subtitle: "Live source health and ingestion checks", founderOnly: true },
+  { prefix: "/admin/homes", title: "Home regions", subtitle: "Tenant home region and routing records", founderOnly: true },
+  { prefix: "/admin/unpriced", title: "Unpriced runs", subtitle: "Recorded runs awaiting a rate entry", founderOnly: true },
+  { prefix: "/admin", title: "Admin", subtitle: "Platform spend, model graduation, and ledger overview", founderOnly: true },
+  { prefix: "/skala/gold", title: "Squad training", subtitle: "Verified benchmark runs and promotion evidence", founderOnly: true },
+  { prefix: "/zenas/feeds", title: "Law feeds", subtitle: "US and South African statutory and case feeds", founderOnly: true },
+  { prefix: "/review", title: "Review queue", subtitle: "Drafts awaiting admitted legal sign-off", reviewerOnly: true },
+  { prefix: "/chats", title: "Chats", subtitle: "Ask Tervory, track live steps, and check every receipt" },
+  { prefix: "/matters", title: "Projects", subtitle: "Organised work, matters, and saved outputs" },
+  { prefix: "/tasks", title: "Tasks", subtitle: "Queued, running, and completed jobs across your workspace" },
+  { prefix: "/ledger", title: "Ledger", subtitle: "Every run, route, and receipt recorded by Tank" },
+  { prefix: "/billing", title: "Billing", subtitle: "Plans, usage, and downloadable invoices" },
+  { prefix: "/data", title: "Data", subtitle: "Uploaded files, batches, and workspace datasets" },
+  { prefix: "/prices", title: "Prices", subtitle: "Watched URLs and live competitor price history" },
+  { prefix: "/settings/paid-steps", title: "Paid steps", subtitle: "Approval rules for billable steps and external calls" },
+  { prefix: "/settings/profile", title: "Business profile", subtitle: "Your answers that decide which skills switch on" },
+  { prefix: "/settings/developers", title: "Developer keys", subtitle: "Keys and monthly budgets for your own apps" },
+  { prefix: "/settings/vouch", title: "Agent purchases", subtitle: "Budgets, approvals and receipts for agents that buy" },
+  { prefix: "/settings", title: "Settings", subtitle: "Workspace preferences and import tools" },
+  { prefix: "/onboarding", title: "Settings", subtitle: "Organisation profile, region, and workspace setup" },
+  { prefix: "/cli/sign-ins", title: "CLI sign-ins", subtitle: "Active command-line sessions for your account" },
+  { prefix: "/access", title: "Access & checks", subtitle: "Approvals, connections, and delegated access" },
+];
+
+/** Topbar identity for the current page. Hides founder-only and reviewer-only identities from unauthorized users. */
+export function pageMeta(pathname: string, founder = false, reviewer = false): PageMeta {
+  const path = cleanPath(pathname);
+  if (path === "/") return { title: "Dashboard", subtitle: "Your workspace overview, recent work, and live savings" };
+  if (!founder && founderPage(path)) return { title: "Workspace", subtitle: "" };
+  if ((path === "/review" || path.startsWith("/review/")) && !reviewer) return { title: "Workspace", subtitle: "" };
+  if (path === "/admin/autumbra" || path.startsWith("/admin/autumbra/")) {
+    const autumbra = SQUAD_MEMBERS.find((member) => member.href === "/autumbra");
+    if (founder && autumbra) return { title: autumbra.label, subtitle: autumbra.job, product: autumbra };
+    return { title: "Workspace", subtitle: "" };
+  }
+  const route = ROUTE_TITLES.find((entry) => path === entry.prefix || path.startsWith(`${entry.prefix}/`));
+  if (route) {
+    if (route.founderOnly && !founder) return { title: "Workspace", subtitle: "" };
+    if (route.reviewerOnly && !reviewer) return { title: "Workspace", subtitle: "" };
+    return { title: route.title, subtitle: route.subtitle };
+  }
+  const product = SQUAD_MEMBERS.find((member) => path === member.href || path.startsWith(`${member.href}/`));
+  if (product) {
+    if (product.founderOnly && !founder) return { title: "Workspace", subtitle: "" };
+    return { title: product.label, subtitle: product.job, product };
+  }
+  return { title: "Workspace", subtitle: "" };
+}
+
+function settingsPage(path: string): boolean {
+  return path === "/settings" || path.startsWith("/settings/") || path === "/onboarding" || path.startsWith("/onboarding/");
+}
 
 function founderPage(pathname: string): boolean {
   const path = cleanPath(pathname);
-  return path === "/tank" || path.startsWith("/tank/")
+  return path === "/control" || path.startsWith("/control/")
+    || path === "/tank" || path.startsWith("/tank/")
     || path === "/skala" || path.startsWith("/skala/")
     || path === "/admin" || path.startsWith("/admin/")
     || path === "/zenas/feeds" || path.startsWith("/zenas/feeds/");
 }
 
 /** The current page's own section, directly under Squad. Null when the page is already in the standard list. */
-export function pageSection(pathname: string, founder = false, reviewer = false): PageSection | null {
+export function pageSection(pathname: string, founder = false, reviewer = false, admin = false): PageSection | null {
   const path = cleanPath(pathname);
   if (!founder && founderPage(path)) return null;
+  // The settings pages answer only tenant admins (and the founder); members never see their links.
+  if (!founder && !admin && settingsPage(path)) return null;
   if ((path === "/review" || path.startsWith("/review/")) && !reviewer) return null;
   const match = PAGE_SECTIONS.find((section) => path === section.prefix || path.startsWith(`${section.prefix}/`));
   return match ? { title: match.title, links: match.links } : null;
@@ -228,9 +305,9 @@ export function linkIsCurrent(href: string, pathname: string, search = "", hash 
 }
 
 /** Labels in sidebar order, for tests. Squad is the single pop-out control. */
-export function sidebarLabels(pathname: string, founder: boolean, reviewer: boolean): string[] {
+export function sidebarLabels(pathname: string, founder: boolean, reviewer: boolean, admin = false): string[] {
   const labels: string[] = [...TOP_LINKS.map((link) => link.label), "Squad"];
-  const section = pageSection(pathname, founder, reviewer);
+  const section = pageSection(pathname, founder, reviewer, admin);
   if (section) labels.push(section.title, ...section.links.map((link) => link.label));
   labels.push(...REST_LINKS.map((link) => link.label));
   if (reviewer) labels.push(REVIEW_LINK.label);

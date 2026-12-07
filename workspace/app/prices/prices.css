@@ -2,23 +2,14 @@
   --ink: #001840;
   --paper: #f4f6fb;
   --card: #ffffff;
-  --line: #b8bfd0;
+  --line: #e2e7f0;
   --muted: #4a5672;
   --red: #e80008;
-  margin: -24px -16px 0;
-  padding: 8px 16px 48px;
-  background: var(--paper);
+  margin: 0;
+  padding: 0 0 48px;
+  background: transparent;
   color: var(--ink);
   font-family: var(--font-inter), Inter, sans-serif;
-}
-@media (prefers-color-scheme: dark) {
-  .prices {
-    --ink: #f4f6fb;
-    --paper: transparent;
-    --card: #071633;
-    --line: #3a4d73;
-    --muted: #b8bfd0;
-  }
 }
 .prices h1, .prices h2, .prices h3 {
   font-family: var(--font-jost), Jost, sans-serif;
@@ -26,11 +17,12 @@
   letter-spacing: 0.01em;
   color: var(--ink);
 }
-.prices h1 { font-size: 40px; margin: 0; }
-.prices h2 { font-size: 28px; margin: 32px 0 8px; }
-.prices h3 { font-size: 22px; margin: 0; }
+.prices h1 { font-size: 36px; margin: 0; }
+.prices h2 { font-size: 26px; margin: 28px 0 10px; }
+.prices h3 { font-size: 20px; margin: 0; }
 .prices .head { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
 .prices .head img { height: 28px; width: auto; }
+.app-shell .prices .head img { display: none; }
 .prices .lede, .prices .hint { color: var(--muted); margin: 0 0 16px; max-width: 62ch; }
 .prices .num { font-family: var(--font-mono), "JetBrains Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 .prices .notice { border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 10px 12px; margin: 0 0 16px; }
