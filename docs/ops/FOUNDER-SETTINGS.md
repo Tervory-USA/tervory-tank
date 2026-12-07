@@ -678,6 +678,9 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `TRIGGER_CRM_PAT_*` | Yes | The connector cannot identify or authenticate the affected account. |
 | `TRIGGER_CRM_PAT_CONNECTOR` | Yes | The connector cannot identify or authenticate the affected account. |
 | `TRIGGER_CRM_TENANT_BINDINGS` | No | No tenant-to-CRM organization and credential mapping is available. |
+| `TRIGGER_CRM_INTAKE_FORMS` | No | Website forms cannot file leads or quotes in the CRM (the intake route answers 404 or 503). |
+| `TRIGGER_CRM_INTAKE_KEY_*` | Yes | That site's form cannot file leads or quotes in the CRM. |
+| `TRIGGER_CRM_INTAKE_KEY_CUSTOMNATION` | Yes | Custom Nation's quote form cannot file quotes in the CRM; quotes stay in the site's own list and email. |
 | `TRIGGER_CRM_URL` | No | The connector cannot identify or authenticate the affected account. |
 | `TRIGGER_PAYEE_PROOF_TENANT` | No | The post-release audit checks the real store selected in the server settings and GitHub variables. |
 | `TRIGGER_PAYEE_PROOF_TOKEN` | Yes | The post-release audit requires a dedicated read-only proof credential in the server settings and GitHub secrets. |
@@ -1662,7 +1665,7 @@ One sign-in service serves every country, at auth.tervory.com on the servers. Se
 **Zenas review (each room):** ZENAS_REVIEW (default off; scope, identifier and citation checks remain on)
 **Zenas email:** ZENAS_SMTP_HOST, ZENAS_SMTP_PORT, ZENAS_SMTP_USER, ZENAS_SMTP_PASSWORD, ZENAS_SMTP_FROM, ZENAS_SMTP_ALERT_ADDRESSES
 
-**Trigger CRM:** TRIGGER_CRM_URL, TRIGGER_CRM_PAT_CONNECTOR, TRIGGER_CRM_TENANT_BINDINGS
+**Trigger CRM:** TRIGGER_CRM_URL, TRIGGER_CRM_PAT_CONNECTOR, TRIGGER_CRM_TENANT_BINDINGS, TRIGGER_CRM_INTAKE_FORMS, TRIGGER_CRM_INTAKE_KEY_CUSTOMNATION
 **Trigger Google (Business Profile):** TRIGGER_GOOGLE_OAUTH_CLIENT_ID, TRIGGER_GOOGLE_OAUTH_CLIENT_SECRET
 **Trigger Facebook** (#624): TRIGGER_META_APP_ID, TRIGGER_META_APP_SECRET
 **Trigger WhatsApp** (#624): TRIGGER_WHATSAPP_APP_SECRET, TRIGGER_WHATSAPP_VERIFY_TOKEN, TRIGGER_WHATSAPP_TOKEN_CONNECTOR, TRIGGER_WHATSAPP_BINDINGS (includes each number's timezone)
