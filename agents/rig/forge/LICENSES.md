@@ -6,7 +6,7 @@ is invoked as a separate executable, never imported or linked into this service.
 
 | Component | Pin | Licence / source |
 | --- | --- | --- |
-| Blender | 4.5.3 LTS | [GPL-3.0-or-later](https://projects.blender.org/blender/blender/src/tag/v4.5.3/COPYING); separate headless program |
+| Blender | 4.5.15 LTS | [GPL-3.0-or-later](https://projects.blender.org/blender/blender/src/tag/v4.5.15/COPYING); separate headless program |
 | glTF Transform CLI | 4.2.1 | [MIT](https://github.com/donmccurdy/glTF-Transform/tree/v4.2.1) |
 | gltfpack / meshoptimizer | 0.25 | [MIT](https://github.com/zeux/meshoptimizer/tree/v0.25) |
 | KTX-Software / toktx | 4.4.2 | [Apache-2.0](https://github.com/KhronosGroup/KTX-Software/tree/v4.4.2); bundled Basis Universal notices retained |
@@ -17,7 +17,7 @@ is invoked as a separate executable, never imported or linked into this service.
 | TRELLIS.2 | 75fbf0183001ed9876c8dbb35de6b68552ee08bd | [MIT](https://github.com/microsoft/TRELLIS.2/tree/75fbf0183001ed9876c8dbb35de6b68552ee08bd) |
 | nvdiffrast / nvdiffrec | commits in gpu/sources.lock.json | **NVIDIA Source Code License: research or evaluation purposes only; commercial use unresolved.** See [nvdiffrast](https://github.com/NVlabs/nvdiffrast/blob/v0.4.0/LICENSE.txt) and retained notices |
 | CuMesh, FlexGEMM, utils3d, O-Voxel | commits in gpu/sources.lock.json | Upstream MIT notices; Eigen is MPL-2.0; retained submodule licences |
-| FlashAttention | 2.7.3 | [BSD-3-Clause](https://github.com/Dao-AILab/flash-attention/tree/v2.7.3) |
+| FlashAttention | 2.8.3.post2 | [BSD-3-Clause](https://github.com/Dao-AILab/flash-attention/tree/v2.8.3.post2) |
 | CUDA / PyTorch GPU base | image digests in gpu/Dockerfile.* | NVIDIA CUDA EULA / PyTorch BSD-style; image licences retained |
 | TRELLIS checkpoint bundles | revisions in gpu/models.lock.json | Microsoft model cards / MIT; DINOv3 has its own [Meta licence and gated access](https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m) |
 
