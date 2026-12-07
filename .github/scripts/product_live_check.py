@@ -20,15 +20,14 @@ import argparse
 import json
 import os
 import re
-import sys
 import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from engine_live_proof import Fetch, fetch, reason_of  # noqa: E402
+# Run as a script, Python puts this directory first on sys.path; the tests add it too.
+from engine_live_proof import Fetch, fetch, reason_of
 
 POLL_S = 30
 TIGER_WAIT_S = 25 * 60

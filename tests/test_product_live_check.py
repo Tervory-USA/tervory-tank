@@ -1,4 +1,5 @@
 """Tiger and Market Lab live checks: offline, against a fake Tank."""
+import importlib
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -7,7 +8,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / ".github" / "scripts"))
-import product_live_check as live  # noqa: E402
+live = importlib.import_module("product_live_check")
 
 TENANT = "11111111-1111-1111-1111-111111111111"
 URL = "https://customnation.co.za/products/example"
