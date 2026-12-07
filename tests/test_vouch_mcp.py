@@ -29,11 +29,11 @@ def test_every_vouch_write_waits_for_confirm_and_reads_do_not():
         assert mcp_server.readonly(name), name
 
 
-def test_members_get_client_tools_and_only_admins_get_limits_and_decisions():
+def test_only_tenant_admins_get_vouch_tools():
     tenant = uuid.uuid4()
     member = set(command.allowed_tools(command.Actor(tenant, "member", False)))
     admin = set(command.allowed_tools(command.Actor(tenant, "owner", False, tenant_admin=True)))
-    assert set(declared.CLIENT) <= member and not set(declared.ADMIN) & member
+    assert not {t for t in member if t.startswith("vouch.")}
     assert set(declared.CLIENT + declared.ADMIN) <= admin
     listed = {tool["name"]: tool for tool in mcp_server.tools(command.Actor(tenant, "owner", False, tenant_admin=True))["tools"]}
     assert listed["vouch.ask"]["annotations"] == {"readOnlyHint": False}
@@ -127,24 +127,24 @@ async def test_confirmed_actions_run_with_one_receipt_each(pool, monkeypatch):
         assert done.json()["left_usd"] == 20.0 and done.json()["ledger_id"]
         assert receipts[-1] == ("vouch.agent.set", card, "vouch")
 
-        people.now = people.member
         ask = {"agent": "researcher", "vendor": "data.example", "amount_usd": "12.00", "purpose": "one report"}
         assert (await client.post("/v1/command/vouch/ask", json=ask)).status_code == 409
         held, _ = await confirmed(client, people, "vouch.ask", "/v1/command/vouch/ask", ask)
         assert (held.json()["state"], held.json()["reason"]) == ("held", "Above this agent's auto-approve line")
-        # Members cannot decide, even with a confirmed card.
+        # Members have no Vouch tools here at all, even with a card.
+        people.now = people.member
         refused = await client.post("/v1/command/vouch/decide",
                                     json={"purchase_id": held.json()["purchase_id"], "decision": "approve", "note": ""})
         assert refused.status_code == 403
+        assert (await client.get("/v1/command/vouch/purchases")).status_code == 403
+        people.now = people.admin
         mine = (await client.get("/v1/command/vouch/purchases", params={"state": "held"})).json()["purchases"]
         assert [p["purchase_id"] for p in mine] == [held.json()["purchase_id"]]
 
-        people.now = people.admin
         approved, _ = await confirmed(client, people, "vouch.decide", "/v1/command/vouch/decide",
                                       {"purchase_id": held.json()["purchase_id"], "decision": "approve", "note": ""})
         assert approved.json()["state"] == "approved"
 
-        people.now = people.member
         paid, _ = await confirmed(client, people, "vouch.receipt", "/v1/command/vouch/receipt",
                                   {"purchase_id": held.json()["purchase_id"], "paid_usd": "11.50", "reference": "inv-7"})
         assert (paid.json()["state"], paid.json()["paid_usd"]) == ("paid", 11.5)
@@ -152,7 +152,6 @@ async def test_confirmed_actions_run_with_one_receipt_each(pool, monkeypatch):
                                    {"purchase_id": held.json()["purchase_id"], "paid_usd": "11.50", "reference": "inv-7"})
         assert again.status_code == 409
 
-        people.now = people.admin
         frozen, _ = await confirmed(client, people, "vouch.agent.freeze", "/v1/command/vouch/freeze",
                                     {"agent": "researcher", "frozen": True})
         assert frozen.json()["frozen"] is True

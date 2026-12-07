@@ -1,5 +1,7 @@
 """Vouch command declarations: the same tools reach Command chat and the MCP endpoint (/mcp).
 
+Tenant admins get the tools (developer keys keep the REST routes in tank/vouch.py); they are
+left out of members' and the founder's catalogue so no one else's planning prompt grows.
 Reads run at once. Every write (ask, receipt, cancel, decide, agent limits, freeze) is in
 CONFIRMED: it waits for a person's Confirm in /chats, and the route refuses it without
 that confirmed card. Off with the rest of Vouch unless VOUCH_ENABLED=true (routes answer 404).
@@ -9,9 +11,8 @@ from vouch_args import AgentSetArgs, AskArgs, DecideArgs, FreezeArgs, ListAgents
 CLIENT = ['vouch.purchases', 'vouch.ask', 'vouch.receipt', 'vouch.cancel']
 ADMIN = ['vouch.agents', 'vouch.agent.set', 'vouch.agent.freeze', 'vouch.decide']
 TOOLS = {}
-FOUNDER_TOOLS = list(ADMIN)
-TENANT_ADMIN_TOOLS = list(ADMIN)
-TENANT_TOOLS = tuple(CLIENT)
+FOUNDER_TOOLS = []
+TENANT_ADMIN_TOOLS = CLIENT + ADMIN
 ADMIN_ONLY_TOOLS = frozenset()
 REQUEST_BODY_TOOLS = frozenset(CLIENT + ADMIN)
 CONFIRMED = frozenset(['vouch.ask', 'vouch.receipt', 'vouch.cancel', 'vouch.agent.set', 'vouch.agent.freeze', 'vouch.decide'])
