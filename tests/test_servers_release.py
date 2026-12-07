@@ -63,7 +63,8 @@ def test_each_app_takes_the_newest_commit_that_has_all_its_images():
     other_app = release.Need("IMAGE_EXAMPLE", "example", "app", deploy_images.REGISTRY + "/example",
                              "agents/example/docker-compose.yml", "example")
     wanted = [*release.needs(), other_app]
-    main = [n for n in wanted if n.compose == "docker-compose.yml"]
+    # One per image: several services can run the same image (the ZA stack runs the main images).
+    main = list({n.repo: n for n in wanted if n.compose == "docker-compose.yml"}.values())
     rooms = [n for n in wanted if n.kind == "app" and n.compose != "docker-compose.yml"]
     present = {f"{n.repo}:{C[2]}" for n in main} | {f"{n.repo}:{C[0]}" for n in main[:-1]}  # C0 is incomplete
     present |= {f"{n.repo}:{C[4]}" for n in rooms}
@@ -550,13 +551,13 @@ def test_the_repository_lock_is_valid_and_its_mirrors_match_this_tree():
     head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     release.check_mirrors(head, {k: v for k, v in lock.items() if not v.get("commit")}, lambda ref: "")
     # Base's room and companions, Market Lab's room and researcher, Radix's three services (one image), Rig's room
-    # and Forge, Tiger's browser, Tisan, the Trigger (CRM) room, the Workspace and Zenas are the production services
+    # and Forge, Tiger's browser, Tisan, the Trigger (CRM) room, the Workspace and Zenas (also its ZA room) are the production services
     # that take a moved product's image; every other service keeps today's path (built from this repository). Until a
     # product's line has a built commit and digest, the release refuses to plan and names it.
     assert sorted((n.service, n.source) for n in release.needs() if n.kind == "product") == [
         ("agent-base", "base"), ("agent-ghost", "autumbra-room"), ("agent-market-lab", "market-lab"), ("agent-radix", "radix"),
         ("agent-rig", "rig"), ("agent-tiger", "tiger-room"), ("agent-tisan", "tisan"), ("agent-trigger", "trigger"),
-        ("agent-zenas", "zenas"), ("base-brain", "base-brain"), ("base-browser", "base-browser"),
+        ("agent-zenas", "zenas"), ("agent-zenas-za", "zenas"), ("base-brain", "base-brain"), ("base-browser", "base-browser"),
         ("base-browser-gateway", "base-browser-gateway"), ("base-sandbox", "base-sandbox"),
         ("figma-egress-proxy", "radix"), ("ghost-browser", "autumbra-browser"), ("market-research", "market-lab-researcher"),
         ("passive-egress", "radix"), ("radix-egress-proxy", "radix"), ("rig-browser", "base-browser"),

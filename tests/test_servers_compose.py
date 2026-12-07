@@ -140,7 +140,8 @@ def test_only_listed_services_have_a_route_out(rendered):
 def test_crawlers_leave_only_through_the_egress_proxy(rendered):
     networks, services = rendered["networks"], rendered["services"]
     assert networks["crawl"].get("internal") is True
-    assert set(services["crawler-egress"]["networks"]) == {"crawl", "default", *(f"tervory-gw-{room}" for room in ROOMS)}
+    assert set(services["crawler-egress"]["networks"]) == {"crawl", "default", "tervory-gw-zenas-za",
+                                                         *(f"tervory-gw-{room}" for room in ROOMS)}
     for room in ROOMS:
         corridor = f"tervory-gw-{room}"
         assert networks[corridor]["internal"] is True

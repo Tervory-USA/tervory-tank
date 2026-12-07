@@ -59,7 +59,8 @@ services:
       timeout: 5s
       retries: 10
       start_period: 20s
-    networks: [default, edge, signin]
+    # za: the tunnel reaches za-tank for za.<domain> (cloudflare_setup.py).
+    networks: [default, edge, signin, za]
 
   # Monitoring, off our servers: Grafana Alloy ships this server's logs (scrubbed of secrets and
   # Authorization headers first), its numbers and the health probes to Grafana Cloud, so the
@@ -157,7 +158,8 @@ services:
       retries: 10
     # Attach the proxy to each private room corridor without joining rooms to one another.
     networks: [default, crawl, tervory-gw-base, tervory-gw-tiger, tervory-gw-rig, tervory-gw-market_lab,
-               tervory-gw-tisan, tervory-gw-trigger, tervory-gw-zenas, tervory-gw-ghost]
+               tervory-gw-tisan, tervory-gw-trigger, tervory-gw-zenas, tervory-gw-ghost,
+               tervory-gw-zenas-za]
 
   # Named postgres so every service and room keeps its postgres:5432 address.
   postgres:
@@ -302,7 +304,8 @@ services:
     mem_limit: 8g
     cpus: 4
     ports: !reset []
-    environment:
+    # za-tank repeats these (YAML anchor): the same release, switches and settings, its own region.
+    environment: &server-tank-env
       TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
       TANK_WORKSPACE_ASSERTION_KEY: ${TANK_WORKSPACE_ASSERTION_KEY:-}
       TANK_ROOM_ASSERTION_KEY: ${TANK_ROOM_ASSERTION_KEY:-}
@@ -654,7 +657,8 @@ services:
     restart: unless-stopped
     mem_limit: 2g
     cpus: 0.5
-    environment:
+    # agent-zenas-za repeats these (YAML anchor) with its own region, database and Tank.
+    environment: &zenas-room-env
       <<: *crawler-proxy
       TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
       AGENT_NAME: zenas
@@ -687,6 +691,131 @@ services:
     volumes:
       - agent_zenas_data:/data
     networks: [tervory-gw-zenas]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    expose:
+      - "8000"
+
+  # ------------------------------------------------------------------ South Africa (za.<domain>)
+  # Founder, 7 Dec 2026: za.tervory.com moves onto these servers on server day, so Hostinger's
+  # ZA box can retire. The ZA stack keeps its own region exactly as docker-compose.za.yml
+  # defines it: Tank with TANK_REGION za answers za-home tenants only, with its own managed
+  # Postgres, Redis and Qdrant, and LiteLLM on config.za.yaml. It runs the same images as the
+  # main stack (one Tank build; the region is a setting) and shares no database, cache, vector
+  # store or room corridor with it. Compose profile za: on while ZA_ON_SERVERS is true (release.py).
+  za-postgres:
+    profiles: [za]
+    image: ${IMAGE_SERVERS_EDGE:?release sets the image}
+    command: [python, pg_relay.py]
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.5
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      PG_RELAY_TARGET: ${ZA_MANAGED_POSTGRES_HOSTPORT:-}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks: [za, tervory-gw-zenas-za]
+
+  za-agent-roles:
+    profiles: [za]
+    x-image-from: {file: ../../docker-compose.yml, service: agent-roles}
+    image: ${IMAGE_MAIN_AGENT_ROLES:?release sets the image}
+    restart: "no"
+    mem_limit: 256m
+    cpus: 0.5
+    labels:
+      tervory.oneshot: "true"
+    environment:
+      TRIGGER_SIGNIN_SETUP_TOKEN: "disabled"
+      TANK_REGION: za
+      DATABASE_URL: postgresql://${ZA_POSTGRES_USER:-tervory}:${ZA_POSTGRES_PASSWORD:-}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      AGENT_DB_PASSWORD_ZENAS: ${ZA_AGENT_DB_PASSWORD_ZENAS:-}
+    depends_on:
+      za-postgres: {condition: service_healthy}
+    networks: [za]
+
+  za-hermes:
+    profiles: [za]
+    extends: {file: ../../docker-compose.za.yml, service: hermes}
+    x-image-from: {file: ../../docker-compose.yml, service: hermes}
+    build: !reset null
+    image: ${IMAGE_MAIN_HERMES:?release sets the image}
+    mem_limit: 2g
+    cpus: 1
+    environment:
+      DATABASE_URL: postgresql://${ZA_POSTGRES_USER:-tervory}:${ZA_POSTGRES_PASSWORD:-}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      QDRANT_URL: ${ZA_QDRANT_URL:-}
+      QDRANT_API_KEY: ${ZA_QDRANT_API_KEY:-}
+    depends_on: !override
+      za-postgres: {condition: service_healthy}
+    networks: !override [za, tervory-gw-zenas-za]
+
+  za-litellm:
+    profiles: [za]
+    extends: {file: ../../docker-compose.za.yml, service: litellm}
+    x-image-from: {file: ../../docker-compose.yml, service: litellm}
+    build: !reset null
+    image: ${IMAGE_MAIN_LITELLM:?release sets the image}
+    mem_limit: 2g
+    cpus: 1
+    environment:
+      LANGFUSE_ENABLED: ${LANGFUSE_ENABLED:-false}
+      # As in the main stack: the single-use ChatGPT sign-in token stays off the servers.
+      CHATGPT_TOKEN_DIR: /tmp/litellm-chatgpt
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    volumes: !reset []
+    networks: !override [za]
+
+  za-tank:
+    profiles: [za]
+    extends: {file: ../../docker-compose.za.yml, service: tank}
+    x-image-from: {file: ../../docker-compose.yml, service: tank}
+    build: !reset null
+    image: ${IMAGE_MAIN_TANK:?release sets the image}
+    mem_limit: 4g
+    cpus: 2
+    labels: !reset {}
+    environment:
+      <<: *server-tank-env
+      TANK_REGION: za
+      DATABASE_URL: postgresql://${ZA_POSTGRES_USER:-tervory}:${ZA_POSTGRES_PASSWORD:-}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      REDIS_URL: ${ZA_REDIS_URL:-}
+      QDRANT_URL: ${ZA_QDRANT_URL:-}
+      QDRANT_API_KEY: ${ZA_QDRANT_API_KEY:-}
+      LITELLM_URL: http://za-litellm:4000
+      ZENAS_AGENT_URL: http://agent-zenas-za:8000
+    depends_on: !override
+      za-postgres: {condition: service_healthy}
+      za-litellm: {condition: service_started}
+    networks: !override [za, tervory-gw-zenas-za]
+
+  agent-zenas-za:
+    profiles: [za]
+    image: ${IMAGE_PRODUCT_ZENAS:?release sets the image}
+    x-product: zenas
+    restart: unless-stopped
+    mem_limit: 2g
+    cpus: 0.5
+    environment:
+      <<: *zenas-room-env
+      TANK_REGION: za
+      R2_BUCKET: tervory-zenas-za
+      DATABASE_URL: postgresql://agent_zenas:${ZA_AGENT_DB_PASSWORD_ZENAS:-}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      CHASSIS_ADMIN_DATABASE_URL: ${ZA_CHASSIS_ADMIN_DATABASE_URL_ZENAS:-}
+      TANK_URL: http://za-tank:8000
+      HERMES_URL: http://za-hermes:8000
+    volumes:
+      - agent_zenas_za_data:/data
+    networks: [tervory-gw-zenas-za]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 10s
@@ -752,6 +881,7 @@ volumes:
   tiger_browser_data:
   agent_tisan_data:
   agent_zenas_data:
+  agent_zenas_za_data:
   alloy_data:
 
 networks:
@@ -792,6 +922,14 @@ networks:
     internal: true
   tervory-gw-zenas:
     name: tervory-gw-zenas
+    internal: true
+  # South Africa: its own route out (LiteLLM, Tank, the relay to its managed Postgres) and its
+  # own internal room corridor. Nothing of the main stack joins either, except the tunnel (za)
+  # and the crawler egress proxy (corridor).
+  za:
+    name: tervory-za
+  tervory-gw-zenas-za:
+    name: tervory-gw-zenas-za
     internal: true
   tervory-gw-base:
     name: tervory-gw-base
