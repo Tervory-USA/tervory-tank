@@ -4976,8 +4976,9 @@ async def _tisan_publish_git_commit(http: httpx.AsyncClient, payload: dict) -> d
         raise ValueError('invalid site')
     sources = {repo, 'https://github.com/' + repo, 'https://github.com/' + repo + '.git',
                'git@github.com:' + repo + '.git'}
-    if payload.get('repository') not in sources:
-        raise ValueError('staging repository differs')
+    # The room may name the repository; the fixed setting is always what is written.
+    if 'repository' in payload and payload['repository'] not in sources:
+        raise ValueError('site repository differs')
     manifest, files = payload['manifest'], payload['files']
     if (not isinstance(files, dict) or not 1 <= len(files) <= 5000
             or manifest.get('ok') is not True or manifest.get('slug') != slug
@@ -5076,6 +5077,107 @@ async def tisan_publish_git(request: Request) -> dict:
         raise HTTPException(503, 'Site commit could not be confirmed; inspect the publish operation before retrying.') from None
 
 
+async def _tisan_review(http: httpx.AsyncClient, payload: dict, run: int | None = None) -> dict:
+    """Cloudflare review deploy of one site commit: tervory-client-sites' review.yml.
+
+    Dispatch starts exactly one run; status only reads that run and its review artifact.
+    """
+    import io
+    import zipfile
+    from urllib.parse import quote, urlsplit
+
+    repo = os.environ.get('TISAN_SITES_REPO', '')
+    token = os.environ.get('TISAN_GITHUB_TOKEN', '')
+    if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo) or not token:
+        raise ValueError('publish settings unavailable')
+    tenant = str(uuid.UUID(payload['tenant_id']))
+    slug, commit = payload['slug'], payload['commit']
+    if not re.fullmatch(r'[a-z0-9-]{1,100}', slug) or not re.fullmatch(r'[0-9a-f]{40}', commit):
+        raise ValueError('invalid site')
+    branch = f'site/{tenant}/{slug}'
+    headers = {'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json',
+               'X-GitHub-Api-Version': '2022-11-28'}
+
+    async def github(method, path, **kwargs):
+        response = await http.request(method, f'https://api.github.com/repos/{repo}' + path,
+                                      headers=headers, timeout=30, follow_redirects=False, **kwargs)
+        if response.status_code != 200:
+            raise ValueError('GitHub request unavailable')
+        result = response.json()
+        if not isinstance(result, dict):
+            raise ValueError('GitHub response unavailable')
+        return result
+
+    if run is None:
+        tip = await github('GET', '/git/ref/heads/' + quote(branch, safe='/'))
+        if tip.get('ref') != 'refs/heads/' + branch or tip.get('object', {}).get('sha') != commit:
+            raise ValueError('site branch moved')
+        info = await github('GET', '')
+        started = await github('POST', '/actions/workflows/review.yml/dispatches', json={
+            'ref': info['default_branch'], 'inputs': {'branch': branch, 'commit': commit},
+            'return_run_details': True})
+        number = started.get('workflow_run_id')
+        if type(number) is not int or number < 1:
+            raise ValueError('review run unavailable')
+        return {'status': 'pending', 'run': number}
+    found = await github('GET', f'/actions/runs/{int(run)}')
+    if (found.get('id') != run or found.get('event') != 'workflow_dispatch'
+            or found.get('path') != '.github/workflows/review.yml'
+            or found.get('display_title') != f'review {branch} {commit}'):
+        raise ValueError('review run differs')
+    if found.get('status') != 'completed':
+        return {'status': 'pending', 'run': run}
+    if found.get('conclusion') != 'success':
+        return {'status': 'failed', 'run': run}
+    listed = await github('GET', f'/actions/runs/{run}/artifacts', params={'name': 'review'})
+    rows = [a for a in listed.get('artifacts', []) if a.get('name') == 'review' and not a.get('expired')]
+    if len(rows) != 1 or type(rows[0].get('id')) is not int or rows[0].get('size_in_bytes', 1 << 20) > 65536:
+        raise ValueError('review record unavailable')
+    link = await http.get(f'https://api.github.com/repos/{repo}/actions/artifacts/{rows[0]["id"]}/zip',
+                          headers=headers, timeout=30, follow_redirects=False)
+    location = link.headers.get('location', '')
+    if link.status_code != 302 or urlsplit(location).scheme != 'https':
+        raise ValueError('review record unavailable')
+    archive = await http.get(location, timeout=30, follow_redirects=False)  # signed link: no token sent
+    if archive.status_code != 200 or len(archive.content) > 65536:
+        raise ValueError('review record unavailable')
+    with zipfile.ZipFile(io.BytesIO(archive.content)) as bundle:
+        record = json.loads(bundle.read('review.json'))
+    url = record.get('url', '') if isinstance(record, dict) else ''
+    if (record.get('branch') != branch or record.get('commit') != commit
+            or not re.fullmatch(r'https://[a-z0-9-]{1,63}\.[a-z0-9-]{1,63}\.workers\.dev/', url)):
+        raise ValueError('review record differs')
+    return {'status': 'succeeded', 'run': run, 'url': url, 'worker': record.get('worker')}
+
+
+@app.post('/v1/tisan/publish/review')
+@app.post('/v1/tisan/publish/review/status')
+async def tisan_publish_review(request: Request) -> dict:
+    """Room key plus founder: start, or read, one Cloudflare review deploy of a site commit."""
+    import hmac
+    expected = os.environ.get('TANK_KEY_TISAN', '')
+    key, actor = request.headers.get('x-tank-key', ''), request.headers.get('x-tervory-admin', '')
+    founders = __import__("trigger_signin_config").founders()
+    if not expected or not key or not hmac.compare_digest(key.encode(), expected.encode()) or actor not in founders:
+        raise HTTPException(404, 'not found')
+    raw = await request.body()
+    if len(raw) > 4096:
+        raise HTTPException(413, 'request too large')
+    try:
+        payload = json.loads(raw)
+        if str(uuid.UUID(payload['tenant_id'])) != request.headers.get('x-tervory-tenant'):
+            raise ValueError('tenant differs')
+        run = None
+        if request.url.path.endswith('/status'):
+            run = payload['run']
+            if type(run) is not int or run < 1:
+                raise ValueError('invalid run')
+        async with httpx.AsyncClient(trust_env=False, follow_redirects=False, event_hooks={"request": [__import__("product_identity").request_hook]}) as http:
+            return await _tisan_review(http, payload, run)
+    except (ValueError, TypeError, KeyError, AttributeError, OSError, httpx.HTTPError, __import__('zipfile').BadZipFile):
+        raise HTTPException(503, 'Review deploy could not be confirmed; inspect the publish operation before retrying.') from None
+
+
 @app.post('/v1/tisan/publish/{action}', dependencies=[Depends(__import__('admin').require_admin)])
 async def tisan_publish_proxy(action: str, request: Request) -> Response:
     if action not in ('build', 'status'):
@@ -5096,34 +5198,6 @@ async def tisan_publish_proxy(action: str, request: Request) -> Response:
     except httpx.HTTPError:
         raise HTTPException(503, 'Publish unavailable; inspect its operation status before retrying') from None
     return Response(content=response.content, status_code=response.status_code, media_type='application/json')
-
-
-@app.api_route("/v1/tisan/promotion/{action}", methods=["GET", "POST"],
-               dependencies=[Depends(__import__("admin").require_admin)])
-async def tisan_promotion_proxy(action: str, request: Request) -> Response:
-    """Founder-only API corridor; only Tisan owns application mappings and checks."""
-    allowed = {("POST", "sites"), ("POST", "promote"), ("POST", "rollback"),
-               ("POST", "status"), ("GET", "history")}
-    if (request.method, action) not in allowed:
-        raise HTTPException(status_code=404, detail="not found")
-    key = os.environ.get("TANK_KEY_TISAN", "")
-    if _http is None or not key:
-        raise HTTPException(status_code=503, detail="Tisan room is unavailable")
-    raw = bytearray()
-    async for chunk in request.stream():
-        raw.extend(chunk)
-        if len(raw) > 8192:
-            raise HTTPException(status_code=413, detail="request too large")
-    try:
-        response = await _http.request(
-            request.method, f"http://agent-tisan:8000/promotion/{action}",
-            params=list(request.query_params.multi_items()), content=bytes(raw) or None,
-            headers={"X-Tank-Key": key, "X-Tervory-Admin": request.headers.get("x-tervory-admin", ""),
-                     "Content-Type": "application/json"}, timeout=600,
-        )
-    except httpx.HTTPError:
-        raise HTTPException(status_code=503, detail="Tisan operation unavailable; check its status before retrying") from None
-    return Response(content=response.content, status_code=response.status_code, media_type="application/json")
 
 
 @app.api_route("/v1/tisan/handover/{action}", methods=["GET", "POST"],
