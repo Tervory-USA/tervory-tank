@@ -1,6 +1,5 @@
 """Vouch (tank/vouch.py) on real Postgres: agent limits, holds, decisions and one receipt per purchase."""
 import os
-import sys
 import types
 import uuid
 from pathlib import Path
@@ -48,7 +47,8 @@ class People:
 
 def app_for(monkeypatch, pool, people):
     monkeypatch.setenv("VOUCH_ENABLED", "true")
-    monkeypatch.setitem(sys.modules, "main", types.SimpleNamespace(pool=lambda: pool, box_region=lambda: "us-east"))
+    tank = types.SimpleNamespace(pool=lambda: pool, box_region=lambda: "us-east")
+    monkeypatch.setattr(developer_door, "tank", lambda: tank)
     original = command.identity
     # vouch.caller looks command.identity up when called; route dependencies were bound at import.
     monkeypatch.setattr(command, "identity", people.identity)

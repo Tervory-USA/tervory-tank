@@ -251,8 +251,8 @@ async def admin(actor: command.Actor = Depends(command.identity)) -> command.Act
 
 
 def pool() -> Any:
-    import main
-    return main.pool()
+    import developer_door
+    return developer_door.tank().pool()
 
 
 @router.get("/agents")
