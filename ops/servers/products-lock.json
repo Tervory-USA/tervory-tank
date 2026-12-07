@@ -239,10 +239,10 @@
     },
     "skala-brain": {
       "repo": "Tervory-AI/tervory-skala",
-      "commit": "431a4a72111eb8407fb8ba3612562c94f37c342e",
+      "commit": "abc7377b74b3f23020189bc9ed064cad5d3a1c60",
       "image": "ghcr.io/tervory-ai/skala-brain",
-      "digest": "sha256:d24ee97a68b04836e888f568bab31935c9f21ecedcc2ea808f7a2ebf1edbf8e4",
-      "tank_commit": "08e2a6ac6573da9a8f407e6d30a5fc65566155b1",
+      "digest": "sha256:880789412e43e4f2b690616847ad797a9dfb6083d2cfb4870e8898dc1507ecca",
+      "tank_commit": "42f36cbfffdbd0ac8a86ff7a0ca1d0bc97b0576f",
       "tank_paths": "agents/_chassis/chassis"
     }
   }
