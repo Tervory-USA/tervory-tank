@@ -2696,17 +2696,11 @@ ALTER TABLE tank.trigger_posts ADD COLUMN IF NOT EXISTS staged_id text;
 ALTER TABLE tank.trigger_posts ADD COLUMN IF NOT EXISTS staged_check_at timestamptz;
 ALTER TABLE tank.trigger_posts ADD COLUMN IF NOT EXISTS staged_checks integer NOT NULL DEFAULT 0;
 -- Trigger M5: TikTok and YouTube videos (Tank uploads them), the YouTube title and who sees the post.
+-- The channel and network checks above were widened in place (schema changes only add); the
+-- server-day databases are created fresh with them.
 ALTER TABLE tank.trigger_posts ADD COLUMN IF NOT EXISTS media_title text;
 ALTER TABLE tank.trigger_posts ADD COLUMN IF NOT EXISTS audience text
  CHECK(audience IN ('public','followers','friends','unlisted','private'));
-DO $$ BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname='trigger_posts_channel_check'
-     AND conrelid='tank.trigger_posts'::regclass AND pg_get_constraintdef(oid) LIKE '%youtube%') THEN
-  ALTER TABLE tank.trigger_posts DROP CONSTRAINT IF EXISTS trigger_posts_channel_check;
-  ALTER TABLE tank.trigger_posts ADD CONSTRAINT trigger_posts_channel_check
-   CHECK(channel IN ('gbp','facebook','instagram','linkedin','x','tiktok','youtube'));
- END IF;
-END $$;
 CREATE TABLE IF NOT EXISTS tank.trigger_post_events (
  tenant_id uuid NOT NULL, id uuid NOT NULL DEFAULT gen_random_uuid(), post_id uuid NOT NULL,
  revision integer NOT NULL, state text NOT NULL, operation_id uuid NOT NULL,
@@ -3086,20 +3080,6 @@ CREATE TABLE IF NOT EXISTS tank.trigger_social_states (
  state_hash text NOT NULL, user_id text NOT NULL, generation uuid NOT NULL, sealed text NOT NULL,
  expires_at timestamptz NOT NULL, consumed_at timestamptz, PRIMARY KEY(tenant_id,state_hash)
 );
-DO $$ BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname='trigger_social_connections_network_check'
-     AND conrelid='tank.trigger_social_connections'::regclass AND pg_get_constraintdef(oid) LIKE '%youtube%') THEN
-  ALTER TABLE tank.trigger_social_connections DROP CONSTRAINT IF EXISTS trigger_social_connections_network_check;
-  ALTER TABLE tank.trigger_social_connections ADD CONSTRAINT trigger_social_connections_network_check
-   CHECK(network IN ('linkedin','x','tiktok','youtube'));
- END IF;
- IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname='trigger_social_states_network_check'
-     AND conrelid='tank.trigger_social_states'::regclass AND pg_get_constraintdef(oid) LIKE '%youtube%') THEN
-  ALTER TABLE tank.trigger_social_states DROP CONSTRAINT IF EXISTS trigger_social_states_network_check;
-  ALTER TABLE tank.trigger_social_states ADD CONSTRAINT trigger_social_states_network_check
-   CHECK(network IN ('linkedin','x','tiktok','youtube'));
- END IF;
-END $$;
 DO $$ BEGIN
  IF EXISTS(SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
   ALTER TABLE tank.trigger_social_connections ENABLE ROW LEVEL SECURITY;
