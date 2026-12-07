@@ -339,6 +339,7 @@ def test_florida_surtax_table_is_one_rate_per_county_for_its_year():
     assert got == {("Alachua", Decimal("0.015"), date(2026, 1, 1), date(2026, 12, 31)),
                    ("Miami-Dade", Decimal("0.01"), date(2026, 1, 1), date(2026, 12, 31)),
                    ("St. Johns", Decimal("0.005"), date(2026, 1, 1), date(2026, 12, 31))}
+    assert {r.item_cap for r in read.rules} == {Decimal("5000")}
     with pytest.raises(ValueError):
         tr.parse_fl(FL_TEXT, "x", 2027, minimum=1)
 
