@@ -42,6 +42,11 @@ async def failure(request, exc):
 
 
 async def action(service, tenant, operation, data):
+    if operation == 'handoff':
+        # Client sites: hand the shopper to the store's own cart. Nothing past add to cart.
+        if set(data) - {'session', 'items'}:
+            raise CommerceError('invalid')
+        return await service.handoff(tenant, data.get('items'))
     await service.config(tenant)
     allowed = {'session': set(), 'view': {'session', 'product_id', 'recheck'}, 'add': {'session', 'product_id', 'quantity', 'back_order', 'line_id'},
                'remove': {'session', 'line_id'}, 'checkout': {'session'}, 'order': {'session', 'checkout_id'},

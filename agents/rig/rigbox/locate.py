@@ -188,7 +188,7 @@ async def offer_price(store: Any, tenant: str, settings: Any, source: dict, offe
     """Shopper amount and landed cost. No guessed FX or pricing: the store's own rule."""
     rule = resolved_rule(settings, {**source, "country": offer["region"]})
     rate = await store.rate(tenant, currency, shop_currency)
-    return indicative_price(cost, rule, rate), indicative_price(cost, {**rule, "margin_percent": 0}, rate)
+    return indicative_price(cost, rule, rate), indicative_price(cost, {**rule, "margin_percent": 0, "markup_percent": 0, "selling_vat_percent": 0}, rate)
 
 
 async def locate(store: Any, tenant: str, product: dict, *, now: datetime | None = None,
