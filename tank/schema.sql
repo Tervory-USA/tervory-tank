@@ -5104,6 +5104,13 @@ CREATE TABLE IF NOT EXISTS tank.zinzan_channels (
     tenant_id uuid PRIMARY KEY, binding_id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
     channel_id text NOT NULL UNIQUE, slug text NOT NULL UNIQUE, approved_by text NOT NULL, approved_at timestamptz NOT NULL
 );
+CREATE TABLE IF NOT EXISTS tank.zinzan_shopper_authorities (
+    tenant_id uuid NOT NULL, token_hash bytea NOT NULL, binding_id uuid NOT NULL
+        REFERENCES tank.zinzan_channels(binding_id) ON DELETE CASCADE,
+    member_id text NOT NULL, film_id text NOT NULL, cart_id text NOT NULL, operation text NOT NULL,
+    expires_at timestamptz NOT NULL, PRIMARY KEY(tenant_id, token_hash)
+);
+CREATE INDEX IF NOT EXISTS zinzan_shopper_expiry ON tank.zinzan_shopper_authorities(tenant_id, expires_at);
 CREATE TABLE IF NOT EXISTS tank.zinzan_link_codes (
     tenant_id uuid PRIMARY KEY, code_hash bytea NOT NULL, expires timestamptz NOT NULL
 );
@@ -5160,7 +5167,7 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid=to_regclass('tank.command_threads') AND relrowsecurity) THEN
         RETURN;
     END IF;
-    FOREACH relation IN ARRAY ARRAY['zinzan_grants','zinzan_deliveries','zinzan_tracking_jobs','zinzan_channels','zinzan_link_codes','zinzan_channel_notices','zinzan_live_runs','zinzan_live_samples','zinzan_live_receipts'] LOOP
+    FOREACH relation IN ARRAY ARRAY['zinzan_grants','zinzan_deliveries','zinzan_tracking_jobs','zinzan_channels','zinzan_link_codes','zinzan_shopper_authorities','zinzan_channel_notices','zinzan_live_runs','zinzan_live_samples','zinzan_live_receipts'] LOOP
         EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY',relation);
         EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY',relation);
         IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename=relation AND policyname='tenant_access') THEN
