@@ -569,7 +569,7 @@ def test_the_repository_lock_is_valid_and_its_mirrors_match_this_tree():
         ("radix-browser-gateway", "base-browser-gateway"), ("radix-egress-proxy", "radix"),
         ("radix-sandbox", "base-sandbox"), ("rig-brain", "rig-brain"), ("rig-browser", "base-browser"),
         ("rig-browser-gateway", "base-browser-gateway"), ("rig-forge", "rig-forge"),
-        ("rig-forge-egress", "rig-forge"), ("rig-sandbox", "base-sandbox"), ("tiger", "tiger"),
+        ("rig-forge-egress", "rig-forge"), ("rig-sandbox", "base-sandbox"), ("skala-brain", "skala-brain"), ("tiger", "tiger"),
         ("tiger-brain", "tiger-room"), ("tiger-browser", "base-browser"),
         ("tiger-browser-gateway", "base-browser-gateway"), ("tiger-sandbox", "base-sandbox"),
         ("tisan-brain", "tisan"), ("tisan-browser", "base-browser"),

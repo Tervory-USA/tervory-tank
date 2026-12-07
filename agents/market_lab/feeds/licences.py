@@ -16,6 +16,15 @@ SEC_EDGAR = (
     "https://www.sec.gov/search-filings/edgar-application-programming-interfaces"
 )
 
+USPTO = (
+    "U.S. government work, public domain (17 U.S.C. § 105); data.gov lists the "
+    "Open Data Portal patent file wrapper data under the Creative Commons Public "
+    "Domain Mark 1.0. The API needs a free Open Data Portal key sent in the "
+    "X-API-KEY header. Terms checked 2026-12-07. "
+    "https://data.uspto.gov/apis/patent-file-wrapper/search "
+    "https://catalog.data.gov/dataset/open-data-portal-odp-patent-file-wrapper-pfw-api-search-application-data-continuity-docume"
+)
+
 CENSUS = (
     "U.S. government work, public domain (17 U.S.C. § 105). "
     "Census Bureau API terms allow a service to retrieve, display, and analyze "

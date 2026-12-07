@@ -318,3 +318,20 @@ def test_trigger_signin_on_both_servers_uses_the_managed_relay(rendered):
     assert set(services["trigger-signin-login"]["depends_on"]) == {"trigger-signin-api"}
     assert "signin-db" in services["postgres"]["networks"]
     assert rendered["networks"]["signin"]["internal"] and rendered["networks"]["signin-db"]["internal"]
+
+
+def test_skala_brain_reaches_only_tank_and_tank_reads_every_brain_switch(rendered, raw):
+    networks, services = rendered["networks"], rendered["services"]
+    brain = services["skala-brain"]
+    assert raw["services"]["skala-brain"]["x-product"] == "skala-brain"
+    assert set(brain["networks"]) == {"tervory-gw-skala"}
+    assert networks["tervory-gw-skala"]["internal"] is True
+    users = {name for name, s in services.items() if "tervory-gw-skala" in (s.get("networks") or {})}
+    assert users == {"skala-brain", "tank"}, users
+    assert brain["read_only"] is True and brain["cap_drop"] == ["ALL"]
+    assert brain["environment"]["SKALA_BRAIN_ENABLED"] == "placeholder-skala_brain_enabled"
+    assert brain["environment"]["TANK_KEY"] == "placeholder-tank_key_skala"
+    tank = services["tank"]["environment"]
+    for switch in ("MARKET_LAB", "RADIX", "TIGER", "TISAN", "TRIGGER", "ZENAS", "SKALA", "GHOST", "RIG"):
+        assert tank[f"{switch}_BRAIN_ENABLED"] == f"placeholder-{switch.lower()}_brain_enabled", switch
+    assert tank["TANK_KEY_SKALA"] == "placeholder-tank_key_skala"

@@ -31,7 +31,7 @@ x-tervory-volumes:
   room-local: [agent_base_data, base_brain_data, agent_ghost_data, threat_queues, agent_market_lab_data,
                agent_radix_data, agent_rig_data, agent_tiger_data, agent_tisan_data, agent_zenas_data,
                market_lab_brain_data, radix_brain_data, tiger_brain_data, tisan_brain_data, ghost_brain_data,
-               rig_brain_data, trigger_brain_data]
+               rig_brain_data, trigger_brain_data, skala_brain_data]
 
 # The rooms door (tank/rooms_door.py; ops/servers/updater.py starts them on server a): the room
 # template of each product, shipped in the signed release. Its settings are the server's settings
@@ -382,7 +382,7 @@ services:
       litellm: {condition: service_started}
     networks: !override [default, edge, research-internal, tiger-control, tervory-gw-template, tervory-gw-tiger, tervory-gw-trigger,
                          tervory-gw-market_lab, tervory-gw-radix, tervory-gw-tisan, tervory-gw-zenas,
-                         tervory-gw-base, tervory-gw-rig, tervory-gw-ghost]
+                         tervory-gw-base, tervory-gw-rig, tervory-gw-ghost, tervory-gw-skala]
 
   workspace:
     # Moved to Tervory-AI/tervory-workspace (MOVED-PATHS.txt): the image is the one
@@ -693,6 +693,35 @@ services:
     x-product: base-sandbox
     image: ${IMAGE_PRODUCT_BASE_SANDBOX:?release sets the image}
     networks: !override [rig-sandbox]
+
+  # Skala's brain (Tervory-AI/tervory-skala, Dockerfile.brain): drafts and improves skills for a
+  # workspace administrator through Tank's corridor (tank/skala_brain_routes.py). It reaches Tank
+  # only, on its own internal corridor, and asks for the model through room skala. Off until
+  # SKALA_BRAIN_ENABLED is true.
+  skala-brain:
+    x-product: skala-brain
+    image: ${IMAGE_PRODUCT_SKALA_BRAIN:?release sets the image}
+    restart: unless-stopped
+    mem_limit: 1g
+    cpus: 1
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      TANK_URL: http://tank:8000
+      TANK_KEY: ${TANK_KEY_SKALA:-}
+      TANK_REGION: ${TANK_REGION:-us-east}
+      SKALA_BRAIN_ENABLED: ${SKALA_BRAIN_ENABLED:-false}
+      DATA_DIR: /data
+    volumes:
+      - skala_brain_data:/data
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks: [tervory-gw-skala]
 
   agent-tiger:
     extends: {file: ../../agents/tiger/docker-compose.yml, service: agent-tiger}
@@ -1090,6 +1119,7 @@ volumes:
   tisan_browser_data:
   ghost_brain_data:
   rig_brain_data:
+  skala_brain_data:
   trigger_brain_data:
   trigger_browser_data:
 
@@ -1148,6 +1178,10 @@ networks:
     internal: true
   tervory-gw-ghost:
     name: tervory-gw-ghost
+    internal: true
+  # Skala's brain talks to Tank only: no other service and no route out.
+  tervory-gw-skala:
+    name: tervory-gw-skala
     internal: true
   base-sandbox:
     internal: true

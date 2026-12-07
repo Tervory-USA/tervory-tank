@@ -69,11 +69,21 @@ def sources() -> list[SourceSpec]:
             terms_checked_at="2026-10-28", cadence="daily", adapter="searxng",
             config={"files": ["searxng.json"], "queries": ["firearms ammunition manufacturing trade"]},
         ),
-        SourceSpec(
-            id="uspto", name="USPTO", kind="events", url="https://data.uspto.gov/",
-            licence="USPTO Open Data Portal; API access requires registration and a key.",
-            terms_checked_at="2026-10-28", cadence="weekly", enabled=False, allow_bulk=False,
-            adapter="link", key_name="USPTO_API_KEY", key_required=True,
+        _copy(
+            id="uspto", name="USPTO patent grants", kind="series",
+            url="https://data.uspto.gov/apis/patent-file-wrapper/search",
+            licence=licences.USPTO, terms_checked_at="2026-12-07", cadence="monthly",
+            adapter="uspto", key_name="USPTO_API_KEY", key_required=True,
+            config={
+                "queries": lists.USPTO_QUERIES,
+                "date_field": "applicationMetaData.grantDate",
+                "event_dates": ["grantDate"],
+                "event_kind": "patent_grant",
+                "label": "patent grants",
+                "backfill_months": 24,
+                "page_limit": 100,
+                "files": ["engines/ffl/uspto/firearm-2026-10.json", "engines/ffl/uspto/ammunition-2026-10.json"],
+            },
         ),
         _copy(
             id="sec_edgar",
@@ -380,10 +390,13 @@ def sources() -> list[SourceSpec]:
         "port_los_angeles": {"publisher": "Port of Los Angeles", "explanation": "Volume is measured in 20-foot container units. A 40-foot container counts as two units."},
         "bts_freight": {"publisher": "Bureau of Transportation Statistics", "explanation": "The average freight volume in 2000 is set to 100. A reading of 110 means 10% more freight than that baseline; it is not a price."},
         "licence_holders": {"publisher": "U.S. Fish and Wildlife Service"},
+        "uspto": {"publisher": "U.S. Patent and Trademark Office", "answer_topics": ["patent", "patents", "grant", "grants"],
+                  "explanation": "Patents granted each month whose records match the search term. A grant is not a product launch, and one product can carry several patents."},
     }
     # Human-readable dataset pages, separate from the transport/API URLs above.
     publisher_pages = {
         "comtrade_preview": "https://comtradeplus.un.org/",
+        "uspto": "https://data.uspto.gov/",
         "searxng": "https://docs.searxng.org/",
         "sec_edgar": "https://www.sec.gov/search-filings",
         "port_nynj": "https://data.ny.gov/Transportation/Loaded-Containers-Monthly-Imports-and-Exports-Thro/629s-5a55",
