@@ -430,6 +430,11 @@ def build_router(rt: Any, store: BaseStore | None = None, *, background: bool = 
 
     audits = AuditStore(rt)
 
+    @router.get("/campaigns", dependencies=[Depends(workspace), Depends(require_admin)])
+    async def list_campaigns(tenant_id: uuid.UUID, limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:
+        # The case-study audit page: campaigns, their progress and saved audits. Counts only, no records.
+        return clean({"campaigns": await audits.campaigns(tenant_id, limit)})
+
     @router.post("/campaigns/{campaign_id}/audits", dependencies=[Depends(workspace), Depends(require_admin)])
     async def create_audit(campaign_id: uuid.UUID, body: AuditSample,
                            x_tervory_admin: str = Header(default="")) -> dict[str, Any]:
