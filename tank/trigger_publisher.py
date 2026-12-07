@@ -11,7 +11,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from tenant_db import tenant_scope
 from trigger_google import V4, GoogleFailure
-from trigger_marketing import obj, public
+from trigger_marketing import SOCIAL, obj, public
 from trigger_marketing_contract import schedulable, utc_now
 
 MAX_ATTEMPTS = 3
@@ -25,7 +25,7 @@ async def receipt(tenant, task, *, conn=None, data=None):
 class Publisher:
     def __init__(self, marketing):
         self.service, self.pool, self.google = marketing, marketing.pool, marketing.google
-        self.meta = marketing.meta
+        self.meta, self.social = marketing.meta, marketing.social
 
     async def claim(self, tenant):
         async with self.pool.acquire() as conn, conn.transaction():
@@ -33,10 +33,13 @@ class Publisher:
             # that claim to the send queue, including on another Tank instance.
             await conn.execute("""UPDATE tank.trigger_posts SET state='failed',delivery='uncertain',retryable=false,
                 retry_at=NULL,updated_at=now() WHERE tenant_id=$1 AND delivery='inflight' AND lease_until<now()""", tenant)
-            row = await conn.fetchrow('''SELECT p.* FROM tank.trigger_posts p WHERE tenant_id=$1 AND channel IN ('gbp','facebook')
+            row = await conn.fetchrow('''SELECT p.* FROM tank.trigger_posts p WHERE tenant_id=$1 AND channel IN ('gbp','facebook','linkedin','x')
                 AND (channel='gbp' OR EXISTS(SELECT 1 FROM tank.trigger_meta_connections m
-                    WHERE m.tenant_id=p.tenant_id AND m.status='connected' AND m.sealed IS NOT NULL
-                    AND m.page_id=p.location AND m.generation=p.connection_generation))
+                    WHERE channel='facebook' AND m.tenant_id=p.tenant_id AND m.status='connected' AND m.sealed IS NOT NULL
+                    AND m.page_id=p.location AND m.generation=p.connection_generation)
+                OR EXISTS(SELECT 1 FROM tank.trigger_social_connections s
+                    WHERE s.tenant_id=p.tenant_id AND s.network=p.channel AND s.status='connected' AND s.sealed IS NOT NULL
+                    AND s.account_id=p.location AND s.generation=p.connection_generation))
                 AND delivery='pending' AND planned_at<=now() AND attempts<$2 AND approved_revision=revision
                 AND (state='scheduled' OR (state='failed' AND retryable AND retry_at<=now()))
                 ORDER BY planned_at,id FOR UPDATE SKIP LOCKED LIMIT 1''', tenant, MAX_ATTEMPTS)
@@ -53,10 +56,18 @@ class Publisher:
         claimed = await self.claim(tenant)
         if claimed is None:
             return None
+        if claimed['channel'] in SOCIAL:
+            try:
+                await self.social.fresh(tenant, claimed['channel'])  # Commits a rotated token on its own.
+            except GoogleFailure:
+                pass  # The send below meets the network's own refusal and records it.
         # The claim is committed BEFORE this transaction/network call. Row locks
         # serialize cancellation/disconnect with the actual platform request.
         async with self.pool.acquire() as conn, conn.transaction():
-            if claimed['channel'] == 'facebook':
+            if claimed['channel'] in SOCIAL:
+                connection = await conn.fetchrow('''SELECT generation,status,account_id AS location FROM tank.trigger_social_connections
+                    WHERE tenant_id=$1 AND network=$2 FOR UPDATE''', tenant, claimed['channel'])
+            elif claimed['channel'] == 'facebook':
                 connection = await conn.fetchrow('SELECT generation,status,page_id AS location FROM tank.trigger_meta_connections WHERE tenant_id=$1 FOR UPDATE', tenant)
             else:
                 connection = await conn.fetchrow('SELECT * FROM tank.trigger_gbp_connections WHERE tenant_id=$1 FOR UPDATE', tenant)
@@ -69,7 +80,9 @@ class Publisher:
                 if (not connection or connection['status'] != 'connected'
                         or connection['generation'] != row['connection_generation'] or connection['location'] != row['location']):
                     raise HTTPException(409)
-                if row['channel'] == 'facebook':
+                if row['channel'] in SOCIAL:
+                    data = await self.social.publish(tenant, row['channel'], row['location'], row['text'], conn=conn)
+                elif row['channel'] == 'facebook':
                     data = await self.meta.publish(tenant, row['location'], row['text'], conn=conn)
                 else:
                     data = await self.google.request(tenant, 'POST', V4 + row['location'] + '/localPosts',
@@ -126,13 +139,16 @@ async def publish_due(runtime):
     admin = runtime.admin_pool()
     with tenant_scope(None, administrative=True):
         tenants = await admin.fetch('''SELECT DISTINCT tenant_id FROM tank.trigger_posts p
-            WHERE channel IN ('gbp','facebook') AND planned_at<=now() AND (
+            WHERE channel IN ('gbp','facebook','linkedin','x') AND planned_at<=now() AND (
                 (delivery='inflight' AND lease_until<now()) OR
                 (delivery='pending' AND attempts<3 AND (state='scheduled' OR
                     (state='failed' AND retryable AND retry_at<=now()))
                 AND (channel='gbp' OR EXISTS(SELECT 1 FROM tank.trigger_meta_connections m
-                    WHERE m.tenant_id=p.tenant_id AND m.status='connected' AND m.sealed IS NOT NULL
-                    AND m.page_id=p.location AND m.generation=p.connection_generation))))
+                    WHERE channel='facebook' AND m.tenant_id=p.tenant_id AND m.status='connected' AND m.sealed IS NOT NULL
+                    AND m.page_id=p.location AND m.generation=p.connection_generation)
+                OR EXISTS(SELECT 1 FROM tank.trigger_social_connections s
+                    WHERE s.tenant_id=p.tenant_id AND s.network=p.channel AND s.status='connected' AND s.sealed IS NOT NULL
+                    AND s.account_id=p.location AND s.generation=p.connection_generation))))
             ORDER BY tenant_id LIMIT 100''')
     for row in tenants:
         try:

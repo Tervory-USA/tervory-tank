@@ -671,9 +671,14 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `TRIGGER_BRAIN_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
 | `TRIGGER_GOOGLE_OAUTH_CLIENT_ID` | No | The connector cannot identify or authenticate the affected account. |
 | `TRIGGER_GOOGLE_OAUTH_CLIENT_SECRET` | Yes | The connector cannot identify or authenticate the affected account. |
+| `TRIGGER_LINKEDIN_CLIENT_ID` | No | The connector cannot identify or authenticate the affected account. |
+| `TRIGGER_LINKEDIN_CLIENT_SECRET` | Yes | The connector cannot identify or authenticate the affected account. |
+| `TRIGGER_LINKEDIN_PAGES` | No | LinkedIn posts go out as the connected member only, not as a company page. |
 | `TRIGGER_MEMORY_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
 | `TRIGGER_META_APP_ID` | No | The connector cannot identify or authenticate the affected account. |
 | `TRIGGER_META_APP_SECRET` | Yes | The connector cannot identify or authenticate the affected account. |
+| `TRIGGER_X_CLIENT_ID` | No | The connector cannot identify or authenticate the affected account. |
+| `TRIGGER_X_CLIENT_SECRET` | Yes | The connector cannot identify or authenticate the affected account. |
 | `TRIGGER_WHATSAPP_APP_SECRET` | Yes | The connector cannot identify or authenticate the affected account. |
 | `TRIGGER_WHATSAPP_BINDINGS` | No | Incoming numbers lack tenant and timezone bindings. |
 | `TRIGGER_WHATSAPP_TOKEN_*` | Yes | The connector cannot identify or authenticate the affected account. |
@@ -1682,6 +1687,7 @@ One sign-in service serves every country, at auth.tervory.com on the servers. Se
 **Trigger CRM:** TRIGGER_CRM_URL, TRIGGER_CRM_PAT_CONNECTOR, TRIGGER_CRM_TENANT_BINDINGS, TRIGGER_CRM_INTAKE_FORMS, TRIGGER_CRM_INTAKE_KEY_CUSTOMNATION
 **Trigger Google (Business Profile):** TRIGGER_GOOGLE_OAUTH_CLIENT_ID, TRIGGER_GOOGLE_OAUTH_CLIENT_SECRET
 **Trigger Facebook** (#624): TRIGGER_META_APP_ID, TRIGGER_META_APP_SECRET
+**Trigger LinkedIn and X:** TRIGGER_LINKEDIN_CLIENT_ID, TRIGGER_LINKEDIN_CLIENT_SECRET, TRIGGER_LINKEDIN_PAGES, TRIGGER_X_CLIENT_ID, TRIGGER_X_CLIENT_SECRET
 **Trigger WhatsApp** (#624): TRIGGER_WHATSAPP_APP_SECRET, TRIGGER_WHATSAPP_VERIFY_TOKEN, TRIGGER_WHATSAPP_TOKEN_CONNECTOR, TRIGGER_WHATSAPP_BINDINGS (includes each number's timezone)
 **Trigger chat bot:** TRIGGER_BOT_HANDOVER_ADDRESSES, TRIGGER_BOT_TRUSTED_PROXY_CIDRS
 

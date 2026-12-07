@@ -97,6 +97,24 @@ class ReplyEdit(Reply):
     text: str = Field(min_length=1, max_length=20000)
 
 
+Network = Literal['linkedin', 'x']
+
+
+class SocialArgs(Args):
+    network: Network
+
+
+class SocialAccount(SocialArgs):
+    account_id: str = Field(pattern=r'^(?:urn:li:(?:person:[A-Za-z0-9_-]{1,100}|organization:[0-9]{1,30})|[0-9]{1,30})$')
+    generation: UUID | None = None
+    brief_markdown: str = Field(default='', max_length=25000)
+
+
+class SocialDisconnect(SocialArgs):
+    generation: UUID | None = None
+    brief_markdown: str = Field(default='', max_length=25000)
+
+
 class Disconnect(Args):
     generation: UUID | None = None
     brief_markdown: str = Field(default='', max_length=25000)
@@ -107,7 +125,9 @@ TOOLS = {'post.create': Create, 'post.edit': Edit, 'post.approve': Post, 'post.s
          'gbp.connect': Args, 'gbp.locations': Args, 'gbp.location.select': Location,
          'gbp.disconnect': Disconnect, 'gbp.reviews': Args, 'gbp.reply.draft': Review,
          'gbp.reply.edit': ReplyEdit, 'gbp.reply.send': Reply,
-         'meta.connect': Args, 'meta.pages': Args, 'meta.page.select': Page, 'meta.disconnect': Disconnect}
+         'meta.connect': Args, 'meta.pages': Args, 'meta.page.select': Page, 'meta.disconnect': Disconnect,
+         'social.connect': SocialArgs, 'social.accounts': SocialArgs, 'social.account.select': SocialAccount,
+         'social.disconnect': SocialDisconnect}
 
 
 def schedulable(report: dict, channel: str) -> bool:
