@@ -150,9 +150,11 @@ def test_ingress_routes_only_what_the_servers_serve():
     assert [r["service"] for r in tank] == ["http_status:404", "http://tank:8000", "http://workspace:3000"]
     import re
     door = re.compile(cf_setup.DEVELOPER_PATHS)
-    for path in ("/v1/developer/route", "/v1/developer/receipts", "/v1/vouch/purchases", "/v1/vouch/purchases/x/receipt"):
+    for path in ("/v1/developer/route", "/v1/developer/receipts", "/v1/vouch/purchases", "/v1/vouch/purchases/x/receipt",
+                 "/v1/trigger/shopify/news", "/v1/trigger/shopify/link"):
         assert door.search(path), path
-    for path in ("/v1/command/tools", "/v1/developers", "/v1/vouchers", "/admin", "/", "/x/v1/developer/route"):
+    for path in ("/v1/command/tools", "/v1/developers", "/v1/vouchers", "/admin", "/", "/x/v1/developer/route",
+                 "/v1/trigger/posts", "/v1/trigger/shopifyx"):
         assert not door.search(path), path
 
 

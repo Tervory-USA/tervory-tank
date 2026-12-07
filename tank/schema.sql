@@ -5336,6 +5336,35 @@ BEGIN
         END LOOP;
     END IF;
 END $$;
+-- Trigger News for Shopify (tank/trigger_shopify.py): one live link per shop; only the key's SHA-256.
+CREATE TABLE IF NOT EXISTS tank.trigger_shopify_links (
+    link_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id uuid NOT NULL,
+    region text NOT NULL CHECK (region IN ('us-east','za')),
+    shop text NOT NULL CHECK (shop ~ '^[a-z0-9][a-z0-9-]{0,60}\.myshopify\.com$'),
+    networks text[] NOT NULL CHECK (cardinality(networks) BETWEEN 1 AND 5
+        AND networks <@ ARRAY['facebook','instagram','linkedin','x','gbp']::text[]),
+    mode text NOT NULL DEFAULT 'draft' CHECK (mode IN ('draft','auto')),
+    key_hash text NOT NULL UNIQUE CHECK (key_hash ~ '^[0-9a-f]{64}$'),
+    created_by text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_used_at timestamptz,
+    revoked_at timestamptz,
+    UNIQUE (tenant_id, link_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS trigger_shopify_live_shop ON tank.trigger_shopify_links (tenant_id, shop) WHERE revoked_at IS NULL;
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+        ALTER TABLE tank.trigger_shopify_links ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE tank.trigger_shopify_links FORCE ROW LEVEL SECURITY;
+        IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.trigger_shopify_links'::regclass AND polname='tenant_access') THEN
+            CREATE POLICY tenant_access ON tank.trigger_shopify_links FOR ALL TO PUBLIC
+                USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+                WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+        END IF;
+    END IF;
+END $$;
 -- Vouch (tank/vouch.py): per-agent spend limits for paid tools, data and compute, the vendors
 -- each agent may use, and one row per purchase request with its decision and receipt.
 -- Tervory never holds the money; these rows are limits, decisions and receipts only.
