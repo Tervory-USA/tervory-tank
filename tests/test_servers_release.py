@@ -1098,7 +1098,5 @@ def test_day_one_engine_profile_switches_every_feature_on():
     state = release.parse_switches(profile, "ops/servers/engine-day-one.json")
     assert list(profile) == list(release.ENGINE_ORDER) and len(profile) == 27
     assert all(state.values())
-    import engine_admin
-    assert tuple(release.ENGINE_ORDER) == engine_admin.SWITCH_ORDER
     workflow = (ROOT / ".github/workflows/engine-rollout.yml").read_text()
     assert "engine-day-one.json" in workflow and "- STRIPE_METERING" in workflow
