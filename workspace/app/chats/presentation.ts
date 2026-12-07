@@ -30,7 +30,7 @@ export function presentCard(card: Card, founder: boolean, models: string[] = [])
     });
   };
   const args = card.arguments ?? {};
-  const targets = details(args, { url: "URL", label: "Label", batch: "Batch", engine: "Engine", q: "Search", question: "Question", product_id: "Product", name: "Name", slug: "Site", jurisdiction: "Jurisdiction", title: "Title", matter_id: "Matter", playbook_id: "Review guide", skill_id: "Skill", version: "Version", task: "Task", days: "Days", limit: "Limit", page: "Page", brief_markdown: "Brief" });
+  const targets = details(args, { url: "URL", domain: "Domain", consent_text: "Permission", label: "Label", batch: "Batch", engine: "Engine", q: "Search", question: "Question", product_id: "Product", name: "Name", slug: "Site", jurisdiction: "Jurisdiction", title: "Title", matter_id: "Matter", playbook_id: "Review guide", skill_id: "Skill", version: "Version", task: "Task", days: "Days", limit: "Limit", page: "Page", brief_markdown: "Brief" });
   for (const [key, label] of [["records", "Records"], ["files", "Files"], ["pages", "Pages"]]) {
     const list = args[key];
     if (Array.isArray(list)) targets.push({ label, value: key === "records" ? String(list.length) : list.map(item => typeof item === "string" ? item : item?.path ?? "File").join(", ") });
