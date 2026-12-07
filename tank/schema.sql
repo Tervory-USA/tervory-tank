@@ -2689,6 +2689,12 @@ CREATE TABLE IF NOT EXISTS tank.trigger_posts (
 CREATE INDEX IF NOT EXISTS trigger_posts_due ON tank.trigger_posts(planned_at,retry_at)
  WHERE state IN ('scheduled','failed');
 ALTER TABLE tank.trigger_posts ADD COLUMN IF NOT EXISTS claimed_at timestamptz;
+-- Trigger M4: media on a post, and Instagram's two-step publish (container, then publish).
+ALTER TABLE tank.trigger_posts ADD COLUMN IF NOT EXISTS media_url text;
+ALTER TABLE tank.trigger_posts ADD COLUMN IF NOT EXISTS media_type text CHECK(media_type IN ('image','video'));
+ALTER TABLE tank.trigger_posts ADD COLUMN IF NOT EXISTS staged_id text;
+ALTER TABLE tank.trigger_posts ADD COLUMN IF NOT EXISTS staged_check_at timestamptz;
+ALTER TABLE tank.trigger_posts ADD COLUMN IF NOT EXISTS staged_checks integer NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS tank.trigger_post_events (
  tenant_id uuid NOT NULL, id uuid NOT NULL DEFAULT gen_random_uuid(), post_id uuid NOT NULL,
  revision integer NOT NULL, state text NOT NULL, operation_id uuid NOT NULL,
@@ -3015,6 +3021,8 @@ CREATE TABLE IF NOT EXISTS tank.trigger_meta_connections (
  page_id text, page_name text, user_id text NOT NULL,
  updated_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE tank.trigger_meta_connections ADD COLUMN IF NOT EXISTS instagram_id text;
+ALTER TABLE tank.trigger_meta_connections ADD COLUMN IF NOT EXISTS instagram_name text;
 CREATE TABLE IF NOT EXISTS tank.trigger_meta_states (
  tenant_id uuid NOT NULL, state_hash text NOT NULL, user_id text NOT NULL,
  generation uuid NOT NULL, sealed text NOT NULL, expires_at timestamptz NOT NULL,

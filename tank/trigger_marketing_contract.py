@@ -37,6 +37,22 @@ class Post(Args):
     brief_markdown: str = Field(default='', max_length=25000)
 
 
+MEDIA_URL = r'^https://[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?::443)?/[^\s]{0,2000}$'
+
+
+class Media(Post):
+    # A public https file the network fetches itself (Instagram), or Tank downloads to
+    # upload (TikTok, YouTube). Hostnames only: no IP literals, ports or credentials.
+    media_url: str | None = Field(default=None, max_length=2048, pattern=MEDIA_URL)
+    media_type: Literal['image', 'video'] | None = None
+
+    @model_validator(mode='after')
+    def pair(self):
+        if (self.media_url is None) != (self.media_type is None) or (self.media_url and '@' in self.media_url.split('/')[2]):
+            raise ValueError('media')
+        return self
+
+
 class Edit(Post):
     text: str = Field(min_length=1, max_length=20000)
 
@@ -121,7 +137,7 @@ class Disconnect(Args):
 
 
 TOOLS = {'post.create': Create, 'post.edit': Edit, 'post.approve': Post, 'post.schedule': Schedule,
-         'post.cancel': Post, 'post.retry': Post, 'posts': Posts, 'calendar': Calendar,
+         'post.cancel': Post, 'post.retry': Post, 'post.media': Media, 'posts': Posts, 'calendar': Calendar,
          'gbp.connect': Args, 'gbp.locations': Args, 'gbp.location.select': Location,
          'gbp.disconnect': Disconnect, 'gbp.reviews': Args, 'gbp.reply.draft': Review,
          'gbp.reply.edit': ReplyEdit, 'gbp.reply.send': Reply,

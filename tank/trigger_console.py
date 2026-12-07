@@ -16,7 +16,7 @@ from trigger_routes import code_receipt
 
 router = APIRouter(prefix='/v1/command/trigger/console')
 MUTATIONS = {'trigger.crm.write', 'trigger.crm.payee.confirm', 'trigger.crm.bank.settings', 'trigger.crm.bank.post', 'trigger.post.create', 'trigger.post.edit', 'trigger.post.approve',
-             'trigger.post.schedule', 'trigger.post.cancel', 'trigger.post.retry', 'trigger.gbp.connect',
+             'trigger.post.schedule', 'trigger.post.cancel', 'trigger.post.retry', 'trigger.post.media', 'trigger.gbp.connect',
              'trigger.gbp.disconnect', 'trigger.gbp.location.select', 'trigger.meta.connect',
              'trigger.meta.disconnect', 'trigger.meta.page.select', 'trigger.social.connect',
              'trigger.social.disconnect', 'trigger.social.account.select', 'trigger.gbp.reply.draft',
@@ -124,9 +124,12 @@ async def marketing(area: str, actor: Annotated[command.Actor, Depends(command.i
             WHERE tenant_id=$1''', tenant)
         meta = None
         if await pool.fetchval("SELECT to_regclass('tank.trigger_meta_connections')"):
-            meta = await pool.fetchrow('''SELECT status,page_id,page_name,generation FROM tank.trigger_meta_connections
+            meta = await pool.fetchrow('''SELECT status,page_id,page_name,instagram_id,instagram_name,generation FROM tank.trigger_meta_connections
                 WHERE tenant_id=$1''', tenant)
-        result = {'gbp': dict(google) if google else None, 'facebook': dict(meta) if meta else None}
+        facebook = {k: v for k, v in dict(meta).items() if not k.startswith('instagram_')} if meta else None
+        instagram = ({'status': meta['status'], 'account_id': meta['instagram_id'], 'account_name': meta['instagram_name'],
+                      'generation': meta['generation']} if meta and meta['instagram_id'] else None)
+        result = {'gbp': dict(google) if google else None, 'facebook': facebook, 'instagram': instagram}
         if await pool.fetchval("SELECT to_regclass('tank.trigger_social_connections')"):
             from trigger_social import NETWORKS, view
             for network in NETWORKS:
