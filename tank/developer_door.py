@@ -37,6 +37,12 @@ TASKS = {"answer": "tier0.answer", "draft": "tier0.draft"}
 NO_STORE = {"Cache-Control": "no-store"}
 
 
+def tank() -> Any:
+    """Tank's main module, looked up per call (tests stand in for it here)."""
+    import main
+    return main
+
+
 def on() -> bool:
     return os.environ.get("DEVELOPER_DOOR_ENABLED", "").strip().lower() == "true"
 
@@ -164,7 +170,7 @@ def bearer(request: Request) -> str:
 
 
 async def developer(request: Request) -> Any:
-    import main
+    main = tank()
     key = bearer(request)
     match = KEY.fullmatch(key)
     if match is None:
@@ -179,7 +185,7 @@ async def developer(request: Request) -> Any:
 
 @router.post("/keys", status_code=201)
 async def make_key(body: NewKey, response: Response, actor: command.Actor = Depends(admin)) -> dict[str, Any]:
-    import main
+    main = tank()
     region = main.box_region()
     if region not in {"us-east", "za"}:
         raise HTTPException(503, "Developer keys unavailable on this box")
@@ -192,7 +198,7 @@ async def make_key(body: NewKey, response: Response, actor: command.Actor = Depe
 
 @router.get("/keys")
 async def list_keys(response: Response, actor: command.Actor = Depends(admin)) -> list[dict[str, Any]]:
-    import main
+    main = tank()
     with tenant_scope(actor.tenant_id):
         async with main.pool().acquire() as conn:
             listed = await keys(conn, actor.tenant_id)
@@ -202,7 +208,7 @@ async def list_keys(response: Response, actor: command.Actor = Depends(admin)) -
 
 @router.put("/keys/{key_id}/budget")
 async def set_budget(key_id: uuid.UUID, body: Budget, actor: command.Actor = Depends(admin)) -> dict[str, Any]:
-    import main
+    main = tank()
     with tenant_scope(actor.tenant_id):
         async with main.pool().acquire() as conn:
             done = await conn.fetchval(
@@ -216,7 +222,7 @@ async def set_budget(key_id: uuid.UUID, body: Budget, actor: command.Actor = Dep
 
 @router.delete("/keys/{key_id}", status_code=204)
 async def revoke_key(key_id: uuid.UUID, actor: command.Actor = Depends(admin)) -> Response:
-    import main
+    main = tank()
     with tenant_scope(actor.tenant_id):
         async with main.pool().acquire() as conn:
             done = await conn.fetchval(
@@ -230,7 +236,7 @@ async def revoke_key(key_id: uuid.UUID, actor: command.Actor = Depends(admin)) -
 @router.get("/keys/{key_id}/receipts")
 async def key_receipts(key_id: uuid.UUID, actor: command.Actor = Depends(admin),
                        after: datetime | None = None, limit: int = Query(100, ge=1, le=500)) -> dict[str, Any]:
-    import main
+    main = tank()
     with tenant_scope(actor.tenant_id):
         async with main.pool().acquire() as conn:
             found = await conn.fetchval("SELECT key_id FROM tank.developer_keys WHERE tenant_id=$1 AND key_id=$2",
@@ -244,7 +250,7 @@ async def key_receipts(key_id: uuid.UUID, actor: command.Actor = Depends(admin),
 @router.get("/receipts")
 async def my_receipts(response: Response, key: Any = Depends(developer), after: datetime | None = None,
                       limit: int = Query(100, ge=1, le=500)) -> dict[str, Any]:
-    import main
+    main = tank()
     with tenant_scope(key["tenant_id"]):
         async with main.pool().acquire() as conn:
             rows = await receipts(conn, key["tenant_id"], key["key_id"], after, limit)
@@ -254,7 +260,7 @@ async def my_receipts(response: Response, key: Any = Depends(developer), after: 
 
 @router.post("/route")
 async def route(body: Call, response: Response, key: Any = Depends(developer)) -> dict[str, Any]:
-    import main
+    main = tank()
     if Decimal(key["spent_usd"]) >= Decimal(key["monthly_budget_usd"]):
         raise HTTPException(402, "This key has used its budget for the month")
     tenant = key["tenant_id"]
