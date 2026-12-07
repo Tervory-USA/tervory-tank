@@ -9,14 +9,23 @@ import httpx
 URLS = sys.argv[1:]
 
 
-def show(url, body, ctype):
+def show(url, body, ctype, mode=""):
     print(f"=== {url} {ctype} {len(body)} bytes")
     name = url.lower().split("?")[0]
+    if mode.startswith("links="):
+        text = body.decode("utf-8", errors="replace")
+        print("links:", sorted(set(h for h in re.findall(r'href="([^"]+)"', text) if re.search(mode[6:], h, re.I)))[:200])
+        return
+    if mode == "text":
+        text = body.decode("utf-8", errors="replace")
+        text = re.sub(r"<(script|style)\b.*?</\1>", " ", text, flags=re.S | re.I)
+        print(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text))[:9000])
+        return
     try:
         if name.endswith(".zip") or body[:2] == b"PK" and not name.endswith(".xlsx"):
             z = zipfile.ZipFile(io.BytesIO(body))
             print("zip:", z.namelist()[:20])
-            first = z.namelist()[0]
+            first = next((n for n in z.namelist() if n.lower().endswith((".csv", ".txt"))), z.namelist()[0])
             if first.lower().endswith((".csv", ".txt")):
                 print(z.read(first)[:3000].decode("latin-1"))
             return
@@ -53,8 +62,9 @@ def show(url, body, ctype):
 
 with httpx.Client(timeout=120, follow_redirects=True, headers={"User-Agent": "Tervory/1.0 (+https://tervory.com)"}) as client:
     for url in URLS:
+        url, _, mode = url.partition("#")
         try:
             r = client.get(url)
-            show(url, r.content, r.headers.get("content-type", "") + f" status={r.status_code}")
+            show(url, r.content, r.headers.get("content-type", "") + f" status={r.status_code}", mode)
         except Exception as error:
             print(f"=== {url} failed: {type(error).__name__} {error}")
