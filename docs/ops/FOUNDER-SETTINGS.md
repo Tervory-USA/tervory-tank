@@ -124,7 +124,7 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `TANK_REQUIRE_ASSERTION` | No | Defaults off. Enable after Workspace and the room images support signed requests. |
 | `TANK_WORKSPACE_ASSERTION_KEY` | Yes | Workspace and Tank share this organisation setting for Workspace assertions. Required when enforcement is on. |
 | `TANK_ROOM_ASSERTION_KEY` | Yes | Tank alone uses this organisation setting to sign per-task room notes. Required when enforcement is on. |
-| `ROOMS_DOOR` | No | Set to `servers` by the server layout, never by hand. Unset, Rig store rooms use the older lifecycle service (RIG_LIFECYCLE_KEY). |
+| `ROOMS_DOOR` | No | Set to `servers` by the server layout, never by hand. Unset, Rig store rooms are off. |
 | `DEVELOPER_DOOR_ENABLED` | No | `true` opens Tank for developers: tenant admins make developer keys with a monthly budget each, and developers call Tank with them and read their receipts. Off by default; switch on in the test phase. |
 | `TRIGGER_SHOPIFY_ENABLED` | No | `true` opens the Trigger News app's door: a tenant admin links a Shopify shop (its key is shown once and pasted into the app), and each article the shop publishes becomes a Trigger post on the networks chosen, as drafts for approval or scheduled automatically. Off by default; switch on in the test phase. |
 | `VOUCH_ENABLED` | No | `true` opens Vouch: tenant admins give each agent a monthly budget, an auto-approve line and a vendor list; agents ask before buying, a person decides held purchases, and each purchase gets one receipt. The client's own accounts pay; Tervory never holds money. Off by default; switch on in the test phase. |
