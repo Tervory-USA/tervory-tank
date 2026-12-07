@@ -151,9 +151,17 @@ async def record_receipt(conn, job_id: str, actual: Decimal, evaluation: dict | 
         return ident
 
 
-def configured_base(agent):
+def configured_base(agent, version=''):
     base = os.environ.get('HF_TRAIN_BASE_MODEL', '').strip()
     revision = os.environ.get('HF_TRAIN_BASE_REVISION', '').strip()
+    if agent != 'opli' and not base and not revision and version:
+        # Lite and Core train on their founder-confirmed pins (tervor_base) when no override is set.
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        import tervor_base
+        pinned = tervor_base.for_version(version)
+        if pinned is not None and pinned is not tervor_base.QWEN38_27B:
+            return pinned.model, pinned.revision
     if agent == 'opli' and base and revision:
         import sys
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -188,10 +196,13 @@ def prepare_bundle(args, agent):
     prepared = bundle(PLATFORM, agent, supplied['training']['rows'], supplied['gold'])
     if supplied != prepared:
         raise ValueError('Training bundle integrity check failed')
+    # The same base the job trains on: the override when set, else the version's pin.
+    base_model, base_revision = ((os.environ['HF_TRAIN_BASE_MODEL'], os.environ['HF_TRAIN_BASE_REVISION'])
+                                 if agent == 'opli' else configured_base(agent, args.model_version or ''))
     metadata = tervor_registry.manifest(version=args.model_version, product=agent,
         trained_on=args.day, data_hashes=[prepared['training']['sha256'], prepared['gold']['sha256']],
-        model_card={'source': os.environ['HF_TRAIN_BASE_MODEL'], 'licence': 'unknown; counsel decides',
-            'base': os.environ['HF_TRAIN_BASE_MODEL'], 'base_revision': os.environ['HF_TRAIN_BASE_REVISION']},
+        model_card={'source': base_model, 'licence': 'unknown; counsel decides',
+            'base': base_model, 'base_revision': base_revision},
         scores={}, rung='own-trained')
     return prepared, metadata
 
@@ -245,7 +256,7 @@ async def run(args):
         return {'status': 'unconfigured', 'missing_settings': missing,
                 'message': 'Missing settings: ' + ', '.join(missing)}
     if args.submit or dry_run:
-        base_model, base_revision = configured_base(getattr(args, 'agent', ''))
+        base_model, base_revision = configured_base(getattr(args, 'agent', ''), getattr(args, 'model_version', '') or '')
         missing = [name for name, value in (('HF_TRAIN_BASE_MODEL', base_model), ('HF_TRAIN_BASE_REVISION', base_revision))
                    if not value]
         if missing:
