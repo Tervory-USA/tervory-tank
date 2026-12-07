@@ -5206,6 +5206,46 @@ END
 $$;
 -- END cost_review
 
+-- Tank for developers (tank/developer_door.py): outside developer keys, hash only, with a
+-- monthly budget each; developer_calls links each key to the ledger rows its calls wrote.
+CREATE TABLE IF NOT EXISTS tank.developer_keys (
+    key_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id uuid NOT NULL,
+    region text NOT NULL CHECK (region IN ('us-east','za')),
+    name text NOT NULL CHECK (length(name) BETWEEN 1 AND 100),
+    key_hash text NOT NULL UNIQUE CHECK (key_hash ~ '^[0-9a-f]{64}$'),
+    monthly_budget_usd numeric(12,2) NOT NULL CHECK (monthly_budget_usd > 0),
+    created_by text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_used_at timestamptz,
+    revoked_at timestamptz,
+    UNIQUE (tenant_id, key_id)
+);
+CREATE TABLE IF NOT EXISTS tank.developer_calls (
+    tenant_id uuid NOT NULL,
+    key_id uuid NOT NULL,
+    ledger_id uuid NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id, ledger_id),
+    FOREIGN KEY (tenant_id, key_id) REFERENCES tank.developer_keys(tenant_id, key_id)
+);
+CREATE INDEX IF NOT EXISTS developer_calls_key ON tank.developer_calls (tenant_id, key_id, created_at);
+-- Follow an existing RLS rollout; do not turn it on for a legacy installation.
+DO $$
+DECLARE target text;
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+        FOREACH target IN ARRAY ARRAY['tank.developer_keys','tank.developer_calls'] LOOP
+            EXECUTE format('ALTER TABLE %s ENABLE ROW LEVEL SECURITY', target);
+            EXECUTE format('ALTER TABLE %s FORCE ROW LEVEL SECURITY', target);
+            IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid=target::regclass AND polname='tenant_access') THEN
+                EXECUTE format('CREATE POLICY tenant_access ON %s FOR ALL TO PUBLIC '
+                    'USING (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid) '
+                    'WITH CHECK (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)', target);
+            END IF;
+        END LOOP;
+    END IF;
+END $$;
 -- BEGIN GENERATED AGENT MEMORY (hermes/record_schema.py)
 CREATE SCHEMA IF NOT EXISTS agent_tank;
 CREATE TABLE IF NOT EXISTS agent_tank.memory_records (
