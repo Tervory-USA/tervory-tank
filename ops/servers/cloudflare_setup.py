@@ -65,10 +65,10 @@ WORKSPACE_HOSTS = ("base", "tiger", "market-lab", "tisan", "radix", "skala", "ta
                    "autumbra", "protect", "opli", "window", "mobile")
 RIG_PATHS = r"^/(v1/rig|widget|3d|page|product|v5|storage)(/.*)?$|^/(cn-classic|house|health)$"
 BLOCKED_PATHS = r"^/(admin|internal)(/.*)?$"
-# Tank for developers and Vouch take outside calls with a developer key (Tank #1363, #1364), so
-# tank.<domain> passes just these to Tank. Their admin routes still need the Workspace's
+# Tank for developers and Vouch take outside calls with a developer key (Tank #1363, #1364), and
+# the Trigger News Shopify app calls with its shop key, so tank.<domain> passes just these to Tank. Their admin routes still need the Workspace's
 # service key, which only the Workspace holds; everything else on the host stays the Workspace.
-DEVELOPER_PATHS = r"^/v1/(developer|vouch)(/.*)?$"
+DEVELOPER_PATHS = r"^/v1/(developer|vouch|trigger/shopify)(/.*)?$"
 
 
 GPU_PATHS = r"^/v1/(chat/completions|completions|models)$"
