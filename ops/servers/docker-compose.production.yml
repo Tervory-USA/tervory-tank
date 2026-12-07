@@ -737,7 +737,7 @@ services:
     environment:
       TRIGGER_SIGNIN_SETUP_TOKEN: "disabled"
       TANK_REGION: za
-      DATABASE_URL: postgresql://${ZA_POSTGRES_USER:-tervory}:${ZA_POSTGRES_PASSWORD:-}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      DATABASE_URL: postgresql://${ZA_POSTGRES_USER:-tervory}:${ZA_POSTGRES_PASSWORD}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
       AGENT_DB_PASSWORD_ZENAS: ${ZA_AGENT_DB_PASSWORD_ZENAS:-}
     depends_on:
       za-postgres: {condition: service_healthy}
@@ -752,7 +752,7 @@ services:
     mem_limit: 2g
     cpus: 1
     environment:
-      DATABASE_URL: postgresql://${ZA_POSTGRES_USER:-tervory}:${ZA_POSTGRES_PASSWORD:-}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      DATABASE_URL: postgresql://${ZA_POSTGRES_USER:-tervory}:${ZA_POSTGRES_PASSWORD}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
       QDRANT_URL: ${ZA_QDRANT_URL:-}
       QDRANT_API_KEY: ${ZA_QDRANT_API_KEY:-}
     depends_on: !override
@@ -787,7 +787,7 @@ services:
     environment:
       <<: *server-tank-env
       TANK_REGION: za
-      DATABASE_URL: postgresql://${ZA_POSTGRES_USER:-tervory}:${ZA_POSTGRES_PASSWORD:-}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      DATABASE_URL: postgresql://${ZA_POSTGRES_USER:-tervory}:${ZA_POSTGRES_PASSWORD}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
       REDIS_URL: ${ZA_REDIS_URL:-}
       QDRANT_URL: ${ZA_QDRANT_URL:-}
       QDRANT_API_KEY: ${ZA_QDRANT_API_KEY:-}
