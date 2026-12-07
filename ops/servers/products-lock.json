@@ -231,10 +231,10 @@
     },
     "rig-brain": {
       "repo": "Tervory-AI/tervory-rig",
-      "commit": "dde06a2c0df385c53a59d93b28c2d005ec2b52b6",
+      "commit": "366faf0a497b5a56f7f758988f76ce6a98e3c8cc",
       "image": "ghcr.io/tervory-ai/rig-brain",
-      "digest": "sha256:794a3328fc2eaf0f2fc64161344f14195ce070fdbc530285d4dc89787942e36e",
-      "tank_commit": "2eedb4d0ebec084d7b799a897b95d31b8204d23a",
+      "digest": "sha256:05c936db21bff28080bea76024e5d6c124e76dce4ddae45afd1e7da422a4c51b",
+      "tank_commit": "c0dfbe08f66f5e9757c305c587904139d92d52b2",
       "tank_paths": "agents/_brain agents/_chassis/chassis"
     },
     "skala-brain": {
