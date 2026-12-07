@@ -1516,6 +1516,7 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `IMAGE_PRODUCT_RADIX` | No | Set by the release: Radix's image from tervory-radix (agent-radix, radix-egress-proxy and passive-egress), the commit and digest in ops/servers/products-lock.json; never set by hand. Compose refuses to start the services without it. |
 | `IMAGE_PRODUCT_TIGER` | No | Set by the release: Tiger's browser image (ghcr.io/tervory-ai/tiger, built in tervory-tiger) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_RIG` | No | Set by the release: Rig's room image (ghcr.io/tervory-ai/rig, built in tervory-rig) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_PRODUCT_RIG_BRAIN` | No | Set by the release: Rig's brain image (ghcr.io/tervory-ai/rig-brain, built in tervory-rig) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_RIG_FORGE` | No | Set by the release: Rig's Forge image (ghcr.io/tervory-ai/rig-forge, built in tervory-rig; rig-forge and rig-forge-egress run it) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_TISAN` | No | Set by the release: Tisan's image from tervory-tisan, the commit and digest in ops/servers/products-lock.json; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_TRIGGER` | No | Set by the release: the Trigger (CRM) room image (ghcr.io/tervory-ai/trigger, built in tervory-trigger) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
@@ -1698,7 +1699,7 @@ One sign-in service serves every country, at auth.tervory.com on the servers. Se
 
 **Radix** (#651, breach watch): HIBP_API_KEY, only if Have I Been Pwned's domain search is free for your domains.
 
-**Brains** (leave off until a brain is tested): MARKET_LAB_BRAIN_ENABLED, RADIX_BRAIN_ENABLED, TIGER_BRAIN_ENABLED, TISAN_BRAIN_ENABLED, GHOST_BRAIN_ENABLED, ZENAS_BRAIN_ENABLED. Each brain runs on the servers beside its room, with its own sandbox, and does nothing until its switch is true. SANDBOX_KEY_MARKET_LAB, SANDBOX_KEY_RADIX, SANDBOX_KEY_TIGER, SANDBOX_KEY_TISAN, SANDBOX_KEY_GHOST, SANDBOX_KEY_ZENAS: a long random value each (fill these now; the brain and its sandbox share it).
+**Brains** (leave off until a brain is tested): MARKET_LAB_BRAIN_ENABLED, RADIX_BRAIN_ENABLED, TIGER_BRAIN_ENABLED, TISAN_BRAIN_ENABLED, GHOST_BRAIN_ENABLED, RIG_BRAIN_ENABLED, ZENAS_BRAIN_ENABLED. Each brain runs on the servers beside its room, with its own sandbox, and does nothing until its switch is true. SANDBOX_KEY_MARKET_LAB, SANDBOX_KEY_RADIX, SANDBOX_KEY_TIGER, SANDBOX_KEY_TISAN, SANDBOX_KEY_GHOST, SANDBOX_KEY_RIG (a release stops without this one), SANDBOX_KEY_ZENAS: a long random value each (fill these now; the brain and its sandbox share it).
 
 **Rig** (only at Custom Nation go-live): RIG_WIDGET_PUBLISHABLE_KEY. Rig 3D (off): HF_JOBS_TOKEN, HF_JOBS_NAMESPACE.
 

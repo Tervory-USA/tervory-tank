@@ -53,7 +53,9 @@ BRAINS = {"base": (None, "base-browser-gateway"),
           "radix": ("RADIX_BRAIN_ENABLED", "radix-browser-gateway"),
           "tiger": ("TIGER_BRAIN_ENABLED", "tiger-browser-gateway"),
           "tisan": ("TISAN_BRAIN_ENABLED", "tisan-browser-gateway"),
-          "ghost": ("GHOST_BRAIN_ENABLED", None)}
+          "ghost": ("GHOST_BRAIN_ENABLED", None),
+          # Rig's brain has its own image; the room reads RIG_BRAIN_ENABLED before asking it.
+          "rig": (None, "rig-browser-gateway")}
 
 
 @pytest.fixture(scope="module")
@@ -189,7 +191,9 @@ def test_each_brain_runs_beside_its_room_behind_its_switch(rendered, raw):
         # The sandbox shares only a private network with its brain, and has no route out.
         (sandbox_net,) = sandbox["networks"]
         assert networks[sandbox_net].get("internal") is True
-        assert set(brain["networks"]) == {f"tervory-gw-{room}", sandbox_net}
+        # Rig's brain also reaches its Forge (3D) on the Forge's private control network.
+        extra = {"rig-forge-control"} if room == "rig" else set()
+        assert set(brain["networks"]) == {f"tervory-gw-{room}", sandbox_net} | extra
         users = {name for name, s in services.items() if sandbox_net in (s.get("networks") or {})}
         assert users == {f"{prefix}-brain", f"{prefix}-sandbox"}, users
         # Every internal name the brain dials skips the egress proxy.

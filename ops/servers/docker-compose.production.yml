@@ -30,7 +30,8 @@ x-tervory-volumes:
           market_lab_browser_data, radix_browser_data, tisan_browser_data]
   room-local: [agent_base_data, base_brain_data, agent_ghost_data, threat_queues, agent_market_lab_data,
                agent_radix_data, agent_rig_data, agent_tiger_data, agent_tisan_data, agent_zenas_data,
-               market_lab_brain_data, radix_brain_data, tiger_brain_data, tisan_brain_data, ghost_brain_data]
+               market_lab_brain_data, radix_brain_data, tiger_brain_data, tisan_brain_data, ghost_brain_data,
+               rig_brain_data]
 
 # The rooms door (tank/rooms_door.py; ops/servers/updater.py starts them on server a): the room
 # template of each product, shipped in the signed release. Its settings are the server's settings
@@ -43,7 +44,7 @@ x-crawler-proxy: &crawler-proxy
   HTTPS_PROXY: http://crawler-egress:3128
   http_proxy: http://crawler-egress:3128
   https_proxy: http://crawler-egress:3128
-  NO_PROXY: &internal-http-hosts localhost,127.0.0.1,tank,hermes,searxng,postgres,agent-base,base-brain,base-sandbox,base-browser-gateway,rig-browser-gateway,tiger-browser-gateway,ghost-browser,trigger-languagetool,rig-forge,figma-egress-proxy,agent-market-lab,market-lab-brain,market-lab-sandbox,market-lab-browser-gateway,agent-radix,radix-brain,radix-sandbox,radix-browser-gateway,agent-tiger,tiger-brain,tiger-sandbox,agent-tisan,tisan-brain,tisan-sandbox,tisan-browser-gateway,agent-ghost,ghost-brain,ghost-sandbox
+  NO_PROXY: &internal-http-hosts localhost,127.0.0.1,tank,hermes,searxng,postgres,agent-base,base-brain,base-sandbox,base-browser-gateway,rig-browser-gateway,tiger-browser-gateway,ghost-browser,trigger-languagetool,rig-forge,figma-egress-proxy,agent-market-lab,market-lab-brain,market-lab-sandbox,market-lab-browser-gateway,agent-radix,radix-brain,radix-sandbox,radix-browser-gateway,agent-tiger,tiger-brain,tiger-sandbox,agent-tisan,tisan-brain,tisan-sandbox,tisan-browser-gateway,agent-ghost,ghost-brain,ghost-sandbox,agent-rig,rig-brain,rig-sandbox
   no_proxy: *internal-http-hosts
 
 
@@ -673,6 +674,23 @@ services:
     x-product: rig-forge
     image: ${IMAGE_PRODUCT_RIG_FORGE:?release sets the image}
     networks: !override [rig-forge-egress, rig-forge-outbound]
+  # Rig's brain (founder plan, Gate 3): its own locked image from the Rig repo. The Rig room asks it
+  # only while RIG_BRAIN_ENABLED is true; the sandbox is Base's locked image.
+  rig-brain:
+    extends: {file: ../../agents/rig/docker-compose.yml, service: rig-brain}
+    build: !reset null
+    profiles: !reset []
+    x-product: rig-brain
+    image: ${IMAGE_PRODUCT_RIG_BRAIN:?release sets the image}
+    environment: *crawler-proxy
+    networks: !override [tervory-gw-rig, rig-sandbox, rig-forge-control]
+  rig-sandbox:
+    extends: {file: ../../agents/rig/docker-compose.yml, service: rig-sandbox}
+    build: !reset null
+    profiles: !reset []
+    x-product: base-sandbox
+    image: ${IMAGE_PRODUCT_BASE_SANDBOX:?release sets the image}
+    networks: !override [rig-sandbox]
 
   agent-tiger:
     extends: {file: ../../agents/tiger/docker-compose.yml, service: agent-tiger}
@@ -1037,6 +1055,7 @@ volumes:
   tisan_brain_data:
   tisan_browser_data:
   ghost_brain_data:
+  rig_brain_data:
 
 networks:
   # The only networks with a route out: the tunnel, the egress and relay helpers, and the
@@ -1130,4 +1149,6 @@ networks:
   tisan-browser:
     internal: true
   ghost-sandbox:
+    internal: true
+  rig-sandbox:
     internal: true
