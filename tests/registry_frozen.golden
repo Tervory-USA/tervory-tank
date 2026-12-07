@@ -14575,6 +14575,13 @@
         "name": "call"
       },
       {
+        "path": "/v1/radix/passive/consent-wording",
+        "methods": [
+          "GET"
+        ],
+        "name": "consent_wording"
+      },
+      {
         "path": "/v1/radix/passive/watches",
         "methods": [
           "GET"
