@@ -100,7 +100,7 @@ async def test_refusals_happen_before_the_brain(corridor, monkeypatch):
     app, sent, _, _ = corridor
     assert (await call(app, "draft", {"request": "unconfirmed"})).status_code == 409
     assert (await call(app, "draft", {"request": "x", "model": "other"})).status_code == 422
-    assert (await call(app, "install", {"request": "x"})).status_code == 422
+    assert (await call(app, "install", {"request": "x"})).status_code == 404
     monkeypatch.setenv("SKALA_BRAIN_ENABLED", "false")
     off = await call(app, "draft", {"request": "x"})
     assert off.status_code == 409 and off.json()["detail"] == "Skala brain is off"

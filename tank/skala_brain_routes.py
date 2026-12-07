@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import os
 import uuid
-from typing import Literal
 from urllib.parse import urlencode
 
 import httpx
@@ -44,12 +43,15 @@ def build_router(tank) -> APIRouter:
     router = APIRouter()
 
     @router.post("/v1/skala/brain/{task}")
-    async def brain(task: Literal["draft", "improve"], request: Request):
+    async def brain(task: str, request: Request):
         from command import identity, require_tool
         from product_identity import actor_scope, product_extensions
         from task_contract import check_receipt
         from trigger_commands import confirmation
         actor = await identity(request)
+        # Identity first: an anonymous caller learns nothing about which tasks exist.
+        if task not in TASKS:
+            raise HTTPException(404, "Not found")
         tool = TASKS[task]
         require_tool(actor, tool)
         try:
