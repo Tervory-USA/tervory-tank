@@ -36,6 +36,7 @@ ROUTES = (
     ('early', 'tisan_requests', 'build_router', (), True),
     ('early', 'base_audit_commands', 'build_router', (), True),
     ('early', 'rig_brain_routes', 'build_router', ('tank',), True),
+    ('early', 'skala_brain_routes', 'build_router', ('tank',), True),
     ('early', 'moa', 'router', None, True),
     ('early', 'mobile', 'router', None, True),
     ('early', 'mobile_push', 'router', None, True),
