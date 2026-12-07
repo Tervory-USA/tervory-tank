@@ -60,6 +60,12 @@ async def prepare(action, actor, conn):
     if op.startswith('post.') and op != 'post.create':
         row = await store.post(actor.tenant_id, UUID(values['post_id']), conn=conn)
         values.update(expected_revision=row['revision'], brief_markdown=preview(row))
+        if op == 'post.approve' and row['channel'] == 'instagram':
+            binding = await conn.fetchrow("""SELECT generation,instagram_id AS location FROM tank.trigger_meta_connections
+                WHERE tenant_id=$1 AND status='connected' AND instagram_id IS NOT NULL""", actor.tenant_id)
+            if binding:  # No linked Instagram account: the post is approved for posting by hand.
+                values.update(connection_generation=str(binding['generation']), location=binding['location'])
+                values['brief_markdown'] = preview({**dict(row), 'location': binding['location'], 'connection_generation': binding['generation']})
         if op == 'post.approve' and row['channel'] in {'linkedin', 'x'}:
             binding = await conn.fetchrow("""SELECT generation,account_id AS location FROM tank.trigger_social_connections
                 WHERE tenant_id=$1 AND network=$2 AND status='connected' AND account_id IS NOT NULL""", actor.tenant_id, row['channel'])
