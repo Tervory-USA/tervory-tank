@@ -1119,9 +1119,12 @@ def test_day_one_engine_profile_switches_every_feature_on():
 def test_room_templates_ship_in_the_release_and_never_stop_it():
     # The rooms door (tank/rooms_door.py, updater.py): server a starts Rig store rooms from the
     # template in the signed release; their names reach the server, none is required to release.
-    assert release.room_files() == {"rig": "agents/rig/docker-compose.room.yml"}
+    assert release.room_files() == {"rig": "agents/rig/docker-compose.room.yml",
+                                    "autumbra": "ops/servers/rooms/autumbra-enforce.yml"}
     assert "agents/rig/docker-compose.room.yml" in release.bundle_files()
+    assert "ops/servers/rooms/autumbra-enforce.yml" in release.bundle_files()
     every, required, used = release.setting_names()
     assert {"RIG_RETAILER_KEY", "TANK_KEY_RIG", "R2_ACCESS_KEY_ID_RIG"} <= every & used
-    room_only = {"RIG_RETAILER_KEY", "RIG_ROOM_TENANT", "RIG_ROOM_DB_PASSWORD"}
+    room_only = {"RIG_RETAILER_KEY", "RIG_ROOM_TENANT", "RIG_ROOM_DB_PASSWORD", "AUTUMBRA_ROOM_TENANT",
+                 "AUTUMBRA_ROOM_HEALTH_VOLUME", "CLOUDFLARE_API_TOKEN_ENFORCE"}
     assert not room_only & set(release.missing_settings("a", {}))

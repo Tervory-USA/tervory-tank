@@ -3577,7 +3577,7 @@ CREATE TABLE IF NOT EXISTS tank.rig_rooms (
 -- The rooms door (tank/rooms_door.py): what the room server should start or stop. No secrets.
 CREATE TABLE IF NOT EXISTS tank.room_orders (
     id bigserial PRIMARY KEY,
-    product text NOT NULL CHECK (product IN ('rig')),
+    product text NOT NULL CHECK (product IN ('rig', 'autumbra')),
     tenant_id uuid NOT NULL,
     action text NOT NULL CHECK (action IN ('create', 'destroy')),
     state text NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'applying', 'done', 'failed')),
@@ -4439,6 +4439,12 @@ CREATE INDEX IF NOT EXISTS moot_upload_request_budget
 CREATE SCHEMA IF NOT EXISTS agent_ghost;
 -- Counterfactual tokens reuse the shared comparison columns, never billed usage.
 ALTER TABLE tank.ledger ADD COLUMN IF NOT EXISTS autumbra_reference_hash text;
+-- Autumbra Enforce rooms on Tervory's servers (tank/rooms_door.py): one per client. No secrets.
+CREATE TABLE IF NOT EXISTS tank.autumbra_enforce_rooms (
+    tenant_id uuid PRIMARY KEY,
+    state text NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
 -- END autumbra
 -- BEGIN engine_router
 -- Per-request router scoreboard (tank/router_scoreboard.py). difficulty -1 is the whole
