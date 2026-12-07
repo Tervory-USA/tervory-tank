@@ -4,6 +4,17 @@ Promotion uses Coolify's HTTP API. It never mounts or calls a Docker socket.
 This is an API operation through the existing founder-only Tank corridor; no
 Workspace page, button or copy changes are included.
 
+
+## Hosting decision (founder, 7 Dec 2026)
+
+Generated sites are hosted on tervory-client-sites (the staging publish above)
+for review and testing. At go-live each site moves to the client's own hosting
+under their own account: `POST /handover` packages exactly the build the client
+reviewed (the latest succeeded staging publish) with a plain hosting guide and a
+SHA-256 list of every file, and `GET /handover/download` returns it. Nothing is
+rebuilt and no Tervory setting is included. Managed hosting on Tervory's servers
+is a later paid add-on; the promotion routes below are kept for it and are not
+the default go-live path.
 ## Before enabling it
 
 Merge and deploy Radix job 8 first. Tisan calls the real

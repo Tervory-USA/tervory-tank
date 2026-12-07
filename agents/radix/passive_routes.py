@@ -158,7 +158,21 @@ def attach(app):
         identity(request,body.tenant_id)
         if request.headers.get('x-tervory-active-authorized')!='true' or not request.headers.get('x-tervory-user'):
             raise HTTPException(403,'scan not authorized')
+        from consent_wording import wording
+        if body.consent_text!=wording(body.domain)['text']:
+            # The admin must have seen the current wording for this domain (GET /consent-wording).
+            raise HTTPException(422,'consent wording has changed')
         return await Store(app.state.pool).consent(body.tenant_id,body.domain,request.headers['x-tervory-user'],body.consent_text)
+
+    @router.get('/consent-wording')
+    async def consent_wording(tenant_id: UUID, domain: str, request: Request):
+        identity(request,tenant_id)
+        from consent_wording import wording
+        try:
+            name=Domain(tenant_id=tenant_id,domain=domain).domain
+        except ValueError:
+            raise HTTPException(422,'invalid domain') from None
+        return wording(name)
 
     @router.post('/consent-withdraw')
     async def withdraw(body: Domain, request: Request):

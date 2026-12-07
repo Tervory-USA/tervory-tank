@@ -5,6 +5,10 @@
 # r2-backup-za archives encrypted Postgres dumps and Qdrant snapshots nightly to R2_BUCKET_ZENAS_ZA.
 # The Zenas room deploys separately: agents/zenas/docker-compose.za.yml in Tervory-AI/tervory-zenas.
 # No replication. No shared network with the other region. Do not add a US hostname here.
+# Server day (founder, 7 Dec 2026): this stack moves onto servers a and b. There
+# ops/servers/docker-compose.production.yml runs these services (za-* and agent-zenas-za, profile za)
+# with this file's settings, its own managed Postgres, Redis and Qdrant, and its own networks;
+# Cloudflare routes za.tervory.com to za-tank. This file stays the Hostinger box's until it retires.
 
 services:
   postgres:
@@ -239,6 +243,16 @@ services:
       TRIGGER_GOOGLE_OAUTH_CLIENT_SECRET: ${TRIGGER_GOOGLE_OAUTH_CLIENT_SECRET:-}
       TRIGGER_META_APP_ID: ${TRIGGER_META_APP_ID:-}
       TRIGGER_META_APP_SECRET: ${TRIGGER_META_APP_SECRET:-}
+      TRIGGER_META_INSTAGRAM: ${TRIGGER_META_INSTAGRAM:-}
+      TRIGGER_LINKEDIN_CLIENT_ID: ${TRIGGER_LINKEDIN_CLIENT_ID:-}
+      TRIGGER_LINKEDIN_CLIENT_SECRET: ${TRIGGER_LINKEDIN_CLIENT_SECRET:-}
+      TRIGGER_LINKEDIN_PAGES: ${TRIGGER_LINKEDIN_PAGES:-}
+      TRIGGER_X_CLIENT_ID: ${TRIGGER_X_CLIENT_ID:-}
+      TRIGGER_X_CLIENT_SECRET: ${TRIGGER_X_CLIENT_SECRET:-}
+      TRIGGER_TIKTOK_CLIENT_KEY: ${TRIGGER_TIKTOK_CLIENT_KEY:-}
+      TRIGGER_TIKTOK_CLIENT_SECRET: ${TRIGGER_TIKTOK_CLIENT_SECRET:-}
+      TRIGGER_YOUTUBE_CLIENT_ID: ${TRIGGER_YOUTUBE_CLIENT_ID:-}
+      TRIGGER_YOUTUBE_CLIENT_SECRET: ${TRIGGER_YOUTUBE_CLIENT_SECRET:-}
       TRIGGER_WHATSAPP_BINDINGS: ${TRIGGER_WHATSAPP_BINDINGS:-}
       TRIGGER_WHATSAPP_APP_SECRET: ${TRIGGER_WHATSAPP_APP_SECRET:-}
       TRIGGER_WHATSAPP_VERIFY_TOKEN: ${TRIGGER_WHATSAPP_VERIFY_TOKEN:-}

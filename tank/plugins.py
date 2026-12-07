@@ -7,7 +7,7 @@ from typing import Literal
 
 import yaml
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from mcp_connections import ServerArgs, VAULTS, unpack
 from plugin_args import PluginArgs
@@ -33,9 +33,11 @@ class Manifest(BaseModel):
     version: str = Field(pattern=r'^\d+\.\d+\.\d+$')
     name: str = Field(min_length=1, max_length=100)
     products: list[str] = Field(min_length=1, max_length=20)
-    servers: list[Server] = Field(min_length=1, max_length=20)
+    servers: list[Server] = Field(max_length=20)
     skills: list[str] = Field(max_length=100)
     code_mode: bool
+    # Sign-up profile answers that switch this plugin on automatically (any one is enough).
+    install_when: list[Literal['group_owned', 'ships_across_states', 'sells_regulated']] = Field(default_factory=list, max_length=3)
 
     @field_validator('products')
     @classmethod
@@ -43,6 +45,13 @@ class Manifest(BaseModel):
         if len(set(values)) != len(values) or not set(values) <= set(VAULTS.values()):
             raise ValueError('Invalid products')
         return values
+
+    @model_validator(mode='after')
+    def provides_something(self):
+        # A skill-only plugin (Tervory's own skills, no outside server) is allowed; an empty one is not.
+        if not self.servers and not self.skills:
+            raise ValueError('A plugin needs a server or a skill')
+        return self
 
     @field_validator('skills')
     @classmethod
@@ -190,3 +199,27 @@ async def code_actor(actor, conn):
             if any(server.url == url and server.tools.get(tool['name']) == 'read' for server in manifest.servers):
                 allowed.add(name)
     return replace(actor, mcp_tools={name: tool for name, tool in actor.mcp_tools.items() if name in allowed})
+
+
+async def auto_install(conn, actor, answers: dict[str, bool]) -> dict:
+    """Install every bundled plugin whose install_when conditions all hold, as the admin who gave them.
+
+    group_owned is never a client answer: it comes from the founder's group-site flag.
+
+    Only plugins whose servers and skills the founder has approved are installed, the same
+    readiness rule as a confirmed plugins.install. The rest are reported as waiting and are
+    installed when the profile is saved again after approval. Answers never remove a plugin:
+    removal is always an explicit plugins.remove.
+    """
+    installed, waiting = [], []
+    for (ident, version), manifest in sorted(MANIFESTS.items()):
+        if not manifest.install_when or not all(answers.get(field) for field in manifest.install_when):
+            continue
+        servers, skills = await readiness(conn, actor, manifest)
+        if not visible(actor, manifest) or not all(s['approved'] for s in servers) or not all(s['approved'] for s in skills):
+            waiting.append({'name': ident, 'version': version})
+            continue
+        await conn.execute('INSERT INTO tank.plugin_installs(tenant_id,plugin_id,version,installed_by) VALUES($1,$2,$3,$4) '
+                           'ON CONFLICT(tenant_id,plugin_id,version) DO NOTHING', actor.tenant_id, ident, version, actor.user_id)
+        installed.append({'name': ident, 'version': version})
+    return {'installed': installed, 'waiting': waiting}

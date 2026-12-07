@@ -1,0 +1,144 @@
+# The rooms door's Autumbra Enforce room (tank/rooms_door.py; ops/servers/updater.py starts it on
+# server a): one Compose project per client, named autumbra-enforce-<tenant>. It is
+# agents/ghost/docker-compose.enforce.yml on Tervory's servers, with the server images in place
+# of the Coolify builds:
+#   - enforce runs ghost.enforce_app on the Autumbra room image. It never calls a model (no Tank
+#     key). Its only way out is its own egress proxy, which reaches api.cloudflare.com only.
+#   - its queue is this client's folder of Watch's queue volume (tervory_threat_queues, mounted
+#     by agent-ghost at /queues): Watch writes /queues/<tenant>, Enforce sees only that folder.
+#   - the health observer reaches tervory.com only, through its own proxy.
+# No published ports, no host paths, no Docker socket. Every network is the room's own.
+# The updater fills the AUTUMBRA_ROOM_* names per room; the rest are the server's settings. The
+# client's own site and Cloudflare token (what it connected in the Workspace, kept sealed in its
+# ghost.vault) come with Tank's order: without them Enforce runs on the fixture edge only.
+services:
+  enforce:
+    image: ${IMAGE_PRODUCT_AUTUMBRA_ROOM:?release sets the image}
+    container_name: ${AUTUMBRA_ROOM_NAME:?}
+    command: ["uvicorn", "ghost.enforce_app:app", "--host", "127.0.0.1", "--port", "8000", "--no-access-log"]
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.25
+    pids_limit: 128
+    read_only: true
+    tmpfs: [/tmp:rw,noexec,nosuid,nodev,size=32m,uid=1000,gid=1000]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      AGENT_NAME: autumbra-enforce
+      AUTUMBRA_ROLE: enforce
+      TENANT_ID: ${AUTUMBRA_ROOM_TENANT:?}
+      THREAT_PAYLOAD_QUEUE: /queue
+      DATA_DIR: /data
+      SITE_NAME: ${AUTUMBRA_ROOM_SITE:-}
+      AUTUMBRA_UNDO_TOKEN_SECRET: ${AUTUMBRA_UNDO_TOKEN_SECRET:-}
+      CLOUDFLARE_API_TOKEN_ENFORCE: ${AUTUMBRA_ROOM_EDGE_TOKEN:-}
+      AUTUMBRA_HEALTH_SECRET: ${AUTUMBRA_HEALTH_SECRET:-}
+      AUTUMBRA_HEALTH_URL: ${AUTUMBRA_HEALTH_URL:-}
+      HTTPS_PROXY: http://egress-proxy:8080
+      NO_PROXY: localhost,127.0.0.1
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - health:/health:ro
+      - data:/data
+      - type: volume
+        source: queues
+        target: /queue
+        volume:
+          subpath: ${AUTUMBRA_ROOM_TENANT:?}
+    networks: [private]
+    depends_on:
+      egress-proxy:
+        condition: service_started
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+  egress-proxy:
+    image: ${IMAGE_PRODUCT_RADIX:?release sets the image}
+    command:
+      - python
+      - -c
+      - >-
+        from egress import Proxy, Server, private_bind_address, system_resolve;
+        allowed = 'api.cloudflare.com';
+        proxy = Proxy(verified_host=allowed, allow_storage=False, require_sni=True,
+          resolve=lambda host: system_resolve(host, verified_host=allowed));
+        Server(proxy, host=private_bind_address(), port=8080).serve_forever()
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.25
+    pids_limit: 64
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    networks:
+      private:
+        interface_name: radix-link
+      egress: {}
+  health-observer:
+    image: ${IMAGE_PRODUCT_AUTUMBRA_ROOM:?release sets the image}
+    command: [python, -m, ghost.site_health]
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.25
+    pids_limit: 64
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      AUTUMBRA_HEALTH_SECRET: ${AUTUMBRA_HEALTH_SECRET:-}
+      AUTUMBRA_HEALTH_URL: ${AUTUMBRA_HEALTH_URL:-}
+      SITE_NAME: ${AUTUMBRA_ROOM_SITE:-}
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - health:/data
+    networks: [health]
+  health-egress-proxy:
+    image: ${IMAGE_PRODUCT_RADIX:?release sets the image}
+    command:
+      - python
+      - -c
+      - >-
+        from egress import Proxy, Server, private_bind_address, system_resolve;
+        allowed = 'tervory.com';
+        proxy = Proxy(verified_host=allowed, allow_storage=False, require_sni=True,
+          resolve=lambda host: system_resolve(host, verified_host=allowed));
+        Server(proxy, host=private_bind_address(), port=8080).serve_forever()
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.25
+    pids_limit: 64
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    networks:
+      health:
+        interface_name: radix-link
+      health-egress: {}
+
+volumes:
+  data:
+    name: ${AUTUMBRA_ROOM_DATA_VOLUME:?}
+  health:
+    name: ${AUTUMBRA_ROOM_HEALTH_VOLUME:?}
+  # Watch's queue volume (agent-ghost, threat_queues in the production compose, project tervory).
+  queues:
+    external: true
+    name: tervory_threat_queues
+networks:
+  private:
+    name: ${AUTUMBRA_ROOM_NETWORK:?}
+    internal: true
+  health:
+    internal: true
+  egress: {}
+  health-egress: {}

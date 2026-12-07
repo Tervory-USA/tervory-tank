@@ -5126,6 +5126,39 @@ async def tisan_promotion_proxy(action: str, request: Request) -> Response:
     return Response(content=response.content, status_code=response.status_code, media_type="application/json")
 
 
+@app.api_route("/v1/tisan/handover/{action}", methods=["GET", "POST"],
+               dependencies=[Depends(__import__("admin").require_admin)])
+async def tisan_handover_proxy(action: str, request: Request) -> Response:
+    """Founder-only: package the reviewed site for the client's own hosting (founder, 7 Dec 2026)."""
+    routes = {("POST", "create"): "/handover", ("GET", "history"): "/handover/history",
+              ("GET", "download"): "/handover/download"}
+    path = routes.get((request.method, action))
+    if path is None:
+        raise HTTPException(status_code=404, detail="not found")
+    key = os.environ.get("TANK_KEY_TISAN", "")
+    if _http is None or not key:
+        raise HTTPException(status_code=503, detail="Tisan room is unavailable")
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw.extend(chunk)
+        if len(raw) > 8192:
+            raise HTTPException(status_code=413, detail="request too large")
+    try:
+        response = await _http.request(
+            request.method, "http://agent-tisan:8000" + path,
+            params=list(request.query_params.multi_items()), content=bytes(raw) or None,
+            headers={"X-Tank-Key": key, "X-Tervory-Admin": request.headers.get("x-tervory-admin", ""),
+                     "Content-Type": "application/json"}, timeout=300,
+        )
+    except httpx.HTTPError:
+        raise HTTPException(status_code=503, detail="Tisan handover unavailable") from None
+    media = "application/gzip" if action == "download" and response.status_code == 200 else "application/json"
+    headers = {}
+    if media == "application/gzip" and response.headers.get("content-disposition"):
+        headers["Content-Disposition"] = response.headers["content-disposition"]
+    return Response(content=response.content, status_code=response.status_code, media_type=media, headers=headers)
+
+
 @app.api_route("/v1/tisan/gold/{action}", methods=["GET", "POST"],
                dependencies=[Depends(__import__("admin").require_admin)])
 async def tisan_gold_proxy(action: str, request: Request) -> Response:

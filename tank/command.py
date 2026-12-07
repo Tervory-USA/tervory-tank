@@ -1351,7 +1351,7 @@ class TigerMatchArgs(Body):
 
 TriggerFormat = Literal['product description', 'Google Business Profile post', 'Facebook post',
                         'Instagram caption', 'LinkedIn post', 'X post', 'email',
-                        'page meta description', 'article']
+                        'page meta description', 'article', 'TikTok caption', 'YouTube description']
 
 
 class TriggerCheckArgs(Body):
@@ -1756,6 +1756,10 @@ async def propose_action(conn: Any, row: dict, state: dict, action: PlannedActio
         require_tool(actor, action.tool)
         await policy_fallbacks_prepare(conn, action.arguments, actor)
     preview = None
+    title = None
+    if action.tool == "radix.active.consent":
+        from radix_consent import prepare as radix_consent
+        action, title = await radix_consent(action, await authorized_actor(actor or Actor(row["tenant_id"], row["user_id"], False), conn))
     if action.tool == "training.run":
         from training import TrainingRunRequest, training_run_plan
         from gold import Reviewer
@@ -1779,7 +1783,7 @@ async def propose_action(conn: Any, row: dict, state: dict, action: PlannedActio
         action = await prepare(action, await authorized_actor(actor or Actor(row["tenant_id"], row["user_id"], False), conn), state)
     card_id = str(uuid.uuid4())
     adapter = action_adapter(action, actor)
-    label = adapter.label if adapter else "Start a worker build"
+    label = title or (adapter.label if adapter else "Start a worker build")
     display_arguments = dict(action.arguments)
     if action.tool in {"tank.policy", "tank.policy.fallbacks"}:
         # Existing Brief/Response fields render actual data; no UI wording is added.

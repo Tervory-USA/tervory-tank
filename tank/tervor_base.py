@@ -74,6 +74,48 @@ QWEN3_CODER_NEXT = Base(
     role='fallback')
 
 CODE = (QWEN38_27B, QWEN3_CODER_NEXT)
+
+# Tervor Lite and Core (DECISIONS-2026-11-25: "Tervor Lite stays on Qwen (Qwen3-4B)"; Core per
+# OWN-MODEL-PLAN-2026-11-06: a mixture-of-experts base with about 3B active, Qwen3.6-35B-A3B).
+# The founder confirmed on 7 Dec 2026 that the bases are settled. Evidence, read 7 Dec 2026 from
+# the Hub API (/api/models/<id> and /tree/<revision>): the commit, the config.json git blob (its
+# bytes rebuilt and matched, giving the SHA-256), the index blob and size, and the first shard's
+# LFS SHA-256. Tervor Max is later, once volume justifies it, and has no base yet.
+LITE_DECISION = ('Founder decision 25 Nov 2026 (plan/DECISIONS-2026-11-25.md), confirmed 7 Dec 2026: '
+                 'Tervor Lite base Qwen/Qwen3-4B-Instruct-2507')
+CORE_DECISION = ('Own-model plan 6 Nov 2026 (plan/OWN-MODEL-PLAN-2026-11-06.md), confirmed 7 Dec 2026: '
+                 'Tervor Core base Qwen/Qwen3.6-35B-A3B')
+
+QWEN3_4B = Base(
+    model='Qwen/Qwen3-4B-Instruct-2507', revision='cdbee75f17c01a7cc42f958dc650907174af0554',
+    licence='apache-2.0', source='https://hf.co/Qwen/Qwen3-4B-Instruct-2507', architecture='qwen3',
+    auto_class='AutoModelForCausalLM', multimodal=False,
+    parameters=4_022_468_096, active_parameters=4_022_468_096,
+    config_sha256='5beea1a4a34c62782bfb2f911c606741a3bab8f92d80a118fa053c28af12e8ba',
+    config_blob='6988f134db143052042f2bd6e0c897bc6a605189',
+    index_blob='4747b0297d3109f14db49886972e3369c9a00b2a', index_size=32_819,
+    first_shard_sha256='75311d91bb08cf0b882913da464a1e722a31fb44db35208663487efb7a3d8ed6',
+    role='default', decision=LITE_DECISION)
+
+# Hub listing: 36B mixture of experts (256 experts, 8 per token), about 3B active per token.
+QWEN36_35B_A3B = Base(
+    model='Qwen/Qwen3.6-35B-A3B', revision='345d467b117d1fd5eda9b879a5988de9ae5f47a7',
+    licence='apache-2.0', source='https://hf.co/Qwen/Qwen3.6-35B-A3B', architecture='qwen3_5_moe',
+    auto_class='AutoModelForMultimodalLM', multimodal=True,
+    parameters=35_951_822_704, active_parameters=3_000_000_000,
+    config_sha256='93a4693fa9d8392fbfccd4b3c9873f4bfdcb14fdede978b123d07d19675efe99',
+    config_blob='9c2aacf8e27267fadb4f6bf8209e7f3c26f5dd66',
+    index_blob='bcdd53f055581197d686394d21f43251d800b7ab', index_size=98_383,
+    first_shard_sha256='adee7bcb930aed22e0677e58d4873b48dadb1ed8001cb5c6a0487286eadb3478',
+    role='default', decision=CORE_DECISION)
+
+# Model code -> its pinned base. Tervor Code keeps its own rule (code_base, with the bake-off).
+BY_CODE = {'tervor-lite': QWEN3_4B, 'tervor-core': QWEN36_35B_A3B, 'tervor-code': QWEN38_27B}
+
+
+def for_version(version: str) -> Base | None:
+    """The pinned base for a model version such as tervor-lite-1.2; None for Max (no base yet)."""
+    return next((base for code, base in BY_CODE.items() if str(version).startswith(code + '-')), None)
 MODEL, REVISION = 'HF_TRAIN_BASE_MODEL', 'HF_TRAIN_BASE_REVISION'
 
 

@@ -742,6 +742,75 @@ def run_sec_submissions(source: SourceSpec, reader: FixtureReader, store: Store,
     return inserted
 
 
+_USPTO_MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
+_USPTO_APP = re.compile(r"[0-9A-Z/,-]{6,20}")
+
+
+def _uspto_rows(response: dict[str, Any]) -> tuple[int, list[dict[str, Any]]]:
+    """The total for the window and its records. Both published shapes are read."""
+    rows = response.get("patentFileWrapperDataBag")
+    if rows is None:
+        rows = response.get("patents")
+    total = response.get("count", response.get("totalNumFound"))
+    if not isinstance(rows, list) or isinstance(total, bool) or not isinstance(total, int) or total < 0:
+        raise ValueError("unexpected USPTO search response")
+    if len(rows) > total:
+        raise ValueError("USPTO returned more rows than its count")
+    return total, [row for row in rows if isinstance(row, dict)]
+
+
+def _uspto_field(row: dict[str, Any], *names: str) -> str:
+    meta = row.get("applicationMetaData") if isinstance(row.get("applicationMetaData"), dict) else {}
+    for name in names:
+        for holder in (meta, row):
+            value = holder.get(name)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return ""
+
+
+def ingest_uspto(source: SourceSpec, store: Store, payload: dict[str, Any]) -> int:
+    """One saved search window: the month's count and the records it returned.
+
+    The count is USPTO's own total for the query and month on the engine's
+    date field. Each record is stored as an event that links to its public
+    Patent Center page; no document text is copied.
+    """
+    query = str(payload.get("query") or "").strip()
+    month = str(payload.get("month") or "")
+    queries = [str(item) for item in source.config.get("queries") or []]
+    if query not in queries or not _USPTO_MONTH.fullmatch(month):
+        raise ValueError("unexpected USPTO search window")
+    total, rows = _uspto_rows(payload.get("response") or {})
+    label = str(source.config.get("label") or "patents")
+    kind = str(source.config.get("event_kind") or "patent")
+    inserted = _point(store, source, f"{kind}:{query}", f"USPTO {label} matching \"{query}\"",
+                      "count", "national", "US", "monthly", f"{month}-01", total, "published")
+    for row in rows:
+        number = _uspto_field(row, "applicationNumberText")
+        if not _USPTO_APP.fullmatch(number):
+            raise ValueError("invalid USPTO application number")
+        day = _uspto_field(row, *source.config.get("event_dates", ["grantDate", "filingDate"]))[:10]
+        if not day.startswith(month) or date.fromisoformat(day).isoformat() != day:
+            raise ValueError("USPTO record outside its window")
+        title = _uspto_field(row, "inventionTitle") or "Untitled"
+        patent = _uspto_field(row, "patentNumber")
+        who = _uspto_field(row, "firstApplicantName", "firstInventorName")
+        status = _uspto_field(row, "applicationStatusDescriptionText")
+        body = " · ".join(part for part in (f"Patent {patent}" if patent else "", who, status, f"Query: {query}") if part)
+        url = f"https://patentcenter.uspto.gov/applications/{number}"
+        inserted += int(store.put_event(source.id, kind, "US", day, f"{number} — {title}", body, url))
+    return inserted
+
+
+def run_uspto(source: SourceSpec, reader: FixtureReader, store: Store, *, backfill: bool) -> int:
+    require_copy(source)
+    inserted = 0
+    for entry in _files(source, backfill):
+        inserted += ingest_uspto(source, store, json.loads(reader.read_text(_path_of(entry))))
+    return inserted
+
+
 from feeds.keyless import run_comtrade, run_rss, run_searxng
 
 
@@ -765,4 +834,5 @@ ADAPTERS = {
     "port_csv": run_port_csv,
     "annual_csv": run_annual_csv,
     "month_index": run_month_index,
+    "uspto": run_uspto,
 }

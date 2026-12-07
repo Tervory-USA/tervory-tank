@@ -8,9 +8,15 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-Channel = Literal['gbp', 'facebook', 'instagram', 'linkedin', 'x']
+Channel = Literal['gbp', 'facebook', 'instagram', 'linkedin', 'x', 'tiktok', 'youtube']
 FORMATS = {'gbp': 'Google Business Profile post', 'facebook': 'Facebook post',
-           'instagram': 'Instagram caption', 'linkedin': 'LinkedIn post', 'x': 'X post'}
+           'instagram': 'Instagram caption', 'linkedin': 'LinkedIn post', 'x': 'X post',
+           'tiktok': 'TikTok caption', 'youtube': 'YouTube description'}
+# Who sees a video post. TikTok offers the first four (as its account allows); YouTube
+# public, unlisted and private. Never defaulted: the client chooses for each post.
+AUDIENCES = {'tiktok': {'public': 'PUBLIC_TO_EVERYONE', 'followers': 'FOLLOWER_OF_CREATOR',
+                        'friends': 'MUTUAL_FOLLOW_FRIENDS', 'private': 'SELF_ONLY'},
+             'youtube': {'public': 'public', 'unlisted': 'unlisted', 'private': 'private'}}
 
 
 class Args(BaseModel):
@@ -35,6 +41,24 @@ class Post(Args):
     location: str | None = Field(default=None, max_length=200)
     expected_revision: int = Field(default=0, ge=0)
     brief_markdown: str = Field(default='', max_length=25000)
+
+
+MEDIA_URL = r'^https://[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?::443)?/[^\s]{0,2000}$'
+
+
+class Media(Post):
+    # A public https file the network fetches itself (Instagram), or Tank downloads to
+    # upload (TikTok, YouTube). Hostnames only: no IP literals, ports or credentials.
+    media_url: str | None = Field(default=None, max_length=2048, pattern=MEDIA_URL)
+    media_type: Literal['image', 'video'] | None = None
+    media_title: str | None = Field(default=None, min_length=1, max_length=100, pattern=r'^[^<>\x00-\x1f]+$')  # YouTube's title.
+    audience: Literal['public', 'followers', 'friends', 'unlisted', 'private'] | None = None
+
+    @model_validator(mode='after')
+    def pair(self):
+        if (self.media_url is None) != (self.media_type is None) or (self.media_url and '@' in self.media_url.split('/')[2]):
+            raise ValueError('media')
+        return self
 
 
 class Edit(Post):
@@ -97,17 +121,38 @@ class ReplyEdit(Reply):
     text: str = Field(min_length=1, max_length=20000)
 
 
+Network = Literal['linkedin', 'x', 'tiktok', 'youtube']
+
+
+class SocialArgs(Args):
+    network: Network
+
+
+class SocialAccount(SocialArgs):
+    # LinkedIn URNs; X user IDs, TikTok open_ids and YouTube channel IDs are plain tokens.
+    account_id: str = Field(pattern=r'^(?:urn:li:(?:person:[A-Za-z0-9_-]{1,100}|organization:[0-9]{1,30})|[A-Za-z0-9_.-]{1,100})$')
+    generation: UUID | None = None
+    brief_markdown: str = Field(default='', max_length=25000)
+
+
+class SocialDisconnect(SocialArgs):
+    generation: UUID | None = None
+    brief_markdown: str = Field(default='', max_length=25000)
+
+
 class Disconnect(Args):
     generation: UUID | None = None
     brief_markdown: str = Field(default='', max_length=25000)
 
 
 TOOLS = {'post.create': Create, 'post.edit': Edit, 'post.approve': Post, 'post.schedule': Schedule,
-         'post.cancel': Post, 'post.retry': Post, 'posts': Posts, 'calendar': Calendar,
+         'post.cancel': Post, 'post.retry': Post, 'post.media': Media, 'posts': Posts, 'calendar': Calendar,
          'gbp.connect': Args, 'gbp.locations': Args, 'gbp.location.select': Location,
          'gbp.disconnect': Disconnect, 'gbp.reviews': Args, 'gbp.reply.draft': Review,
          'gbp.reply.edit': ReplyEdit, 'gbp.reply.send': Reply,
-         'meta.connect': Args, 'meta.pages': Args, 'meta.page.select': Page, 'meta.disconnect': Disconnect}
+         'meta.connect': Args, 'meta.pages': Args, 'meta.page.select': Page, 'meta.disconnect': Disconnect,
+         'social.connect': SocialArgs, 'social.accounts': SocialArgs, 'social.account.select': SocialAccount,
+         'social.disconnect': SocialDisconnect}
 
 
 def schedulable(report: dict, channel: str) -> bool:

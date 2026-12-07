@@ -1,4 +1,4 @@
-"""Read one existing Avalara filing receipt through the tenant's named sealed connection."""
+"""Read one existing filing receipt from the tenant's optional filing service, through its named sealed connection."""
 
 from __future__ import annotations
 
@@ -39,14 +39,14 @@ async def filings(actor, config, period_end, region):
             SERVER,
         )
     if len(matches) != 1:
-        raise HTTPException(409, "Avalara connection unavailable")
+        raise HTTPException(409, "Filing connection unavailable")
     ident = str(UUID(matches[0]["name"]))
     row = await mcp_connections.connection(actor, "rig.vault", ident)
     if (
         row["metadata"].get("auth_type") != "token"
         or row["metadata"].get("server_url") != SERVER
     ):
-        raise HTTPException(409, "Avalara connection unavailable")
+        raise HTTPException(409, "Filing connection unavailable")
 
     async def gate():
         current = await mcp_connections.approved(SERVER)
@@ -86,7 +86,7 @@ async def filings(actor, config, period_end, region):
             data = json.loads(result["content"][0]["text"], parse_float=Decimal)
         return data
     except (Refused, TimeoutError, ValueError, KeyError, IndexError, TypeError):
-        raise HTTPException(503, "Avalara lookup unavailable") from None
+        raise HTTPException(503, "Filing lookup unavailable") from None
 
 
 def match_filed(data, config, start, end, region, amount):

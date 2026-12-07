@@ -23,5 +23,9 @@ async def refresh(pool, store, agent: str) -> int:
         ] + [
             {"tenant_id": tenant, "cron": "0 3 * * *", "kind": "pull_feeds", "input": {}}
             for tenant in feeds
+        ] + [
+            # Live exchange rates for supplier costs, four times a day.
+            {"tenant_id": tenant, "cron": "20 */6 * * *", "kind": "refresh_rates", "input": {}}
+            for tenant in feeds
         ])
     return len(tenants)

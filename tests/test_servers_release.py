@@ -63,7 +63,8 @@ def test_each_app_takes_the_newest_commit_that_has_all_its_images():
     other_app = release.Need("IMAGE_EXAMPLE", "example", "app", deploy_images.REGISTRY + "/example",
                              "agents/example/docker-compose.yml", "example")
     wanted = [*release.needs(), other_app]
-    main = [n for n in wanted if n.compose == "docker-compose.yml"]
+    # One per image: several services can run the same image (the ZA stack runs the main images).
+    main = list({n.repo: n for n in wanted if n.compose == "docker-compose.yml"}.values())
     rooms = [n for n in wanted if n.kind == "app" and n.compose != "docker-compose.yml"]
     present = {f"{n.repo}:{C[2]}" for n in main} | {f"{n.repo}:{C[0]}" for n in main[:-1]}  # C0 is incomplete
     present |= {f"{n.repo}:{C[4]}" for n in rooms}
@@ -144,19 +145,19 @@ def test_settings_file_holds_only_names_from_the_compose_files_and_the_tunnel_to
 def test_missing_required_setting_is_named_and_no_value_is_printed(capsys):
     values = all_values()
     values.pop("MANAGED_POSTGRES_HOSTPORT")
-    values.pop("SANDBOX_KEY_RIG")   # required only by a Rig service that does not run on the servers
+    values.pop("R2_BACKUP_RECIPIENT")   # required only by a service that does not run on the servers
     with pytest.raises(SystemExit) as stopped:
         release.settings_text("a", values, "t" * 60)
     message = str(stopped.value)
-    assert "MANAGED_POSTGRES_HOSTPORT" in message and "SANDBOX_KEY_RIG" not in message
+    assert "MANAGED_POSTGRES_HOSTPORT" in message and "R2_BACKUP_RECIPIENT" not in message
     assert "value-of-" not in message
 
 
 def test_a_setting_not_used_on_the_servers_gets_a_harmless_value():
     values = all_values()
-    values.pop("SANDBOX_KEY_RIG")
+    values.pop("R2_BACKUP_RECIPIENT")
     text = release.settings_text("a", values, "t" * 60)
-    assert f"SANDBOX_KEY_RIG={release.NOT_ON_SERVERS}" in text
+    assert f"R2_BACKUP_RECIPIENT={release.NOT_ON_SERVERS}" in text
 
 
 def fake_age(args, input=None, capture_output=True):
@@ -549,20 +550,33 @@ def test_the_repository_lock_is_valid_and_its_mirrors_match_this_tree():
     assert "skala" in lock
     head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     release.check_mirrors(head, {k: v for k, v in lock.items() if not v.get("commit")}, lambda ref: "")
-    # Base's room and companions, Market Lab's room and researcher, Radix's three services (one image), Rig's room
-    # and Forge, Tiger's browser, Tisan, the Trigger (CRM) room, the Workspace and Zenas are the production services
+    # Base's room and companions, the product brains with their sandboxes and browsers (Base's images),
+    # Market Lab's room and researcher, Radix's three services (one image), Rig's room
+    # and Forge, Tiger's browser, Tisan, the Trigger (CRM) room, the Workspace and Zenas (also its ZA room) are the production services
     # that take a moved product's image; every other service keeps today's path (built from this repository). Until a
     # product's line has a built commit and digest, the release refuses to plan and names it.
     assert sorted((n.service, n.source) for n in release.needs() if n.kind == "product") == [
-        ("agent-base", "base"), ("agent-ghost", "autumbra-room"), ("agent-market-lab", "market-lab"), ("agent-radix", "radix"),
-        ("agent-rig", "rig"), ("agent-tiger", "tiger-room"), ("agent-tisan", "tisan"), ("agent-trigger", "trigger"),
-        ("agent-zenas", "zenas"), ("base-brain", "base-brain"), ("base-browser", "base-browser"),
+        ("agent-base", "base"), ("agent-ghost", "autumbra-room"), ("agent-market-lab", "market-lab"),
+        ("agent-radix", "radix"), ("agent-rig", "rig"), ("agent-tiger", "tiger-room"), ("agent-tisan", "tisan"),
+        ("agent-trigger", "trigger"), ("agent-zenas", "zenas"), ("agent-zenas-za", "zenas"),
+        ("base-brain", "base-brain"), ("base-browser", "base-browser"),
         ("base-browser-gateway", "base-browser-gateway"), ("base-sandbox", "base-sandbox"),
-        ("figma-egress-proxy", "radix"), ("ghost-browser", "autumbra-browser"), ("market-research", "market-lab-researcher"),
-        ("passive-egress", "radix"), ("radix-egress-proxy", "radix"), ("rig-browser", "base-browser"),
+        ("figma-egress-proxy", "radix"), ("ghost-brain", "autumbra-room"), ("ghost-browser", "autumbra-browser"),
+        ("ghost-sandbox", "base-sandbox"), ("market-lab-brain", "market-lab"),
+        ("market-lab-browser", "base-browser"), ("market-lab-browser-gateway", "base-browser-gateway"),
+        ("market-lab-sandbox", "base-sandbox"), ("market-research", "market-lab-researcher"),
+        ("passive-egress", "radix"), ("radix-brain", "radix"), ("radix-browser", "base-browser"),
+        ("radix-browser-gateway", "base-browser-gateway"), ("radix-egress-proxy", "radix"),
+        ("radix-sandbox", "base-sandbox"), ("rig-brain", "rig-brain"), ("rig-browser", "base-browser"),
         ("rig-browser-gateway", "base-browser-gateway"), ("rig-forge", "rig-forge"),
-        ("rig-forge-egress", "rig-forge"), ("tiger", "tiger"), ("tiger-browser", "base-browser"),
-        ("tiger-browser-gateway", "base-browser-gateway"), ("workspace", "workspace")]
+        ("rig-forge-egress", "rig-forge"), ("rig-sandbox", "base-sandbox"), ("skala-brain", "skala-brain"), ("tiger", "tiger"),
+        ("tiger-brain", "tiger-room"), ("tiger-browser", "base-browser"),
+        ("tiger-browser-gateway", "base-browser-gateway"), ("tiger-sandbox", "base-sandbox"),
+        ("tisan-brain", "tisan"), ("tisan-browser", "base-browser"),
+        ("tisan-browser-gateway", "base-browser-gateway"), ("tisan-sandbox", "base-sandbox"),
+        ("trigger-brain", "trigger"), ("trigger-browser", "base-browser"),
+        ("trigger-browser-gateway", "base-browser-gateway"), ("trigger-sandbox", "base-sandbox"),
+        ("workspace", "workspace")]
     assert {n.var for n in release.needs() if n.source == "radix"} == {"IMAGE_PRODUCT_RADIX"}
     unbuilt = [p for p in PRODUCTS if not (lock[p].get("commit") and lock[p].get("digest"))]
     if unbuilt:
@@ -582,7 +596,7 @@ def test_readiness_names_what_a_deploy_would_stop_on_and_never_a_value():
     # The same required names settings_text would stop on, and no more.
     values = dict(ready)
     values.pop("MANAGED_POSTGRES_HOSTPORT")
-    values.pop("SANDBOX_KEY_RIG")   # required only by a Rig service that does not run on the servers
+    values.pop("R2_BACKUP_RECIPIENT")   # required only by a service that does not run on the servers
     values["SERVER_B_AGE_RECIPIENT"] = "value-of-not-a-key"
     values.pop("RELEASE_SIGNING_KEY")
     problems = release.readiness(values, release.ROLES)
@@ -1089,3 +1103,28 @@ def test_product_image_workflow_supplies_tank_and_records_it():
     assert flow["permissions"] == {"contents": "read"}
     assert image["permissions"] == {"contents": "read", "packages": "write"}
     assert check["permissions"] == lock_pr["permissions"] == {"contents": "read"}
+
+
+def test_day_one_engine_profile_switches_every_feature_on():
+    # Founder, 7 Dec 2026: day one runs with every engine feature on. engine-rollout reaches this
+    # profile with through=STRIPE_METERING and stripe_metering ticked, one proven step at a time.
+    profile = json.loads((ROOT / "ops/servers/engine-day-one.json").read_text())
+    state = release.parse_switches(profile, "ops/servers/engine-day-one.json")
+    assert list(profile) == list(release.ENGINE_ORDER) and len(profile) == 27
+    assert all(state.values())
+    workflow = (ROOT / ".github/workflows/engine-rollout.yml").read_text()
+    assert "engine-day-one.json" in workflow and "- STRIPE_METERING" in workflow
+
+
+def test_room_templates_ship_in_the_release_and_never_stop_it():
+    # The rooms door (tank/rooms_door.py, updater.py): server a starts Rig store rooms from the
+    # template in the signed release; their names reach the server, none is required to release.
+    assert release.room_files() == {"rig": "agents/rig/docker-compose.room.yml",
+                                    "autumbra": "ops/servers/rooms/autumbra-enforce.yml"}
+    assert "agents/rig/docker-compose.room.yml" in release.bundle_files()
+    assert "ops/servers/rooms/autumbra-enforce.yml" in release.bundle_files()
+    every, required, used = release.setting_names()
+    assert {"RIG_RETAILER_KEY", "TANK_KEY_RIG", "R2_ACCESS_KEY_ID_RIG"} <= every & used
+    room_only = {"RIG_RETAILER_KEY", "RIG_ROOM_TENANT", "RIG_ROOM_DB_PASSWORD", "AUTUMBRA_ROOM_TENANT",
+                 "AUTUMBRA_ROOM_HEALTH_VOLUME", "CLOUDFLARE_API_TOKEN_ENFORCE"}
+    assert not room_only & set(release.missing_settings("a", {}))

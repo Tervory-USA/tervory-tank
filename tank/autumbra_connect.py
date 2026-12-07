@@ -39,6 +39,21 @@ async def verify_cloudflare(http, token: str, zone_name: str, zone_id: str) -> N
         raise HTTPException(422, 'Cloudflare token or single-zone scope could not be verified.') from None
 
 
+async def bind_enforce(tank, owner) -> str:
+    """Hand the new connection to the client's Enforce room. On Tervory's servers (rooms door) a
+    running room is ordered again, so the room server restarts it with the client's site and
+    token (rooms_door.room_settings); a room made later takes them from the start."""
+    from rooms_door import on, place
+    if not on():
+        return 'awaiting_enforce_binding'
+    async with tank.pool().acquire() as conn, conn.transaction():
+        state = await conn.fetchval('SELECT state FROM tank.autumbra_enforce_rooms WHERE tenant_id=$1 FOR UPDATE', owner)
+        if state != 'created':
+            return 'awaiting_enforce_room'
+        await place(conn, 'autumbra', owner, 'create')
+    return 'enforce_room_updating'
+
+
 def register(router, tank, authorize, body, save, reply):
     async def client(request, data):
         owner, _, _ = await authorize(request, VAULT, data.get('tenant_id'))
@@ -84,7 +99,7 @@ def register(router, tank, authorize, body, save, reply):
             'zone_name': zone_name, 'zone_id': zone_id, 'permissions': PERMISSIONS,
             'scope_confirmed_by_client': True, 'saved_at': datetime.now(UTC).isoformat(),
         }, encrypted)
-        return reply({'saved': True, 'name': name, 'status': 'awaiting_enforce_binding',
+        return reply({'saved': True, 'name': name, 'status': await bind_enforce(tank, owner),
                       'runtime_setting': 'CLOUDFLARE_API_TOKEN_ENFORCE'})
 
     @router.post('/ghost.vault/autumbra/connect/google_workspace')

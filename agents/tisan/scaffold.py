@@ -35,7 +35,9 @@ _CORE_FONTS = ("heading", "body")
 _STANDARD_PAGES = ("home", "about", "contact", "privacy")
 _IGNORED_PAGES = {"404", "not-found"}
 _SKIP_DIRS = {"node_modules", ".next", "playwright-report", "test-results", ".lighthouseci", "out", ".quality-checks.json", ".k6-check.json"}
-_LABELS = {"home": "Home", "about": "About", "contact": "Contact", "privacy": "Privacy"}
+_LABELS = {"home": "Home", "about": "About", "contact": "Contact", "privacy": "Privacy", "quote": "Request a quote"}
+# Kept only when the brief asks for it: a public quote request page (app/quote, app/api/quote).
+_OPTIONAL_PAGES = ("quote",)
 _CHECKS = (
     ("npm ci", 240),
     ("npm run lint", 180),
@@ -318,15 +320,26 @@ def write_project(brief: dict[str, Any], dest: Path, *, tenant: str = "") -> Non
         shutil.rmtree(dest / "app" / "about", ignore_errors=True)
     if "privacy" not in keep:
         shutil.rmtree(dest / "app" / "privacy", ignore_errors=True)
+    if "quote" not in keep:
+        shutil.rmtree(dest / "app" / "quote", ignore_errors=True)
+        shutil.rmtree(dest / "app" / "api" / "quote", ignore_errors=True)
+        (dest / "e2e" / "quote.spec.ts").unlink(missing_ok=True)
+        (dest / "tests" / "quote.test.ts").unlink(missing_ok=True)
     if "contact" not in keep:
         shutil.rmtree(dest / "app" / "contact", ignore_errors=True)
-        shutil.rmtree(dest / "app" / "api", ignore_errors=True)
+        shutil.rmtree(dest / "app" / "api" / "contact", ignore_errors=True)
+        if not (dest / "app" / "api").exists() or not any((dest / "app" / "api").iterdir()):
+            shutil.rmtree(dest / "app" / "api", ignore_errors=True)
         # The contact spec opens /contact and the contact-states test imports the page's
         # delivery states. A site without that page must not ship either.
         (dest / "e2e" / "contact.spec.ts").unlink(missing_ok=True)
         (dest / "tests" / "contact-states.test.ts").unlink(missing_ok=True)
     for page in brief["pages"]:
         copy = brief.get("resolved_copy", {}).get(page)
+        if page in _OPTIONAL_PAGES:
+            if copy is not None:
+                raise ScaffoldError(f"Page {page} has fixed wording; it takes no copy")
+            continue
         if page in _STANDARD_PAGES:
             if copy is not None:
                 file = dest / "app" / ("page.tsx" if page == "home" else page + "/page.tsx")

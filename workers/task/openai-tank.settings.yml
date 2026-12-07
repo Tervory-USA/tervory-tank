@@ -1,7 +1,0 @@
-- name: openai/tank
-  edit_format: whole
-  weak_model_name: openai/tank
-  editor_model_name: openai/tank
-  editor_edit_format: whole
-  use_repo_map: false
-  examples_as_sys_msg: true

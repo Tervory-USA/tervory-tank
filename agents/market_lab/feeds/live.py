@@ -176,10 +176,11 @@ class PoliteClient:
                 raise RuntimeError('Feed request timed out')
             self._wait(host)
             request_headers = self._headers(headers)
-            authorization = request_headers.pop("Authorization", None)
+            secrets = {name: request_headers.pop(name) for name in ("Authorization", "X-API-KEY") if name in request_headers}
             request = urllib.request.Request(url, data=data, headers=request_headers)
-            if authorization:
-                request.add_unredirected_header("Authorization", authorization)
+            # Credentials never follow a redirect to another host.
+            for name, value in secrets.items():
+                request.add_unredirected_header(name, value)
             try:
                 with self.opener(request, timeout=self.timeout) as response:
                     status = getattr(response, "status", 200) or 200
@@ -347,6 +348,23 @@ def legiscan_urls(key: str, topics: list[str], states: tuple[str, ...] = US_POST
             )
             urls.append((f"{state}-{topic}", f"https://api.legiscan.com/?{query}"))
     return urls
+
+
+USPTO_SEARCH = "https://api.uspto.gov/api/v1/patent/applications/search"
+
+
+def uspto_search_url(query: str, date_field: str, start: str, end: str, *, offset: int = 0, limit: int = 100) -> str:
+    """Open Data Portal search: one query, one date window. The key goes in a header, never the URL."""
+    params = urllib.parse.urlencode(
+        {
+            "q": query,
+            "rangeFilters": f"{date_field} {start}:{end}",
+            "sort": f"{date_field} desc",
+            "offset": str(offset),
+            "limit": str(limit),
+        }
+    )
+    return f"{USPTO_SEARCH}?{params}"
 
 
 def federal_register_url(agencies: list[str]) -> str:

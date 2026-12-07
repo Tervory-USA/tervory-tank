@@ -506,7 +506,7 @@ async def test_public_reference_and_all_tenant_policies(rig):
         assert len(relations) >= 10
         for row in relations:
             assert row["relrowsecurity"]
-            if row["relname"] not in {"tax_rules", "tax_classes"}:
+            if row["relname"] not in {"tax_rules", "tax_classes", "tax_nexus_thresholds"}:
                 assert row["relforcerowsecurity"] and row["boundary"]
 
 

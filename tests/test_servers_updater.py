@@ -315,3 +315,198 @@ def test_rollbacks_are_recorded_for_monitoring(tmp_path, signer, host):
     up.check()
     assert up.rollback() == 0
     assert state(paths)["rollbacks"] == 2, "a rollback by hand is recorded too"
+
+
+# ---------------------------------------------------------------- rooms door (tank/rooms_door.py)
+
+TENANT = "0b1c2d3e-4f50-4612-8a7b-9c0d1e2f3a4b"
+ROOM = "rig-room-" + TENANT
+RIG = image("rig", 3).replace("tervory-tank/rig", "rig")
+ENFORCE = "autumbra-enforce-" + TENANT
+AUTUMBRA = image("autumbra-room", 3).replace("tervory-tank/autumbra-room", "autumbra-room")
+RADIX = image("radix", 3).replace("tervory-tank/radix", "radix")
+
+
+class RoomHost(FakeHost):
+    """The fake server, plus Tank's room orders and the rooms' own Compose projects."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.orders: list[dict] = []
+        self.reports: list[list[str]] = []
+        self.room_calls: list[list[str]] = []
+        self.room_fails = False
+
+    def run(self, args, *, input_bytes=None, check=True, capture=True):
+        if args[:2] == ["docker", "compose"] and "exec" in args:
+            self.calls.append(list(args))
+            tail = args[args.index("rooms_door.py") + 1:]
+            out = json.dumps(self.orders).encode() if tail == ["next"] else b"{}"
+            if tail[:1] == ["report"]:
+                self.reports.append(tail[1:])
+            self.orders = [] if tail == ["next"] else self.orders
+            return subprocess.CompletedProcess(args, 0, out, b"")
+        if args[:3] == ["docker", "network", "inspect"]:
+            self.calls.append(list(args))
+            return subprocess.CompletedProcess(args, 0, b"172.30.0.0/16,\n", b"")
+        if args[:2] == ["docker", "run"]:
+            self.room_calls.append(list(args))
+            return subprocess.CompletedProcess(args, 0, b"", b"")
+        if args[:4] == ["docker", "compose", "--project-name", ROOM] or args[3:4] == [ENFORCE]:
+            self.room_calls.append(list(args))
+            ok = not self.room_fails
+            if check and not ok:
+                raise updater.ReleaseError("docker compose failed")
+            return subprocess.CompletedProcess(args, 0 if ok else 1, b"", b"")
+        return super().run(args, input_bytes=input_bytes, check=check, capture=capture)
+
+
+def room_release(tmp_path, key, n=1):
+    folder = make_release(tmp_path, key, n, BASE_SERVICES, sign=False,
+                          images={"IMAGE_MAIN_TANK": BASE_SERVICES["tank"]["image"], "IMAGE_PRODUCT_RIG": RIG,
+                                  "IMAGE_PRODUCT_AUTUMBRA_ROOM": AUTUMBRA, "IMAGE_PRODUCT_RADIX": RADIX})
+    manifest = json.loads((folder / "release.json").read_text())
+    for product, body in (("rig", "services: {room: {}, database: {}}\n"), ("autumbra", "services: {enforce: {}}\n")):
+        template = folder / updater.ROOMS[product]["file"]
+        template.parent.mkdir(parents=True, exist_ok=True)
+        template.write_text(body)
+        manifest["files"][updater.ROOMS[product]["file"]] = hashlib.sha256(template.read_bytes()).hexdigest()
+    (folder / "release.json").write_text(json.dumps(manifest))
+    subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", str(key), "-n", "tervory-release",
+                    str(folder / "release.json")], check=True, capture_output=True)
+    return folder
+
+
+@pytest.fixture()
+def rooms(tmp_path, signer):
+    key, etc = signer
+    fake = RoomHost()
+    paths = updater.Paths(etc=etc, state_dir=tmp_path / "state", run_dir=tmp_path / "run")
+    fake.publish(room_release(tmp_path, key), "1")
+    up = updater.Updater(paths, fake, role="a", release_repo=REPO, wait_s=5)
+    assert up.check() == 0
+    return fake, up, paths
+
+
+def order(n, action, room=ROOM, tenant=TENANT, product="rig"):
+    return {"id": n, "product": product, "tenant_id": tenant, "action": action, "room": room}
+
+
+def test_a_room_order_starts_the_room_with_the_locked_image_and_its_own_password(rooms):
+    fake, up, paths = rooms
+    fake.orders = [order(7, "create")]
+    assert up.check() == 0
+    pull, start = fake.room_calls
+    assert pull[-2:] == ["pull", "--quiet"]
+    assert start[8:] == ["--file", start[9], "up", "--detach", "--no-build", "--wait", "--wait-timeout", "5"]
+    override = Path(start[-7]).read_text()
+    assert f"image: {RIG}" in override and "build: !reset null" in override
+    assert "image: " + updater.ROOM_DATABASE_IMAGE in override
+    env = Path(start[5]).read_text()
+    assert "SETTING_FOR_A=value" in env and f"RIG_ROOM_TENANT={TENANT}" in env and f"RIG_ROOM_NAME={ROOM}" in env
+    assert "RIG_TRUSTED_PROXY_CIDRS=172.30.0.0/16" in env
+    secret = paths.state_dir / "rooms" / f"{ROOM}.env"
+    stored = secret.read_text().strip()
+    name, _, value = stored.partition("=")
+    assert name == "RIG_ROOM_DB_PASSWORD" and len(value) == 64
+    assert stored in env and oct(secret.stat().st_mode)[-3:] == "600"
+    assert fake.reports == [["7", "done", ""]]
+    # The same room later keeps the password its database volume was made with.
+    fake.orders = [order(8, "destroy")]
+    assert up.check() == 0
+    assert fake.room_calls[-1][-2:] == ["down", "--remove-orphans"], "destroy keeps the room's volumes"
+    assert secret.read_text().strip() == stored and fake.reports[-1] == ["8", "done", ""]
+
+
+def test_a_room_that_does_not_start_is_reported_failed(rooms):
+    fake, up, _ = rooms
+    fake.room_fails = True
+    fake.orders = [order(9, "create")]
+    assert up.check() == 1
+    assert fake.reports[0][:2] == ["9", "failed"]
+
+
+def test_a_malformed_room_order_never_reaches_docker(rooms):
+    fake, up, _ = rooms
+    fake.orders = [order(1, "create", room="rig-room-../../etc"), order(2, "create", tenant="0" * 36),
+                   order(3, "wipe")]
+    assert up.check() == 1
+    assert fake.room_calls == []
+    assert [r[:2] for r in fake.reports] == [["1", "failed"], ["2", "failed"], ["3", "failed"]]
+
+
+def test_only_the_room_server_asks_for_room_orders(tmp_path, signer):
+    key, etc = signer
+    fake = RoomHost()
+    fake.publish(room_release(tmp_path, key), "1")
+    paths = updater.Paths(etc=etc, state_dir=tmp_path / "state", run_dir=tmp_path / "run")
+    fake.orders = [order(7, "create")]
+    assert updater.Updater(paths, fake, role="b", release_repo=REPO, wait_s=5).check() == 0
+    assert not any("exec" in c for c in fake.calls) and fake.room_calls == []
+
+
+def test_an_enforce_order_starts_the_clients_room_on_its_own_queue_folder(rooms):
+    # Autumbra Enforce (ops/servers/rooms/autumbra-enforce.yml): one room per client, no database
+    # and no password; it mounts only that client's folder of Watch's queue volume.
+    fake, up, paths = rooms
+    fake.orders = [order(11, "create", room=ENFORCE, product="autumbra")]
+    assert up.check() == 0
+    folder, pull, start = fake.room_calls
+    assert folder[:2] == ["docker", "run"] and folder[-1] == TENANT
+    assert f"{updater.QUEUE_VOLUME}:/queues" in folder and AUTUMBRA in folder
+    assert folder[folder.index("--network") + 1] == "none" and folder[folder.index("--user") + 1] == "1000:1000"
+    assert "--cap-drop" in folder and "--read-only" in folder
+    assert pull[-2:] == ["pull", "--quiet"] and pull[3] == ENFORCE
+    assert start[6:8] == ["--file", start[7]] and start[7].endswith(updater.ROOMS["autumbra"]["file"])
+    assert start[8:] == ["up", "--detach", "--no-build", "--wait", "--wait-timeout", "5"], "no override for Enforce"
+    env = Path(start[5]).read_text()
+    assert f"AUTUMBRA_ROOM_TENANT={TENANT}" in env and f"AUTUMBRA_ROOM_NAME={ENFORCE}" in env
+    assert f"AUTUMBRA_ROOM_HEALTH_VOLUME={ENFORCE}-health" in env and f"AUTUMBRA_ROOM_NETWORK={ENFORCE}-private" in env
+    assert "DB_PASSWORD" not in env and not (paths.state_dir / "rooms" / f"{ENFORCE}.env").exists()
+    assert fake.reports == [["11", "done", ""]]
+    fake.orders = [order(12, "destroy", room=ENFORCE, product="autumbra")]
+    assert up.check() == 0
+    assert fake.room_calls[-1][-2:] == ["down", "--remove-orphans"] and fake.reports[-1] == ["12", "done", ""]
+
+
+def test_an_order_whose_room_name_and_product_disagree_is_refused(rooms):
+    fake, up, _ = rooms
+    fake.orders = [order(13, "create", room=ENFORCE, product="rig"), order(14, "create", room=ROOM, product="autumbra")]
+    assert up.check() == 1
+    assert fake.room_calls == [] and [r[:2] for r in fake.reports] == [["13", "failed"], ["14", "failed"]]
+
+
+def test_the_enforce_template_keeps_the_room_sealed():
+    import yaml
+    template = yaml.safe_load((Path(__file__).resolve().parents[1] / "ops/servers/rooms/autumbra-enforce.yml").read_text())
+    services = template["services"]
+    assert set(services) == {"enforce", "egress-proxy", "health-observer", "health-egress-proxy"}
+    for name, service in services.items():
+        assert service["cap_drop"] == ["ALL"] and service["read_only"] is True, name
+        assert "no-new-privileges:true" in service["security_opt"] and not service.get("ports"), name
+        assert service["image"].startswith("${IMAGE_PRODUCT_"), name
+    enforce = services["enforce"]
+    assert enforce["networks"] == ["private"] and "TANK_KEY" not in str(enforce["environment"])
+    (queue,) = [v for v in enforce["volumes"] if isinstance(v, dict)]
+    assert queue["target"] == "/queue" and queue["volume"]["subpath"] == "${AUTUMBRA_ROOM_TENANT:?}"
+    assert template["volumes"]["queues"] == {"external": True, "name": updater.QUEUE_VOLUME}
+    assert template["networks"]["private"]["internal"] is True and template["networks"]["health"]["internal"] is True
+    assert set(services["egress-proxy"]["networks"]) == {"private", "egress"}
+
+
+def test_an_enforce_room_takes_its_clients_site_and_token_and_nothing_else(rooms):
+    fake, up, _ = rooms
+    given = {"AUTUMBRA_ROOM_SITE": "shop.example", "AUTUMBRA_ROOM_EDGE_TOKEN": "cf-Placeholder_token.123"}
+    fake.orders = [{**order(15, "create", room=ENFORCE, product="autumbra"), "settings": given}]
+    assert up.check() == 0
+    env = Path(fake.room_calls[-1][5]).read_text()
+    assert "AUTUMBRA_ROOM_SITE=shop.example\n" in env and "AUTUMBRA_ROOM_EDGE_TOKEN=cf-Placeholder_token.123\n" in env
+    bad = [{**given, "TANK_KEY_GHOST": "x"}, {"AUTUMBRA_ROOM_EDGE_TOKEN": "a\nSETTING_FOR_A=evil"},
+           {"AUTUMBRA_ROOM_EDGE_TOKEN": "${SETTING_FOR_A}"}]
+    calls = len(fake.room_calls)
+    fake.orders = [{**order(16 + i, "create", room=ENFORCE, product="autumbra"), "settings": s} for i, s in enumerate(bad)]
+    assert up.check() == 1
+    assert len(fake.room_calls) == calls and all(r[1] == "failed" for r in fake.reports[-3:])
+    assert not any("evil" in r[2] or "SETTING_FOR_A}" in r[2] for r in fake.reports), "values are never echoed"
+    fake.orders = [{**order(19, "create"), "settings": given}]
+    assert up.check() == 1, "a Rig room takes no client settings"

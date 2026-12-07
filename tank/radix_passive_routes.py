@@ -124,6 +124,12 @@ def build_router(tank):
             raise HTTPException(422)
         return await forward(request, body.tenant_id, operation, body=payload)
 
+    @router.get('/consent-wording')
+    async def consent_wording(tenant_id: UUID, domain: str, request: Request):
+        # The exact permission text an admin reads before allowing active checks on a domain.
+        return await forward(request, tenant_id, 'consent-wording',
+                             params={'tenant_id': str(tenant_id), 'domain': domain}, method='GET')
+
     @router.get('/watches')
     async def watches(tenant_id: UUID, request: Request):
         return await forward(request, tenant_id, 'watches', params={'tenant_id': str(tenant_id)}, method='GET')

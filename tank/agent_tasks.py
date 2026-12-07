@@ -40,12 +40,12 @@ def install(router, tank) -> None:
     from agent_skills import Chat, complete, local_region, room_key
 
     async def actor_for(room: str, body: TaskScope, request: Request):
-        if room not in {"tiger", "radix", "ghost", "zenas", "market_lab"}:
+        if room not in {"tiger", "radix", "ghost", "zenas", "market_lab", "trigger", "skala"}:
             raise HTTPException(403, "Room task unavailable")
         room_key(room, request.headers.get("authorization", ""), request.headers.get("x-tank-key", ""))
-        setting = {"radix": "RADIX_BRAIN_ENABLED", "tiger": "TIGER_BRAIN_ENABLED", "ghost": "GHOST_BRAIN_ENABLED", "zenas": "ZENAS_BRAIN_ENABLED", "market_lab": "MARKET_LAB_BRAIN_ENABLED"}[room]
+        setting = {"radix": "RADIX_BRAIN_ENABLED", "tiger": "TIGER_BRAIN_ENABLED", "ghost": "GHOST_BRAIN_ENABLED", "zenas": "ZENAS_BRAIN_ENABLED", "market_lab": "MARKET_LAB_BRAIN_ENABLED", "trigger": "TRIGGER_BRAIN_ENABLED", "skala": "SKALA_BRAIN_ENABLED"}[room]
         if os.environ.get(setting, "false").lower() not in {"true", "1", "yes"}:
-            raise HTTPException(409, {"radix": "Radix brain is off", "tiger": "Tiger brain is off", "ghost": "GHOST_BRAIN_ENABLED is off.", "zenas": "Zenas brain is off", "market_lab": "Market Lab brain is off"}[room])
+            raise HTTPException(409, {"radix": "Radix brain is off", "tiger": "Tiger brain is off", "ghost": "GHOST_BRAIN_ENABLED is off.", "zenas": "Zenas brain is off", "market_lab": "Market Lab brain is off", "trigger": "Trigger brain is off", "skala": "Skala brain is off"}[room])
         if room == "radix" and request.headers.get("x-home-region") != tank.box_region():
             raise HTTPException(403, "Region mismatch")
         local_region(tank, request.headers.get("x-home-region"), room=room)
@@ -61,6 +61,11 @@ def install(router, tank) -> None:
             require_tool(scoped, "radix.repo.scan")
             if isinstance(body, DelegatedTask) and (body.task_key != "radix.site_risk" or body.recall):
                 raise HTTPException(422, "Invalid Radix task")
+        if room == "trigger" and isinstance(body, DelegatedTask) and (body.task_key != "trigger.write" or body.recall):
+            raise HTTPException(422, "Invalid Trigger task")
+        if room == "skala" and isinstance(body, DelegatedTask):
+            # Skala's brain is reached only through its own corridor (skala_brain_routes.py).
+            raise HTTPException(422, "Invalid Skala task")
         return actor
 
     @router.post("/v1/agents/{room}/tasks")
@@ -110,7 +115,7 @@ def install(router, tank) -> None:
             from rig_agent_tasks import delegate_task as rig_delegate
             return await rig_delegate(tank, body, request)
         actor = await actor_for(room, body, request)
-        unavailable = {"tiger": "Tiger task unavailable", "radix": "Radix task unavailable", "ghost": "Autumbra task unavailable", "zenas": "Zenas task unavailable", "market_lab": "Market Lab task unavailable"}[room]
+        unavailable = {"tiger": "Tiger task unavailable", "radix": "Radix task unavailable", "ghost": "Autumbra task unavailable", "zenas": "Zenas task unavailable", "market_lab": "Market Lab task unavailable", "trigger": "Trigger task unavailable"}[room]
         try:
             host = "market-lab-brain" if room == "market_lab" else room + "-brain"
             base = origin(os.environ.get("TIGER_BRAIN_URL", "http://tiger-brain:8001") if room == "tiger" else "http://" + host + ":8001")

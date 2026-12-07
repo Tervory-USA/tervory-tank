@@ -944,10 +944,14 @@ async def rig_admin_action(operation: str, request: Request, actor: Actor = Depe
             raise HTTPException(403, "Retailer administrator access is required.")
     if operation != "confirm-store-payment":
         permit_feed(actor, "rig", "shopify")
-    if operation not in {"commerce-connect", "commerce-orders", "store-delivery", "confirm-store-payment", "import", "delete-products", "connect", "refresh", "mapping", "confirm-mapping", "settings", "embed-keys", "price-rule", "exchange-rate", "templates", "approve", "reject", "suggest"}:
+    if operation not in {"commerce-connect", "commerce-orders", "store-delivery", "confirm-store-payment", "import", "delete-products", "connect", "refresh", "mapping", "confirm-mapping", "settings", "embed-keys", "price-rule", "exchange-rate", "templates", "approve", "reject", "suggest", "group-site"}:
         raise HTTPException(404, "Unknown retailer operation.")
     if operation == "exchange-rate" and not actor.founder:
         raise HTTPException(403, "Only the founder may set exchange rates.")
+    if operation == "group-site" and not actor.founder:
+        # Only the founder marks the Tactical Nation, Inc group's own sites; Rig's steps past
+        # add to cart (holds, bank transfer, supplier orders, tax reports) run only there.
+        raise HTTPException(403, "Only the founder may mark a group site.")
     body = await parse(request, RigAdminAction, 12_000_000 if operation in {"import", "mapping", "confirm-mapping", "delete-products"} else 16000)
     if operation == "confirm-store-payment":
         from command import RigConfirmPaymentArgs, require_tool

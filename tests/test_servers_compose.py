@@ -45,7 +45,17 @@ HOST_READS = {"alloy": {"/var/log/journal": "/var/log/journal",
 ROOMS = {"base", "tiger", "rig", "market_lab", "tisan", "trigger", "zenas", "ghost"}
 CRAWLERS_SEALED = {"tiger", "market-research"}
 CRAWLERS_WITH_PROXY = {"tiger", "market-research", "base-browser-gateway", "ghost-browser",
-                       "rig-browser-gateway", "tiger-browser-gateway"}
+                       "rig-browser-gateway", "tiger-browser-gateway", "market-lab-browser-gateway",
+                       "radix-browser-gateway", "tisan-browser-gateway"}
+# Each product's brain (founder plan, Gate 3): room -> (brain switch, its own browser gateway or None).
+BRAINS = {"base": (None, "base-browser-gateway"),
+          "market_lab": ("MARKET_LAB_BRAIN_ENABLED", "market-lab-browser-gateway"),
+          "radix": ("RADIX_BRAIN_ENABLED", "radix-browser-gateway"),
+          "tiger": ("TIGER_BRAIN_ENABLED", "tiger-browser-gateway"),
+          "tisan": ("TISAN_BRAIN_ENABLED", "tisan-browser-gateway"),
+          "ghost": ("GHOST_BRAIN_ENABLED", None),
+          # Rig's brain has its own image; the room reads RIG_BRAIN_ENABLED before asking it.
+          "rig": (None, "rig-browser-gateway")}
 
 
 @pytest.fixture(scope="module")
@@ -140,13 +150,14 @@ def test_only_listed_services_have_a_route_out(rendered):
 def test_crawlers_leave_only_through_the_egress_proxy(rendered):
     networks, services = rendered["networks"], rendered["services"]
     assert networks["crawl"].get("internal") is True
-    assert set(services["crawler-egress"]["networks"]) == {"crawl", "default", *(f"tervory-gw-{room}" for room in ROOMS)}
+    assert set(services["crawler-egress"]["networks"]) == {"crawl", "default", "tervory-gw-zenas-za",
+                                                         *(f"tervory-gw-{room}" for room in ROOMS)}
     for room in ROOMS:
         corridor = f"tervory-gw-{room}"
         assert networks[corridor]["internal"] is True
         names = ["agent-" + room.replace("_", "-")]
-        if room == "base":
-            names.append("base-brain")
+        if room in BRAINS:
+            names.append(room.replace("_", "-") + "-brain")
         for name in names:
             room_service = services[name]
             assert corridor in room_service["networks"]
@@ -161,6 +172,35 @@ def test_crawlers_leave_only_through_the_egress_proxy(rendered):
         proxy = env.get("TIGER_EGRESS_PROXY") or env.get("HTTPS_PROXY")
         assert proxy == "http://crawler-egress:3128", f"{name}: no egress proxy"
         assert "crawl" in services[name]["networks"], name
+
+
+def test_each_brain_runs_beside_its_room_behind_its_switch(rendered, raw):
+    networks, services = rendered["networks"], rendered["services"]
+    no_proxy = set(services["base-brain"]["environment"]["NO_PROXY"].split(","))
+    for room, (switch, gateway) in BRAINS.items():
+        prefix = room.replace("_", "-")
+        brain, sandbox = services[f"{prefix}-brain"], services[f"{prefix}-sandbox"]
+        # The brain service runs on every server: no compose profile keeps it out.
+        assert not brain.get("profiles") and not sandbox.get("profiles"), prefix
+        if switch:
+            # Off unless the setting says so: the brain code reads the switch, the layout passes it.
+            assert brain["environment"][switch] == f"placeholder-{switch.lower()}", prefix
+            # Same image as the room: the brain is the room image with the brain command.
+            assert raw["services"][f"{prefix}-brain"]["x-product"] == raw["services"][f"agent-{prefix}"]["x-product"]
+        assert raw["services"][f"{prefix}-sandbox"]["x-product"] == "base-sandbox"
+        # The sandbox shares only a private network with its brain, and has no route out.
+        (sandbox_net,) = sandbox["networks"]
+        assert networks[sandbox_net].get("internal") is True
+        # Rig's brain also reaches its Forge (3D) on the Forge's private control network.
+        extra = {"rig-forge-control"} if room == "rig" else set()
+        assert set(brain["networks"]) == {f"tervory-gw-{room}", sandbox_net} | extra
+        users = {name for name, s in services.items() if sandbox_net in (s.get("networks") or {})}
+        assert users == {f"{prefix}-brain", f"{prefix}-sandbox"}, users
+        # Every internal name the brain dials skips the egress proxy.
+        dialled = {f"agent-{prefix}", f"{prefix}-sandbox"} | ({gateway} if gateway else set())
+        assert dialled <= no_proxy, dialled - no_proxy
+        if gateway:
+            assert gateway in services and f"tervory-gw-{room}" in services[gateway]["networks"]
 
 
 def test_stores_are_managed_or_paired_by_setting(rendered):
@@ -278,3 +318,20 @@ def test_trigger_signin_on_both_servers_uses_the_managed_relay(rendered):
     assert set(services["trigger-signin-login"]["depends_on"]) == {"trigger-signin-api"}
     assert "signin-db" in services["postgres"]["networks"]
     assert rendered["networks"]["signin"]["internal"] and rendered["networks"]["signin-db"]["internal"]
+
+
+def test_skala_brain_reaches_only_tank_and_tank_reads_every_brain_switch(rendered, raw):
+    networks, services = rendered["networks"], rendered["services"]
+    brain = services["skala-brain"]
+    assert raw["services"]["skala-brain"]["x-product"] == "skala-brain"
+    assert set(brain["networks"]) == {"tervory-gw-skala"}
+    assert networks["tervory-gw-skala"]["internal"] is True
+    users = {name for name, s in services.items() if "tervory-gw-skala" in (s.get("networks") or {})}
+    assert users == {"skala-brain", "tank"}, users
+    assert brain["read_only"] is True and brain["cap_drop"] == ["ALL"]
+    assert brain["environment"]["SKALA_BRAIN_ENABLED"] == "placeholder-skala_brain_enabled"
+    assert brain["environment"]["TANK_KEY"] == "placeholder-tank_key_skala"
+    tank = services["tank"]["environment"]
+    for switch in ("MARKET_LAB", "RADIX", "TIGER", "TISAN", "TRIGGER", "ZENAS", "SKALA", "GHOST", "RIG"):
+        assert tank[f"{switch}_BRAIN_ENABLED"] == f"placeholder-{switch.lower()}_brain_enabled", switch
+    assert tank["TANK_KEY_SKALA"] == "placeholder-tank_key_skala"

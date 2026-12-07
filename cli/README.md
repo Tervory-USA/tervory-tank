@@ -227,7 +227,10 @@ Receipts keep Tank's amounts. An interrupted turn is never retried automatically
 The agent plans, reads, searches, proposes edits and requests commands in a loop
 until it finishes or needs your input. `/mode` selects one of three modes:
 
-- `ask` (default): every edit and command needs approval.
+- `ask` (default): every edit and command needs approval. When an edit has more
+  than one hunk, `p` at `Apply [y/N]` asks `Hunk n/m [y/N]` for each one.
+  When Tank holds a paid step for approval, the cost quote is shown first and
+  `Approve [y/N]` records your answer with Tank; a stop is shown in plain words.
 - `auto-edit`: validated edits apply immediately; commands and Tervory actions
   still ask for approval.
 - `plan`: only reads, searches and git inspection run. Edits, commands, Tervory

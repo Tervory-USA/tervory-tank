@@ -125,3 +125,36 @@ async def test_registration_storage_after_rls_rollout(command_pool):
         await conn.execute("REVOKE ALL ON tank.signon_attempts,tank.signon_registrations FROM signon_isolation_fixture")
         await conn.execute("REVOKE USAGE ON SCHEMA tank FROM signon_isolation_fixture")
         await conn.execute("DROP ROLE signon_isolation_fixture")
+
+
+@pytest.mark.asyncio
+async def test_profile_answers_switch_on_matching_plugins(signon, command_pool):
+    client, native, version = signon
+    path = "/v1/workspace/signon/profile"
+    customer, founder, other = native(), native("founder"), native(tenant=OTHER)
+    answers = {"ships_across_states": True, "sells_regulated": False, "store_checkout_charges_tax": True}
+    assert (await client.put(path, headers=native(role="member"), json=answers)).status_code == 403
+    assert (await client.put(path, headers=customer, json={**answers, "ships_across_states": "yes"})).status_code == 422
+    assert (await client.put(path, headers=customer, json={**answers, "group_owned": True})).status_code == 422
+    choice = {"products": ["rig"], "terms_version": version, "accepted": True}
+    assert (await client.post("/v1/workspace/signon/products", headers=customer, json=choice)).is_success
+    installs = "SELECT count(*) FROM tank.plugin_installs WHERE tenant_id=$1 AND plugin_id='tax-across-states'"
+    # A client site stops at add to cart: its checkout handles tax, so the tax plugin never installs.
+    client_site = (await client.put(path, headers=customer, json=answers)).json()
+    assert client_site["installed"] == [] and client_site["waiting"] == []
+    group = "/v1/workspace/signon/group-site"
+    assert (await client.put(group, headers=customer, json={"group_owned": True})).status_code == 403
+    # On a group site the plugin waits until the skill is approved, then installs.
+    marked = (await client.put(group, headers=founder, json={"group_owned": True})).json()
+    assert marked["group_owned"] and marked["waiting"] == [{"name": "tax-across-states", "version": "1.0.0"}]
+    await command_pool.execute("INSERT INTO tank.skills(id,version,agent,state) VALUES('tax.sales_use','1.0.0','tank','approved') "
+                               "ON CONFLICT DO NOTHING")
+    second = (await client.put(path, headers=customer, json=answers)).json()
+    assert second["installed"] == [{"name": "tax-across-states", "version": "1.0.0"}] and second["waiting"] == []
+    assert await command_pool.fetchval(installs, TENANT) == 1 and await command_pool.fetchval(installs, OTHER) == 0
+    # Saying no later keeps the install: removal is always an explicit plugins.remove.
+    off = (await client.put(path, headers=customer, json={**answers, "ships_across_states": False})).json()
+    assert off["installed"] == [] and await command_pool.fetchval(installs, TENANT) == 1
+    assert (await client.get(path, headers=customer)).json() == {**answers, "ships_across_states": False, "group_owned": True}
+    assert (await client.get(path, headers=other)).json() == {
+        "ships_across_states": False, "sells_regulated": False, "store_checkout_charges_tax": False, "group_owned": False}

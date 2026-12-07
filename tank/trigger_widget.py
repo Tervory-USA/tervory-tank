@@ -19,6 +19,22 @@ PRESENTATION = {'name', 'greeting', 'no_source_message', 'handover_message', 'pr
                 'notice_version', 'accent', 'ink', 'paper', 'line'}
 
 
+def privacy(settings) -> tuple[str, str] | None:
+    """The notice a visitor sees before leaving details, and its version.
+
+    Founder, 7 Dec 2026: Trigger has no privacy notice of its own. Tervory's sign-up terms
+    (CLIENT_SIGNON_TERMS_URL at CLIENT_SIGNON_TERMS_VERSION) cover it, so the chat bot points to
+    them. A client that saved its own notice and version keeps using those.
+    """
+    if settings.get('privacy_notice') and settings.get('notice_version'):
+        return settings['privacy_notice'], settings['notice_version']
+    import os
+    url, version = os.getenv('CLIENT_SIGNON_TERMS_URL', '').strip(), os.getenv('CLIENT_SIGNON_TERMS_VERSION', '').strip()
+    if not url.startswith('https://') or not version:
+        return None
+    return 'Your details go to this business so it can reply to you. Privacy terms: ' + url, 'tervory-' + version
+
+
 class Conversation(BaseModel):
     model_config = ConfigDict(extra='forbid')
     conversation_id: UUID | None = None
@@ -89,7 +105,10 @@ async def public_widget(operation: str, request: Request):
         if operation == 'config':
             result = {k: settings[k] for k in PRESENTATION if k in settings}
             result.update(enabled=enabled, available=available)
-            result['capture'] = bool(settings.get('privacy_notice') and settings.get('notice_version'))
+            notice = privacy(settings)
+            if notice:
+                result['privacy_notice'], result['notice_version'] = notice
+            result['capture'] = bool(notice)
             result['quote'] = result['capture'] and bool(await bot.pool.fetchval('''SELECT 1 FROM tank.trigger_bot_sources
                 WHERE tenant_id=$1 AND kind='rig' AND status='ready' LIMIT 1''', tenant))
         elif operation == 'poll':
@@ -105,8 +124,8 @@ async def public_widget(operation: str, request: Request):
         elif operation == 'handover':
             result = await handover(bot, tenant, args, peer)
         else:
-            if args.contact and not (settings.get('privacy_notice') and settings.get('notice_version') and
-                                     args.notice_version == settings['notice_version']):
+            notice = privacy(settings)
+            if args.contact and not (notice and args.notice_version == notice[1]):
                 raise HTTPException(409)
             if not available or args.contact:
                 result = await handover(bot, tenant, args, peer, args.text)

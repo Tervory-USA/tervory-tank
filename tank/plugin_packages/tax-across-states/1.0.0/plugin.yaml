@@ -1,0 +1,16 @@
+id: tax-across-states
+version: 1.0.0
+name: Sales tax across state lines (group sites only)
+products:
+  - base
+  - tiger
+  - rig
+  - tisan
+  - radix
+  - zenas
+  - market_lab
+servers: []
+skills:
+  - tax.sales_use@1.0.0
+code_mode: false
+install_when: [group_owned, ships_across_states]

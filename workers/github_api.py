@@ -1,4 +1,4 @@
-"""GitHub API used by the service. Reads issues, opens draft PRs, never merges."""
+"""GitHub API used by the workers. Opens draft PRs, never merges."""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from workers.github_app import (
     read_private_key,
     sign_app_jwt,
 )
-from workers.issues import WorkerIssue, issue_from_api, needs_brief_comment
 
 API = "https://api.github.com"
 _ACCEPT = "application/vnd.github+json"
@@ -76,28 +75,6 @@ class GitHub:
         # One check for the token shape and its permissions, shared with github_app:
         # the three app permissions plus metadata read only.
         return assert_token_response(payload)
-
-    async def list_issues(self, token: str) -> list[dict[str, Any]]:
-        url = f"{API}/repos/{self.repo}/issues?labels=worker&state=open&per_page=50"
-        payload = await self._send("GET", url, token)
-        if not isinstance(payload, list):
-            raise GitHubError("issue list was not a list")
-        return payload
-
-    def tasks(self, payloads: list[dict[str, Any]]) -> list[WorkerIssue]:
-        tasks: list[WorkerIssue] = []
-        for payload in payloads:
-            task = issue_from_api(payload)
-            if task is not None:
-                tasks.append(task)
-        return tasks
-
-    def malformed(self, payloads: list[dict[str, Any]]) -> list[int]:
-        numbers: list[int] = []
-        for payload in payloads:
-            if needs_brief_comment(payload) and isinstance(payload.get("number"), int):
-                numbers.append(payload["number"])
-        return numbers
 
     async def comment(self, token: str, number: int, body: str) -> None:
         url = f"{API}/repos/{self.repo}/issues/{number}/comments"
@@ -206,13 +183,4 @@ def ready_body(summary: str) -> str:
     if text.lower().startswith("ready for review"):
         return text + "\n"
     return "ready for review\n\n" + text + "\n"
-
-
-def draft_body(issue: WorkerIssue) -> str:
-    title = " ".join(issue.title.split())
-    return (
-        f"Draft opened for issue #{issue.number}: {title}.\n\n"
-        f"Brief: {issue.brief}\n\n"
-        "This stays a draft until CI is green. The worker does not merge.\n"
-    )
 
