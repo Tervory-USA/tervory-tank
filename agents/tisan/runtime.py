@@ -228,6 +228,8 @@ def install(app, loader, *, preflight=None, secure=False):
             needed = CAPABILITIES['publish']
         elif path in {'/promotion/promote', '/promotion/rollback', '/promotion/status'}:
             needed = CAPABILITIES['promotion']
+        elif path == '/handover' or path.startswith('/handover/'):
+            needed = CAPABILITIES['founder']
         elif path.startswith(('/quotes', '/promotion/')) or path in {'/gold/pages', '/gold/approve'}:
             needed = CAPABILITIES['founder']
         elif request.method == 'POST' and path == '/jobs':
