@@ -1,0 +1,10 @@
+id: regulated-brands
+version: 1.0.0
+name: Regulated brands (dealer, age and state steps in Zin.Zan)
+products:
+  - rig
+servers: []
+skills:
+  - regulated.brands@1.0.0
+code_mode: false
+install_when: [sells_regulated]

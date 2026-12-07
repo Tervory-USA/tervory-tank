@@ -242,3 +242,11 @@ def test_nested_duplicate_tool_access_keys_are_refused():
     import yaml
     with pytest.raises(ValueError, match='Duplicate YAML key'):
         yaml.load('tools:\n  placeholder: read\n  placeholder: write\n', Loader=plugins.ManifestLoader)
+
+
+def test_regulated_brands_installs_only_for_a_brand_that_sells_regulated_items():
+    # Founder, 6 Dec 2026: no product limits; a regulated brand adds this one plugin, which carries the
+    # skill that switches on its own Zin.Zan dealer, age and state steps.
+    manifest = plugins.MANIFESTS[("regulated-brands", "1.0.0")]
+    assert manifest.install_when == ["sells_regulated"] and manifest.servers == [] and manifest.products == ["rig"]
+    assert manifest.skills == ["regulated.brands@1.0.0"]
