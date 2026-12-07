@@ -4117,6 +4117,30 @@ BEGIN
  END IF;
 END;
 $$;
+CREATE TABLE IF NOT EXISTS tank.opli_merge_setting (
+    tenant_id uuid PRIMARY KEY,
+    enabled boolean NOT NULL DEFAULT false,
+    updated_by text NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+DO $$
+BEGIN
+ IF EXISTS (SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+  ALTER TABLE tank.opli_merge_setting ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE tank.opli_merge_setting FORCE ROW LEVEL SECURITY;
+  IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.opli_merge_setting'::regclass AND polname='tenant_access') THEN
+   CREATE POLICY tenant_access ON tank.opli_merge_setting FOR ALL TO PUBLIC
+     USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+     WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.opli_merge_setting'::regclass AND polname='tenant_boundary') THEN
+   CREATE POLICY tenant_boundary ON tank.opli_merge_setting AS RESTRICTIVE FOR ALL TO PUBLIC
+     USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+     WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+  END IF;
+ END IF;
+END;
+$$;
 -- END opli
 
 -- BEGIN workspace
@@ -4917,6 +4941,15 @@ CREATE TABLE IF NOT EXISTS tank.tax_returns (
  currency text NOT NULL, version integer NOT NULL, due_date date NOT NULL, draft jsonb NOT NULL,
  created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(tenant_id,form_code,period_start,currency,version)
 );
+-- tax_refresh.py: one row per source read (quarterly job and founder runs). Public reference data only.
+CREATE TABLE IF NOT EXISTS tank.sales_rate_refresh_runs (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, source text NOT NULL, states text[] NOT NULL DEFAULT '{}',
+ status text NOT NULL CHECK(status IN ('ok','failed')), url text, added integer NOT NULL DEFAULT 0,
+ closed integer NOT NULL DEFAULT 0, corrected integer NOT NULL DEFAULT 0, skipped integer NOT NULL DEFAULT 0,
+ detail text, finished_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS sales_rate_refresh_latest ON tank.sales_rate_refresh_runs(source,finished_at DESC);
+CREATE INDEX IF NOT EXISTS tax_rules_place ON tank.tax_rules(country,lower(state),start_date);
 DO $$
 DECLARE relation text;
 BEGIN
@@ -5071,6 +5104,13 @@ CREATE TABLE IF NOT EXISTS tank.zinzan_channels (
     tenant_id uuid PRIMARY KEY, binding_id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
     channel_id text NOT NULL UNIQUE, slug text NOT NULL UNIQUE, approved_by text NOT NULL, approved_at timestamptz NOT NULL
 );
+CREATE TABLE IF NOT EXISTS tank.zinzan_shopper_authorities (
+    tenant_id uuid NOT NULL, token_hash bytea NOT NULL, binding_id uuid NOT NULL
+        REFERENCES tank.zinzan_channels(binding_id) ON DELETE CASCADE,
+    member_id text NOT NULL, film_id text NOT NULL, cart_id text NOT NULL, operation text NOT NULL,
+    expires_at timestamptz NOT NULL, PRIMARY KEY(tenant_id, token_hash)
+);
+CREATE INDEX IF NOT EXISTS zinzan_shopper_expiry ON tank.zinzan_shopper_authorities(tenant_id, expires_at);
 CREATE TABLE IF NOT EXISTS tank.zinzan_link_codes (
     tenant_id uuid PRIMARY KEY, code_hash bytea NOT NULL, expires timestamptz NOT NULL
 );
@@ -5127,7 +5167,7 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid=to_regclass('tank.command_threads') AND relrowsecurity) THEN
         RETURN;
     END IF;
-    FOREACH relation IN ARRAY ARRAY['zinzan_grants','zinzan_deliveries','zinzan_tracking_jobs','zinzan_channels','zinzan_link_codes','zinzan_channel_notices','zinzan_live_runs','zinzan_live_samples','zinzan_live_receipts'] LOOP
+    FOREACH relation IN ARRAY ARRAY['zinzan_grants','zinzan_deliveries','zinzan_tracking_jobs','zinzan_channels','zinzan_link_codes','zinzan_shopper_authorities','zinzan_channel_notices','zinzan_live_runs','zinzan_live_samples','zinzan_live_receipts'] LOOP
         EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY',relation);
         EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY',relation);
         IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename=relation AND policyname='tenant_access') THEN

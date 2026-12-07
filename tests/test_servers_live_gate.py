@@ -12,7 +12,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
-GATED = ("watchdog", "signed-in-check", "engine-live-proof", "engine-side-by-side")
+GATED = ("watchdog", "signed-in-check", "engine-live-proof", "engine-side-by-side", "product-live-checks")
 LIVE_IF = "${{ needs.servers.outputs.live == 'true' }}"
 
 

@@ -576,7 +576,7 @@ def test_the_repository_lock_is_valid_and_its_mirrors_match_this_tree():
         ("tisan-browser-gateway", "base-browser-gateway"), ("tisan-sandbox", "base-sandbox"),
         ("trigger-brain", "trigger"), ("trigger-browser", "base-browser"),
         ("trigger-browser-gateway", "base-browser-gateway"), ("trigger-sandbox", "base-sandbox"),
-        ("workspace", "workspace")]
+        ("workspace", "workspace"), ("zenas-brain", "zenas"), ("zenas-brain-za", "zenas")]
     assert {n.var for n in release.needs() if n.source == "radix"} == {"IMAGE_PRODUCT_RADIX"}
     unbuilt = [p for p in PRODUCTS if not (lock[p].get("commit") and lock[p].get("digest"))]
     if unbuilt:

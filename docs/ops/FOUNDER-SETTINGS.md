@@ -33,6 +33,7 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `ZINZAN_TRACKING_DAY_CAP_MICROS` | No | Tracking is disabled until a positive account-wide UTC daily maximum in micro-USD is configured. |
 | `ZINZAN_LIVE_GPU_FLAVOR` | No | Live GPU tracking is off: Tank answers the live routes exactly as for an unknown path. Set it to a Hugging Face Jobs GPU flavour name such as t4-small or l4x1. |
 | `ZINZAN_LIVE_GPU_HARD_CAP_MICROS` | No | Live GPU tracking cannot quote or start. It is the account-wide UTC daily maximum in micro-USD across every store's live shows, with no default value. |
+| `ZINZAN_CONSOLE_ORIGIN` | No | The Zin.Zan console link uses https://zinzan.tervory.com. Set it only to point the link at another Zin.Zan edge, such as staging. The link is signed with `TANK_KEY_RIG`, which must equal the edge's `TANK_KEY`. |
 
 ### Autumbra
 
@@ -40,6 +41,8 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | --- | --- | --- |
 | `AGENT_DB_PASSWORD_GHOST` | Yes | The role provisioner cannot provision this room’s database password. |
 | `TANK_KEY_GHOST` | Yes | Configure for this product when launched. Tank cannot authenticate the room with this key. |
+| `AUTUMBRA_LIVE_TENANT` | No | GitHub variable. The tenant that owns tervory.com in Autumbra (its Cloudflare edge and Enforce room). Until set, the product-live-checks workflow's Autumbra job fails and says so. |
+| `AUTUMBRA_LIVE_DOMAIN` | No | GitHub variable. The domain whose Cloudflare edge must be connected, for example tervory.com. |
 
 ### Base
 
@@ -47,6 +50,9 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | --- | --- | --- |
 | `AGENT_DB_PASSWORD_BASE` | Yes | The role provisioner cannot provision this room’s database password. |
 | `TANK_KEY_BASE` | Yes | Configure for this product when launched. Tank cannot authenticate the room with this key. |
+| `BASE_LIVE_TENANT` | No | GitHub variable. The AmmoSync tenant that holds the FFL list. Until set, the product-live-checks workflow's Base job fails and says so. |
+| `BASE_LIVE_LIST` | No | GitHub variable. The name of the FFL list (Base batch) under that tenant; the check runs five of its records again once a day. |
+| `BASE_LIVE_ENGINE` | No | GitHub variable, optional. The engine for that run, for example ffl; empty uses Base's default. |
 
 ### LiteLLM and model providers
 
@@ -75,6 +81,8 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | --- | --- | --- |
 | `AGENT_DB_PASSWORD_RADIX` | Yes | The role provisioner cannot provision this room’s database password. |
 | `TANK_KEY_RADIX` | Yes | Configure for this product when launched. Tank cannot authenticate the room with this key. |
+| `RADIX_LIVE_TENANT` | No | GitHub variable. The tenant that has proven tervory.com in Radix. Until set, the product-live-checks workflow's Radix job fails and says so. |
+| `RADIX_LIVE_DOMAIN` | No | GitHub variable. The domain Radix scans passively, for example tervory.com. Its DNS proof record must be published. |
 
 ### Rig
 
@@ -121,6 +129,7 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `TRIGGER_SHOPIFY_ENABLED` | No | `true` opens the Trigger News app's door: a tenant admin links a Shopify shop (its key is shown once and pasted into the app), and each article the shop publishes becomes a Trigger post on the networks chosen, as drafts for approval or scheduled automatically. Off by default; switch on in the test phase. |
 | `VOUCH_ENABLED` | No | `true` opens Vouch: tenant admins give each agent a monthly budget, an auto-approve line and a vendor list; agents ask before buying, a person decides held purchases, and each purchase gets one receipt. The client's own accounts pay; Tervory never holds money. Off by default; switch on in the test phase. |
 | `TANK_API_KEY` | Yes | Workspace requests cannot authenticate to Tank. |
+| `LIVE_CHECK_FOUNDER_USER` | No | GitHub variable. Your own sign-in user id (one of the founders Tank lists). The Radix, Tisan, Trigger and Autumbra live checks use the founder corridors with it; until set, the product-live-checks workflow's jobs for those four fail and say so. |
 | `TANK_REGION` | No | Confirm the region of each deployment. Compose supplies regional defaults in the shared stacks. |
 | `TANK_API_DOCS_ENABLED` | No | Set true to serve Tank’s API documentation and OpenAPI schema. |
 | `TANK_VAULT_KEY_VERSIONS` | Yes | JSON object mapping decimal versions starting at 2 to encoded keys. Tank writes with the highest version. Retain older entries and the original version 1 key for reads. |
@@ -142,6 +151,8 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `AGENT_DB_PASSWORD_TISAN` | Yes | The role provisioner cannot provision this room’s database password. |
 | `TANK_KEY_TISAN` | Yes | Configure for this product when launched. Tank cannot authenticate the room with this key. |
 | `TISAN_ENQUIRY_DIR` | No | Generated sites refuse contact-form enquiries until it names a private, persistent folder outside the site. |
+| `TISAN_LIVE_TENANT` | No | GitHub variable. The tenant of one of your own sites built by Tisan. Until set, the product-live-checks workflow's Tisan job fails and says so. |
+| `TISAN_LIVE_SITE` | No | GitHub variable. That site's slug. Its reviewed build must answer on its preview address and hand over intact. |
 
 ### Trigger
 
@@ -149,6 +160,9 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | --- | --- | --- |
 | `AGENT_DB_PASSWORD_TRIGGER` | Yes | The role provisioner cannot provision this room’s database password. |
 | `TANK_KEY_TRIGGER` | Yes | Configure for this product when launched. Tank cannot authenticate the room with this key. |
+| `TRIGGER_LIVE_TENANT` | No | GitHub variable. Your tenant with the Facebook page and Google profile connected in Trigger. Until set, the product-live-checks workflow's Trigger job fails and says so. |
+| `TRIGGER_LIVE_WIDGET_KEY` | No | GitHub variable. The public chat widget key (tb1.…) of one store; it is public, it sits in the store's page. |
+| `TRIGGER_LIVE_WIDGET_ORIGIN` | No | GitHub variable. That store's https origin, which the widget key allows. |
 
 ### Trigger sign-in
 
@@ -281,12 +295,6 @@ Configure only the integrations you plan to run. In particular, each model provi
 | Name | Secret | When unset |
 | --- | --- | --- |
 | `AUTUMBRA_CLOUDFLARE_WEBHOOK_SECRET` | Yes | Operations that require this credential cannot authenticate. |
-| `AUTUMBRA_COOLIFY_ENVIRONMENT` | No | The lifecycle service cannot authenticate or provision the isolated room. |
-| `AUTUMBRA_COOLIFY_GITHUB_APP_UUID` | No | The lifecycle service cannot authenticate or provision the isolated room. |
-| `AUTUMBRA_COOLIFY_PROJECT_UUID` | No | The lifecycle service cannot authenticate or provision the isolated room. |
-| `AUTUMBRA_COOLIFY_SERVER_UUID` | No | The lifecycle service cannot authenticate or provision the isolated room. |
-| `AUTUMBRA_COOLIFY_TOKEN` | Yes | The lifecycle service cannot authenticate or provision the isolated room. |
-| `AUTUMBRA_COOLIFY_URL` | No | The lifecycle service cannot authenticate or provision the isolated room. |
 | `AUTUMBRA_EDGE_CREDENTIAL` | Yes | Enforce cannot use its configured edge control credential. |
 | `AUTUMBRA_EDGE_WEBHOOK_SECRET` | Yes | Operations that require this credential cannot authenticate. |
 | `AUTUMBRA_GOOGLE_PUSH_AUDIENCE` | No | Google Workspace alert delivery cannot validate the expected audience. |
@@ -359,8 +367,6 @@ Configure only the integrations you plan to run. In particular, each model provi
 
 | Name | Secret | When unset |
 | --- | --- | --- |
-| `COOLIFY_TOKEN_GHOST_ACTIONS` | Yes | The deployment or monitoring job cannot access its configured target. |
-| `COOLIFY_URL` | No | The deployment or monitoring job cannot access its configured target. |
 | `FOUNDER_PUSH_URL` | Yes | The alert workflow files issues without sending a push notification. |
 | `RADIX_DEPLOY_TENANT_ID` | No | The deployment or monitoring job cannot access its configured target. |
 
@@ -459,6 +465,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 | Name | Secret | When unset |
 | --- | --- | --- |
 | `TAX_REPORTING_ENABLED` | No | Enables the signed tax order receiver when set to true. |
+| `TAX_REFRESH_ENABLED` | No | Local sales tax rates from official state files, read at start-up and each quarter. On unless set to `false`. Nothing to supply. |
 | `ACCESS_BROWSER_KEY_RIG` | Yes | Authenticated access to the matching source or room browser is unavailable. |
 | `RIG_3D_PRICE_ID` | No | The paid Rig 3D add-on is unavailable. |
 | `RIG_ADMIN_KEY` | Yes | Operations that require this credential cannot authenticate. |
@@ -1711,7 +1718,7 @@ One sign-in service serves every country, at auth.tervory.com on the servers. Se
 - Google Workspace alerts: AUTUMBRA_GOOGLE_PUSH_AUDIENCE, AUTUMBRA_GOOGLE_PUSH_SERVICE_ACCOUNT
 - Health and Undo: AUTUMBRA_HEALTH_SECRET, AUTUMBRA_HEALTH_URL (#649), AUTUMBRA_UNDO_TOKEN_SECRET, AUTUMBRA_MAILBOX_WEBHOOK_SECRET
 - Email: AUTUMBRA_SMTP_HOST, AUTUMBRA_SMTP_PORT, AUTUMBRA_SMTP_USER, AUTUMBRA_SMTP_PASSWORD, AUTUMBRA_SMTP_FROM
-- One Enforce per client (#622; on the enforce-lifecycle service only, never on Watch; the current layout runs no enforce-lifecycle service or deployment service, so this waits until one is chosen): AUTUMBRA_COOLIFY_URL, AUTUMBRA_COOLIFY_TOKEN (read and write, no deploy), AUTUMBRA_COOLIFY_PROJECT_UUID, AUTUMBRA_COOLIFY_SERVER_UUID, AUTUMBRA_COOLIFY_ENVIRONMENT, AUTUMBRA_COOLIFY_GITHUB_APP_UUID, AUTUMBRA_LIFECYCLE_KEY (on Tank and enforce-lifecycle only)
+- One Enforce per client (#622): each client's Enforce room starts through Tank's rooms door (tank/rooms_door.py), so it needs no deployment-service names. AUTUMBRA_LIFECYCLE_KEY (on Tank and enforce-lifecycle only)
 - Code-fix PRs: GHOST_GITHUB_TOKEN, GHOST_PATCH_PR_ENABLED
 
 **Radix own-repository scan** (on Tank): TANK_GITHUB_READ_TOKEN, read access to Tervory-AI/tervory-tank for verifying the current main commit.

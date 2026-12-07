@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from calendar import monthrange
 from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
@@ -20,6 +21,32 @@ from tax_routes import WorkspaceActor, lock, transaction
 
 router = APIRouter(prefix="/v1/access/tax")
 FORMS = json.loads((Path(__file__).with_name("tax_data") / "forms.json").read_text())
+
+
+# Every state's sales and use tax return (form code XX-SUT) gets the same worksheet: the figures a
+# filer keys into the state's own return, with tax broken down by state, county, city and district
+# as the state's rate files name them. The client or their accountant confirms and files.
+SALES_TAX_FORM = re.compile(r"[A-Z]{2}-SUT")
+STATE_WORKSHEET = {
+    "kind": "state_sales_tax_worksheet",
+    "lines": [
+        ["1", "taxable_sales", "add", ["sales"]],
+        ["2", "tax_on_taxable_sales", "add", ["ledger_tax"]],
+        ["3", "penalty", "input", []],
+        ["4", "interest", "input", []],
+        ["5", "total_before_discount", "add", ["tax_on_taxable_sales", "penalty", "interest"]],
+        ["6", "vendor_discount", "input", []],
+        ["7", "amount_due", "subtract", ["total_before_discount", "vendor_discount"]],
+    ],
+    "inputs": ["penalty", "interest", "vendor_discount"],
+    "balance": ["amount_due"],
+}
+
+
+def layout_for(form: str) -> dict | None:
+    if form in FORMS:
+        return FORMS[form]
+    return STATE_WORKSHEET if SALES_TAX_FORM.fullmatch(form) else None
 
 
 HOLIDAYS = json.loads(
@@ -205,7 +232,7 @@ def layout_values(layout, values):
 
 async def figures(conn, tenant, form, period, supplements):
     rules = await conn.fetch(
-        """SELECT rate,portal,country,state,county,city,form_line FROM tank.tax_rules WHERE form_code=$1 AND start_date<=$2
+        """SELECT rate,portal,country,state,county,city,form_line,source_url FROM tank.tax_rules WHERE form_code=$1 AND start_date<=$2
         AND (end_date IS NULL OR end_date>=$3) ORDER BY id""",
         form,
         period["period_end"],
@@ -213,7 +240,7 @@ async def figures(conn, tenant, form, period, supplements):
     )
     if not rules:
         raise HTTPException(422, "no rules for period")
-    layout = FORMS.get(form)
+    layout = layout_for(form)
     totals = defaultdict(Decimal)
     category_sales = defaultdict(Decimal)
     sales = ZERO
@@ -308,7 +335,19 @@ async def figures(conn, tenant, form, period, supplements):
         "delivery": "client_portal",
         "provider": json.loads(period["provider"]) if period["provider"] else None,
     }
-    if layout:
+    if layout and layout.get("kind") == "state_sales_tax_worksheet":
+        names = {}
+        for rule in rules:
+            names.setdefault(rule["form_line"], {
+                "jurisdiction": [rule[f] for f in ("state", "county", "city") if rule[f]],
+                "rate": str(rule["rate"]), "source": rule["source_url"]})
+        result["instructions"] = next((r["source_url"] for r in rules if r["form_line"] == "state"), rules[0]["source_url"])
+        result["schedule"] = [{"line": line, **names.get(line, {"jurisdiction": [], "rate": None, "source": None}),
+                               "taxable_sales": str(category_sales[line]), "tax": str(amount)}
+                              for line, amount in sorted(totals.items())]
+        result["notice"] = ("Worksheet for the state's own return. Tervory does not file or pay; "
+                            "the client or their accountant confirms the figures and files.")
+    elif layout:
         result["instructions"] = layout["source"]
     if layout and not missing and not issues:
         rates = {r["rate"] for r in rules}
@@ -326,6 +365,7 @@ async def figures(conn, tenant, form, period, supplements):
             **{
                 "sales:" + r["form_line"]: category_sales[r["form_line"]] for r in rules
             },
+            "ledger_tax": sum(totals.values(), ZERO),
             **supplements,
         }
         result["lines"], result["amount"] = layout_values(layout, values)

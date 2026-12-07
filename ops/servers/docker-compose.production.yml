@@ -31,7 +31,7 @@ x-tervory-volumes:
   room-local: [agent_base_data, base_brain_data, agent_ghost_data, threat_queues, agent_market_lab_data,
                agent_radix_data, agent_rig_data, agent_tiger_data, agent_tisan_data, agent_zenas_data,
                market_lab_brain_data, radix_brain_data, tiger_brain_data, tisan_brain_data, ghost_brain_data,
-               rig_brain_data, trigger_brain_data, skala_brain_data]
+               rig_brain_data, trigger_brain_data, skala_brain_data, zenas_brain_data]
 
 # The rooms door (tank/rooms_door.py; ops/servers/updater.py starts them on server a): the room
 # template of each product, shipped in the signed release. Its settings are the server's settings
@@ -926,6 +926,40 @@ services:
     expose:
       - "8000"
 
+  # Zenas's brain (audit 7 Dec: the only product brain missing from this layout): the Zenas room
+  # image with its brain command (agents/zenas/core/brain_service.py in Tervory-AI/tervory-zenas),
+  # on the room's own corridor so Tank's task directory reaches it as zenas-brain:8001. It asks
+  # for every model through Tank (room zenas); it has no sandbox and no route out. Off until
+  # ZENAS_BRAIN_ENABLED is true.
+  zenas-brain:
+    image: ${IMAGE_PRODUCT_ZENAS:?release sets the image}
+    x-product: zenas
+    command: [uvicorn, "agents.zenas.core.brain_service:app", --host, "0.0.0.0", --port, "8001", --no-access-log]
+    restart: unless-stopped
+    mem_limit: 2g
+    cpus: 1
+    pids_limit: 128
+    read_only: true
+    tmpfs: [/tmp:rw,noexec,nosuid,nodev,size=32m]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment: &zenas-brain-env
+      BRAIN_ROOM: zenas
+      ZENAS_BRAIN_ENABLED: ${ZENAS_BRAIN_ENABLED:-false}
+      DATABASE_URL: postgresql://agent_zenas:${AGENT_DB_PASSWORD_ZENAS}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      TANK_REGION: us-east
+      TANK_URL: http://tank:8000
+      TANK_KEY: ${TANK_KEY_ZENAS:-}
+      DATA_DIR: /data
+    volumes:
+      - zenas_brain_data:/data
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks: [tervory-gw-zenas]
+
   # ------------------------------------------------------------------ South Africa (za.<domain>)
   # Founder, 7 Dec 2026: za.tervory.com moves onto these servers on server day, so Hostinger's
   # ZA box can retire. The ZA stack keeps its own region exactly as docker-compose.za.yml
@@ -1051,6 +1085,37 @@ services:
     expose:
       - "8000"
 
+  # Zenas's brain for South Africa: same image and command, its own region, database and Tank.
+  # za-tank finds it as zenas-brain:8001 on the ZA corridor only.
+  zenas-brain-za:
+    profiles: [za]
+    image: ${IMAGE_PRODUCT_ZENAS:?release sets the image}
+    x-product: zenas
+    command: [uvicorn, "agents.zenas.core.brain_service:app", --host, "0.0.0.0", --port, "8001", --no-access-log]
+    restart: unless-stopped
+    mem_limit: 2g
+    cpus: 1
+    pids_limit: 128
+    read_only: true
+    tmpfs: [/tmp:rw,noexec,nosuid,nodev,size=32m]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      <<: *zenas-brain-env
+      TANK_REGION: za
+      DATABASE_URL: postgresql://agent_zenas:${ZA_AGENT_DB_PASSWORD_ZENAS:-}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      TANK_URL: http://za-tank:8000
+    volumes:
+      - zenas_brain_za_data:/data
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks:
+      tervory-gw-zenas-za:
+        aliases: [zenas-brain]
+
 # Compose materializes these files locally from the encrypted per-server settings.
 configs:
   signin-masterkey:
@@ -1120,6 +1185,8 @@ volumes:
   ghost_brain_data:
   rig_brain_data:
   skala_brain_data:
+  zenas_brain_data:
+  zenas_brain_za_data:
   trigger_brain_data:
   trigger_browser_data:
 
