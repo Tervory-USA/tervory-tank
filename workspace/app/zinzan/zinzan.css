@@ -138,3 +138,15 @@
   .zz-per.empty thead { display: none; }
   .zz-per.empty .zz-table { border: 0; }
 }
+
+/* Shopify connect (/zinzan/connect) and the store console button. */
+.zz-connect-card { display:flex; flex-direction:column; gap:14px; width:100%; max-width:640px; padding:24px; background:var(--zz-surface); border:1px solid var(--zz-line); border-radius:14px; }
+.zz-connect-card p { line-height:1.5; overflow-wrap:anywhere; }
+.zz-connect-shop { font:500 15px/1.4 var(--font-mono), monospace; }
+.zz-connect-problem { color:#E80008; font-weight:600; }
+.zz-connect-go, .zz-console-open { align-self:flex-start; min-height:44px; padding:0 18px; border:0; border-radius:10px; background:#001840; color:#fff; font:600 14px var(--font-inter), Inter, sans-serif; cursor:pointer; }
+.zz-connect-go:disabled { opacity:.6; cursor:default; }
+.zz-console { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+.zz-console p { color:var(--zz-muted); font-size:13px; max-width:520px; }
+.zz-console-problem { color:#E80008 !important; font-weight:600; }
+@media (max-width:480px) { .zz-connect-card { padding:16px; } .zz-connect-go, .zz-console-open { width:100%; } }

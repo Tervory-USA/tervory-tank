@@ -335,6 +335,12 @@ export function BaseView({
 
           {canRunTrial && <ContextComparison report={model.contextTrial} canRunTrial={canRunTrial} />}
 
+          {canRunTrial && <section className="bcp-section" aria-label="Case-study audit">
+            <h2>Case-study audit</h2>
+            <p className="bcp-copy">Check a random 200 of a finished campaign&apos;s verified records by hand before quoting its accuracy.</p>
+            <a className="bcp-text-button" href="/base/audit">Open the case-study audit</a>
+          </section>}
+
           {canRunTrial && <section id="skills" className="bcp-section">
             <h2>Skills</h2>
             <p className="bcp-copy">

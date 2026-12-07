@@ -49,13 +49,31 @@ function ResendForm({ transfer, action, wide }: { transfer: Transfer; action: Fo
 
 const detailHref = (transfer: Transfer) => `/zinzan/orders/${encodeURIComponent(transfer.id)}`;
 
-export function OrdersView({ page, actions }: { page: OrdersData; actions: ConsoleActions }) {
+export type ConsoleNotice = "refused" | "unavailable" | null;
+
+// The store console (videos, add-ons, dot analytics) lives on the Zin.Zan edge; Tank gives a
+// one-use link (route.ts in ./console). It opens in a new tab.
+export function StoreConsole({ notice }: { notice: ConsoleNotice }) {
+  return (
+    <div className="zz-console">
+      <form method="post" action="/zinzan/console" target="_blank">
+        <button type="submit" className="zz-console-open">Open store console</button>
+      </form>
+      {notice === "refused" && <p className="zz-console-problem" role="alert">Only an owner or admin of this workspace can open the store console.</p>}
+      {notice === "unavailable" && <p className="zz-console-problem" role="alert">The store console could not be opened. Try again in a minute.</p>}
+      {notice === null && <p>Videos, regulated-brand add-ons and dot analytics for your store. Opens in a new tab.</p>}
+    </div>
+  );
+}
+
+export function OrdersView({ page, actions, notice = null }: { page: OrdersData; actions: ConsoleActions; notice?: ConsoleNotice }) {
   const transfers = page.transfers;
   const hours = page.no_reply_hours;
   return (
     <div className="zz">
       <h1 className="zz-title">{WORDS.orders}</h1>
       <SectionTabs current="orders" />
+      <StoreConsole notice={notice} />
       {hours !== null && <NoReplySetting hours={hours} action={actions.saveHours} />}
       <div className="zz-key">
         <p>{WORDS.keyMatched}</p>
