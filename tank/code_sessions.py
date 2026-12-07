@@ -101,6 +101,10 @@ class MCPPolicy(BaseModel):
             raise ValueError('Invalid MCP server identity')
         return value
 
+class MergeSetting(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    enabled: bool
+
 class CodeUpload(BaseModel):
     model_config = ConfigDict(extra='forbid')
     thread_id: uuid.UUID
@@ -127,6 +131,29 @@ def install_reach(command):
                 SET blocked=EXCLUDED.blocked,updated_by=EXCLUDED.updated_by,updated_at=now()''',
                 actor.tenant_id, body.server_id, body.blocked, actor.user_id)
         return {'server_id': body.server_id, 'blocked': body.blocked}
+
+    # Merge from OPLI (founder decision, 1 Dec 2026): the founder only, behind a setting that
+    # stays off until he switches it on. OPLI still asks for the typed pull request number.
+    @command.router.get('/code-merge')
+    async def code_merge(actor: Any = Depends(command.identity)) -> dict:
+        actor = await command.authorized_actor(actor)
+        if not actor.founder:
+            return {'allowed': False}
+        async with command.db().acquire() as conn:
+            enabled = await conn.fetchval('SELECT enabled FROM tank.opli_merge_setting WHERE tenant_id=$1', actor.tenant_id)
+        return {'allowed': bool(enabled), 'enabled': bool(enabled)}
+
+    @command.router.put('/code-merge')
+    async def set_code_merge(body: MergeSetting, actor: Any = Depends(command.identity)) -> dict:
+        actor = await command.authorized_actor(actor)
+        if not actor.founder:
+            raise HTTPException(403, 'founder_only')
+        async with command.db().acquire() as conn:
+            await conn.execute('''INSERT INTO tank.opli_merge_setting(tenant_id,enabled,updated_by)
+                VALUES($1,$2,$3) ON CONFLICT(tenant_id) DO UPDATE
+                SET enabled=EXCLUDED.enabled,updated_by=EXCLUDED.updated_by,updated_at=now()''',
+                actor.tenant_id, body.enabled, actor.user_id)
+        return {'allowed': body.enabled, 'enabled': body.enabled}
 
     @command.router.post('/code-attachments')
     async def code_attachment(body: CodeUpload, actor: Any = Depends(command.identity)) -> dict:

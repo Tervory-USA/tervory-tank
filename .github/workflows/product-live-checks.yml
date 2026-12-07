@@ -1,0 +1,154 @@
+# Live checks for Base, Radix, Tisan, Trigger and Autumbra (.github/scripts/product_live_check.py),
+# each on one of the founder's own companies named by repository variables (BUILD-PLAN-TO-FINISH,
+# Gate 3): Base on the FFL list under the AmmoSync tenant, Radix and Autumbra on tervory.com, Tisan
+# on one of his own sites, Trigger on his Facebook page, Google profile and one store's chat widget.
+# A product's brain is switched on only after its check passes. Scheduled runs wait for
+# SERVERS_LIVE; a run by hand always checks. LIVE_CHECK_FOUNDER_USER is the founder's sign-in user
+# id, which the founder corridors (Radix, Tisan, Trigger, Autumbra) require.
+name: product-live-checks
+
+on:
+  schedule:
+    - cron: "53 7 * * *"
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      TANK_API_KEY:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  servers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    outputs:
+      live: ${{ steps.gate.outputs.live }}
+    steps:
+      - name: Are the servers live?
+        id: gate
+        env:
+          EVENT: ${{ github.event_name }}
+          SERVERS_LIVE: ${{ vars.SERVERS_LIVE }}
+        run: |
+          if [ "$EVENT" != schedule ] || [ "$SERVERS_LIVE" = true ]; then
+            echo "live=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "live=false" >> "$GITHUB_OUTPUT"
+            reason="Skipped: no servers are live yet. Server day sets the repository variable SERVERS_LIVE to true; a run by hand still checks."
+            echo "$reason"
+            echo "$reason" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  base:
+    needs: servers
+    if: ${{ needs.servers.outputs.live == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Run a sample of the FFL list through Base again
+        env:
+          TANK_API_KEY: ${{ secrets.TANK_API_KEY }}
+          TENANT: ${{ vars.BASE_LIVE_TENANT }}
+          LIST: ${{ vars.BASE_LIVE_LIST }}
+          ENGINE: ${{ vars.BASE_LIVE_ENGINE }}
+        run: |
+          if [ -z "$TENANT" ] || [ -z "$LIST" ]; then
+            echo "Base live check needs the repository variables BASE_LIVE_TENANT and BASE_LIVE_LIST." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          python3 .github/scripts/product_live_check.py --output "$RUNNER_TEMP/base-live.json" base --tenant "$TENANT" --list "$LIST" --engine "$ENGINE"
+
+  radix:
+    needs: servers
+    if: ${{ needs.servers.outputs.live == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Passive scan of the founder's own domain through Radix
+        env:
+          TANK_API_KEY: ${{ secrets.TANK_API_KEY }}
+          TENANT: ${{ vars.RADIX_LIVE_TENANT }}
+          DOMAIN: ${{ vars.RADIX_LIVE_DOMAIN }}
+          FOUNDER: ${{ vars.LIVE_CHECK_FOUNDER_USER }}
+        run: |
+          if [ -z "$TENANT" ] || [ -z "$DOMAIN" ] || [ -z "$FOUNDER" ]; then
+            echo "Radix live check needs the repository variables RADIX_LIVE_TENANT, RADIX_LIVE_DOMAIN and LIVE_CHECK_FOUNDER_USER." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          python3 .github/scripts/product_live_check.py --output "$RUNNER_TEMP/radix-live.json" radix --tenant "$TENANT" --domain "$DOMAIN" --founder "$FOUNDER"
+
+  tisan:
+    needs: servers
+    if: ${{ needs.servers.outputs.live == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Reviewed site answers and hands over intact
+        env:
+          TANK_API_KEY: ${{ secrets.TANK_API_KEY }}
+          TENANT: ${{ vars.TISAN_LIVE_TENANT }}
+          SITE: ${{ vars.TISAN_LIVE_SITE }}
+          FOUNDER: ${{ vars.LIVE_CHECK_FOUNDER_USER }}
+        run: |
+          if [ -z "$TENANT" ] || [ -z "$SITE" ] || [ -z "$FOUNDER" ]; then
+            echo "Tisan live check needs the repository variables TISAN_LIVE_TENANT, TISAN_LIVE_SITE and LIVE_CHECK_FOUNDER_USER." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          python3 .github/scripts/product_live_check.py --output "$RUNNER_TEMP/tisan-live.json" tisan --tenant "$TENANT" --site "$SITE" --founder "$FOUNDER"
+
+  trigger:
+    needs: servers
+    if: ${{ needs.servers.outputs.live == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Google profile, Facebook page and the store's chat widget
+        env:
+          TANK_API_KEY: ${{ secrets.TANK_API_KEY }}
+          TENANT: ${{ vars.TRIGGER_LIVE_TENANT }}
+          FOUNDER: ${{ vars.LIVE_CHECK_FOUNDER_USER }}
+          WIDGET_KEY: ${{ vars.TRIGGER_LIVE_WIDGET_KEY }}
+          WIDGET_ORIGIN: ${{ vars.TRIGGER_LIVE_WIDGET_ORIGIN }}
+        run: |
+          if [ -z "$TENANT" ] || [ -z "$FOUNDER" ] || [ -z "$WIDGET_KEY" ] || [ -z "$WIDGET_ORIGIN" ]; then
+            echo "Trigger live check needs the repository variables TRIGGER_LIVE_TENANT, TRIGGER_LIVE_WIDGET_KEY, TRIGGER_LIVE_WIDGET_ORIGIN and LIVE_CHECK_FOUNDER_USER." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          python3 .github/scripts/product_live_check.py --output "$RUNNER_TEMP/trigger-live.json" trigger --tenant "$TENANT" --founder "$FOUNDER" --widget-key "$WIDGET_KEY" --widget-origin "$WIDGET_ORIGIN"
+
+  autumbra:
+    needs: servers
+    if: ${{ needs.servers.outputs.live == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Cloudflare edge, Enforce room and watch for the founder's own domain
+        env:
+          TANK_API_KEY: ${{ secrets.TANK_API_KEY }}
+          TENANT: ${{ vars.AUTUMBRA_LIVE_TENANT }}
+          DOMAIN: ${{ vars.AUTUMBRA_LIVE_DOMAIN }}
+          FOUNDER: ${{ vars.LIVE_CHECK_FOUNDER_USER }}
+        run: |
+          if [ -z "$TENANT" ] || [ -z "$DOMAIN" ] || [ -z "$FOUNDER" ]; then
+            echo "Autumbra live check needs the repository variables AUTUMBRA_LIVE_TENANT, AUTUMBRA_LIVE_DOMAIN and LIVE_CHECK_FOUNDER_USER." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          python3 .github/scripts/product_live_check.py --output "$RUNNER_TEMP/autumbra-live.json" autumbra --tenant "$TENANT" --domain "$DOMAIN" --founder "$FOUNDER"

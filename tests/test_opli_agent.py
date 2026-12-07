@@ -393,3 +393,23 @@ async def test_gate5_mcp_validation_bounds_hostile_regex_and_keeps_local_referen
         await validate({'type': 'string', 'pattern': '^(a+)+$'}, 'a' * 40 + '!', timeout=1)
     assert asyncio.get_running_loop().time() - began < 5
 
+
+
+@pytest.mark.asyncio
+async def test_merge_from_opli_is_founder_only_and_off_until_switched_on(gate_api):
+    client, pool = gate_api
+    member = {'x-tervory-user': 'member'}
+    admin = {**member, 'x-tervory-role': 'org:admin'}
+    assert (await client.get('/v1/command/code-merge')).json() == {'allowed': False, 'enabled': False}
+    for headers in (member, admin):
+        assert (await client.put('/v1/command/code-merge', headers=headers, json={'enabled': True})).status_code == 403
+        assert (await client.get('/v1/command/code-merge', headers=headers)).json() == {'allowed': False}
+    assert await pool.fetchval('SELECT count(*) FROM tank.opli_merge_setting') == 0
+    assert (await client.put('/v1/command/code-merge', json={'enabled': True})).json() == {'allowed': True, 'enabled': True}
+    assert (await client.get('/v1/command/code-merge')).json() == {'allowed': True, 'enabled': True}
+    # On for the founder only: a member of the same tenant and another tenant still read off.
+    assert (await client.get('/v1/command/code-merge', headers=member)).json() == {'allowed': False}
+    assert (await client.get('/v1/command/code-merge', headers={'x-tervory-tenant': str(OTHER)})).json() == {'allowed': False, 'enabled': False}
+    assert (await client.put('/v1/command/code-merge', json={'enabled': True, 'repo': 'x'})).status_code == 422
+    assert (await client.put('/v1/command/code-merge', json={'enabled': False})).json() == {'allowed': False, 'enabled': False}
+    assert (await client.get('/v1/command/code-merge')).json() == {'allowed': False, 'enabled': False}

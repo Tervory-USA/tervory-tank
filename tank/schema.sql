@@ -4117,6 +4117,30 @@ BEGIN
  END IF;
 END;
 $$;
+CREATE TABLE IF NOT EXISTS tank.opli_merge_setting (
+    tenant_id uuid PRIMARY KEY,
+    enabled boolean NOT NULL DEFAULT false,
+    updated_by text NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+DO $$
+BEGIN
+ IF EXISTS (SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+  ALTER TABLE tank.opli_merge_setting ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE tank.opli_merge_setting FORCE ROW LEVEL SECURITY;
+  IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.opli_merge_setting'::regclass AND polname='tenant_access') THEN
+   CREATE POLICY tenant_access ON tank.opli_merge_setting FOR ALL TO PUBLIC
+     USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+     WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid='tank.opli_merge_setting'::regclass AND polname='tenant_boundary') THEN
+   CREATE POLICY tenant_boundary ON tank.opli_merge_setting AS RESTRICTIVE FOR ALL TO PUBLIC
+     USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+     WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+  END IF;
+ END IF;
+END;
+$$;
 -- END opli
 
 -- BEGIN workspace

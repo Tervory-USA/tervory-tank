@@ -39,7 +39,7 @@ CORRIDOR = {
     ("DELETE", "/v1/command/imports/{job}"),
     ("GET", "/v1/command/code-models"), ("GET", "/v1/command/code-sessions"),
     ("GET", "/v1/command/code-sessions/{thread_id}"), ("GET", "/v1/command/code-mcp-policy"),
-    ("PUT", "/v1/command/code-mcp-policy"), ("POST", "/v1/command/code-attachments"),
+    ("PUT", "/v1/command/code-mcp-policy"), ("GET", "/v1/command/code-merge"), ("PUT", "/v1/command/code-merge"), ("POST", "/v1/command/code-attachments"),
     ("POST", "/v1/command/threads/{thread_id}/code-stream"),
     ("POST", "/v1/command/complete"),
     ("GET", "/v1/command/models"), ("GET", "/v1/command/tools"), ("GET", "/v1/command/threads"),

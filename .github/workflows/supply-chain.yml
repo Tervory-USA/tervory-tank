@@ -42,6 +42,13 @@ jobs:
           path = Path(os.environ['REPORT'])
           if path.exists():
               report = json.loads(path.read_text())
+              # Name each match in the log too: the run summary is not readable through the API.
+              for finding in report.get('findings', []):
+                  print('Finding:', finding['ecosystem'], finding['package'], finding['version'],
+                        '-> fix', finding.get('fixed_version') or 'none yet', '|',
+                        ', '.join(finding.get('advisories', [])[:3]), '|', ', '.join(finding.get('locks', [])))
+              for error in report.get('errors', []):
+                  print('Incomplete:', error)
               with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
                   summary.write('## Market Lab supply-chain feed\n\n')
                   summary.write('```json\n' + json.dumps(report, indent=2) + '\n```\n')

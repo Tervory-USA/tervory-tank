@@ -19,6 +19,8 @@ one receipt per purchase next to the model costs in Tank.
   refuse, or refuse and freeze the agent.
 - After paying, the agent records the receipt once: what was actually paid (no
   more than approved) and the vendor's reference. Or it cancels.
+- The same actions are Command tools (vouch.*) and so reach MCP clients through
+  /mcp. Reads answer at once; every write waits for a person's Confirm.
 """
 from __future__ import annotations
 
@@ -27,13 +29,15 @@ import re
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 import command
 from tenant_db import tenant_scope
+from vouch_args import (AgentSetArgs, AskArgs, DecideArgs, FreezeArgs, ListAgents, ListPurchases, PurchaseArgs,
+                        ReceiptArgs)
 
 AGENT = r"^[a-z0-9][a-z0-9._-]{0,63}$"
 VENDOR = r"^[a-z0-9][a-z0-9.-]{0,252}$"
@@ -330,3 +334,130 @@ async def cancel_route(purchase_id: uuid.UUID, who: Caller = Depends(caller)) ->
         async with pool().acquire() as conn:
             await own(conn, who, purchase_id)
             return await settle(conn, who.tenant_id, purchase_id, None)
+
+
+# Command and MCP corridor (tank/command_tools/vouch.py). Command dispatches here in-process with
+# the signed-in person's headers after a card is confirmed. Reads answer at once; every write
+# checks that this exact action was confirmed by this person (trigger_commands.confirmation), so an
+# MCP client can ask but never spend, decide or change limits without a person's Confirm.
+command_router = APIRouter(prefix="/v1/command/vouch", tags=["vouch"], dependencies=[Depends(vouch_open)])
+
+
+def _allowed(actor: command.Actor, tool: str) -> command.Actor:
+    command.require_tool(actor, tool)
+    return command.current_actor(actor)
+
+
+def _confirmed(actor: command.Actor, tool: str, args: BaseModel) -> uuid.UUID:
+    from trigger_commands import confirmation
+    return confirmation(actor, tool, args.model_dump(mode="json", exclude_none=True))
+
+
+async def _receipt(actor: command.Actor, tool: str, card: uuid.UUID, result: dict[str, Any]) -> dict[str, Any]:
+    from trigger_routes import code_receipt
+    ledger = await code_receipt(actor.tenant_id, tool, task_id=card, agent="vouch")
+    return {**result, "ledger_id": str(ledger)}
+
+
+def _who(actor: command.Actor) -> Caller:
+    return Caller(actor.tenant_id, f"user:{actor.user_id}", actor.tenant_admin or actor.founder)
+
+
+@command_router.get("/purchases")
+async def command_purchases(args: Annotated[ListPurchases, Query()],
+                            actor: command.Actor = Depends(command.identity)) -> dict[str, Any]:
+    actor = _allowed(actor, "vouch.purchases")
+    who = _who(actor)
+    with tenant_scope(actor.tenant_id):
+        async with pool().acquire() as conn:
+            rows = await purchases(conn, actor.tenant_id, agent=args.agent, state=args.state, after=None,
+                                   limit=args.limit, requested_by=None if who.admin else who.who)
+    return {"purchases": rows}
+
+
+@command_router.post("/ask")
+async def command_ask(args: AskArgs, actor: command.Actor = Depends(command.identity)) -> dict[str, Any]:
+    actor = _allowed(actor, "vouch.ask")
+    card = _confirmed(actor, "vouch.ask", args)
+    with tenant_scope(actor.tenant_id):
+        async with pool().acquire() as conn:
+            result = await ask(conn, actor.tenant_id, Ask(**args.model_dump()), _who(actor).who)
+    return await _receipt(actor, "vouch.ask", card, result)
+
+
+@command_router.post("/receipt")
+async def command_receipt(args: ReceiptArgs, actor: command.Actor = Depends(command.identity)) -> dict[str, Any]:
+    actor = _allowed(actor, "vouch.receipt")
+    card = _confirmed(actor, "vouch.receipt", args)
+    with tenant_scope(actor.tenant_id):
+        async with pool().acquire() as conn:
+            await own(conn, _who(actor), args.purchase_id)
+            result = await settle(conn, actor.tenant_id, args.purchase_id,
+                                  Receipt(paid_usd=args.paid_usd, reference=args.reference))
+    return await _receipt(actor, "vouch.receipt", card, result)
+
+
+@command_router.post("/cancel")
+async def command_cancel(args: PurchaseArgs, actor: command.Actor = Depends(command.identity)) -> dict[str, Any]:
+    actor = _allowed(actor, "vouch.cancel")
+    card = _confirmed(actor, "vouch.cancel", args)
+    with tenant_scope(actor.tenant_id):
+        async with pool().acquire() as conn:
+            await own(conn, _who(actor), args.purchase_id)
+            result = await settle(conn, actor.tenant_id, args.purchase_id, None)
+    return await _receipt(actor, "vouch.cancel", card, result)
+
+
+def _admin(actor: command.Actor, tool: str) -> command.Actor:
+    actor = _allowed(actor, tool)
+    if not (actor.tenant_admin or actor.founder):
+        raise HTTPException(403, "Only a tenant admin sets Vouch limits and decides holds")
+    return actor
+
+
+@command_router.get("/agents")
+async def command_agents(args: Annotated[ListAgents, Query()],
+                         actor: command.Actor = Depends(command.identity)) -> dict[str, Any]:
+    actor = _admin(actor, "vouch.agents")
+    with tenant_scope(actor.tenant_id):
+        async with pool().acquire() as conn:
+            return {"agents": await agents(conn, actor.tenant_id)}
+
+
+@command_router.post("/agent")
+async def command_agent(args: AgentSetArgs, actor: command.Actor = Depends(command.identity)) -> dict[str, Any]:
+    actor = _admin(actor, "vouch.agent.set")
+    if any(not re.fullmatch(VENDOR, vendor_name(v)) for v in args.vendors):
+        raise HTTPException(422, "Use lower-case names for agents and vendors")
+    card = _confirmed(actor, "vouch.agent.set", args)
+    limits = AgentLimits(**args.model_dump(exclude={"agent"}))
+    with tenant_scope(actor.tenant_id):
+        async with pool().acquire() as conn:
+            result = await set_agent(conn, actor.tenant_id, args.agent, limits, actor.user_id)
+    return await _receipt(actor, "vouch.agent.set", card, result)
+
+
+@command_router.post("/freeze")
+async def command_freeze(args: FreezeArgs, actor: command.Actor = Depends(command.identity)) -> dict[str, Any]:
+    actor = _admin(actor, "vouch.agent.freeze")
+    card = _confirmed(actor, "vouch.agent.freeze", args)
+    with tenant_scope(actor.tenant_id):
+        async with pool().acquire() as conn:
+            done = await conn.fetchval("UPDATE tank.vouch_agents SET frozen=$3, updated_by=$4, updated_at=now() "
+                                       "WHERE tenant_id=$1 AND agent=$2 RETURNING agent",
+                                       actor.tenant_id, args.agent, args.frozen, actor.user_id)
+            if done is None:
+                raise HTTPException(404, "Agent not found")
+            result = (await agents(conn, actor.tenant_id, args.agent))[0]
+    return await _receipt(actor, "vouch.agent.freeze", card, result)
+
+
+@command_router.post("/decide")
+async def command_decide(args: DecideArgs, actor: command.Actor = Depends(command.identity)) -> dict[str, Any]:
+    actor = _admin(actor, "vouch.decide")
+    card = _confirmed(actor, "vouch.decide", args)
+    with tenant_scope(actor.tenant_id):
+        async with pool().acquire() as conn:
+            result = await decide(conn, actor.tenant_id, args.purchase_id,
+                                  Decision(decision=args.decision, note=args.note), actor.user_id)
+    return await _receipt(actor, "vouch.decide", card, result)
