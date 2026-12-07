@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 
 import asyncpg
 
-JOBS = ('ping', 'pull_feeds', 'expire_searches', 'retry_quotes',
+JOBS = ('ping', 'pull_feeds', 'refresh_rates', 'expire_searches', 'retry_quotes',
         'discover_quote_tenants', 'cart_sweep', 'price_events',
         'forge_retention', 'training_events')
 TENANT = '11111111-1111-4111-8111-111111111111'
@@ -112,6 +112,19 @@ async def run(url, selected='all'):
                     again = await room.pull_feeds(ctx)
                     assert again['reports'][0]['updated'] == 1
                 assert len(await store.receipts(TENANT)) == 2
+            elif job == 'refresh_rates':
+                from rigbox.pricing import CUSTOM_NATION, price_rule
+                await store.save_rule(TENANT, {**price_rule(CUSTOM_NATION['US']), 'shop_currency': 'ZAR'})
+                day = datetime.now(timezone.utc).date().isoformat()
+                cubes = ''.join(f'<Cube currency="{code}" rate="{rate}"/>' for code, rate in (
+                    ('USD', '1.08'), ('CAD', '1.47'), ('ZAR', '19.44'), ('GBP', '0.85'), ('JPY', '160'),
+                    ('CHF', '0.95'), ('SEK', '11.4'), ('PLN', '4.3'), ('NZD', '1.8'), ('DKK', '7.46')))
+                body = f'<Envelope><Cube><Cube time="{day}">{cubes}</Cube></Cube></Envelope>'.encode()
+                room.app.state.http = None
+                with patch('rigbox.feed_runtime.fetch', AsyncMock(return_value=body)):
+                    result = await room.refresh_rates(ctx)
+                assert result['updated'] and result['date'] == day
+                assert (await store.rule(TENANT))['fx_source'] == 'live'
             elif job == 'expire_searches':
                 await store.add_search(TENANT, 'dry', {'id': 'old', 'query': 'old', 'host': '',
                     'signature': 'old', 'limit': 1, 'ids': [], 'exact_match': False, 'parts': [],
@@ -132,7 +145,7 @@ async def run(url, selected='all'):
                 assert result['tenants'] >= 1
                 await room.discover_quote_tenants(ctx)
                 rows = await pool.fetch("SELECT kind,count(*) FROM agent_rig.schedules WHERE tenant_id=$1 GROUP BY kind", UUID(TENANT))
-                assert {row['kind']: row['count'] for row in rows} == {'pull_feeds': 1, 'retry_quotes': 1}
+                assert {row['kind']: row['count'] for row in rows} == {'pull_feeds': 1, 'retry_quotes': 1, 'refresh_rates': 1}
             elif job == 'cart_sweep':
                 platform = SimpleNamespace(read=AsyncMock(return_value={'paid': False}), cancel=AsyncMock())
                 cart = Cart(service, AsyncMock(return_value=platform))
