@@ -66,7 +66,8 @@ async def check_text(body: CheckIn, store: VoiceStore, http, skills=None) -> dic
 
 
 async def write(body: WriteIn, store: VoiceStore, tank, http, skills=None, *,
-                memory=None, user_id: str | None = None, contact_key: str | None = None) -> dict:
+                memory=None, user_id: str | None = None, contact_key: str | None = None,
+                role: str | None = None) -> dict:
     if legal_request(body):
         return {"delegate": "zenas.draft"}
     voice = await store.get(body.tenant_id)
@@ -134,8 +135,11 @@ async def write(body: WriteIn, store: VoiceStore, tank, http, skills=None, *,
         from .trigger_brain import brain_then_route
 
         async def _paid_route(task: dict[str, Any]) -> dict[str, Any]:
+            from chassis.user_assertion import SignedUser
+            actor = SignedUser(str(body.tenant_id), str(user_id), role) if role else None
             routed = await brain_then_route(
                 http, tank, tenant_id=str(body.tenant_id), task_type="trigger.write", messages=messages,
+                actor=actor,
             )
             cats = task.get("memory_categories") or {}
             tone = list(cats.get("tone") or []) or list((voice.tone if voice else []) or [])

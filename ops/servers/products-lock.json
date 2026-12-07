@@ -75,14 +75,14 @@
     },
     "trigger": {
       "repo": "Tervory-AI/tervory-trigger",
-      "commit": "909796bc9df9a4b329e0283adf3b37fc90f562d2",
+      "commit": "b79df06a3b868683a31d603b4da55c0c95391052",
       "image": "ghcr.io/tervory-ai/trigger",
-      "digest": "sha256:93deca3c121a121ba6c93b0cba127402360dc6d7a4a89ece47d9f6d10b4ee29c",
+      "digest": "sha256:914fc899fec11c23ccc7018c7395d0ea9e5f9617bc20f66d1468b8b40194a218",
       "mirror": {
         "path": "agents/trigger",
-        "tree": "5f5b604789415f1b0600a1e92518d6fc3453bf11"
+        "tree": "9b11ddd15f38de98867b9539d409be7a79f5ec5c"
       },
-      "tank_commit": "8f44cd1ded88242eb26b1e06a4fb594bf44709b7",
+      "tank_commit": "fd9f8cc9deed6bad37cf44762570a8cbd9b0c03a",
       "tank_paths": "agents/_chassis/chassis agents/_chassis/requirements.txt agents/zenas/core/areas.json agents/zenas/core/scope_rules.py"
     },
     "workspace": {

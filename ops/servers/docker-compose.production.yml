@@ -27,11 +27,11 @@ x-tervory-volumes:
   # to server a while b is healthy-standby, so these stay on one server in normal running).
   cache: [tank_trace_outbox, litellm_trace_outbox, tiger_sessions, base_browser_data, ghost_browser_data,
           rig_browser_data, tiger_browser_data, rig_forge_data, alloy_data,
-          market_lab_browser_data, radix_browser_data, tisan_browser_data]
+          market_lab_browser_data, radix_browser_data, tisan_browser_data, trigger_browser_data]
   room-local: [agent_base_data, base_brain_data, agent_ghost_data, threat_queues, agent_market_lab_data,
                agent_radix_data, agent_rig_data, agent_tiger_data, agent_tisan_data, agent_zenas_data,
                market_lab_brain_data, radix_brain_data, tiger_brain_data, tisan_brain_data, ghost_brain_data,
-               rig_brain_data]
+               rig_brain_data, trigger_brain_data]
 
 # The rooms door (tank/rooms_door.py; ops/servers/updater.py starts them on server a): the room
 # template of each product, shipped in the signed release. Its settings are the server's settings
@@ -44,7 +44,7 @@ x-crawler-proxy: &crawler-proxy
   HTTPS_PROXY: http://crawler-egress:3128
   http_proxy: http://crawler-egress:3128
   https_proxy: http://crawler-egress:3128
-  NO_PROXY: &internal-http-hosts localhost,127.0.0.1,tank,hermes,searxng,postgres,agent-base,base-brain,base-sandbox,base-browser-gateway,rig-browser-gateway,tiger-browser-gateway,ghost-browser,trigger-languagetool,rig-forge,figma-egress-proxy,agent-market-lab,market-lab-brain,market-lab-sandbox,market-lab-browser-gateway,agent-radix,radix-brain,radix-sandbox,radix-browser-gateway,agent-tiger,tiger-brain,tiger-sandbox,agent-tisan,tisan-brain,tisan-sandbox,tisan-browser-gateway,agent-ghost,ghost-brain,ghost-sandbox,agent-rig,rig-brain,rig-sandbox
+  NO_PROXY: &internal-http-hosts localhost,127.0.0.1,tank,hermes,searxng,postgres,agent-base,base-brain,base-sandbox,base-browser-gateway,rig-browser-gateway,tiger-browser-gateway,ghost-browser,trigger-languagetool,rig-forge,figma-egress-proxy,agent-market-lab,market-lab-brain,market-lab-sandbox,market-lab-browser-gateway,agent-radix,radix-brain,radix-sandbox,radix-browser-gateway,agent-tiger,tiger-brain,tiger-sandbox,agent-tisan,tisan-brain,tisan-sandbox,tisan-browser-gateway,agent-ghost,ghost-brain,ghost-sandbox,agent-rig,rig-brain,rig-sandbox,trigger-brain,trigger-sandbox,trigger-browser-gateway
   no_proxy: *internal-http-hosts
 
 
@@ -811,6 +811,38 @@ services:
   trigger-languagetool:
     extends: {file: ../../agents/trigger/docker-compose.yml, service: trigger-languagetool}
     networks: !override [trigger-checkers]
+  # Brain (founder plan, Gate 3): runs the Trigger room image with the brain command. Off until
+  # TRIGGER_BRAIN_ENABLED is true; the sandbox, browser and gateway are Base's locked images.
+  trigger-brain:
+    extends: {file: ../../agents/trigger/docker-compose.yml, service: trigger-brain}
+    build: !reset null
+    profiles: !reset []
+    x-product: trigger
+    image: ${IMAGE_PRODUCT_TRIGGER:?release sets the image}
+    environment: *crawler-proxy
+    networks: !override [tervory-gw-trigger, trigger-sandbox]
+  trigger-sandbox:
+    extends: {file: ../../agents/trigger/docker-compose.yml, service: trigger-sandbox}
+    build: !reset null
+    profiles: !reset []
+    x-product: base-sandbox
+    image: ${IMAGE_PRODUCT_BASE_SANDBOX:?release sets the image}
+    networks: !override [trigger-sandbox]
+  trigger-browser:
+    extends: {file: ../../agents/trigger/docker-compose.yml, service: trigger-browser}
+    build: !reset null
+    profiles: !reset []
+    x-product: base-browser
+    image: ${IMAGE_PRODUCT_BASE_BROWSER:?release sets the image}
+    networks: !override [trigger-browser]
+  trigger-browser-gateway:
+    extends: {file: ../../agents/trigger/docker-compose.yml, service: trigger-browser-gateway}
+    build: !reset null
+    profiles: !reset []
+    x-product: base-browser-gateway
+    image: ${IMAGE_PRODUCT_BASE_BROWSER_GATEWAY:?release sets the image}
+    environment: *crawler-proxy
+    networks: !override [tervory-gw-trigger, trigger-browser, crawl]
 
   # Zenas moved to Tervory-AI/tervory-zenas (founder, 25 Nov 2026): the room runs the image that
   # repo builds, at the commit and digest reviewed in ops/servers/products-lock.json. The service
@@ -1056,6 +1088,8 @@ volumes:
   tisan_browser_data:
   ghost_brain_data:
   rig_brain_data:
+  trigger_brain_data:
+  trigger_browser_data:
 
 networks:
   # The only networks with a route out: the tunnel, the egress and relay helpers, and the
@@ -1133,6 +1167,10 @@ networks:
     internal: true
   tisan-egress: {}
   trigger-checkers:
+    internal: true
+  trigger-sandbox:
+    internal: true
+  trigger-browser:
     internal: true
   market-lab-sandbox:
     internal: true
