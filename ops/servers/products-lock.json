@@ -99,10 +99,10 @@
     },
     "zenas": {
       "repo": "Tervory-AI/tervory-zenas",
-      "commit": "8ab2083e063fd13824076a566e0acbd07ace3ee3",
+      "commit": "94d066e27d4cca0dd736ae612850917e1841a5b4",
       "image": "ghcr.io/tervory-ai/zenas",
-      "digest": "sha256:d316116d3528c61c141fccf893d4bc74a0daab624cc90e48a1e229f5a7085e14",
-      "tank_commit": "2ecd2ee6b221ea4467b6ebe266188ab0ff624a75",
+      "digest": "sha256:6a1d0917c60046583d762748038f67dee52906bfd93ad07f673ab11122767af9",
+      "tank_commit": "a7cc87423769e082f141f898b47f8101f6b2650f",
       "tank_paths": "agents/_chassis/chassis agents/_chassis/requirements.txt agents/rig/rigbox/reserve.py agents/tiger/alert_email.py agents/zenas/core/areas.json agents/zenas/core/scope_rules.py agents/zenas/pool/schema.sql agents/zenas/schema.sql",
       "mirror": {
         "path": "agents/zenas/core/engine.py",
