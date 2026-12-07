@@ -102,6 +102,13 @@ ALLOY_VERSION = (ROOT / "ops/servers/monitoring/alloy-version").read_text().stri
 ROLES = ("a", "b")              # the load-balanced servers
 ALL_ROLES = (*ROLES, "gpu")     # plus the GPU server, which is in no load balancer
 GPU_PROFILE = "tervor-gpu"
+# South Africa on servers a and b (founder, 7 Dec 2026): za.<domain> moves here on server day.
+ZA_PROFILE = "za"
+ZA_SWITCH = "ZA_ON_SERVERS"
+# Without these the ZA Tank has no database, cache or vector store of its own, so a release
+# with ZA on refuses to build rather than start a ZA stack that cannot answer.
+ZA_REQUIRED = ("ZA_MANAGED_POSTGRES_HOSTPORT", "ZA_POSTGRES_PASSWORD", "ZA_REDIS_URL",
+               "ZA_QDRANT_URL", "ZA_QDRANT_API_KEY", "ZA_AGENT_DB_PASSWORD_ZENAS")
 SHA = deploy_images.SHA
 VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(:?[?-])?")
 RELEASE_PROVIDED = {"RELEASE_SHA", "RELEASE_ID", "SERVER_ROLE", "COMPOSE_PROFILES", "CLOUDFLARE_TUNNEL_TOKEN"}
@@ -206,7 +213,9 @@ def needs(root: Path = ROOT, compose: str = PRODUCTION) -> list[Need]:
                 raise ValueError(f"{name}: image setting {var} should be {expected}")
             out.append(Need(var, name, "product", entry["image"], source=product))
         else:
-            ext = service.get("extends") or service.get("x-image-from") or {}
+            # x-image-from wins: the ZA services extend docker-compose.za.yml for their settings
+            # but run the main stack's image (one Tank build; the region is a setting).
+            ext = service.get("x-image-from") or service.get("extends") or {}
             if not ext.get("file"):
                 raise ValueError(f"{name}: say which compose file builds its image (extends or x-image-from)")
             compose = str(PurePosixPath(os.path.normpath(str(base / ext["file"]))))
@@ -758,10 +767,27 @@ def file_sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def za_on(values: dict[str, str]) -> bool:
+    """ZA runs on the servers unless ZA_ON_SERVERS is "false"; any other value is refused."""
+    value = values.get(ZA_SWITCH, "").strip() or "true"
+    if value not in ("true", "false"):
+        raise SystemExit(f"{ZA_SWITCH} must be true or false")
+    if value == "false":
+        return False
+    missing = [name for name in ZA_REQUIRED if not values.get(name, "").strip()]
+    if missing:
+        raise SystemExit(f"{ZA_SWITCH} is on but these settings are empty: {', '.join(missing)}"
+                         f" (set them, or set {ZA_SWITCH}=false)")
+    return True
+
+
 def profiles_for(values: dict[str, str], roles: Iterable[str]) -> dict[str, list[str]]:
-    """Compose profiles per server: the Tervor GPU services run only when serving is on."""
+    """Compose profiles per server: the Tervor GPU services run only when serving is on, and the
+    ZA stack runs on servers a and b while ZA_ON_SERVERS is on."""
     on = values.get("TERVOR_GPU_SERVING_ENABLED") == "true"
-    return {role: [GPU_PROFILE] if on else [] for role in roles}
+    za = za_on(values)
+    return {role: ([GPU_PROFILE] if on else []) + ([ZA_PROFILE] if za and role in ROLES else [])
+            for role in roles}
 
 
 def write_bundle(out: Path, sha: str, images: dict[str, str], settings: dict[str, str], *,

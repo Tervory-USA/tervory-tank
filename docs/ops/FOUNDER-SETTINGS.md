@@ -198,6 +198,16 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `SERVER_B_AGE_RECIPIENT` | No | server-release variable: server b's age public key, printed at the end of its bootstrap. The release stops before encrypting anything and names it. |
 | `SERVER_GPU_AGE_RECIPIENT` | No | server-release variable: the GPU server's age public key, printed at the end of its bootstrap. With TERVOR_GPU_SERVER true, the release stops and names it. |
 | `SERVER_STEERING` | No | server-release variable. Uses off: server a while it is healthy, server b the moment it is not (failover). random spreads traffic over both. |
+| `ZA_ON_SERVERS` | No | In SERVER_SETTINGS. Founder, 7 Dec 2026: ZA (za.tervory.com) runs on servers a and b, so unset means true. `false` leaves the ZA stack (compose profile za) off. Any other value stops the release. |
+| `ZA_MANAGED_POSTGRES_HOSTPORT` | No | In SERVER_SETTINGS: host:port of ZA's own managed Postgres (a separate database from the main one). With ZA on, the release stops and names it. |
+| `ZA_POSTGRES_USER` | No | In SERVER_SETTINGS. Defaults to tervory. |
+| `ZA_POSTGRES_PASSWORD` | Yes | In SERVER_SETTINGS. With ZA on, the release stops and names it. |
+| `ZA_POSTGRES_DB` | No | In SERVER_SETTINGS. Defaults to tervory. |
+| `ZA_REDIS_URL` | Yes | In SERVER_SETTINGS: ZA's own Redis. With ZA on, the release stops and names it. |
+| `ZA_QDRANT_URL` | No | In SERVER_SETTINGS: ZA's own Qdrant. With ZA on, the release stops and names it. |
+| `ZA_QDRANT_API_KEY` | Yes | In SERVER_SETTINGS. With ZA on, the release stops and names it. |
+| `ZA_AGENT_DB_PASSWORD_ZENAS` | Yes | In SERVER_SETTINGS: the ZA Zenas room's database password. With ZA on, the release stops and names it. |
+| `ZA_CHASSIS_ADMIN_DATABASE_URL_ZENAS` | Yes | In SERVER_SETTINGS. Optional, as for the main Zenas room. |
 | `SERVERS_LIVE` | No | Repository variable. Set it to `true` on server day, after the first release is healthy on both servers. Until then the scheduled watchdog, signed-in-check, engine-live-proof and engine-side-by-side runs stop green and open no issue; a run by hand still checks. |
 | `BACKUP_AGE_KEY` | Yes | restore-to-managed secret (production environment): the age identity that decrypts the R2 backups. The restore stops before reading a backup. |
 | `GHCR_PULL_TOKEN` | Yes | Required organisation secret, set once in Tervory-AI → Settings → Secrets and variables → Actions with repository access covering Tank. Use a classic PAT with only `read:packages`, owned by the organisation owner used for server pulls. Product image checks stop and name this secret if missing. Enter the same PAT once per server at the masked `sudo tervory-settings ghcr` prompt. |
