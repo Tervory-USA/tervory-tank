@@ -39,14 +39,14 @@
     },
     "tervor": {
       "repo": "Tervory-AI/tervory-tervor",
-      "commit": "a9fa024796062a79ed856b5ce2ba22cc14294ea8",
+      "commit": "2a2ddbaaf8ab36a84f01d065585d5460717ab354",
       "image": "ghcr.io/tervory-ai/tervor",
-      "digest": "sha256:da7f7112e3d77f3b7eaf2eca7eaaa9d72731ea839a3a58fcaa53f115fbb0b803",
+      "digest": "sha256:2170967dac08a5705908961e79e5e366545946f465ceae44e8bf4dc955b12336",
       "mirror": {
         "path": "tank/training_jobs",
-        "tree": "cdf5cbc7355a53d5b62f578fa7464998872f61bb"
+        "tree": "5128ad46fea7ab7d2470d5d92bbb66b448ff6057"
       },
-      "tank_commit": "96f9a347e0d45d2277537f1d9611fc3e9b9be13a",
+      "tank_commit": "e2e209d419babf4e227eebe50dd485e9afb3ac5e",
       "tank_paths": ""
     },
     "tiger": {
