@@ -13,7 +13,10 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Response
+import os
+from urllib.parse import urlencode, urlsplit
+
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from command import Actor, identity
@@ -30,6 +33,7 @@ COUNTS = (
     ("orders", "order"),
 )
 ROWS = 500
+CONSOLE_SESSION = "/v1/zinzan/console/session"
 COLUMNS = ",".join(f"count(*) FILTER (WHERE type='{kind}')::bigint AS {name}" for name, kind in COUNTS)
 # Used until the client sets a time. Founder decision pending (listed on the PR).
 DEFAULT_NO_REPLY_HOURS = 48
@@ -86,5 +90,26 @@ def build_router(tank) -> APIRouter:
                 SET no_reply_hours=EXCLUDED.no_reply_hours,updated_by=EXCLUDED.updated_by,updated_at=now()
                 RETURNING no_reply_hours""", actor.tenant_id, body.no_reply_hours, actor.user_id)
         return {"no_reply_hours": hours, "set": True}
+
+    @router.post("/console-link")
+    async def console_link(response: Response, actor: Actor = Depends(identity)):
+        """A one-use link to the store console on the Zin.Zan edge (tervory-zinzan console_web.py).
+
+        The assertion rides in the URL fragment, so it reaches no server log; the edge accepts it
+        once, within 60 seconds, and keeps its own 8-hour session cookie. Owners and admins only.
+        """
+        response.headers["Cache-Control"] = "private, no-store"
+        if not (actor.founder or actor.tenant_admin):
+            raise HTTPException(403, "This tool is not available to this user")
+        key = os.environ.get("TANK_KEY_RIG", "").strip()
+        origin = os.environ.get("ZINZAN_CONSOLE_ORIGIN", "https://zinzan.tervory.com").strip().rstrip("/")
+        parts = urlsplit(origin)
+        if not key or parts.scheme != "https" or parts.path or parts.query or parts.fragment:
+            raise HTTPException(503, "Zin.Zan console unavailable")
+        from command_tools._user_assertion import SignedUser, sign_assertion
+        tenant = str(actor.tenant_id)
+        user = SignedUser(tenant, actor.user_id, "owner" if actor.founder else "admin")
+        assertion = sign_assertion("rig", user, "POST", CONSOLE_SESSION, b"", key=key)
+        return {"url": origin + "/console#" + urlencode({"t": tenant, "a": assertion}), "expires_in": 60}
 
     return router
