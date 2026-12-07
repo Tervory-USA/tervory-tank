@@ -1720,8 +1720,7 @@ Public project/client IDs, native founder subjects and organisation links are pr
 
 ## D. Wording only you can write (legal text)
 
-1. Radix: the client consent text a tenant admin agrees to before an active scan of their domain (#651).
-2. Chat bot (**D2**): the client’s privacy notice and conversation-retention wording (decision 35). The shipped retention job removes expired conversations after 12 calendar months; agree the wording against that behavior before enabling capture. Save the actual notice and its version as tenant data fields `privacy_notice` and `notice_version` using the existing confirmed `trigger.bot.settings` tool. They are not environment settings. Without both, visitor lead/quote capture stays disabled; changed versions require a fresh notice before submission.
+1. Radix: done (founder, 7 Dec 2026). The consent wording ships in Radix (`GET /passive/consent-wording`,2. Chat bot (**D2**): done (founder, 7 Dec 2026). Trigger has no notice of its own: the chat bot points visitors to Tervory's sign-up terms (`CLIENT_SIGNON_TERMS_URL` at `CLIENT_SIGNON_TERMS_VERSION`). A client may still save its own `privacy_notice` and `notice_version` with the confirmed `trigger.bot.settings` tool, and those win. Without either, visitor lead/quote capture stays disabled.tice before submission.
 
 
 ## Mobile push (general notification channel)
