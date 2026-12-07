@@ -167,6 +167,20 @@ export function Tisan({ plugins, accountName, canApproveGold = false, initialBui
       </aside>
 
       <div className={view === "builds" && selectedBuild ? "body build-detail" : "body"}>
+        <nav className="product-subnav" aria-label="Tisan sections">
+          {tabs.map((item) => {
+            const id = item.id;
+            const selected = id === "plugins" ? dialog === "plugins" : dialog !== "plugins" && view === id;
+            return (
+              <button key={id} type="button" className={selected ? "on" : undefined} aria-current={selected ? "page" : undefined} onClick={id === "plugins" ? openPlugins : () => show(id)}>
+                {item.label}
+              </button>
+            );
+          })}
+          <button type="button" className={view === "settings" && dialog !== "plugins" ? "on" : undefined} aria-current={view === "settings" && dialog !== "plugins" ? "page" : undefined} onClick={() => show("settings")}>
+            Settings
+          </button>
+        </nav>
         {view === "overview" && canApproveGold && <GoldReview />}
         {view === "overview" ? (
           <Overview

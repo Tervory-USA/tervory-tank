@@ -87,14 +87,14 @@
     },
     "workspace": {
       "repo": "Tervory-AI/tervory-workspace",
-      "commit": "5c45694ba5e09da0acc8909c69c7dce762e59888",
+      "commit": "2e83ed2fb4095de2c02b60ed0bb0c0d136e9449b",
       "image": "ghcr.io/tervory-ai/workspace",
-      "digest": "sha256:0dcd3625a5fee2bb3904405e44b03c4329d96d124741417320fed0183b7738c5",
+      "digest": "sha256:3b176ae95b96598e538d9864ae23027dda5ed8fa98cc6d1a1da2863de6d7047e",
       "mirror": {
         "path": "workspace",
-        "tree": "614ea380c7b4b1161179edd124e50cce5203640e"
+        "tree": "5e110eac2128227d78aad0cd27a83172615dccca"
       },
-      "tank_commit": "f63d89e1ff2017abe63727a215c64db9b19827fe",
+      "tank_commit": "e2e209d419babf4e227eebe50dd485e9afb3ac5e",
       "tank_paths": "cli"
     },
     "zenas": {
