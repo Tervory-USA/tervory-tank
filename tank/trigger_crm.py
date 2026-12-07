@@ -33,6 +33,7 @@ FIELDS = frozenset({"id", "title", "first_name", "last_name", "email", "phone", 
                     "last_reminder_sent", "reminder_count", "account", "contact"})
 # Approved CRM field register (PR #642); credentials and public invoice links are excluded.
 FIELDS = FIELDS | {"payments"} | frozenset(['accepted_at', 'accepted_by_email', 'accepted_by_name', 'accepted_user_agent', 'account', 'address_line', 'amount_due', 'amount_paid', 'assigned_to', 'billing_address_line', 'billing_city', 'billing_country', 'billing_period', 'billing_postcode', 'billing_state', 'city', 'client_address_line', 'client_city', 'client_country', 'client_email', 'client_name', 'client_phone', 'client_postcode', 'client_state', 'close_date', 'company_name', 'contact', 'contacts', 'converted_to_invoice', 'country', 'created_at', 'created_by', 'currency', 'custom_fields', 'declined_at', 'department', 'deposit_invoice', 'deposit_percent', 'description', 'details', 'discount_amount', 'discount_type', 'discount_value', 'do_not_call', 'due_date', 'email', 'estimate_number', 'expiry_date', 'external_id', 'external_source', 'first_name', 'first_response_at', 'first_response_by', 'first_response_by_details', 'industry', 'introduction', 'invoice_number', 'invoice_title', 'is_active', 'is_expired', 'is_overdue', 'is_unanswered', 'issue_date', 'job_title', 'last_contacted', 'last_enquiry_at', 'last_name', 'last_outbound_at', 'last_reminder_sent', 'line_items', 'linked_accounts', 'linkedin_url', 'next_follow_up', 'notes', 'opportunity', 'opportunity_amount', 'organization', 'paid_at', 'payment_terms', 'phone', 'phone_e164', 'po_number', 'postcode', 'probability', 'project', 'project_billing_type', 'rating', 'reminder_count', 'reminder_days_after', 'reminder_days_before', 'reminder_enabled', 'reminder_frequency', 'salutation', 'sent_at', 'shipping_amount', 'source', 'source_detail', 'source_ref', 'stage', 'start_project', 'state', 'status', 'subtotal', 'tags', 'tax_amount', 'tax_rate', 'teams', 'template', 'terms', 'title', 'total_amount', 'updated_at', 'updated_by', 'viewed_at', 'waiting_since', 'website'])
+ACTION_SUFFIXES = frozenset({"send/", "payments/", "convert/", "cancel/"})
 STATUSES = {"assigned", "closed", "converted", "in process", "recycled"}
 
 
@@ -101,14 +102,16 @@ def binding(actor: Actor) -> tuple[str, str, str]:
 
 async def upstream(actor: Actor, resource: Resource, *, record_id: UUID | None = None,
                    method: str = "GET", data: dict | None = None, params: dict | None = None,
-                   _authorize=None, import_headers=None, require_import_protocol=False) -> dict:
+                   _authorize=None, import_headers=None, require_import_protocol=False, suffix: str = "") -> dict:
     url, token, organization = binding(actor)
     if method != "GET":
         # An old/unmodified CRM must fail before any write, not after a side effect.
         await upstream(actor, resource, params={"offset": 0, "limit": 1},
                        require_import_protocol=bool(import_headers))
         actor = await (_authorize or authority)(actor)
-    path = PATHS[resource] + (f"{record_id}/" if record_id else "")
+    if suffix and (not record_id or suffix not in ACTION_SUFFIXES):
+        raise HTTPException(422, "Invalid CRM request")
+    path = PATHS[resource] + (f"{record_id}/" if record_id else "") + suffix
     try:
         async with (
             httpx.AsyncClient(timeout=httpx.Timeout(20), follow_redirects=False, trust_env=False) as client,
@@ -325,3 +328,49 @@ async def sync_customer_contact(tenant: UUID, user_id: str, claims: dict):
             raise HTTPException(502, "Customer contact unavailable")
     except httpx.HTTPError:
         raise HTTPException(503, "CRM is unavailable") from None
+
+
+@router.post("/action")
+async def action(request: Request, actor: Annotated[Actor, Depends(identity)]):
+    """Send, record a payment, convert or delete one record, after its confirmed card."""
+    from trigger_commands import confirmation
+    from trigger_crm_action_contract import CRMAction
+    actor = await authority(actor, "trigger.crm.action")
+    raw = await request.body()
+    if len(raw) > 32000:
+        raise HTTPException(413, "Request too large")
+    try:
+        body = json.loads(raw)
+        if body.pop("tenant_id", str(actor.tenant_id)) != str(actor.tenant_id):
+            raise HTTPException(403, "Tenant mismatch")
+        args = CRMAction.model_validate(body)
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(422, "Invalid CRM request") from None
+    confirmation(actor, "trigger.crm.action", args.model_dump(mode="json", exclude_none=True))
+    return await apply_action(actor, args)
+
+
+async def apply_action(actor: Actor, args) -> dict:
+    from trigger_crm_action_contract import upstream_call
+    from trigger_routes import code_receipt
+    method, suffix = upstream_call(args)
+    data = args.payment.model_dump(mode="json") if args.payment else None
+
+    async def again(current):
+        return await authority(current, "trigger.crm.action")
+    result = await upstream(actor, args.resource, record_id=args.record_id, method=method, data=data,
+                            suffix=suffix, _authorize=again)
+    outcome = {"": "deleted", "cancel/": "cancelled", "send/": "sent", "payments/": "payment_recorded",
+               "convert/": "converted"}[suffix]
+    reply = {"resource": args.resource, "record_id": str(args.record_id), "action": args.action, "outcome": outcome,
+             "model_calls": 0, "cost_usd": 0}
+    # The upstream change already happened: an odd reply body never turns it into an error.
+    if suffix in {"convert/", "payments/", "cancel/"} and isinstance(result.get("invoice", result), dict):
+        try:
+            reply["invoice"] = project(result.get("invoice", result), "invoices")
+        except HTTPException:
+            pass
+    reply["ledger_id"] = str(await code_receipt(actor.tenant_id, "trigger.crm.action",
+        messages=[{"role": "user", "content": json.dumps(args.model_dump(mode="json", exclude_none=True), default=str)}],
+        content=json.dumps({k: v for k, v in reply.items() if k != "ledger_id"}, default=str)))
+    return reply

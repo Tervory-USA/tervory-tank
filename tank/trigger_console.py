@@ -15,7 +15,7 @@ from trigger_console_contract import ConversationAction, Settings
 from trigger_routes import code_receipt
 
 router = APIRouter(prefix='/v1/command/trigger/console')
-MUTATIONS = {'trigger.crm.write', 'trigger.crm.payee.confirm', 'trigger.crm.bank.settings', 'trigger.crm.bank.post', 'trigger.post.create', 'trigger.post.edit', 'trigger.post.approve',
+MUTATIONS = {'trigger.crm.write', 'trigger.crm.action', 'trigger.crm.payee.confirm', 'trigger.crm.bank.settings', 'trigger.crm.bank.post', 'trigger.post.create', 'trigger.post.edit', 'trigger.post.approve',
              'trigger.post.schedule', 'trigger.post.cancel', 'trigger.post.retry', 'trigger.gbp.connect',
              'trigger.gbp.disconnect', 'trigger.gbp.location.select', 'trigger.meta.connect',
              'trigger.meta.disconnect', 'trigger.meta.page.select', 'trigger.social.connect',
