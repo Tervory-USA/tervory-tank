@@ -613,7 +613,8 @@ def parse_il(text: str, url: str, checked: date, known_counties: Iterable[str], 
                 if day == checked:
                     read.skipped += 1
                     why["rates vary by address in the location" if override else
-                        "no single general merchandise rate" if value is None else f"county {county} not found"] += 1
+                        "no single general merchandise rate" if value is None else
+                        f"county {county or '(blank)'} not found"] += 1
                 continue
             if code[4:8] == "5000" or name == f"{county} COUNTY":
                 read.rules.append(Rule("IL", "county:" + code, census, None, value - IL_STATE_RATE, start, None,
