@@ -29,10 +29,24 @@ export type ProductRow = {
   every: string | null;
   alertOn: string;
   live: boolean;
+  /** Card controls. Off keeps every value; only checks and alerts stop. */
+  enabled: boolean;
+  everyValue: string;
+  thresholdPercent: string;
+  alerts: Record<AlertKind, boolean>;
 };
 
 export type ReadRow = { id: string; when: string | null; product: string | null; url: string; price: string | null; stock: string | null; reason: string | null };
 export type AlertKind = "price" | "stock" | "new_product" | "below_cost" | "market_gap";
+/** The watch's switch for each alert kind, as Tiger stores it. */
+export const ALERT_SWITCH: Record<AlertKind, "alert_price" | "alert_stock" | "alert_new_product" | "alert_below_cost" | "alert_market_gap"> = {
+  price: "alert_price",
+  stock: "alert_stock",
+  new_product: "alert_new_product",
+  below_cost: "alert_below_cost",
+  market_gap: "alert_market_gap",
+};
+
 /** Alert history headings, in the approved order. */
 export const ALERT_KINDS: Record<AlertKind, string> = {
   price: "Price change",
@@ -263,10 +277,12 @@ export function fromTiger(
       reason,
       status,
       every,
-      alertOn: watch.alert_price !== false
-        ? (watch.alert_stock !== false ? "Price and stock" : "Price")
-        : (watch.alert_stock !== false ? "Stock" : "No alerts"),
+      alertOn: alertSummary(alertsOf(watch), watch.enabled !== false),
       live: true,
+      enabled: watch.enabled !== false,
+      everyValue: typeof watch.every === "string" ? watch.every : "",
+      thresholdPercent: thresholdPercent(watch.threshold),
+      alerts: alertsOf(watch),
     };
   });
   const reads: ReadRow[] = [...observations]
@@ -320,4 +336,26 @@ export function fromTiger(
     alerts: alertRows,
     listNote: null,
   };
+}
+
+/** Missing switches read as on, matching Tiger's column defaults. */
+export function alertsOf(watch: Partial<Record<(typeof ALERT_SWITCH)[AlertKind], boolean>>): Record<AlertKind, boolean> {
+  return Object.fromEntries((Object.keys(ALERT_SWITCH) as AlertKind[])
+    .map((kind) => [kind, watch[ALERT_SWITCH[kind]] !== false])) as Record<AlertKind, boolean>;
+}
+
+/** "Price change, Stock change" in the approved order; "Off" when the watch is switched off. */
+export function alertSummary(alerts: Record<AlertKind, boolean>, enabled: boolean): string {
+  if (!enabled) return "Off";
+  const on = (Object.keys(ALERT_KINDS) as AlertKind[]).filter((kind) => alerts[kind]);
+  if (!on.length) return "No alerts";
+  if (on.length === Object.keys(ALERT_KINDS).length) return "All alerts";
+  return on.map((kind) => ALERT_KINDS[kind]).join(", ");
+}
+
+/** Tiger stores a fraction of the last price (0.05 = 5%); the card shows a percent. */
+export function thresholdPercent(value: unknown): string {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number <= 0) return "0";
+  return String(Math.round(number * 10000) / 100);
 }
