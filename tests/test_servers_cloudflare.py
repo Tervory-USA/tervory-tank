@@ -129,6 +129,8 @@ def test_ingress_routes_only_what_the_servers_serve():
     for rule in rules:
         if rule.get("hostname") == f"tank-api.{DOMAIN}" and rule["service"] == "http://tank:8000":
             assert "path" not in rule
+        elif rule.get("hostname") == f"tank.{DOMAIN}" and rule["service"] == "http://tank:8000":
+            assert rule["path"] == cf_setup.DEVELOPER_PATHS, "only the developer door and Vouch reach Tank on tank."
         elif rule.get("service") in ("http://tank:8000", "http://server-health:8081"):
             assert rule["path"] == "^/health$", "only health is reachable from outside"
     by_host = {r.get("hostname"): r["service"] for r in rules if r.get("path") == "^/health$"}
@@ -144,6 +146,14 @@ def test_ingress_routes_only_what_the_servers_serve():
         assert rules[first]["service"] == "http_status:404" and rules[first]["path"] == cf_setup.BLOCKED_PATHS, host
     rig = [r for r in rules if r.get("hostname") == f"rig.{DOMAIN}"]
     assert rig[0]["service"] == "http://agent-rig:8000" and rig[-1]["service"] == "http://workspace:3000"
+    tank = [r for r in rules if r.get("hostname") == f"tank.{DOMAIN}"]
+    assert [r["service"] for r in tank] == ["http_status:404", "http://tank:8000", "http://workspace:3000"]
+    import re
+    door = re.compile(cf_setup.DEVELOPER_PATHS)
+    for path in ("/v1/developer/route", "/v1/developer/receipts", "/v1/vouch/purchases", "/v1/vouch/purchases/x/receipt"):
+        assert door.search(path), path
+    for path in ("/v1/command/tools", "/v1/developers", "/v1/vouchers", "/admin", "/", "/x/v1/developer/route"):
+        assert not door.search(path), path
 
 
 def test_apply_builds_two_tunnels_two_pools_and_failover_balancers():
