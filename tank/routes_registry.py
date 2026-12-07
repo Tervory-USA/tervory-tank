@@ -48,6 +48,7 @@ ROUTES = (
     ('late', 'command_tools.workspace', 'build_router', (), True),
     ('late', 'command_tools.opli_memory', 'build_router', (), True),
     ('late', 'developer_door', 'router', None, True),
+    ('late', 'vouch', 'router', None, True),
     ('late', 'personal_tokens', 'register', ('app',), False),
     ('late', 'mcp_server', 'register', ('app',), False),
     ('late', 'trigger_routes', 'router', None, True),
