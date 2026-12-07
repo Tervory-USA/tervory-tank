@@ -532,7 +532,7 @@ def parse_fl(text: str, url: str, year: int, minimum: int = 60, known_counties: 
     read = Read("fl", {"FL"})
     if f"Calendar Year {year}" not in text:
         raise ValueError(f"surtax table is not for {year}")
-    seen = 0
+    seen, counted = 0, set()
     for line in text.splitlines():
         found = FL_LINE.match(line.strip())
         if not found or found["county"].strip() in {"Total", "County"}:
@@ -543,6 +543,10 @@ def parse_fl(text: str, url: str, year: int, minimum: int = 60, known_counties: 
             if county is None:
                 read.notes.append(f"fl: not a county: {line.strip()[:80]}")
                 continue
+        if county in counted:
+            read.notes.append(f"fl: {county} listed twice; first kept: {line.strip()[:80]}")
+            continue
+        counted.add(county)
         seen += 1
         if found["rate"] == "None":
             continue
@@ -609,7 +613,7 @@ def parse_il(text: str, url: str, checked: date, known_counties: Iterable[str], 
                 if day == checked:
                     read.skipped += 1
                     why["rates vary by address in the location" if override else
-                        "no single general merchandise rate" if value is None else "county not found"] += 1
+                        "no single general merchandise rate" if value is None else f"county {county} not found"] += 1
                 continue
             if code[4:8] == "5000" or name == f"{county} COUNTY":
                 read.rules.append(Rule("IL", "county:" + code, census, None, value - IL_STATE_RATE, start, None,
@@ -630,9 +634,24 @@ def parse_il(text: str, url: str, checked: date, known_counties: Iterable[str], 
 
 LA_FILE = "https://remotesellers.louisiana.gov/Documents/Domicile Rate Listing 08-25-25.xlsx"
 LA_DOCUMENTS = "https://remotesellers.louisiana.gov/Document"
-LA_CITY = re.compile(r"^(?:City of|Town of|Village of)\s+(?P<name>[A-Za-z.' -]+?)\s*$|"
-                     r"^(?P<limits>[A-Za-z.' -]+?) city limits in [A-Za-z. ]+ Parish|"
-                     r"^(?P<plain>[A-Z][a-z.']+(?: [A-Z][a-z.']+)?)\s*$")
+LA_AREA_WORDS = re.compile(r"\b(district|dist|edd|dd|tif|ward|area|areas|annex\w*|within|outside|parish|hosp|fire|"
+                           r"school|mall|corridor|common|sales|zone|opportunity|economic|development|only|law)\b",
+                           re.I)
+
+
+def la_city(name: str) -> str | None:
+    """'City of Crowley', 'Town of Iota', 'Eunice city limits in Acadia Parish', 'Shreveport inside Bossier
+    Parish' and plain 'Church Point' name a city; districts, wards and annexed areas need an address."""
+    text = re.sub(r"\s*\([^)]*\)", "", name).strip()
+    found = (re.match(r"^(?:city|town|village) of\s+(.+?)(?:\s+in\s+.+parish)?$", text, re.I)
+             or re.match(r"^(.+?)\s+city limits in\s+.+$", text, re.I)
+             or re.match(r"^(.+?)\s+inside\s+.+parish$", text, re.I))
+    city = found.group(1) if found else text
+    if LA_AREA_WORDS.search(city) or not re.fullmatch(r"[A-Za-z.' -]{2,40}", city):
+        return None
+    return city.title() if city.isupper() else city
+
+
 LA_PARISH = re.compile(r"^(?:Unincorporated|Balance of)\s+(?P<name>.+?)\s*$")
 
 
@@ -666,17 +685,20 @@ def parse_la(rows: Iterable[Iterable[Any]], url: str, start: date, known_countie
             parish_rate[parish] = value
             read.rules.append(Rule("LA", "parish:" + code, census, None, value, start, None, "local:" + code, url))
     left: list[str] = []
+    done: set[tuple[str, str]] = set()
+    jurisdiction_rows = {p for p, c, _, _ in areas if c == jurisdiction.get(p)} | set(parish_rate)
     for parish, code, name, value in areas:
         if code == jurisdiction.get(parish) or LA_PARISH.match(name):
             continue
-        found = LA_CITY.match(name)
         census = match_county(parish, known)
-        base = parish_rate.get(parish)
-        city = found and (found["name"] or found["limits"] or found["plain"])
-        if not city or census is None or base is None or value < base:
+        # A parish with no parish-wide row: the city's whole local rate is its own part.
+        base = parish_rate.get(parish, Decimal(0) if parish not in jurisdiction_rows else None)
+        city = la_city(name)
+        if not city or census is None or base is None or value < base or (census, city) in done:
             read.skipped += 1
             left.append(f"{parish}: {name}")
             continue
+        done.add((census, city))
         read.rules.append(Rule("LA", f"city:{code}", census, city.strip(), value - base, start, None,
                                "local:" + code, url))
     if left:
@@ -1065,10 +1087,10 @@ def pdf_text(body: bytes) -> str:
     return "\n".join(page.extract_text() or "" for page in pypdf.PdfReader(io.BytesIO(body)).pages)
 
 
-def workbook_rows(body: bytes) -> list[tuple]:
+def workbook_rows(body: bytes, sheets: int | None = None) -> list[tuple]:
     import openpyxl
     book = openpyxl.load_workbook(io.BytesIO(body), read_only=True, data_only=True)
-    return [row for sheet in book.worksheets for row in sheet.iter_rows(values_only=True)]
+    return [row for sheet in book.worksheets[:sheets] for row in sheet.iter_rows(values_only=True)]
 
 
 async def census_counties(client: httpx.AsyncClient) -> dict[tuple[str, str], str]:
@@ -1157,7 +1179,7 @@ async def read_ak(client: httpx.AsyncClient, today: date) -> list[Read]:
     if not current:
         raise ValueError("no Alaska rate sheet linked")
     start, url = current[-1]
-    return [parse_ak(workbook_rows(await fetch(client, url)), url, start)]
+    return [parse_ak(workbook_rows(await fetch(client, url), sheets=1), url, start)]
 
 async def read_mo(client: httpx.AsyncClient, today: date) -> list[Read]:
     files: list[tuple[date, str]] = []
