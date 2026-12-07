@@ -111,10 +111,10 @@
     },
     "market-lab-researcher": {
       "repo": "Tervory-AI/tervory-market-lab",
-      "commit": "fe6e8d4923b6ddb49148101a4819ecf8edda2505",
+      "commit": "72f0f8faa5d327af7e9e82d017a27b15744aea09",
       "image": "ghcr.io/tervory-ai/market-lab-researcher",
-      "digest": "sha256:3523fff76832f1a91afdba2f175514abf1444721bd5dc6e3952cb9bd9fad2e79",
-      "tank_commit": "98051a4ac9ceca88a0ab34be32174ee411d7a8dd",
+      "digest": "sha256:1d8d17faa1de0ac391dd2ab10cd9b20cba649a43cafcb798f1e73b61c624a228",
+      "tank_commit": "0f7a284299b57f640f31a0d954ed3befddb7e4c3",
       "tank_paths": ""
     },
     "base-brain": {
