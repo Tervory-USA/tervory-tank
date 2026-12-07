@@ -23,12 +23,26 @@ class RollbackArgs(TeachersArgs):
     review_token: str = Field(min_length=1, max_length=200)
 
 
+class BrainDraftArgs(BaseModel):
+    """Skala's brain (tank/skala_brain_routes.py): a new skill from a plain description."""
+    model_config = ConfigDict(extra='forbid')
+    request: str = Field(min_length=1, max_length=4000)
+
+
+class BrainImproveArgs(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    skill_md: str = Field(min_length=1, max_length=20000)
+    request: str | None = Field(default=None, max_length=4000)
+
+
 TOOLS = {}
-FOUNDER_TOOLS = ['skala.list', 'skala.evals', 'skala.approve', 'skala.retire', 'ledger.receipts', 'ledger.savings', 'skala.teachers', 'skala.run', 'skala.rollback', 'skala.review']
-TENANT_ADMIN_TOOLS = []
+FOUNDER_TOOLS = ['skala.list', 'skala.evals', 'skala.approve', 'skala.retire', 'ledger.receipts', 'ledger.savings', 'skala.teachers', 'skala.run', 'skala.rollback', 'skala.review', 'skala.brain.draft', 'skala.brain.improve']
+# A workspace administrator may have Skala's brain draft a skill (paid, so confirmed). The draft is
+# level L0 and is never installed by the brain.
+TENANT_ADMIN_TOOLS = ['skala.brain.draft', 'skala.brain.improve']
 ADMIN_ONLY_TOOLS = frozenset([])
-REQUEST_BODY_TOOLS = frozenset([])
-CONFIRMED = frozenset([])
+REQUEST_BODY_TOOLS = frozenset(['skala.brain.draft', 'skala.brain.improve'])
+CONFIRMED = frozenset(['skala.brain.draft', 'skala.brain.improve'])
 
 
 def adapters(command):
@@ -43,6 +57,8 @@ def adapters(command):
         'skala.review': command.Adapter('POST', '/v1/skala/{skill_id}/{version}/source-review', command.SkillVersionArgs, 'Review skill source'),
         'skala.run': command.Adapter('POST', '/v1/skala/{skill_id}/run', RunArgs, 'Run a skill', True, 'paid_run'),
         'skala.rollback': command.Adapter('POST', '/v1/skala/{skill_id}/{version}/rollback', RollbackArgs, 'Roll back a skill version', False, 'approve_skill'),
+        'skala.brain.draft': command.Adapter('POST', '/v1/skala/brain/draft', BrainDraftArgs, 'Draft a skill', True),
+        'skala.brain.improve': command.Adapter('POST', '/v1/skala/brain/improve', BrainImproveArgs, 'Improve a skill', True),
     }
 
 
