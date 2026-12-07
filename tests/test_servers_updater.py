@@ -398,15 +398,16 @@ def test_a_room_order_starts_the_room_with_the_locked_image_and_its_own_password
     assert "SETTING_FOR_A=value" in env and f"RIG_ROOM_TENANT={TENANT}" in env and f"RIG_ROOM_NAME={ROOM}" in env
     assert "RIG_TRUSTED_PROXY_CIDRS=172.30.0.0/16" in env
     secret = paths.state_dir / "rooms" / f"{ROOM}.env"
-    password = secret.read_text().strip()
-    assert password.startswith("RIG_ROOM_DB_PASSWORD=") and len(password) == len("RIG_ROOM_DB_PASSWORD=") + 64
-    assert password in env and oct(secret.stat().st_mode)[-3:] == "600"
+    stored = secret.read_text().strip()
+    name, _, value = stored.partition("=")
+    assert name == "RIG_ROOM_DB_PASSWORD" and len(value) == 64
+    assert stored in env and oct(secret.stat().st_mode)[-3:] == "600"
     assert fake.reports == [["7", "done", ""]]
     # The same room later keeps the password its database volume was made with.
     fake.orders = [order(8, "destroy")]
     assert up.check() == 0
     assert fake.room_calls[-1][-2:] == ["down", "--remove-orphans"], "destroy keeps the room's volumes"
-    assert secret.read_text().strip() == password and fake.reports[-1] == ["8", "done", ""]
+    assert secret.read_text().strip() == stored and fake.reports[-1] == ["8", "done", ""]
 
 
 def test_a_room_that_does_not_start_is_reported_failed(rooms):

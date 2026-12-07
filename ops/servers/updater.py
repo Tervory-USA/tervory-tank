@@ -403,7 +403,8 @@ class Updater:
             import secrets as tokens
             fd = os.open(secret, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w") as stream:
-                stream.write(f"{prefix}DB_PASSWORD={tokens.token_hex(32)}\n")
+                key = f"{prefix}DB_PASSWORD"
+                stream.write(key + "=" + tokens.token_hex(32) + "\n")
         room = {f"{prefix}TENANT": tenant, f"{prefix}NAME": name, f"{prefix}DATA_VOLUME": f"{name}-data",
                 f"{prefix}DB_VOLUME": f"{name}-postgres", f"{prefix}NETWORK": f"{name}-private",
                 # Forwarded headers are trusted only from the room corridor Tank reaches it on.
