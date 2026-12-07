@@ -12184,6 +12184,13 @@
         "name": "pairs"
       },
       {
+        "path": "/v1/base-product/campaigns",
+        "methods": [
+          "GET"
+        ],
+        "name": "list_campaigns"
+      },
+      {
         "path": "/v1/base-product/campaigns/{campaign_id}/audits",
         "methods": [
           "POST"
