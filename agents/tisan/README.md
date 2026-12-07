@@ -32,7 +32,7 @@ Skill `tisan.scaffold` (job kind `scaffold`). Input:
 }
 ```
 
-The tenant is the job's `tenant_id`. Brand colours and fonts become CSS variables and Tailwind tokens. Pages use those tokens. The contact form posts to `/api/contact`, which accepts the message and does not store it. There is no analytics and no third-party script.
+The tenant is the job's `tenant_id`. Brand colours and fonts become CSS variables and Tailwind tokens. Pages use those tokens. The contact form posts to `/api/contact`, which saves the message in the private enquiry folder (`TISAN_ENQUIRY_DIR`) on the site's own host. Add `quote` to `pages` for a public quote request page at `/quote` (no menu, no sign-in): shoppers list products or services, and `/api/quote` saves each request in `quotes.sqlite` in the same folder. Nothing is emailed or sent to Tervory; the site's owner replies. There is no analytics and no third-party script.
 
 Before it returns, the room runs `npm ci`, `npm run lint`, `npm run build`, and `npm test`. The project is stored at `/data/builds/<tenant>/<slug>/<n>.tar.gz` with a manifest: `files`, `token_set`, and `checks`.
 

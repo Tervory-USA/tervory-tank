@@ -7,7 +7,7 @@ for (const path of sitePaths()) {
     const response = await page.goto(path);
     expect(response?.ok()).toBe(true);
     await expect(page.getByRole("main")).toBeAttached();
-    if (["/contact", "/privacy"].includes(path)) {
+    if (["/contact", "/privacy", "/quote"].includes(path)) {
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     } else {
       await expect(page.getByRole("main")).toBeEmpty();

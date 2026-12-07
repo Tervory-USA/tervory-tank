@@ -569,7 +569,7 @@ def test_the_repository_lock_is_valid_and_its_mirrors_match_this_tree():
         ("radix-browser-gateway", "base-browser-gateway"), ("radix-egress-proxy", "radix"),
         ("radix-sandbox", "base-sandbox"), ("rig-brain", "rig-brain"), ("rig-browser", "base-browser"),
         ("rig-browser-gateway", "base-browser-gateway"), ("rig-forge", "rig-forge"),
-        ("rig-forge-egress", "rig-forge"), ("rig-sandbox", "base-sandbox"), ("tiger", "tiger"),
+        ("rig-forge-egress", "rig-forge"), ("rig-sandbox", "base-sandbox"), ("skala-brain", "skala-brain"), ("tiger", "tiger"),
         ("tiger-brain", "tiger-room"), ("tiger-browser", "base-browser"),
         ("tiger-browser-gateway", "base-browser-gateway"), ("tiger-sandbox", "base-sandbox"),
         ("tisan-brain", "tisan"), ("tisan-browser", "base-browser"),
@@ -1119,9 +1119,12 @@ def test_day_one_engine_profile_switches_every_feature_on():
 def test_room_templates_ship_in_the_release_and_never_stop_it():
     # The rooms door (tank/rooms_door.py, updater.py): server a starts Rig store rooms from the
     # template in the signed release; their names reach the server, none is required to release.
-    assert release.room_files() == {"rig": "agents/rig/docker-compose.room.yml"}
+    assert release.room_files() == {"rig": "agents/rig/docker-compose.room.yml",
+                                    "autumbra": "ops/servers/rooms/autumbra-enforce.yml"}
     assert "agents/rig/docker-compose.room.yml" in release.bundle_files()
+    assert "ops/servers/rooms/autumbra-enforce.yml" in release.bundle_files()
     every, required, used = release.setting_names()
     assert {"RIG_RETAILER_KEY", "TANK_KEY_RIG", "R2_ACCESS_KEY_ID_RIG"} <= every & used
-    room_only = {"RIG_RETAILER_KEY", "RIG_ROOM_TENANT", "RIG_ROOM_DB_PASSWORD"}
+    room_only = {"RIG_RETAILER_KEY", "RIG_ROOM_TENANT", "RIG_ROOM_DB_PASSWORD", "AUTUMBRA_ROOM_TENANT",
+                 "AUTUMBRA_ROOM_HEALTH_VOLUME", "CLOUDFLARE_API_TOKEN_ENFORCE"}
     assert not room_only & set(release.missing_settings("a", {}))

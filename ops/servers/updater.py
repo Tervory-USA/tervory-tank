@@ -60,14 +60,28 @@ IMAGE_RULES = (
 )
 # The rooms door. Templates ship in the release (x-tervory-rooms in the production compose).
 ROOM_SERVER = "a"
-ROOMS = {"rig": {"file": "files/agents/rig/docker-compose.room.yml", "image": "IMAGE_PRODUCT_RIG",
-                 "service": "room", "prefix": "RIG_ROOM_",
-                 "proxies": "RIG_TRUSTED_PROXY_CIDRS"}}
+ROOMS = {"rig": {"file": "files/agents/rig/docker-compose.room.yml", "images": ("IMAGE_PRODUCT_RIG",),
+                 "service": "room", "prefix": "RIG_ROOM_", "database": True,
+                 "proxies": "RIG_TRUSTED_PROXY_CIDRS"},
+         # Autumbra Enforce: one room per client. Its template names the server images itself.
+         "autumbra": {"file": "files/ops/servers/rooms/autumbra-enforce.yml",
+                      "images": ("IMAGE_PRODUCT_AUTUMBRA_ROOM", "IMAGE_PRODUCT_RADIX"),
+                      "prefix": "AUTUMBRA_ROOM_", "queue": True,
+                      # The client's own site and Cloudflare token, from Tank with the order.
+                      "settings": ("AUTUMBRA_ROOM_SITE", "AUTUMBRA_ROOM_EDGE_TOKEN")}}
+# A per-client setting value: plain token characters, so the settings file can hold it as is.
+ROOM_SETTING = re.compile(r"[A-Za-z0-9._-]{1,2000}")
 # The network Tank reaches every Rig room on (the production compose names it).
 ROOM_CORRIDOR = "tervory-gw-rig"
 # The room's own Postgres: the digest Tank's docker-compose.yml pins for postgres:16.15.
 ROOM_DATABASE_IMAGE = "postgres:16.15@sha256:933463a6c8eba2b9f5cd414138738cd8d5519cd2c471214c222652f547a66a32"
-ROOM_NAME = re.compile(r"(rig)-room-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
+# Room name prefix -> product (tank/rooms_door.py PRODUCTS holds the same prefixes).
+ROOM_PREFIXES = {"rig-room": "rig", "autumbra-enforce": "autumbra"}
+ROOM_NAME = re.compile(r"(rig-room|autumbra-enforce)-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
+# Watch's queue volume (agent-ghost /queues): an Enforce room mounts only its client's folder.
+QUEUE_VOLUME = f"{PROJECT}_threat_queues"
+# The Autumbra room image's user (Dockerfile.room), which owns Watch's queue folders.
+QUEUE_USER = "1000:1000"
 SHA = re.compile(r"[0-9a-f]{40}")
 ROLE = re.compile(r"[ab]|gpu")
 WAIT_S = 300
@@ -362,26 +376,47 @@ class Updater:
 
     def room(self, release: Path, env: Path, manifest: dict, order: dict) -> None:
         match = ROOM_NAME.fullmatch(str(order.get("room", "")))
-        if not match or match[1] != order.get("product") or match[2] != order.get("tenant_id"):
+        product = ROOM_PREFIXES.get(match[1], "") if match else ""
+        if not match or product != order.get("product") or match[2] != order.get("tenant_id"):
             raise ReleaseError("room order has the wrong shape")
-        spec, name = ROOMS[match[1]], match[0]
+        spec, name = ROOMS[product], match[0]
         if order.get("action") not in ("create", "destroy"):
             raise ReleaseError("room order has an unknown action")
-        image = (manifest.get("images") or {}).get(spec["image"], "")
-        if not image or not (release / spec["file"]).is_file():
-            raise ReleaseError(f"the release has no {match[1]} room template or image")
-        room_env = self.room_env(env, spec, name, match[2])
-        override = self.paths.run_dir / "rooms" / f"{name}.override.yml"
-        override.write_text(f"services:\n  {spec['service']}:\n    build: !reset null\n    image: {image}\n"
-                            f"  database:\n    image: {ROOM_DATABASE_IMAGE}\n")
+        images = [(manifest.get("images") or {}).get(var, "") for var in spec["images"]]
+        if not all(images) or not (release / spec["file"]).is_file():
+            raise ReleaseError(f"the release has no {product} room template or image")
+        given = order.get("settings") or {}
+        if not isinstance(given, dict) or not set(given) <= set(spec.get("settings", ())) or not all(
+                isinstance(v, str) and ROOM_SETTING.fullmatch(v) for v in given.values()):
+            # Never echo a value: one of them may be a client's token.
+            raise ReleaseError("room order has settings this room does not take")
+        room_env = self.room_env(env, spec, name, match[2], given)
         compose = ["docker", "compose", "--project-name", name, "--env-file", str(room_env),
-                   "--file", str(release / spec["file"]), "--file", str(override)]
+                   "--file", str(release / spec["file"])]
+        if spec.get("service"):
+            # A template that builds its own image (Rig's) runs the locked one instead.
+            override = self.paths.run_dir / "rooms" / f"{name}.override.yml"
+            body = f"services:\n  {spec['service']}:\n    build: !reset null\n    image: {images[0]}\n"
+            if spec.get("database"):
+                body += f"  database:\n    image: {ROOM_DATABASE_IMAGE}\n"
+            override.write_text(body)
+            compose += ["--file", str(override)]
         if order["action"] == "create":
+            if spec.get("queue"):
+                self.queue_folder(images[0], match[2])
             self.runner.run([*compose, "pull", "--quiet"])
             self.runner.run([*compose, "up", "--detach", "--no-build", "--wait", "--wait-timeout", str(self.wait_s)])
         else:
             # The room's data and database volumes stay; only its containers and network go.
             self.runner.run([*compose, "down", "--remove-orphans"])
+
+    def queue_folder(self, image: str, tenant: str) -> None:
+        """Make the client's folder in Watch's queue volume before Enforce mounts it (a subpath
+        must exist). A throwaway container of the room image, as its own user, with no network."""
+        self.runner.run(["docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
+                         "--security-opt", "no-new-privileges:true", "--user", QUEUE_USER,
+                         "--volume", f"{QUEUE_VOLUME}:/queues", "--entrypoint", "python", image,
+                         "-c", "import os, sys; os.makedirs('/queues/' + sys.argv[1], exist_ok=True)", tenant])
 
     def corridor(self) -> str:
         out = self.runner.run(["docker", "network", "inspect", "--format",
@@ -391,24 +426,30 @@ class Updater:
             raise ReleaseError(f"{ROOM_CORRIDOR} has no subnet")
         return ",".join(subnets)
 
-    def room_env(self, env: Path, spec: dict, name: str, tenant: str) -> Path:
+    def room_env(self, env: Path, spec: dict, name: str, tenant: str, given: dict | None = None) -> Path:
         """The server's settings plus the room's own names. Its database password is made once
         here, kept in /var/lib/tervory/rooms (mode 600), and never leaves the server."""
         prefix = spec["prefix"]
-        secrets_dir = self.paths.state_dir / "rooms"
-        secrets_dir.mkdir(parents=True, exist_ok=True)
-        os.chmod(secrets_dir, 0o700)
-        secret = secrets_dir / f"{name}.env"
-        if not secret.exists():
-            import secrets as tokens
-            fd = os.open(secret, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "w") as stream:
-                key = f"{prefix}DB_PASSWORD"
-                stream.write(key + "=" + tokens.token_hex(32) + "\n")
         room = {f"{prefix}TENANT": tenant, f"{prefix}NAME": name, f"{prefix}DATA_VOLUME": f"{name}-data",
-                f"{prefix}DB_VOLUME": f"{name}-postgres", f"{prefix}NETWORK": f"{name}-private",
-                # Forwarded headers are trusted only from the room corridor Tank reaches it on.
-                spec["proxies"]: self.corridor(), **read_env(secret)}
+                f"{prefix}NETWORK": f"{name}-private"}
+        if spec.get("database"):
+            secrets_dir = self.paths.state_dir / "rooms"
+            secrets_dir.mkdir(parents=True, exist_ok=True)
+            os.chmod(secrets_dir, 0o700)
+            secret = secrets_dir / f"{name}.env"
+            if not secret.exists():
+                import secrets as tokens
+                fd = os.open(secret, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "w") as stream:
+                    key = f"{prefix}DB_PASSWORD"
+                    stream.write(key + "=" + tokens.token_hex(32) + "\n")
+            room.update({f"{prefix}DB_VOLUME": f"{name}-postgres", **read_env(secret)})
+        if spec.get("queue"):
+            room[f"{prefix}HEALTH_VOLUME"] = f"{name}-health"
+        if spec.get("proxies"):
+            # Forwarded headers are trusted only from the room corridor Tank reaches it on.
+            room[spec["proxies"]] = self.corridor()
+        room.update(given or {})
         target_dir = self.paths.run_dir / "rooms"
         target_dir.mkdir(parents=True, exist_ok=True)
         os.chmod(target_dir, 0o700)

@@ -14,7 +14,8 @@ The plan:
               encrypted settings. No token is ever printed or stored in the repository.
   ingress     the same routes in both tunnels: the Workspace hosts to workspace:3000 (never
               /admin or /internal), mcp to mcp:8000, Rig's public widget/store paths to
-              agent-rig:8000, Tank's /health only on health-<role> (that server's tunnel alone,
+              agent-rig:8000, Tank's /v1/developer and /v1/vouch on tank.<domain> (developer
+              keys), Tank's /health only on health-<role> (that server's tunnel alone,
               for the release), the server's combined health on health.<domain> (server-health:
               ok only while Tank, the Workspace, MCP and Rig all are), everything else 404.
   za          za.<domain> (founder, 7 Dec 2026: ZA moves onto these servers on server day) to the
@@ -64,6 +65,10 @@ WORKSPACE_HOSTS = ("base", "tiger", "market-lab", "tisan", "radix", "skala", "ta
                    "autumbra", "protect", "opli", "window", "mobile")
 RIG_PATHS = r"^/(v1/rig|widget|3d|page|product|v5|storage)(/.*)?$|^/(cn-classic|house|health)$"
 BLOCKED_PATHS = r"^/(admin|internal)(/.*)?$"
+# Tank for developers and Vouch take outside calls with a developer key (Tank #1363, #1364), so
+# tank.<domain> passes just these to Tank. Their admin routes still need the Workspace's
+# service key, which only the Workspace holds; everything else on the host stays the Workspace.
+DEVELOPER_PATHS = r"^/v1/(developer|vouch)(/.*)?$"
 
 
 GPU_PATHS = r"^/v1/(chat/completions|completions|models)$"
@@ -118,6 +123,7 @@ def ingress(role: str, domain: str) -> list[dict]:
         {"hostname": f"za.{domain}", "service": "http://za-tank:8000"},
         {"hostname": f"tank-api.{domain}", "path": BLOCKED_PATHS, "service": "http_status:404"},
         {"hostname": f"tank-api.{domain}", "service": "http://tank:8000"},
+        {"hostname": f"tank.{domain}", "path": DEVELOPER_PATHS, "service": "http://tank:8000"},
     ])
     rules.append({"hostname": f"mcp.{domain}", "service": "http://mcp:8000"})
     for host in (f"{name}.{domain}" for name in (*WORKSPACE_HOSTS, "rig")):

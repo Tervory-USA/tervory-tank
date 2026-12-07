@@ -9,10 +9,14 @@ records what should exist, and the server applies it:
    `python rooms_door.py next` inside the tank container: the queued orders, oldest first, each
    claimed as applying. It starts or stops the room with the room compose of the signed release
    and the locked image, then runs `python rooms_door.py report <id> done|failed`.
-3. The report moves the product's own record on (for Rig: tank.rig_rooms created or destroyed).
+3. The report moves the product's own record on (Rig: tank.rig_rooms; Autumbra Enforce:
+   tank.autumbra_enforce_rooms; created or destroyed).
 
-Nothing here starts a container or holds a secret; the room's database password is made and kept
-on the server. Destroy keeps the room's volumes (its data stays on the server until removed by hand).
+Nothing here starts a container; a Rig room's database password is made and kept on the server.
+An Autumbra Enforce order carries the client's own site and Cloudflare token (room_settings), opened
+from its ghost.vault inside the tank container and handed only to the updater on the same server,
+which writes them into that room's settings file (mode 600). Destroy keeps the room's volumes (its
+data stays on the server until removed by hand).
 """
 from __future__ import annotations
 
@@ -24,11 +28,18 @@ import sys
 from typing import Any
 from uuid import UUID
 
-PRODUCTS = {"rig": "rig-room-"}
+# Product -> room name prefix (ops/servers/updater.py ROOM_PREFIXES holds the same names).
+PRODUCTS = {"rig": "rig-room-", "autumbra": "autumbra-enforce-"}
 ACTIONS = ("create", "destroy")
 # What a report does to the product's own record.
-RIG_STATES = {("create", "done"): "created", ("create", "failed"): "unknown",
+STATES = {("create", "done"): "created", ("create", "failed"): "unknown",
               ("destroy", "done"): "destroyed", ("destroy", "failed"): "unknown"}
+# Each product's own record of its rooms.
+# Whole statements, one per product, so no table name is ever built from data.
+MARK = {
+    "rig": "UPDATE tank.rig_rooms SET state=$2, updated_at=now() WHERE tenant_id=$1",
+    "autumbra": "UPDATE tank.autumbra_enforce_rooms SET state=$2, updated_at=now() WHERE tenant_id=$1",
+}
 # An order claimed this long ago without a report is handed out again (the server restarted).
 STALE_MINUTES = 15
 
@@ -51,6 +62,35 @@ async def place(conn, product: str, tenant_id: Any, action: str) -> int:
         product, UUID(str(tenant_id)), action)
 
 
+# The Cloudflare connection Autumbra's connect flow saves (tank/autumbra_connect.py).
+EDGE_PURPOSE = "Autumbra Cloudflare edge"
+
+
+async def room_settings(conn, product: str, tenant_id: Any) -> dict[str, str]:
+    """The client's own settings for its room. Autumbra: the site and Cloudflare token it connected
+    (newest first). None connected, or the vault cannot open it: none, and Enforce stays on the
+    fixture edge."""
+    if product != "autumbra":
+        return {}
+    tenant = UUID(str(tenant_id))
+    async with conn.transaction():
+        await conn.execute("SELECT set_config('app.tenant_id', $1, true)", str(tenant))
+        row = await conn.fetchrow(
+            "SELECT metadata, sealed FROM tank.vault_items WHERE tenant_id=$1 AND vault='ghost.vault' "
+            "AND kind='secrets' AND sealed IS NOT NULL AND metadata->>'purpose'=$2 "
+            "ORDER BY metadata->>'saved_at' DESC LIMIT 1", tenant, EDGE_PURPOSE)
+    if row is None:
+        return {}
+    try:
+        meta = row["metadata"] if isinstance(row["metadata"], dict) else json.loads(row["metadata"])
+        from vault import open_seal
+        token = open_seal(row["sealed"], f"plugins:v1:{tenant}:ghost.vault:secret:{meta['name']}")["value"]
+        return {"AUTUMBRA_ROOM_SITE": str(meta["zone_name"]), "AUTUMBRA_ROOM_EDGE_TOKEN": str(token)}
+    except Exception:
+        print("rooms door: a client's edge connection could not be opened", file=sys.stderr)
+        return {}
+
+
 async def claim(conn) -> list[dict[str, Any]]:
     """The orders to apply now: the oldest open order of each room, claimed as applying."""
     rows = await conn.fetch(
@@ -66,9 +106,15 @@ async def claim(conn) -> list[dict[str, Any]]:
               OR open.claimed_at < now() - make_interval(mins => $1))
         RETURNING o.id, o.product, o.tenant_id, o.action
         """, STALE_MINUTES)
-    return [{"id": r["id"], "product": r["product"], "tenant_id": str(r["tenant_id"]),
-             "action": r["action"], "room": room_name(r["product"], r["tenant_id"])}
-            for r in sorted(rows, key=lambda r: r["id"])]
+    orders = []
+    for r in sorted(rows, key=lambda r: r["id"]):
+        order = {"id": r["id"], "product": r["product"], "tenant_id": str(r["tenant_id"]),
+                 "action": r["action"], "room": room_name(r["product"], r["tenant_id"])}
+        settings = await room_settings(conn, r["product"], r["tenant_id"]) if r["action"] == "create" else {}
+        if settings:
+            order["settings"] = settings
+        orders.append(order)
+    return orders
 
 
 async def report(conn, order_id: int, outcome: str, detail: str = "") -> dict[str, Any]:
@@ -81,10 +127,7 @@ async def report(conn, order_id: int, outcome: str, detail: str = "") -> dict[st
             order_id, outcome, detail[:500])
         if row is None:
             raise LookupError("no order is being applied with that id")
-        if row["product"] == "rig":
-            await conn.execute(
-                "UPDATE tank.rig_rooms SET state=$2, updated_at=now() WHERE tenant_id=$1",
-                row["tenant_id"], RIG_STATES[(row["action"], outcome)])
+        await conn.execute(MARK[row["product"]], row["tenant_id"], STATES[(row["action"], outcome)])
     return {"id": order_id, "product": row["product"], "tenant_id": str(row["tenant_id"]),
             "action": row["action"], "outcome": outcome}
 
