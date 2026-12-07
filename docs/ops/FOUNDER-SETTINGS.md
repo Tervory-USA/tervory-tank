@@ -60,6 +60,8 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | --- | --- | --- |
 | `AGENT_DB_PASSWORD_MARKET_LAB` | Yes | The role provisioner cannot provision this room’s database password. |
 | `TANK_KEY_MARKET_LAB` | Yes | Configure for this product when launched. Tank cannot authenticate the room with this key. |
+| `MARKET_LAB_LIVE_TENANT` | No | GitHub variable. The tenant of one of your own companies whose real feeds the Market Lab live check refreshes. Until set, the tiger-market-lab-live workflow's Market Lab job fails and says so. |
+| `MARKET_LAB_LIVE_FEEDS` | No | GitHub variable, optional. Comma-separated source ids (for example sec_edgar,uspto) that must be On after the refresh; empty means at least one feed with stored rows. |
 
 ### Opli
 
@@ -129,6 +131,8 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | --- | --- | --- |
 | `AGENT_DB_PASSWORD_TIGER` | Yes | The role provisioner cannot provision this room’s database password. |
 | `TANK_KEY_TIGER` | Yes | Configure for this product when launched. Tank cannot authenticate the room with this key. |
+| `TIGER_LIVE_TENANT` | No | GitHub variable. Custom Nation's tenant, which watches the live-check page. Until set, the tiger-market-lab-live workflow's Tiger job fails and says so. |
+| `TIGER_LIVE_URL` | No | GitHub variable. A real public product page on Custom Nation that Tiger must read (name, price, currency, stock). |
 
 ### Tisan
 

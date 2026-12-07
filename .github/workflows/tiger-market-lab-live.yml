@@ -1,0 +1,82 @@
+# Live checks for Tiger and Market Lab (.github/scripts/product_live_check.py), on the founder's
+# own companies named by repository variables. Tiger reads a real product page (Custom Nation);
+# Market Lab refreshes its feeds for one of his markets. A product's brain is switched on only
+# after its check passes. Scheduled runs wait for SERVERS_LIVE; a run by hand always checks.
+name: tiger-market-lab-live
+
+on:
+  schedule:
+    - cron: "41 7 * * *"
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      TANK_API_KEY:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  servers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    outputs:
+      live: ${{ steps.gate.outputs.live }}
+    steps:
+      - name: Are the servers live?
+        id: gate
+        env:
+          EVENT: ${{ github.event_name }}
+          SERVERS_LIVE: ${{ vars.SERVERS_LIVE }}
+        run: |
+          if [ "$EVENT" != schedule ] || [ "$SERVERS_LIVE" = true ]; then
+            echo "live=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "live=false" >> "$GITHUB_OUTPUT"
+            reason="Skipped: no servers are live yet. Server day sets the repository variable SERVERS_LIVE to true; a run by hand still checks."
+            echo "$reason"
+            echo "$reason" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  tiger:
+    needs: servers
+    if: ${{ needs.servers.outputs.live == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Read a real product page through Tiger
+        env:
+          TANK_API_KEY: ${{ secrets.TANK_API_KEY }}
+          TENANT: ${{ vars.TIGER_LIVE_TENANT }}
+          PAGE: ${{ vars.TIGER_LIVE_URL }}
+        run: |
+          if [ -z "$TENANT" ] || [ -z "$PAGE" ]; then
+            echo "Tiger live check needs the repository variables TIGER_LIVE_TENANT and TIGER_LIVE_URL." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          python3 .github/scripts/product_live_check.py --output "$RUNNER_TEMP/tiger-live.json" tiger --tenant "$TENANT" --url "$PAGE"
+
+  market-lab:
+    needs: servers
+    if: ${{ needs.servers.outputs.live == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Refresh real feeds through Market Lab
+        env:
+          TANK_API_KEY: ${{ secrets.TANK_API_KEY }}
+          TENANT: ${{ vars.MARKET_LAB_LIVE_TENANT }}
+          FEEDS: ${{ vars.MARKET_LAB_LIVE_FEEDS }}
+        run: |
+          if [ -z "$TENANT" ]; then
+            echo "Market Lab live check needs the repository variable MARKET_LAB_LIVE_TENANT." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          python3 .github/scripts/product_live_check.py --output "$RUNNER_TEMP/market-lab-live.json" market-lab --tenant "$TENANT" --feeds "$FEEDS"
