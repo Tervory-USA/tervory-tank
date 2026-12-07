@@ -56,7 +56,10 @@ def assessment(code, net, quantity, charged, taxes):
 
 
 async def sale(conn, tenant, report, store):
-    place = report.ship_to
+    from tax_refresh import county_name, place_name
+    # Official rate files name 'Hill', not 'Hill County'; compare the same way.
+    place = report.ship_to.model_copy(update={"county": county_name(report.ship_to.county),
+                                              "city": place_name(report.ship_to.city)})
     rules = await conn.fetch(
         """SELECT r.*,g.roles FROM tank.tax_rules r LEFT JOIN tank.tax_registrations g
         ON g.tenant_id=$1 AND g.form_code=r.form_code WHERE country=$2

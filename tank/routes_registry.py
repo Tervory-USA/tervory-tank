@@ -71,6 +71,7 @@ ROUTES = (
     ('late', 'jurisdiction_rules', 'router', None, True),
     ('late', 'tax_routes', 'router', None, True),
     ('late', 'tax_returns', 'router', None, True),
+    ('late', 'tax_refresh', 'router', None, True),
     ('late', 'tax_provider', 'router', None, True),
     ('late', 'ffl_dealers', 'router', None, True),
     ('late', 'ffl_transfers', 'router', None, True),
@@ -134,6 +135,7 @@ PRODUCT_HOOKS = (
     ProductHook("_bank_transfer_task", "trigger_bank_transfer", "bank_loop"),
     ProductHook("_radix_receipts_task", "radix_savings", "loop"),
     ProductHook("_cost_review_task", "cost_review", "loop"),
+    ProductHook("_tax_refresh_task", "tax_refresh", "loop"),
 )
 
 

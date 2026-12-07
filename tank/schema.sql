@@ -4941,6 +4941,15 @@ CREATE TABLE IF NOT EXISTS tank.tax_returns (
  currency text NOT NULL, version integer NOT NULL, due_date date NOT NULL, draft jsonb NOT NULL,
  created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(tenant_id,form_code,period_start,currency,version)
 );
+-- tax_refresh.py: one row per source read (quarterly job and founder runs). Public reference data only.
+CREATE TABLE IF NOT EXISTS tank.sales_rate_refresh_runs (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, source text NOT NULL, states text[] NOT NULL DEFAULT '{}',
+ status text NOT NULL CHECK(status IN ('ok','failed')), url text, added integer NOT NULL DEFAULT 0,
+ closed integer NOT NULL DEFAULT 0, corrected integer NOT NULL DEFAULT 0, skipped integer NOT NULL DEFAULT 0,
+ detail text, finished_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS sales_rate_refresh_latest ON tank.sales_rate_refresh_runs(source,finished_at DESC);
+CREATE INDEX IF NOT EXISTS tax_rules_place ON tank.tax_rules(country,lower(state),start_date);
 DO $$
 DECLARE relation text;
 BEGIN
