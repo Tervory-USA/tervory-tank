@@ -42,6 +42,14 @@ def show(url, body, ctype, mode=""):
             if first.lower().endswith((".csv", ".txt")):
                 print(z.read(first)[:3000].decode("latin-1"))
             return
+        if mode.startswith("rows="):
+            import openpyxl
+            book = openpyxl.load_workbook(io.BytesIO(body), read_only=True, data_only=True)
+            found = [r for s in book.worksheets for r in s.iter_rows(values_only=True) if re.search(mode[5:], str(r))]
+            print(len(found), "rows")
+            for r in found[:300]:
+                print(r)
+            return
         if name.endswith((".xlsx", ".xlsm")) or "spreadsheet" in ctype:
             import openpyxl
             book = openpyxl.load_workbook(io.BytesIO(body), read_only=True, data_only=True)
@@ -68,7 +76,7 @@ def show(url, body, ctype, mode=""):
             if tables:
                 print(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " | ", tables[0]))[:3000])
             return
-        print(text[:3000])
+        print(text[:3000] if "json" not in ctype else text[:40000])
         if name.endswith(".csv"):
             print("...", text[len(text) // 2:len(text) // 2 + 3000])
     except Exception as error:

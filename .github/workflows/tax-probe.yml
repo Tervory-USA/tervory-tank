@@ -26,7 +26,5 @@ jobs:
       - name: Probe
         run: >
           python .github/scripts/tax_probe.py
-          "https://dor.mo.gov/pdf/rates/2026/october2026.xlsx"
-          "https://www.arcgis.com/sharing/rest/search?q=GRT%20rate%20owner%3Anmtrd&f=json&num=20"
-          "https://www.arcgis.com/sharing/rest/search?q=gross%20receipts%20location%20code%20New%20Mexico&f=json&num=20"
-          "https://www.arcgis.com/sharing/rest/content/items/273e51b371f84a87a39e1e95870115ae/data?f=json"
+          "https://dor.mo.gov/pdf/rates/2026/october2026.xlsx#rows=(-000'|JACKSON|ST. LOUIS|KANSAS CITY|SPRINGFIELD|COLUMBIA)"
+          "https://services5.arcgis.com/f4lpEvI6fkgVYigk/arcgis/rest/services?f=json"
