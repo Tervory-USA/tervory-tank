@@ -6,8 +6,9 @@ import { gitSlash } from './code-git.mjs';
 import { attachmentsFrom } from './code-attachments.mjs';
 import { ConfigurationError } from './configuration.mjs';
 import { emptyState } from './empty-state.mjs';
+import { loadSkills, levelLabel, skillEntry } from './skills.mjs';
 
-export const CODE_HELP = '/help | /mode ask|auto-edit|plan | /model [name] | /resume [session] | /undo | /cost | /commit | /branch [name] | /pr | /steps [number] | /clear | /exit';
+export const CODE_HELP = '/help | /mode ask|auto-edit|plan | /model [name] | /resume [session] | /undo | /cost | /commit | /branch [name] | /pr | /merge <number> | /skills | /skill <name>|none | /steps [number] | /clear | /exit';
 const MODES = new Set(['ask', 'auto-edit', 'plan']);
 const READS = new Set(['list_files', 'read_file', 'search', 'git']);
 export const dollars = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? `$${value.toFixed(6)}` : 'pending';
@@ -21,6 +22,7 @@ export async function codeSession(tank, folder, model, io, formatReceipt, saniti
   let local = await createFolder(folder);
   let thread; let mode = 'ask'; let lastAnswer = ''; let status = 'completed';
   let pendingTask = task; let cost = 0; let knownCost = true;
+  const activeSkills = [];
   let savings = 0; let knownSavings = true;
   let paidSavings = 0; let knownPaidSavings = true;
   const receipts = [];
@@ -111,8 +113,21 @@ export async function codeSession(tank, folder, model, io, formatReceipt, saniti
         if (!history.length && knownCost && cost === 0) io.write(emptyState('code'));
       }
       else if (slash === '/steps') io.steps?.(value);
-      else if (['/commit','/branch','/pr'].includes(slash)) { try { await gitSlash(slash, value, local, io, mode); } catch (error) { io.write(error instanceof ConfigurationError ? error.message + '\n' : 'Code Git refused.\n'); } }
-      else if (slash === '/clear') { local = await createFolder(folder); mode = 'ask'; model = 'auto'; await fresh(); }
+      else if (slash === '/skills') {
+        const skills = await loadSkills(local).catch(() => []);
+        if (!skills.length) io.write('No skills in .tervory/skills.\n');
+        for (const skill of skills) io.write(clean(`${skill.name} | ${levelLabel(skill.level)} | ${skill.description}`) + '\n');
+      }
+      else if (slash === '/skill') {
+        if (value === 'none') { activeSkills.length = 0; io.write('No skills in use.\n'); }
+        else {
+          const skill = (await loadSkills(local).catch(() => [])).find(item => item.name === value);
+          if (!skill) io.write('Skill not found. Use /skills to list them.\n');
+          else { activeSkills.splice(0, activeSkills.length, ...activeSkills.filter(item => item.name !== skill.name), skill); io.write(clean(`Skill ${skill.name} in use (${levelLabel(skill.level)})`) + '\n'); }
+        }
+      }
+      else if (['/commit','/branch','/pr','/merge'].includes(slash)) { try { await gitSlash(slash, value, local, io, mode, { mergeAllowed: () => tank.json('/v1/command/code-merge') }); } catch (error) { io.write(error instanceof ConfigurationError ? error.message + '\n' : 'Code Git refused.\n'); } }
+      else if (slash === '/clear') { local = await createFolder(folder); mode = 'ask'; model = 'auto'; activeSkills.length = 0; await fresh(); }
       else if (slash === '/undo') {
         if (mode === 'plan') io.write('Plan mode is read only. Switch mode before undo.\n');
         else { try { await local.undo(io); } catch { io.write('Code tool refused.\n'); } }
@@ -131,9 +146,11 @@ export async function codeSession(tank, folder, model, io, formatReceipt, saniti
     }
     const promptId = randomUUID();
     const previous = history.slice();
-    if (project) {
-      while (previous.length && (previous.length >= 40 || previous.reduce((n, item) => n + Buffer.byteLength(item.content), 0) + Buffer.byteLength(project.content) > 200000)) previous.shift();
-      previous.unshift(project);
+    const notesAndSkills = [project, ...activeSkills.map(skillEntry)].filter(Boolean);
+    if (notesAndSkills.length) {
+      const extra = notesAndSkills.reduce((n, item) => n + Buffer.byteLength(item.content), 0);
+      while (previous.length && (previous.length + notesAndSkills.length > 40 || previous.reduce((n, item) => n + Buffer.byteLength(item.content), 0) + extra > 200000)) previous.shift();
+      previous.unshift(...notesAndSkills);
     }
     remember('user', text);
     let results = [];

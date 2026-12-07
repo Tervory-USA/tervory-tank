@@ -244,6 +244,15 @@ confirmed Tervory actions; incomplete receipts show `pending`. `/clear` creates 
 new thread, clears local history and undo snapshots, and resets Ask/Auto.
 `/exit` leaves the session.
 
+Skills: `/skills` lists the Agent Skills folders in `.tervory/skills/<name>/SKILL.md`
+with their Tervory level (L0 Draft, L1 Checked, L2 Shadow-proven, L3 Code-first, read
+from the `tervory-level` that Skala's export writes; other skills show No level).
+`/skill <name>` sends that skill with each turn as project data; `/skill none` stops.
+
+Merge from OPLI: `/merge <number>` works only for the founder and only when Tank's
+merge setting is on; it is off until he switches it on. It shows the pull request
+and merges only after the number is typed again, and only the head that was shown.
+
 `tervory code [folder] --resume` and `/resume` list your saved code sessions and
 prompt for a session identifier. `/resume <id>` selects a listed session directly.
 Reopening restores redacted user requests and final assistant answers, with

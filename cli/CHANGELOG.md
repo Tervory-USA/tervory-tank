@@ -1,3 +1,8 @@
+## 0.17.0 — 2026-12-07
+
+- Skill levels: `/skills` lists the skills in `.tervory/skills/*/SKILL.md` with Skala's level names (L0 Draft, L1 Checked, L2 Shadow-proven, L3 Code-first) from the `tervory-level` that Skala's export writes. `/skill <name>` sends a skill with each turn as project data, like AGENTS.md; `/skill none` stops.
+- Merge from OPLI (founder decision, 1 Dec 2026): `/merge <number>` asks Tank first and does nothing unless Tank allows it (the founder, with the merge setting on; it is off until switched on). It shows the pull request, waits for the number to be typed, and merges with `gh` only the head that was shown.
+
 ## 0.16.0 — 2026-12-06
 
 - Code mode shows Tank's gate before the model call, with the desktop's wording: a cost quote (rung, tokens, estimated cost, files) that waits for `Approve [y/N]` when the account asks for approval, and Tank's stops in plain words (budget, repeated error, no progress and the rest). Only a literal y approves; anything else records a decline with Tank and makes no paid call. Turns also carry the progress evidence Tank's error-loop breaker reads, and fall back once if Tank has it off. The gate lives in `src/gate.mjs`, shared with the desktop app.
