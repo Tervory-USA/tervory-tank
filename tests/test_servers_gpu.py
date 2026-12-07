@@ -77,8 +77,8 @@ def test_serving_is_off_unless_the_profile_is_on():
     assert set(off["services"]) == {"cloudflared", "gpu-health"}, "no GPU service runs while serving is off"
     on = render(GPU, "tervor-gpu")
     assert set(SERVING) <= set(on["services"])
-    assert release.profiles_for({}, release.ALL_ROLES) == {"a": [], "b": [], "gpu": []}
-    assert release.profiles_for({"TERVOR_GPU_SERVING_ENABLED": "true"}, ("a", "gpu")) == {
+    assert release.profiles_for({"ZA_ON_SERVERS": "false"}, release.ALL_ROLES) == {"a": [], "b": [], "gpu": []}
+    assert release.profiles_for({"TERVOR_GPU_SERVING_ENABLED": "true", "ZA_ON_SERVERS": "false"}, ("a", "gpu")) == {
         "a": ["tervor-gpu"], "gpu": ["tervor-gpu"]}
     production = render(PRODUCTION)
     assert "tervor-gpu" not in production["services"], "the relay on a and b is off as well"
@@ -428,7 +428,7 @@ def test_a_release_with_the_gpu_verifies_on_the_gpu_server_with_its_own_compose(
     out = tmp_path / "bundle"
     manifest = release.write_bundle(out, sha, images, {"a": "A=1\n", "b": "B=2\n", "gpu": "G=3\n"},
                                     recipients=recipients, run=fake_age,
-                                    profiles=release.profiles_for({"TERVOR_GPU_SERVING_ENABLED": "true"},
+                                    profiles=release.profiles_for({"TERVOR_GPU_SERVING_ENABLED": "true", "ZA_ON_SERVERS": "false"},
                                                                   release.ALL_ROLES))
     release.sign(out, key.read_text())
     assert "settings.gpu.age" in manifest["files"] and manifest["profiles"]["gpu"] == ["tervor-gpu"]

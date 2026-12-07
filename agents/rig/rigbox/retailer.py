@@ -88,6 +88,8 @@ class Retailer:
                          "auto_order": retailer.get("auto_order") is True},
             "price_configured": bool(settings),
             "currency": (settings or {}).get("shop_currency", "ZAR"),
+            "exchange_rate": {"source": (settings or {}).get("fx_source", "live"),
+                              **{k: v for k, v in ((settings or {}).get("fx_live") or {}).items() if k in {"source", "date", "missing"}}},
             "templates": await self.store.templates_for(tenant),
             "fits": (await self.service.suggested_fits(tenant))["fits"],
             "missed_searches": await self.store.missed_searches(tenant),
@@ -190,10 +192,12 @@ class Retailer:
         async with self.store.atomic(tenant) as store:
             settings = dict(await store.rule(tenant) or {})
             if scope == "default":
+                if rule.get("formula") != "landed":
+                    settings.pop("formula", None)
                 settings.update(rule)
             else:
                 # A scoped rule cannot silently establish a zero-cost default.
-                if not all(key in settings for key in rule):
+                if "margin_percent" not in settings and settings.get("formula") != "landed":
                     raise ValueError("Set the default price rule first.")
                 settings["scopes"] = {**settings.get("scopes", {}), scope + ":" + identifier: rule}
             if data.get("shop_currency"):
@@ -202,18 +206,31 @@ class Retailer:
             await self.reprice(store, tenant)
         return {"saved": True, "price_configured": True}
 
-    async def set_rate(self, tenant: str, data: dict[str, Any], founder: bool = False) -> dict[str, bool]:
+    async def set_rate(self, tenant: str, data: dict[str, Any], founder: bool = False) -> dict[str, Any]:
         if not founder:
             raise RigError("forbidden", "Only the founder can set an exchange rate.", 403)
+        if data.get("fx_source") == "live":
+            # Back to the live reference rate; the next refresh (within six hours) reprices.
+            async with self.store.atomic(tenant) as store:
+                settings = dict(await store.rule(tenant) or {})
+                if not settings:
+                    raise ValueError("Set the default price rule first.")
+                settings["fx_source"] = "live"
+                await store.save_rule(tenant, settings)
+            return {"saved": True, "fx_source": "live"}
         code = currency(data.get("currency", ""))
         target = currency(data.get("target_currency", "ZAR"))
         rate = number(data.get("rate"), maximum="1000000")
         if not rate or (code == target and rate != 1):
             raise ValueError("Use a currency code and a positive exchange rate.")
         async with self.store.atomic(tenant) as store:
+            # A hand-set rate fixes this store's rates until the founder switches back to live.
+            settings = await store.rule(tenant)
+            if settings is not None:
+                await store.save_rule(tenant, {**settings, "fx_source": "fixed"})
             await store.save_rate(tenant, code, rate, target)
             await self.reprice(store, tenant)
-        return {"saved": True}
+        return {"saved": True, "fx_source": "fixed"}
 
     async def set_templates(self, tenant: str, data: dict[str, Any]) -> dict[str, bool]:
         values = templates(data)

@@ -54,3 +54,24 @@ No page, labels or visible wording are added. `resource` and `record_id` stay in
 data; showing either as a new card label requires an approved Figma frame.
 Founder browser screenshots and exact-head hosted CI results must be supplied
 with the review evidence. Offline tests do not establish live acceptance.
+
+## Website forms (web-form intake)
+
+A client's website can file a lead or a quote request in its own CRM organisation through
+`POST /v1/trigger/crm/intake/{form_id}`. The call comes from the site's server, never from a
+browser, with `Authorization: Bearer <form key>`. The route can only create one lead; it cannot
+read, change or delete anything, and the site cannot choose the tenant, organisation or source.
+
+1. Bind the client's tenant as above (steps 1 to 6).
+2. Generate a long random key. Store it in Coolify under `TRIGGER_CRM_INTAKE_KEY_<SITE>`
+   and in the site's own server settings. Wire a new setting name through Compose first.
+3. Add the form to `TRIGGER_CRM_INTAKE_FORMS`, for example
+   `{"customnation-quote": {"tenant_id": "<tenant uuid>", "token_env": "TRIGGER_CRM_INTAKE_KEY_CUSTOMNATION", "source": "customnation.co.za", "kind": "quote"}}`.
+4. The site posts JSON: `first_name` (required), `last_name`, `email`, `phone`, `company_name`,
+   `message`, `ref` (for example Zin.Zan's reference, stored as `source_ref`), `submission_id`
+   (the site's own quote id) and up to 50 `lines` of `{sku, name, qty, price_cents, currency}`.
+   Any other field is refused. The answer is `{"lead_id", "kind", "ledger_id"}`.
+
+Each form accepts at most 30 submissions a minute. A refused key answers 401, an unknown form 404,
+an unconfigured form or CRM 503. The site should keep its own copy of the submission (as Custom
+Nation's quote list already does) and call the route once, after saving.

@@ -74,6 +74,17 @@ async def pull_feeds(ctx: JobContext) -> dict:
     return {"pulled": len(reports), "reports": reports}
 
 
+async def refresh_rates(ctx: JobContext) -> dict:
+    """Every six hours: live reference rates for this store's supplier currencies, then reprice."""
+    from rigbox.feed_runtime import fetch as fetch_public
+    from rigbox.live_rates import ECB_URL, apply, parse
+    from rigbox.retailer import Retailer
+    day, rates = parse(await fetch_public(app.state.http, ECB_URL))
+    result = await apply(Retailer(app.state.rig), str(ctx.tenant_id), day, rates)
+    log_line(AGENT, json.dumps({"rates": result}), tenant_id=ctx.tenant_id, job_id=ctx.job_id)
+    return result
+
+
 async def expire_searches(ctx: JobContext) -> dict:
     """Nightly. Deletes saved searches older than the recall window.
 
@@ -100,7 +111,7 @@ async def discover_quote_tenants(ctx: JobContext) -> dict:
 
 app = create_app(
     agent=AGENT,
-    handlers={"ping": ping, "pull_feeds": pull_feeds, "expire_searches": expire_searches,
+    handlers={"ping": ping, "pull_feeds": pull_feeds, "refresh_rates": refresh_rates, "expire_searches": expire_searches,
               "retry_quotes": retry_quotes, "discover_quote_tenants": discover_quote_tenants},
     schedules=[
         {

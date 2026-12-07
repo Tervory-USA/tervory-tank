@@ -2978,6 +2978,9 @@ BEGIN
     END IF;
 END
 $$;
+-- The Tactical Nation, Inc group's own sites (founder, 6 Dec 2026). Only these get the full
+-- checkout flow, sales tax included; on client sites Tervory stops at add to cart. Set by the founder only.
+ALTER TABLE tank.signon_profile ADD COLUMN IF NOT EXISTS group_owned boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS tank.plugin_installs (
     tenant_id uuid NOT NULL,
     plugin_id text NOT NULL,
@@ -3511,6 +3514,20 @@ CREATE TABLE IF NOT EXISTS tank.rig_rooms (
     state text NOT NULL,
     updated_at timestamptz NOT NULL DEFAULT now()
 );
+-- The rooms door (tank/rooms_door.py): what the room server should start or stop. No secrets.
+CREATE TABLE IF NOT EXISTS tank.room_orders (
+    id bigserial PRIMARY KEY,
+    product text NOT NULL CHECK (product IN ('rig')),
+    tenant_id uuid NOT NULL,
+    action text NOT NULL CHECK (action IN ('create', 'destroy')),
+    state text NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'applying', 'done', 'failed')),
+    detail text NOT NULL DEFAULT '',
+    claimed_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS room_orders_open ON tank.room_orders (product, tenant_id, id)
+    WHERE state IN ('queued', 'applying');
 ALTER TABLE tank.rig_forge_jobs ADD COLUMN IF NOT EXISTS provider_started boolean NOT NULL DEFAULT false;
 ALTER TABLE tank.rig_forge_jobs ADD COLUMN IF NOT EXISTS provider_namespace text;
 ALTER TABLE tank.rig_forge_jobs ADD COLUMN IF NOT EXISTS provider_job_id text;
@@ -4675,6 +4692,129 @@ SELECT 'us-faet-'||code,'US',code,'product','excise','net',rate,'manufacturer_or
 FROM (VALUES ('handgun',0.10,'pistols_revolvers'),('long_gun',0.11,'other_firearms'),
  ('ammunition',0.11,'shells_cartridges')) f(code,rate,category)
 ON CONFLICT(id) DO NOTHING;
+-- Statewide sales tax for every state with one, plus DC. The rate is the lowest combined rate a buyer
+-- pays anywhere in the state (UT and VA include their uniform statewide local share). Local rates
+-- are added per state by later loaders; until then assessments say local coverage is unverified.
+-- start_date is the date the rate was checked from, not the date it was enacted: earlier orders are
+-- reported as unverified. Rates checked 6 Dec 2026; no state-level change is scheduled before 2027,
+-- except DC (7% from 1 Oct 2027, not loaded yet). AZ, HI and NM tax the seller, so payer is retailer.
+INSERT INTO tank.tax_rules(id,country,state,target,tax_type,basis,rate,payer,start_date,
+ form_code,frequency,portal,form_line,source_url,source_date)
+SELECT lower(r.state)||'-state-2026','US',r.state,'product','sales','net',r.rate,r.payer,DATE '2026-01-01',
+ r.state||'-SUT','assigned',substring(r.source from '^https://[^/]+'),'state',r.source,DATE '2026-12-06'
+FROM (VALUES
+ ('AL',0.04,'buyer','https://www.revenue.alabama.gov/faqs/are-all-remote-sellers-required-to-register-in-alabama/'),
+ ('AZ',0.056,'retailer','https://azdor.gov/transaction-privilege-tax/retail-sales-subject-tpt/out-state-sellers'),
+ ('AR',0.065,'buyer','https://www.dfa.arkansas.gov/excise-tax/sales-and-use-tax/remote-sellers'),
+ ('CT',0.0635,'buyer','https://portal.ct.gov/drs/sales-tax/tax-information'),
+ ('DC',0.06,'buyer','https://otr.cfo.dc.gov/release/notice-oct-1-2026-tax-changes'),
+ ('FL',0.06,'buyer','https://floridarevenue.com/taxes/tips/Documents/TIP_21A01-03.pdf'),
+ ('GA',0.04,'buyer','https://dor.georgia.gov/sites/dor.georgia.gov/files/related_files/document/LATP/Policy%20Bulletin/PB_SUT-2019-02__Remote_Sellers.pdf'),
+ ('HI',0.04,'retailer','https://files.hawaii.gov/tax/news/announce/ann18-10_amended.pdf'),
+ ('ID',0.06,'buyer','https://tax.idaho.gov/taxes/sales-use/guides-for-certain-groups/online-sellers/business-types/'),
+ ('IL',0.0625,'buyer','https://tax.illinois.gov/research/publications/bulletins/fy-2026-12.html'),
+ ('IN',0.07,'buyer','https://www.in.gov/dor/business-tax/remote-seller-information/'),
+ ('IA',0.06,'buyer','https://tax.iowa.gov/remote-sellers'),
+ ('KS',0.065,'buyer','https://www.ksrevenue.org/taxnotices/notice21-17.pdf'),
+ ('KY',0.06,'buyer','https://revenue.ky.gov/News/Publications/Sales%20Tax%20Newsletters/Sales%20Tax%20Facts%20-%20Summer%202026.pdf'),
+ ('LA',0.05,'buyer','https://remotesellers.louisiana.gov/'),
+ ('ME',0.055,'buyer','https://www.maine.gov/revenue/sites/maine.gov.revenue/files/inline-files/GIB111FINAL11152021.pdf'),
+ ('MD',0.06,'buyer','https://www.marylandcomptroller.gov/'),
+ ('MA',0.0625,'buyer','https://www.mass.gov/info-details/remote-seller-and-marketplace-facilitator-faqs'),
+ ('MI',0.06,'buyer','https://www.michigan.gov/taxes/0,4676,7-238-43519_43529-474288--,00.html'),
+ ('MN',0.06875,'buyer','https://www.revenue.state.mn.us/sales-tax-update-remote-sellers'),
+ ('MS',0.07,'buyer','https://www.dor.ms.gov/sales-and-use-tax'),
+ ('MO',0.04225,'buyer','https://dor.mo.gov/faq/taxation/business/remote-seller-and-marketplace-facilitator.html'),
+ ('NE',0.055,'buyer','https://revenue.nebraska.gov/businesses/sales-and-use-tax/information-remote-sellers-and-marketplace-facilitators'),
+ ('NV',0.0685,'buyer','https://tax.nv.gov/FAQs/Remote-Sellers/'),
+ ('NJ',0.06625,'buyer','https://www.state.nj.us/treasury/taxation/remotesellers.shtml'),
+ ('NM',0.04875,'retailer','https://www.tax.newmexico.gov/businesses/gross-receipts-overview/'),
+ ('NY',0.04,'buyer','https://www.tax.ny.gov/pubs_and_bulls/publications/sales/nexus.htm'),
+ ('NC',0.0475,'buyer','https://www.ncdor.gov/taxes-forms/sales-and-use-tax/remote-sales'),
+ ('ND',0.05,'buyer','https://www.nd.gov/tax/remoteseller/'),
+ ('OH',0.0575,'buyer','https://tax.ohio.gov/business/ohio-business-taxes/sales-and-use/out-of-state-sellers'),
+ ('OK',0.045,'buyer','https://oklahoma.gov/tax/helpcenter/businesses.html?q=BUSMRK1'),
+ ('PA',0.06,'buyer','https://www.revenue.pa.gov/TaxTypes/SUT/OnlineRetailers/Pages/default.aspx'),
+ ('RI',0.07,'buyer','https://www.tax.ri.gov/Advisory/ADV_2019_11.pdf'),
+ ('SC',0.06,'buyer','https://dor.sc.gov/remotesellers'),
+ ('SD',0.042,'buyer','https://dor.sd.gov/businesses/taxes/sales-use-tax/#remote'),
+ ('TN',0.07,'buyer','https://www.tn.gov/revenue/taxes/sales-and-use-tax/out-of-state-dealers-marketplace-facilitators.html'),
+ ('TX',0.0625,'buyer','https://comptroller.texas.gov/taxes/sales/remote-sellers.php'),
+ ('UT',0.061,'buyer','https://tax.utah.gov/sales/remote-sellers'),
+ ('VT',0.06,'buyer','https://tax.vermont.gov/business-and-corp/sales-and-use-tax/wayfair/faqs'),
+ ('VA',0.053,'buyer','https://tax.virginia.gov/remote-sellers-marketplace-facilitators-economic-nexus'),
+ ('WA',0.065,'buyer','https://dor.wa.gov/find-taxes-rates/retail-sales-tax/marketplace-fairness-leveling-playing-field/remote-sellers'),
+ ('WV',0.06,'buyer','https://tax.wv.gov/Business/SalesAndUseTax/ECommerce/RemoteSellers/Pages/RemoteSellersAndWestVirginiaTax.aspx'),
+ ('WI',0.05,'buyer','https://www.revenue.wi.gov/Pages/Businesses/remote-sellers.aspx'),
+ ('WY',0.04,'buyer','https://revenue.wyo.gov/')
+) r(state,rate,payer,source)
+ON CONFLICT(id) DO NOTHING;
+-- When a remote seller must register in a state (economic nexus). amount is in USD; transactions is
+-- null where the state counts sales only. combine says how the two tests join. counts says which
+-- sales are added up; period says over what window. Checked 6 Dec 2026 against the Streamlined Sales
+-- Tax Governing Board's state guidance table and each state's own notice (KY dropped its transaction
+-- test in 2026, ME in 2022, IL from 1 Jan 2026, UT from 1 Jul 2025).
+CREATE TABLE IF NOT EXISTS tank.tax_nexus_thresholds (
+ state text NOT NULL, start_date date NOT NULL, end_date date, CHECK(end_date IS NULL OR end_date>=start_date),
+ amount numeric NOT NULL CHECK(amount>0), transactions integer CHECK(transactions>0),
+ combine text CHECK((transactions IS NULL AND combine IS NULL) OR combine IN ('or','and')),
+ counts text NOT NULL CHECK(counts IN ('gross','retail','taxable')),
+ period text NOT NULL CHECK(period IN ('current_or_prior_year','prior_year','trailing_12_months','prior_4_quarters','year_to_september')),
+ source_url text NOT NULL CHECK(source_url LIKE 'https://%'), source_date date NOT NULL,
+ PRIMARY KEY(state,start_date)
+);
+INSERT INTO tank.tax_nexus_thresholds(state,start_date,amount,transactions,combine,counts,period,source_url,source_date)
+SELECT n.state,DATE '2026-01-01',n.amount,n.transactions,n.combine,n.counts,n.period,
+ COALESCE(n.source,(SELECT source_url FROM tank.tax_rules WHERE id=lower(n.state)||'-state-2026')),DATE '2026-12-06'
+FROM (VALUES
+ ('AL',250000,NULL::integer,NULL,'retail','prior_year',NULL),
+ ('AZ',100000,NULL,NULL,'gross','current_or_prior_year',NULL),
+ ('AR',100000,200,'or','taxable','current_or_prior_year',NULL),
+ ('CA',500000,NULL,NULL,'gross','current_or_prior_year','https://cdtfa.ca.gov/industry/wayfair/general-information.htm'),
+ ('CO',100000,NULL,NULL,'retail','current_or_prior_year','https://tax.colorado.gov/sales-tax-guide'),
+ ('CT',100000,200,'and','gross','year_to_september',NULL),
+ ('DC',100000,200,'or','retail','current_or_prior_year','https://otr.cfo.dc.gov/sites/default/files/dc/sites/otr/page_content/attachments/Wayfair%20Response%20Notice%20%281%202%202019%29_0.pdf'),
+ ('FL',100000,NULL,NULL,'taxable','prior_year',NULL),
+ ('GA',100000,200,'or','retail','current_or_prior_year',NULL),
+ ('HI',100000,200,'or','gross','current_or_prior_year',NULL),
+ ('ID',100000,NULL,NULL,'gross','current_or_prior_year',NULL),
+ ('IL',100000,NULL,NULL,'gross','trailing_12_months',NULL),
+ ('IN',100000,NULL,NULL,'gross','current_or_prior_year',NULL),
+ ('IA',100000,NULL,NULL,'gross','current_or_prior_year',NULL),
+ ('KS',100000,NULL,NULL,'gross','current_or_prior_year',NULL),
+ ('KY',100000,NULL,NULL,'gross','current_or_prior_year',NULL),
+ ('LA',100000,NULL,NULL,'gross','current_or_prior_year',NULL),
+ ('ME',100000,NULL,NULL,'gross','current_or_prior_year',NULL),
+ ('MD',100000,200,'or','gross','current_or_prior_year','https://services.marylandcomptroller.gov/taxes/en/sales-and-use-tax-for-out-of-state-vendors?id=kb_article_view&sys_kb_id=ff615bf61bd7d290168d6424604bcb1d'),
+ ('MA',100000,NULL,NULL,'gross','current_or_prior_year',NULL),
+ ('MI',100000,200,'or','gross','prior_year',NULL),
+ ('MN',100000,200,'or','retail','trailing_12_months',NULL),
+ ('MS',250000,NULL,NULL,'gross','trailing_12_months',NULL),
+ ('MO',100000,NULL,NULL,'taxable','trailing_12_months',NULL),
+ ('NE',100000,200,'or','retail','current_or_prior_year',NULL),
+ ('NV',100000,200,'or','retail','current_or_prior_year',NULL),
+ ('NJ',100000,200,'or','gross','current_or_prior_year',NULL),
+ ('NM',100000,NULL,NULL,'taxable','prior_year',NULL),
+ ('NY',500000,100,'and','gross','prior_4_quarters',NULL),
+ ('NC',100000,NULL,NULL,'gross','current_or_prior_year',NULL),
+ ('ND',100000,NULL,NULL,'taxable','current_or_prior_year',NULL),
+ ('OH',100000,200,'or','retail','current_or_prior_year',NULL),
+ ('OK',100000,NULL,NULL,'taxable','current_or_prior_year',NULL),
+ ('PA',100000,NULL,NULL,'gross','trailing_12_months',NULL),
+ ('RI',100000,200,'or','gross','prior_year',NULL),
+ ('SC',100000,NULL,NULL,'gross','current_or_prior_year',NULL),
+ ('SD',100000,NULL,NULL,'gross','current_or_prior_year',NULL),
+ ('TN',100000,NULL,NULL,'retail','trailing_12_months',NULL),
+ ('TX',500000,NULL,NULL,'gross','trailing_12_months',NULL),
+ ('UT',100000,NULL,NULL,'gross','current_or_prior_year',NULL),
+ ('VT',100000,200,'or','gross','trailing_12_months',NULL),
+ ('VA',100000,200,'or','retail','current_or_prior_year',NULL),
+ ('WA',100000,NULL,NULL,'gross','current_or_prior_year',NULL),
+ ('WV',100000,200,'or','gross','current_or_prior_year',NULL),
+ ('WI',100000,NULL,NULL,'gross','current_or_prior_year',NULL),
+ ('WY',100000,NULL,NULL,'gross','current_or_prior_year',NULL)
+) n(state,amount,transactions,combine,counts,period,source)
+ON CONFLICT(state,start_date) DO NOTHING;
 CREATE TABLE IF NOT EXISTS tank.tax_order_reports (
  tenant_id uuid NOT NULL, idempotency_key text NOT NULL, store_id text NOT NULL, platform text NOT NULL,
  order_id text NOT NULL, kind text NOT NULL CHECK(kind IN ('sale','refund','cancel')), paid_at timestamptz NOT NULL,
@@ -4728,7 +4868,7 @@ BEGIN
    EXECUTE format('CREATE POLICY tenant_boundary ON tank.%I AS RESTRICTIVE USING(tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid) WITH CHECK(tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)',relation);
   END IF;
  END LOOP;
- FOREACH relation IN ARRAY ARRAY['tax_classes','tax_rules'] LOOP
+ FOREACH relation IN ARRAY ARRAY['tax_classes','tax_rules','tax_nexus_thresholds'] LOOP
   EXECUTE format('ALTER TABLE tank.%I ENABLE ROW LEVEL SECURITY',relation);
   EXECUTE format('ALTER TABLE tank.%I FORCE ROW LEVEL SECURITY',relation);
   IF NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='tank' AND tablename=relation AND policyname='reference_read') THEN

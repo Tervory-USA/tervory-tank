@@ -1515,3 +1515,17 @@ async def test_rig_confirmation_card_needs_confirm_and_records_zero_code_receipt
     await client.post(f"/v1/command/cards/{card['card_id']}", json={'action': 'confirm'})
     room.assert_awaited_once()
     route.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_rig_group_site_is_founder_only(monkeypatch):
+    # Founder, 6 Dec 2026: Rig's steps past add to cart run only on the group's own sites,
+    # and only the founder marks one. A store administrator is refused before Rig is called.
+    import access
+    room = AsyncMock(return_value={'group_site': True})
+    monkeypatch.setattr(access, 'rig_request', room)
+    admin = command.Actor(TENANT, 'placeholder-admin', False, frozenset({'rig'}), tenant_admin=True)
+    with pytest.raises(HTTPException) as denied:
+        await access.rig_admin_action('group-site', None, admin)
+    assert denied.value.status_code == 403
+    room.assert_not_awaited()

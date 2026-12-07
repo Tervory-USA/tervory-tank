@@ -17,6 +17,9 @@ The plan:
               agent-rig:8000, Tank's /health only on health-<role> (that server's tunnel alone,
               for the release), the server's combined health on health.<domain> (server-health:
               ok only while Tank, the Workspace, MCP and Rig all are), everything else 404.
+  za          za.<domain> (founder, 7 Dec 2026: ZA moves onto these servers on server day) to the
+              ZA stack's own Tank, za-tank:8000 (compose profile za), never /admin or /internal;
+              load-balanced like the other public hosts. It moves off Hostinger with them.
   Workspace   app.<domain> is the Workspace Worker's Custom Domain. The worker calls tank-api
               through the two tunnels and presents its one Access service token.
   health DNS  health-a and health-b point straight at their own tunnel, so the deploy can
@@ -111,6 +114,8 @@ def ingress(role: str, domain: str) -> list[dict]:
     for host in (f"{name}.{domain}" for name in (*WORKSPACE_HOSTS, "rig", "mcp")):
         rules.append({"hostname": host, "path": BLOCKED_PATHS, "service": "http_status:404"})
     rules.extend([
+        {"hostname": f"za.{domain}", "path": BLOCKED_PATHS, "service": "http_status:404"},
+        {"hostname": f"za.{domain}", "service": "http://za-tank:8000"},
         {"hostname": f"tank-api.{domain}", "path": BLOCKED_PATHS, "service": "http_status:404"},
         {"hostname": f"tank-api.{domain}", "service": "http://tank:8000"},
     ])
@@ -122,7 +127,7 @@ def ingress(role: str, domain: str) -> list[dict]:
 
 
 def public_hosts(domain: str) -> list[str]:
-    return [f"{name}.{domain}" for name in (*WORKSPACE_HOSTS, "rig", "mcp", "auth")]
+    return [f"{name}.{domain}" for name in (*WORKSPACE_HOSTS, "rig", "mcp", "auth", "za")]
 
 
 def monitor_body(domain: str) -> dict:

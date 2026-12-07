@@ -1,4 +1,5 @@
-"""Store-room onboarding over the existing signed Autumbra lifecycle corridor."""
+"""Store-room onboarding: on Tervory's servers through Tank's rooms door (rooms_door.py), elsewhere
+over the existing signed Autumbra lifecycle corridor."""
 import os
 from uuid import UUID
 
@@ -19,8 +20,14 @@ async def record(pool, tenant):
         return await conn.fetchrow('SELECT coolify_uuid, state FROM tank.rig_rooms WHERE tenant_id=$1', tenant)
 
 
+def rooms_on():
+    """Store rooms are switched on: the servers' rooms door, or the Autumbra lifecycle key."""
+    from rooms_door import on
+    return on() or bool(os.environ.get('RIG_LIFECYCLE_KEY'))
+
+
 async def endpoint(pool, actor):
-    if not os.environ.get('RIG_LIFECYCLE_KEY'):
+    if not rooms_on():
         return 'http://agent-rig:8003'
     row = await record(pool, actor.tenant_id)
     if row is None:
@@ -50,6 +57,11 @@ async def catalogue_tenants(pool, legacy):
     return sorted((set(legacy) - registered) | active)
 
 
+async def place_order(conn, tenant, action):
+    from rooms_door import place
+    return await place(conn, 'rig', tenant, action)
+
+
 def register(parent, identity, db):
     router = APIRouter(prefix='/rig/rooms')
 
@@ -67,7 +79,7 @@ def register(parent, identity, db):
         require_tool(actor, tool)
         if action != 'list':
             confirmation(actor, tool, {})
-        if not os.environ.get('RIG_LIFECYCLE_KEY'):
+        if not rooms_on():
             raise HTTPException(503, 'Rig lifecycle is not configured.')
         from main import box_region
         if box_region() != 'us-east':
@@ -90,6 +102,26 @@ def register(parent, identity, db):
                 claimed = await conn.fetchval("UPDATE tank.rig_rooms SET state='destroying',updated_at=now() WHERE tenant_id=$1 AND state='created' RETURNING tenant_id", actor.tenant_id)
             if claimed is None:
                 raise HTTPException(409, 'Another room operation is in progress.')
+        from rooms_door import on as door_on
+        if door_on() and action != 'list':
+            # The room server starts or stops the room within a minute or two and reports back.
+            try:
+                async with pool.acquire() as conn:
+                    order = await place_order(conn, actor.tenant_id, 'create' if action == 'onboard' else 'destroy')
+            except Exception:
+                async with pool.acquire() as conn:
+                    await conn.execute("UPDATE tank.rig_rooms SET state='unknown',updated_at=now() WHERE tenant_id=$1 AND state IN ('creating','destroying')", actor.tenant_id)
+                raise
+            status = 'creating' if action == 'onboard' else 'destroying'
+            return {'name': 'Rig room', 'status': status, 'order': order,
+                    'ledger_id': str(await code_receipt(actor.tenant_id, tool, agent='rig')), 'cost_usd': 0}
+        if door_on():
+            async with pool.acquire() as conn:
+                rows = await conn.fetch('SELECT tenant_id,state,updated_at FROM tank.rig_rooms WHERE tenant_id=$1', actor.tenant_id)
+            return {'name': 'Rig room', 'status': 'listed', 'cost_usd': 0,
+                    'rooms': [{'tenant_id': str(r['tenant_id']), 'state': r['state'],
+                               'updated_at': r['updated_at'].isoformat()} for r in rows],
+                    'ledger_id': str(await code_receipt(actor.tenant_id, tool, agent='rig'))}
         try:
             response = await call_room('POST', 'ghost', '/rig/rooms/' + {'onboard': 'create'}.get(action, action),
                 body={'tenant_id': str(actor.tenant_id)}, timeout=150)

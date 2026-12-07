@@ -37,7 +37,7 @@ class Manifest(BaseModel):
     skills: list[str] = Field(max_length=100)
     code_mode: bool
     # Sign-up profile answers that switch this plugin on automatically (any one is enough).
-    install_when: list[Literal['ships_across_states', 'sells_regulated']] = Field(default_factory=list, max_length=2)
+    install_when: list[Literal['group_owned', 'ships_across_states', 'sells_regulated']] = Field(default_factory=list, max_length=3)
 
     @field_validator('products')
     @classmethod
@@ -202,7 +202,9 @@ async def code_actor(actor, conn):
 
 
 async def auto_install(conn, actor, answers: dict[str, bool]) -> dict:
-    """Install every bundled plugin a sign-up answer asks for, as the admin who gave it.
+    """Install every bundled plugin whose install_when conditions all hold, as the admin who gave them.
+
+    group_owned is never a client answer: it comes from the founder's group-site flag.
 
     Only plugins whose servers and skills the founder has approved are installed, the same
     readiness rule as a confirmed plugins.install. The rest are reported as waiting and are
@@ -211,7 +213,7 @@ async def auto_install(conn, actor, answers: dict[str, bool]) -> dict:
     """
     installed, waiting = [], []
     for (ident, version), manifest in sorted(MANIFESTS.items()):
-        if not any(answers.get(field) for field in manifest.install_when):
+        if not manifest.install_when or not all(answers.get(field) for field in manifest.install_when):
             continue
         servers, skills = await readiness(conn, actor, manifest)
         if not visible(actor, manifest) or not all(s['approved'] for s in servers) or not all(s['approved'] for s in skills):

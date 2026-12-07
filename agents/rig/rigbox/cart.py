@@ -76,6 +76,73 @@ def delivery(value):
     return {k: value[k] for k in ('ship_days', 'eta') if value.get(k) is not None}
 
 
+async def mark_group_site(store, tenant, value, founder=False):
+    """Founder only: mark a store as one of the Tactical Nation, Inc group's own sites.
+
+    Quote-only stores need it too: ordering from other stores is a group-site step."""
+    if founder is not True:
+        raise CommerceError('forbidden')
+    if type(value) is not bool:
+        raise CommerceError('config')
+    config = await store.commerce_config(tenant)
+    await store.save_commerce_config(tenant, {**config, 'group_site': value})
+    return {'group_site': value}
+
+
+def handoff_link(config, items):
+    """The store's own add-to-cart URL for mapped stock products."""
+    from urllib.parse import urlencode, urlsplit
+    site = str(config.get('site') or '')
+    parts = urlsplit(site)
+    if parts.scheme != 'https' or not parts.netloc or parts.path not in ('', '/') or parts.query or parts.fragment:
+        raise CommerceError('config')
+    platform = config.get('platform')
+    products = config.get('products')
+    if platform not in ('shopify', 'woocommerce', 'bigcommerce') or not isinstance(products, dict):
+        raise CommerceError('config')
+    for mapping in products.values():
+        if not isinstance(mapping, dict) or set(mapping) - {'product_id', 'variant_id'}:
+            raise CommerceError('product_mapping')
+    if not isinstance(items, list) or len(items) > 50:
+        raise CommerceError('invalid')
+    lines = []
+    for item in items:
+        if not isinstance(item, dict) or set(item) - {'product_id', 'quantity'}:
+            raise CommerceError('invalid')
+        quantity = item.get('quantity')
+        if type(quantity) is not int or not 1 <= quantity <= 100:
+            raise CommerceError('quantity')
+        mapping = products.get(item.get('product_id'))
+        if not mapping:
+            raise CommerceError('product')
+        lines.append((mapping, quantity))
+    if not items:
+        return {}
+    base = 'https://' + parts.netloc
+    if platform == 'shopify':
+        def numeric(value):
+            text = str(value or '').rsplit('/', 1)[-1]
+            if not text.isdigit():
+                raise CommerceError('product_mapping')
+            return text
+        path = ','.join(numeric(m.get('variant_id')) + ':' + str(q) for m, q in lines)
+        return {'url': base + '/cart/' + path, 'platform': platform}
+    if len(lines) != 1:
+        # WooCommerce and BigCommerce add one product per link.
+        raise CommerceError('one_product')
+    mapping, quantity = lines[0]
+    if platform == 'woocommerce':
+        target = str(mapping.get('variant_id') or mapping.get('product_id') or '')
+        if not target.isdigit():
+            raise CommerceError('product_mapping')
+        return {'url': base + '/?' + urlencode({'add-to-cart': target, 'quantity': quantity}), 'platform': platform}
+    target = str(mapping.get('product_id') or '')
+    if not target.isdigit():
+        raise CommerceError('product_mapping')
+    return {'url': base + '/cart.php?' + urlencode({'action': 'add', 'product_id': target, 'qty': quantity}),
+            'platform': platform}
+
+
 class Cart:
     def __init__(self, service, platforms, *, clock=lambda: datetime.now(timezone.utc)):
         self.service, self.store, self.platforms, self.clock = service, service.store, platforms, clock
@@ -98,7 +165,28 @@ class Cart:
         # Explicit US opt-in only. Quote stores, including ZA, are unchanged.
         if config.get('mode', 'quote') != 'cart' or config.get('region') != 'US':
             raise CommerceError('cart_disabled')
+        # Founder, 6 Dec 2026: everything past add to cart (price holds, regulated steps,
+        # bank transfer, supplier orders, tax reports) runs only on the Tactical Nation, Inc
+        # group's own sites. A client site hands the shopper to its own cart instead.
+        if config.get('group_site') is not True:
+            raise CommerceError('cart_group_only')
         return config
+
+    async def set_group_site(self, tenant, value, founder=False):
+        """Founder only: mark this store as one of the group's own sites."""
+        async with self.rows.lock(tenant, 'connect'):
+            return await mark_group_site(self.store, tenant, value, founder)
+
+    async def handoff(self, tenant, items):
+        """Client sites stop at add to cart: return the store's own add-to-cart link.
+
+        Only stock products the store mapped are handed over. Rig holds no price, creates no
+        order, and takes no step after this; the store's checkout does the rest.
+        """
+        config = await self.store.commerce_config(tenant)
+        if config.get('mode') != 'handoff':
+            raise CommerceError('cart_disabled')
+        return handoff_link(config, items)
 
     async def platform(self, tenant, config):
         return await self.platforms(tenant, config)
@@ -106,7 +194,7 @@ class Cart:
     async def connect(self, tenant, config):
         allowed = {'mode', 'region', 'delivery', 'platform', 'site', 'vault_name', 'store_hash',
                    'checkout_hosts', 'products', 'store_id', 'jurisdiction_timeout_seconds'}
-        if set(config) - allowed or config.get('mode') not in ('quote', 'cart'):
+        if set(config) - allowed or config.get('mode') not in ('quote', 'cart', 'handoff'):
             raise CommerceError('config')
         if 'jurisdiction_timeout_seconds' in config:
             timeout = config['jurisdiction_timeout_seconds']
@@ -116,7 +204,15 @@ class Cart:
             previous = await self.store.commerce_config(tenant)
             await self.store.save_commerce_config(tenant, {**previous, 'mode': 'quote'})
             return {'saved': True}
+        if config['mode'] == 'handoff':
+            previous = await self.store.commerce_config(tenant)
+            config = {**previous, **config}
+            handoff_link(config, [])  # Validates platform, site and product mapping.
+            await self.store.save_commerce_config(tenant, config)
+            return {'saved': True}
         previous = await self.store.commerce_config(tenant)
+        if previous.get('group_site') is not True:
+            raise CommerceError('cart_group_only')
         if 'store_id' in config and (not isinstance(config['store_id'], str) or not config['store_id']):
             raise CommerceError('config')
         if 'store_id' not in config and any(k in config and config[k] != previous.get(k)

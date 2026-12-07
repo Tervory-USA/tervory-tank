@@ -114,6 +114,7 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `TANK_REQUIRE_ASSERTION` | No | Defaults off. Enable after Workspace and the room images support signed requests. |
 | `TANK_WORKSPACE_ASSERTION_KEY` | Yes | Workspace and Tank share this organisation setting for Workspace assertions. Required when enforcement is on. |
 | `TANK_ROOM_ASSERTION_KEY` | Yes | Tank alone uses this organisation setting to sign per-task room notes. Required when enforcement is on. |
+| `ROOMS_DOOR` | No | Set to `servers` by the server layout, never by hand. Unset, Rig store rooms use the older lifecycle service (RIG_LIFECYCLE_KEY). |
 | `TANK_API_KEY` | Yes | Workspace requests cannot authenticate to Tank. |
 | `TANK_REGION` | No | Confirm the region of each deployment. Compose supplies regional defaults in the shared stacks. |
 | `TANK_API_DOCS_ENABLED` | No | Set true to serve Tank’s API documentation and OpenAPI schema. |
@@ -198,6 +199,16 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `SERVER_B_AGE_RECIPIENT` | No | server-release variable: server b's age public key, printed at the end of its bootstrap. The release stops before encrypting anything and names it. |
 | `SERVER_GPU_AGE_RECIPIENT` | No | server-release variable: the GPU server's age public key, printed at the end of its bootstrap. With TERVOR_GPU_SERVER true, the release stops and names it. |
 | `SERVER_STEERING` | No | server-release variable. Uses off: server a while it is healthy, server b the moment it is not (failover). random spreads traffic over both. |
+| `ZA_ON_SERVERS` | No | In SERVER_SETTINGS. Founder, 7 Dec 2026: ZA (za.tervory.com) runs on servers a and b, so unset means true. `false` leaves the ZA stack (compose profile za) off. Any other value stops the release. |
+| `ZA_MANAGED_POSTGRES_HOSTPORT` | No | In SERVER_SETTINGS: host:port of ZA's own managed Postgres (a separate database from the main one). With ZA on, the release stops and names it. |
+| `ZA_POSTGRES_USER` | No | In SERVER_SETTINGS. Defaults to tervory. |
+| `ZA_POSTGRES_PASSWORD` | Yes | In SERVER_SETTINGS. With ZA on, the release stops and names it. |
+| `ZA_POSTGRES_DB` | No | In SERVER_SETTINGS. Defaults to tervory. |
+| `ZA_REDIS_URL` | Yes | In SERVER_SETTINGS: ZA's own Redis. With ZA on, the release stops and names it. |
+| `ZA_QDRANT_URL` | No | In SERVER_SETTINGS: ZA's own Qdrant. With ZA on, the release stops and names it. |
+| `ZA_QDRANT_API_KEY` | Yes | In SERVER_SETTINGS. With ZA on, the release stops and names it. |
+| `ZA_AGENT_DB_PASSWORD_ZENAS` | Yes | In SERVER_SETTINGS: the ZA Zenas room's database password. With ZA on, the release stops and names it. |
+| `ZA_CHASSIS_ADMIN_DATABASE_URL_ZENAS` | Yes | In SERVER_SETTINGS. Optional, as for the main Zenas room. |
 | `SERVERS_LIVE` | No | Repository variable. Set it to `true` on server day, after the first release is healthy on both servers. Until then the scheduled watchdog, signed-in-check, engine-live-proof and engine-side-by-side runs stop green and open no issue; a run by hand still checks. |
 | `BACKUP_AGE_KEY` | Yes | restore-to-managed secret (production environment): the age identity that decrypts the R2 backups. The restore stops before reading a backup. |
 | `GHCR_PULL_TOKEN` | Yes | Required organisation secret, set once in Tervory-AI → Settings → Secrets and variables → Actions with repository access covering Tank. Use a classic PAT with only `read:packages`, owned by the organisation owner used for server pulls. Product image checks stop and name this secret if missing. Enter the same PAT once per server at the masked `sudo tervory-settings ghcr` prompt. |
@@ -678,6 +689,9 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `TRIGGER_CRM_PAT_*` | Yes | The connector cannot identify or authenticate the affected account. |
 | `TRIGGER_CRM_PAT_CONNECTOR` | Yes | The connector cannot identify or authenticate the affected account. |
 | `TRIGGER_CRM_TENANT_BINDINGS` | No | No tenant-to-CRM organization and credential mapping is available. |
+| `TRIGGER_CRM_INTAKE_FORMS` | No | Website forms cannot file leads or quotes in the CRM (the intake route answers 404 or 503). |
+| `TRIGGER_CRM_INTAKE_KEY_*` | Yes | That site's form cannot file leads or quotes in the CRM. |
+| `TRIGGER_CRM_INTAKE_KEY_CUSTOMNATION` | Yes | Custom Nation's quote form cannot file quotes in the CRM; quotes stay in the site's own list and email. |
 | `TRIGGER_CRM_URL` | No | The connector cannot identify or authenticate the affected account. |
 | `TRIGGER_PAYEE_PROOF_TENANT` | No | The post-release audit checks the real store selected in the server settings and GitHub variables. |
 | `TRIGGER_PAYEE_PROOF_TOKEN` | Yes | The post-release audit requires a dedicated read-only proof credential in the server settings and GitHub secrets. |
@@ -1662,7 +1676,7 @@ One sign-in service serves every country, at auth.tervory.com on the servers. Se
 **Zenas review (each room):** ZENAS_REVIEW (default off; scope, identifier and citation checks remain on)
 **Zenas email:** ZENAS_SMTP_HOST, ZENAS_SMTP_PORT, ZENAS_SMTP_USER, ZENAS_SMTP_PASSWORD, ZENAS_SMTP_FROM, ZENAS_SMTP_ALERT_ADDRESSES
 
-**Trigger CRM:** TRIGGER_CRM_URL, TRIGGER_CRM_PAT_CONNECTOR, TRIGGER_CRM_TENANT_BINDINGS
+**Trigger CRM:** TRIGGER_CRM_URL, TRIGGER_CRM_PAT_CONNECTOR, TRIGGER_CRM_TENANT_BINDINGS, TRIGGER_CRM_INTAKE_FORMS, TRIGGER_CRM_INTAKE_KEY_CUSTOMNATION
 **Trigger Google (Business Profile):** TRIGGER_GOOGLE_OAUTH_CLIENT_ID, TRIGGER_GOOGLE_OAUTH_CLIENT_SECRET
 **Trigger Facebook** (#624): TRIGGER_META_APP_ID, TRIGGER_META_APP_SECRET
 **Trigger WhatsApp** (#624): TRIGGER_WHATSAPP_APP_SECRET, TRIGGER_WHATSAPP_VERIFY_TOKEN, TRIGGER_WHATSAPP_TOKEN_CONNECTOR, TRIGGER_WHATSAPP_BINDINGS (includes each number's timezone)
@@ -1682,7 +1696,7 @@ One sign-in service serves every country, at auth.tervory.com on the servers. Se
 
 **Radix** (#651, breach watch): HIBP_API_KEY, only if Have I Been Pwned's domain search is free for your domains.
 
-**Brains** (leave off): TIGER_BRAIN_ENABLED, ZENAS_BRAIN_ENABLED; SANDBOX_KEY_TIGER, SANDBOX_KEY_ZENAS (fill these now; they are only used when a brain is on).
+**Brains** (leave off until a brain is tested): MARKET_LAB_BRAIN_ENABLED, RADIX_BRAIN_ENABLED, TIGER_BRAIN_ENABLED, TISAN_BRAIN_ENABLED, GHOST_BRAIN_ENABLED, ZENAS_BRAIN_ENABLED. Each brain runs on the servers beside its room, with its own sandbox, and does nothing until its switch is true. SANDBOX_KEY_MARKET_LAB, SANDBOX_KEY_RADIX, SANDBOX_KEY_TIGER, SANDBOX_KEY_TISAN, SANDBOX_KEY_GHOST, SANDBOX_KEY_ZENAS: a long random value each (fill these now; the brain and its sandbox share it).
 
 **Rig** (only at Custom Nation go-live): RIG_WIDGET_PUBLISHABLE_KEY. Rig 3D (off): HF_JOBS_TOKEN, HF_JOBS_NAMESPACE.
 
@@ -1720,8 +1734,7 @@ Public project/client IDs, native founder subjects and organisation links are pr
 
 ## D. Wording only you can write (legal text)
 
-1. Radix: the client consent text a tenant admin agrees to before an active scan of their domain (#651).
-2. Chat bot (**D2**): the client’s privacy notice and conversation-retention wording (decision 35). The shipped retention job removes expired conversations after 12 calendar months; agree the wording against that behavior before enabling capture. Save the actual notice and its version as tenant data fields `privacy_notice` and `notice_version` using the existing confirmed `trigger.bot.settings` tool. They are not environment settings. Without both, visitor lead/quote capture stays disabled; changed versions require a fresh notice before submission.
+1. Radix: done (founder, 7 Dec 2026). The consent wording ships in Radix (`GET /passive/consent-wording`,2. Chat bot (**D2**): done (founder, 7 Dec 2026). Trigger has no notice of its own: the chat bot points visitors to Tervory's sign-up terms (`CLIENT_SIGNON_TERMS_URL` at `CLIENT_SIGNON_TERMS_VERSION`). A client may still save its own `privacy_notice` and `notice_version` with the confirmed `trigger.bot.settings` tool, and those win. Without either, visitor lead/quote capture stays disabled.tice before submission.
 
 
 ## Mobile push (general notification channel)
@@ -1767,6 +1780,8 @@ limits and code directory. There is no new model provider or paid route setting.
 **Base Plugins:** base.vault (existing switch in `workspace/app/base/plugin-panel.ts`; off for the Plugins-off check, on for the API key, file, source link and MCP checks). Set this in Tank's existing tool controls.
 
 ## Rig store rooms (layout B)
+
+**On Tervory's own servers (7 Dec 2026), none of the Coolify names below is needed.** Tank's rooms door (tank/rooms_door.py) records each store room, and server a's updater starts it from the signed release with the locked Rig image. The updater makes each room's database password on the server and fills RIG_ROOM_* and RIG_TRUSTED_PROXY_CIDRS itself. Set TANK_KEY_RIG, RIG_RETAILER_KEY and the R2 and SMTP names below once. A missing setting never stops a release; that room fails to start, and its order says so.
 
 On the isolated enforce-lifecycle service only (the current layout runs none; Rig store rooms wait until one is chosen): RIG_COOLIFY_URL, RIG_COOLIFY_TOKEN, RIG_COOLIFY_PROJECT_UUID, RIG_COOLIFY_SERVER_UUID, RIG_COOLIFY_ENVIRONMENT, RIG_COOLIFY_GITHUB_APP_UUID. Use a dedicated Rig-only team/project/environment and the same server UUID as shared Rig. Token permissions: read, write and deploy (the deployment service's API needs deploy to delete an application); no root or read:sensitive. Do not reuse Autumbra’s token.
 

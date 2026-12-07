@@ -115,6 +115,19 @@ and the exact staging `commit`. Poll its existing status endpoint. Its browser
 checks and Radix gate remain authoritative; publishing does not bypass them or
 approve production. Follow `agents/tisan/PROMOTION.md` for promotion and rollback.
 
+## Go-live: hand the site to the client's own hosting
+
+Founder, 7 Dec 2026: tervory-client-sites is for review and testing. At go-live
+each site moves to the client's own hosting under their own account; managed
+hosting on Tervory's servers is a later paid add-on, so promotion is not the
+default go-live path. Use `POST /v1/tisan/handover/create` with `tenant_id`,
+`slug` and the reviewed `build` (the latest succeeded publish). It returns the
+package's SHA-256 and size. `GET /v1/tisan/handover/download` with the same three
+query fields returns the `.tar.gz` (site files, `HOSTING.md`,
+`tervory-handover.json`) for the client. `GET /v1/tisan/handover/history` with
+`tenant_id` and `slug` lists the reviewed build and past handovers. All three are
+founder-only, like publish and promotion.
+
 ## Verification and acceptance record
 
 Offline command run from this branch's own checkout:

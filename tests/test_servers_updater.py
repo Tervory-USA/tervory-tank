@@ -315,3 +315,123 @@ def test_rollbacks_are_recorded_for_monitoring(tmp_path, signer, host):
     up.check()
     assert up.rollback() == 0
     assert state(paths)["rollbacks"] == 2, "a rollback by hand is recorded too"
+
+
+# ---------------------------------------------------------------- rooms door (tank/rooms_door.py)
+
+TENANT = "0b1c2d3e-4f50-4612-8a7b-9c0d1e2f3a4b"
+ROOM = "rig-room-" + TENANT
+RIG = image("rig", 3).replace("tervory-tank/rig", "rig")
+
+
+class RoomHost(FakeHost):
+    """The fake server, plus Tank's room orders and the rooms' own Compose projects."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.orders: list[dict] = []
+        self.reports: list[list[str]] = []
+        self.room_calls: list[list[str]] = []
+        self.room_fails = False
+
+    def run(self, args, *, input_bytes=None, check=True, capture=True):
+        if args[:2] == ["docker", "compose"] and "exec" in args:
+            self.calls.append(list(args))
+            tail = args[args.index("rooms_door.py") + 1:]
+            out = json.dumps(self.orders).encode() if tail == ["next"] else b"{}"
+            if tail[:1] == ["report"]:
+                self.reports.append(tail[1:])
+            self.orders = [] if tail == ["next"] else self.orders
+            return subprocess.CompletedProcess(args, 0, out, b"")
+        if args[:3] == ["docker", "network", "inspect"]:
+            self.calls.append(list(args))
+            return subprocess.CompletedProcess(args, 0, b"172.30.0.0/16,\n", b"")
+        if args[:4] == ["docker", "compose", "--project-name", ROOM]:
+            self.room_calls.append(list(args))
+            ok = not self.room_fails
+            if check and not ok:
+                raise updater.ReleaseError("docker compose failed")
+            return subprocess.CompletedProcess(args, 0 if ok else 1, b"", b"")
+        return super().run(args, input_bytes=input_bytes, check=check, capture=capture)
+
+
+def room_release(tmp_path, key, n=1):
+    folder = make_release(tmp_path, key, n, BASE_SERVICES, sign=False,
+                          images={"IMAGE_MAIN_TANK": BASE_SERVICES["tank"]["image"], "IMAGE_PRODUCT_RIG": RIG})
+    template = folder / updater.ROOMS["rig"]["file"]
+    template.parent.mkdir(parents=True)
+    template.write_text("services: {room: {}, database: {}}\n")
+    manifest = json.loads((folder / "release.json").read_text())
+    manifest["files"][updater.ROOMS["rig"]["file"]] = hashlib.sha256(template.read_bytes()).hexdigest()
+    (folder / "release.json").write_text(json.dumps(manifest))
+    subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", str(key), "-n", "tervory-release",
+                    str(folder / "release.json")], check=True, capture_output=True)
+    return folder
+
+
+@pytest.fixture()
+def rooms(tmp_path, signer):
+    key, etc = signer
+    fake = RoomHost()
+    paths = updater.Paths(etc=etc, state_dir=tmp_path / "state", run_dir=tmp_path / "run")
+    fake.publish(room_release(tmp_path, key), "1")
+    up = updater.Updater(paths, fake, role="a", release_repo=REPO, wait_s=5)
+    assert up.check() == 0
+    return fake, up, paths
+
+
+def order(n, action, room=ROOM, tenant=TENANT):
+    return {"id": n, "product": "rig", "tenant_id": tenant, "action": action, "room": room}
+
+
+def test_a_room_order_starts_the_room_with_the_locked_image_and_its_own_password(rooms):
+    fake, up, paths = rooms
+    fake.orders = [order(7, "create")]
+    assert up.check() == 0
+    pull, start = fake.room_calls
+    assert pull[-2:] == ["pull", "--quiet"]
+    assert start[8:] == ["--file", start[9], "up", "--detach", "--no-build", "--wait", "--wait-timeout", "5"]
+    override = Path(start[-7]).read_text()
+    assert f"image: {RIG}" in override and "build: !reset null" in override
+    assert "image: " + updater.ROOM_DATABASE_IMAGE in override
+    env = Path(start[5]).read_text()
+    assert "SETTING_FOR_A=value" in env and f"RIG_ROOM_TENANT={TENANT}" in env and f"RIG_ROOM_NAME={ROOM}" in env
+    assert "RIG_TRUSTED_PROXY_CIDRS=172.30.0.0/16" in env
+    secret = paths.state_dir / "rooms" / f"{ROOM}.env"
+    stored = secret.read_text().strip()
+    name, _, value = stored.partition("=")
+    assert name == "RIG_ROOM_DB_PASSWORD" and len(value) == 64
+    assert stored in env and oct(secret.stat().st_mode)[-3:] == "600"
+    assert fake.reports == [["7", "done", ""]]
+    # The same room later keeps the password its database volume was made with.
+    fake.orders = [order(8, "destroy")]
+    assert up.check() == 0
+    assert fake.room_calls[-1][-2:] == ["down", "--remove-orphans"], "destroy keeps the room's volumes"
+    assert secret.read_text().strip() == stored and fake.reports[-1] == ["8", "done", ""]
+
+
+def test_a_room_that_does_not_start_is_reported_failed(rooms):
+    fake, up, _ = rooms
+    fake.room_fails = True
+    fake.orders = [order(9, "create")]
+    assert up.check() == 1
+    assert fake.reports[0][:2] == ["9", "failed"]
+
+
+def test_a_malformed_room_order_never_reaches_docker(rooms):
+    fake, up, _ = rooms
+    fake.orders = [order(1, "create", room="rig-room-../../etc"), order(2, "create", tenant="0" * 36),
+                   order(3, "wipe")]
+    assert up.check() == 1
+    assert fake.room_calls == []
+    assert [r[:2] for r in fake.reports] == [["1", "failed"], ["2", "failed"], ["3", "failed"]]
+
+
+def test_only_the_room_server_asks_for_room_orders(tmp_path, signer):
+    key, etc = signer
+    fake = RoomHost()
+    fake.publish(room_release(tmp_path, key), "1")
+    paths = updater.Paths(etc=etc, state_dir=tmp_path / "state", run_dir=tmp_path / "run")
+    fake.orders = [order(7, "create")]
+    assert updater.Updater(paths, fake, role="b", release_repo=REPO, wait_s=5).check() == 0
+    assert not any("exec" in c for c in fake.calls) and fake.room_calls == []
