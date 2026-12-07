@@ -92,7 +92,8 @@ def test_library_page_uses_the_skills_list_and_official_logos():
     assert "overflow: auto" in css
     nav = (ROOT / "workspace" / "app" / "product-nav.ts").read_text(encoding="utf-8")
     own = nav.split("const OWN_SHELL = ", 1)[1].split("] as const", 1)[0]
-    assert '"/skala"' in own
+    # Workspace sidebar redesign (tervory-workspace #43): every signed-in page shares the sidebar.
+    assert '"/skala"' not in own
     routes = nav.split("export const SHELL_ROUTES", 1)[1].split("];", 1)[0]
     assert '"/skala"' not in routes
 
