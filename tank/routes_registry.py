@@ -61,6 +61,7 @@ ROUTES = (
     ('late', 'trigger_payee', 'router', None, True),
     ('late', 'trigger_bank_transfer', 'router', None, True),
     ('late', 'trigger_crm_intake', 'router', None, True),
+    ('late', 'trigger_shopify', 'router', None, True),
     ('late', 'trigger_crm', 'router', None, True),
     ('late', 'trigger_bot_api', 'router', None, True),
     ('late', 'trigger_console', 'router', None, True),

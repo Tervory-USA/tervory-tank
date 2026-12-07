@@ -33,6 +33,7 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `ZINZAN_TRACKING_DAY_CAP_MICROS` | No | Tracking is disabled until a positive account-wide UTC daily maximum in micro-USD is configured. |
 | `ZINZAN_LIVE_GPU_FLAVOR` | No | Live GPU tracking is off: Tank answers the live routes exactly as for an unknown path. Set it to a Hugging Face Jobs GPU flavour name such as t4-small or l4x1. |
 | `ZINZAN_LIVE_GPU_HARD_CAP_MICROS` | No | Live GPU tracking cannot quote or start. It is the account-wide UTC daily maximum in micro-USD across every store's live shows, with no default value. |
+| `ZINZAN_CONSOLE_ORIGIN` | No | The Zin.Zan console link uses https://zinzan.tervory.com. Set it only to point the link at another Zin.Zan edge, such as staging. The link is signed with `TANK_KEY_RIG`, which must equal the edge's `TANK_KEY`. |
 
 ### Autumbra
 
@@ -118,6 +119,7 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `TANK_ROOM_ASSERTION_KEY` | Yes | Tank alone uses this organisation setting to sign per-task room notes. Required when enforcement is on. |
 | `ROOMS_DOOR` | No | Set to `servers` by the server layout, never by hand. Unset, Rig store rooms use the older lifecycle service (RIG_LIFECYCLE_KEY). |
 | `DEVELOPER_DOOR_ENABLED` | No | `true` opens Tank for developers: tenant admins make developer keys with a monthly budget each, and developers call Tank with them and read their receipts. Off by default; switch on in the test phase. |
+| `TRIGGER_SHOPIFY_ENABLED` | No | `true` opens the Trigger News app's door: a tenant admin links a Shopify shop (its key is shown once and pasted into the app), and each article the shop publishes becomes a Trigger post on the networks chosen, as drafts for approval or scheduled automatically. Off by default; switch on in the test phase. |
 | `VOUCH_ENABLED` | No | `true` opens Vouch: tenant admins give each agent a monthly budget, an auto-approve line and a vendor list; agents ask before buying, a person decides held purchases, and each purchase gets one receipt. The client's own accounts pay; Tervory never holds money. Off by default; switch on in the test phase. |
 | `TANK_API_KEY` | Yes | Workspace requests cannot authenticate to Tank. |
 | `TANK_REGION` | No | Confirm the region of each deployment. Compose supplies regional defaults in the shared stacks. |
