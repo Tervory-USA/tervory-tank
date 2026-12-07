@@ -41,6 +41,8 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | --- | --- | --- |
 | `AGENT_DB_PASSWORD_GHOST` | Yes | The role provisioner cannot provision this room’s database password. |
 | `TANK_KEY_GHOST` | Yes | Configure for this product when launched. Tank cannot authenticate the room with this key. |
+| `AUTUMBRA_LIVE_TENANT` | No | GitHub variable. The tenant that owns tervory.com in Autumbra (its Cloudflare edge and Enforce room). Until set, the product-live-checks workflow's Autumbra job fails and says so. |
+| `AUTUMBRA_LIVE_DOMAIN` | No | GitHub variable. The domain whose Cloudflare edge must be connected, for example tervory.com. |
 
 ### Base
 
@@ -48,6 +50,9 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | --- | --- | --- |
 | `AGENT_DB_PASSWORD_BASE` | Yes | The role provisioner cannot provision this room’s database password. |
 | `TANK_KEY_BASE` | Yes | Configure for this product when launched. Tank cannot authenticate the room with this key. |
+| `BASE_LIVE_TENANT` | No | GitHub variable. The AmmoSync tenant that holds the FFL list. Until set, the product-live-checks workflow's Base job fails and says so. |
+| `BASE_LIVE_LIST` | No | GitHub variable. The name of the FFL list (Base batch) under that tenant; the check runs five of its records again once a day. |
+| `BASE_LIVE_ENGINE` | No | GitHub variable, optional. The engine for that run, for example ffl; empty uses Base's default. |
 
 ### LiteLLM and model providers
 
@@ -76,6 +81,8 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | --- | --- | --- |
 | `AGENT_DB_PASSWORD_RADIX` | Yes | The role provisioner cannot provision this room’s database password. |
 | `TANK_KEY_RADIX` | Yes | Configure for this product when launched. Tank cannot authenticate the room with this key. |
+| `RADIX_LIVE_TENANT` | No | GitHub variable. The tenant that has proven tervory.com in Radix. Until set, the product-live-checks workflow's Radix job fails and says so. |
+| `RADIX_LIVE_DOMAIN` | No | GitHub variable. The domain Radix scans passively, for example tervory.com. Its DNS proof record must be published. |
 
 ### Rig
 
@@ -122,6 +129,7 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `TRIGGER_SHOPIFY_ENABLED` | No | `true` opens the Trigger News app's door: a tenant admin links a Shopify shop (its key is shown once and pasted into the app), and each article the shop publishes becomes a Trigger post on the networks chosen, as drafts for approval or scheduled automatically. Off by default; switch on in the test phase. |
 | `VOUCH_ENABLED` | No | `true` opens Vouch: tenant admins give each agent a monthly budget, an auto-approve line and a vendor list; agents ask before buying, a person decides held purchases, and each purchase gets one receipt. The client's own accounts pay; Tervory never holds money. Off by default; switch on in the test phase. |
 | `TANK_API_KEY` | Yes | Workspace requests cannot authenticate to Tank. |
+| `LIVE_CHECK_FOUNDER_USER` | No | GitHub variable. Your own sign-in user id (one of the founders Tank lists). The Radix, Tisan, Trigger and Autumbra live checks use the founder corridors with it; until set, the product-live-checks workflow's jobs for those four fail and say so. |
 | `TANK_REGION` | No | Confirm the region of each deployment. Compose supplies regional defaults in the shared stacks. |
 | `TANK_API_DOCS_ENABLED` | No | Set true to serve Tank’s API documentation and OpenAPI schema. |
 | `TANK_VAULT_KEY_VERSIONS` | Yes | JSON object mapping decimal versions starting at 2 to encoded keys. Tank writes with the highest version. Retain older entries and the original version 1 key for reads. |
@@ -143,6 +151,8 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `AGENT_DB_PASSWORD_TISAN` | Yes | The role provisioner cannot provision this room’s database password. |
 | `TANK_KEY_TISAN` | Yes | Configure for this product when launched. Tank cannot authenticate the room with this key. |
 | `TISAN_ENQUIRY_DIR` | No | Generated sites refuse contact-form enquiries until it names a private, persistent folder outside the site. |
+| `TISAN_LIVE_TENANT` | No | GitHub variable. The tenant of one of your own sites built by Tisan. Until set, the product-live-checks workflow's Tisan job fails and says so. |
+| `TISAN_LIVE_SITE` | No | GitHub variable. That site's slug. Its reviewed build must answer on its preview address and hand over intact. |
 
 ### Trigger
 
@@ -150,6 +160,9 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | --- | --- | --- |
 | `AGENT_DB_PASSWORD_TRIGGER` | Yes | The role provisioner cannot provision this room’s database password. |
 | `TANK_KEY_TRIGGER` | Yes | Configure for this product when launched. Tank cannot authenticate the room with this key. |
+| `TRIGGER_LIVE_TENANT` | No | GitHub variable. Your tenant with the Facebook page and Google profile connected in Trigger. Until set, the product-live-checks workflow's Trigger job fails and says so. |
+| `TRIGGER_LIVE_WIDGET_KEY` | No | GitHub variable. The public chat widget key (tb1.…) of one store; it is public, it sits in the store's page. |
+| `TRIGGER_LIVE_WIDGET_ORIGIN` | No | GitHub variable. That store's https origin, which the widget key allows. |
 
 ### Trigger sign-in
 
