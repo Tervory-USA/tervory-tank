@@ -60,11 +60,11 @@ services:
     - brain
     image: ghcr.io/tervory-ai/tervory-tank/trigger-trigger-brain:live
     build:
-      context: ../..
-      dockerfile: agents/rig/Dockerfile.brain
+      context: ..
+      dockerfile: trigger/Dockerfile
     command:
     - uvicorn
-    - brain.standby:app
+    - trigger.trigger_brain_service:app
     - --host
     - 0.0.0.0
     - --port
@@ -79,7 +79,8 @@ services:
     - /tmp:rw,noexec,nosuid,nodev,size=32m
     environment:
       BRAIN_ROOM: trigger
-      TANK_REGION: us-east
+      TRIGGER_BRAIN_ENABLED: ${TRIGGER_BRAIN_ENABLED:-false}
+      TANK_REGION: ${TANK_REGION:-us-east}
       TANK_URL: http://tank:8000
       TANK_KEY: ${TANK_KEY_TRIGGER:-}
       HERMES_URL: http://hermes:8000
