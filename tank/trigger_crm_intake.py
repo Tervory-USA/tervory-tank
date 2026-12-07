@@ -1,7 +1,7 @@
 """Server-to-server web-form intake: a site's own backend files a lead or quote in Trigger's CRM.
 
 Each form is configured by the founder in TRIGGER_CRM_INTAKE_FORMS, for example
-{"customnation-quote": {"tenant_id": "<uuid>", "key_env": "TRIGGER_CRM_INTAKE_KEY_CUSTOMNATION",
+{"customnation-quote": {"tenant_id": "<uuid>", "token_env": "TRIGGER_CRM_INTAKE_KEY_CUSTOMNATION",
 "source": "customnation.co.za", "kind": "quote"}}. The key lives only in the site's server settings and
 in Tank's; it is never sent to a browser. The route can only create a lead in the CRM organisation the
 tenant is already bound to (TRIGGER_CRM_TENANT_BINDINGS); it cannot read, edit or delete anything.
@@ -21,7 +21,6 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 router = APIRouter(prefix="/v1/trigger/crm/intake", tags=["trigger-crm"])
 FORM_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
-KEY_ENV = re.compile(r"TRIGGER_CRM_INTAKE_KEY_[A-Z0-9_]{1,60}")
 PER_MINUTE = 30
 _recent: dict[str, deque] = defaultdict(deque)
 
@@ -57,14 +56,14 @@ def form(form_id: str) -> dict:
         item = forms.get(form_id) if isinstance(forms, dict) else None
         if item is None:
             raise HTTPException(404, "Form not found")
-        if not isinstance(item, dict) or not set(item) <= {"tenant_id", "key_env", "source", "kind"}:
+        if not isinstance(item, dict) or not set(item) <= {"tenant_id", "token_env", "source", "kind"}:
             raise ValueError
-        if not KEY_ENV.fullmatch(str(item["key_env"])) or item.get("kind", "lead") not in {"lead", "quote"}:
+        if not re.fullmatch(r"TRIGGER_CRM_INTAKE_KEY_[A-Z0-9_]{1,60}", str(item["token_env"])) or item.get("kind", "lead") not in {"lead", "quote"}:
             raise ValueError
         source = str(item.get("source") or form_id)
         if not 0 < len(source) <= 255:
             raise ValueError
-        return {"tenant_id": UUID(str(item["tenant_id"])), "key_env": item["key_env"], "source": source,
+        return {"tenant_id": UUID(str(item["tenant_id"])), "token_env": item["token_env"], "source": source,
                 "kind": item.get("kind", "lead")}
     except (ValueError, TypeError, KeyError):
         raise HTTPException(503, "Form intake is not configured") from None
@@ -123,7 +122,7 @@ async def intake(form_id: str, request: Request):
     from trigger_routes import code_receipt
     config = form(form_id)
     presented = request.headers.get("authorization", "")
-    expected = os.environ.get(config["key_env"], "")
+    expected = os.environ.get(config["token_env"], "")
     if not expected:
         raise HTTPException(503, "Form intake is not configured")
     if not presented.startswith("Bearer ") or not key_matches(presented[7:], expected):

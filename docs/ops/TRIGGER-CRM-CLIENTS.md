@@ -66,7 +66,7 @@ read, change or delete anything, and the site cannot choose the tenant, organisa
 2. Generate a long random key. Store it in Coolify under `TRIGGER_CRM_INTAKE_KEY_<SITE>`
    and in the site's own server settings. Wire a new setting name through Compose first.
 3. Add the form to `TRIGGER_CRM_INTAKE_FORMS`, for example
-   `{"customnation-quote": {"tenant_id": "<tenant uuid>", "key_env": "TRIGGER_CRM_INTAKE_KEY_CUSTOMNATION", "source": "customnation.co.za", "kind": "quote"}}`.
+   `{"customnation-quote": {"tenant_id": "<tenant uuid>", "token_env": "TRIGGER_CRM_INTAKE_KEY_CUSTOMNATION", "source": "customnation.co.za", "kind": "quote"}}`.
 4. The site posts JSON: `first_name` (required), `last_name`, `email`, `phone`, `company_name`,
    `message`, `ref` (for example Zin.Zan's reference, stored as `source_ref`), `submission_id`
    (the site's own quote id) and up to 50 `lines` of `{sku, name, qty, price_cents, currency}`.

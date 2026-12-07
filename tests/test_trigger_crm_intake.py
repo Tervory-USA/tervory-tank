@@ -17,7 +17,7 @@ KEY = secrets.token_urlsafe(24)  # generated per run, never a fixed value
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setenv("TRIGGER_CRM_INTAKE_FORMS", json.dumps({"customnation-quote": {
-        "tenant_id": str(TENANT), "key_env": "TRIGGER_CRM_INTAKE_KEY_CUSTOMNATION",
+        "tenant_id": str(TENANT), "token_env": "TRIGGER_CRM_INTAKE_KEY_CUSTOMNATION",
         "source": "customnation.co.za", "kind": "quote"}}))
     monkeypatch.setenv("TRIGGER_CRM_INTAKE_KEY_CUSTOMNATION", KEY)
     intake._recent.clear()
@@ -112,7 +112,7 @@ def test_rate_limit_per_form(client, monkeypatch):
 
 def test_plain_lead_without_lines(client, monkeypatch):
     monkeypatch.setenv("TRIGGER_CRM_INTAKE_FORMS", json.dumps({"site-contact": {
-        "tenant_id": str(TENANT), "key_env": "TRIGGER_CRM_INTAKE_KEY_CUSTOMNATION"}}))
+        "tenant_id": str(TENANT), "token_env": "TRIGGER_CRM_INTAKE_KEY_CUSTOMNATION"}}))
     response = post(client, {"first_name": "Sam", "email": "sam@example.com", "message": "Call me"}, form="site-contact")
     assert response.status_code == 200, response.text
     data = client.calls[0][2]["data"]
