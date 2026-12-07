@@ -26,16 +26,18 @@ x-tervory-volumes:
   # this server until the chassis FileStore moves to R2 (the load balancer sends all traffic
   # to server a while b is healthy-standby, so these stay on one server in normal running).
   cache: [tank_trace_outbox, litellm_trace_outbox, tiger_sessions, base_browser_data, ghost_browser_data,
-          rig_browser_data, tiger_browser_data, rig_forge_data, alloy_data]
+          rig_browser_data, tiger_browser_data, rig_forge_data, alloy_data,
+          market_lab_browser_data, radix_browser_data, tisan_browser_data]
   room-local: [agent_base_data, base_brain_data, agent_ghost_data, threat_queues, agent_market_lab_data,
-               agent_radix_data, agent_rig_data, agent_tiger_data, agent_tisan_data, agent_zenas_data]
+               agent_radix_data, agent_rig_data, agent_tiger_data, agent_tisan_data, agent_zenas_data,
+               market_lab_brain_data, radix_brain_data, tiger_brain_data, tisan_brain_data, ghost_brain_data]
 
 x-crawler-proxy: &crawler-proxy
   HTTP_PROXY: http://crawler-egress:3128
   HTTPS_PROXY: http://crawler-egress:3128
   http_proxy: http://crawler-egress:3128
   https_proxy: http://crawler-egress:3128
-  NO_PROXY: &internal-http-hosts localhost,127.0.0.1,tank,hermes,searxng,postgres,agent-base,base-brain,base-sandbox,base-browser-gateway,rig-browser-gateway,tiger-browser-gateway,ghost-browser,trigger-languagetool,rig-forge,figma-egress-proxy
+  NO_PROXY: &internal-http-hosts localhost,127.0.0.1,tank,hermes,searxng,postgres,agent-base,base-brain,base-sandbox,base-browser-gateway,rig-browser-gateway,tiger-browser-gateway,ghost-browser,trigger-languagetool,rig-forge,figma-egress-proxy,agent-market-lab,market-lab-brain,market-lab-sandbox,market-lab-browser-gateway,agent-radix,radix-brain,radix-sandbox,radix-browser-gateway,agent-tiger,tiger-brain,tiger-sandbox,agent-tisan,tisan-brain,tisan-sandbox,tisan-browser-gateway,agent-ghost,ghost-brain,ghost-sandbox
   no_proxy: *internal-http-hosts
 
 
@@ -488,6 +490,23 @@ services:
     image: ${IMAGE_PRODUCT_AUTUMBRA_BROWSER:?release sets the image}
     environment: *crawler-proxy
     networks: !override [tervory-gw-ghost, crawl]
+  # Brain (founder plan, Gate 3): runs the Autumbra room image with the brain command. Off until GHOST_BRAIN_ENABLED is true; the sandbox and
+  # browser are Base's locked images, the same Dockerfiles the product's compose names.
+  ghost-brain:
+    extends: {file: ../../agents/ghost/docker-compose.yml, service: ghost-brain}
+    build: !reset null
+    profiles: !reset []
+    x-product: autumbra-room
+    image: ${IMAGE_PRODUCT_AUTUMBRA_ROOM:?release sets the image}
+    environment: *crawler-proxy
+    networks: !override [tervory-gw-ghost, ghost-sandbox]
+  ghost-sandbox:
+    extends: {file: ../../agents/ghost/docker-compose.yml, service: ghost-sandbox}
+    build: !reset null
+    profiles: !reset []
+    x-product: base-sandbox
+    image: ${IMAGE_PRODUCT_BASE_SANDBOX:?release sets the image}
+    networks: !override [ghost-sandbox]
 
   agent-market-lab:
     extends: {file: ../../agents/market_lab/docker-compose.yml, service: agent-market-lab}
@@ -502,6 +521,40 @@ services:
       CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_MARKET_LAB:-}
       CHASSIS_RLS_ADMIN_ROLE: agent_market_lab_admin
     networks: !override [tervory-gw-market_lab]
+  # Brain (founder plan, Gate 3): runs the Market Lab room image with the brain command. Off until MARKET_LAB_BRAIN_ENABLED is true; the sandbox and
+  # browser are Base's locked images, the same Dockerfiles the product's compose names.
+  market-lab-brain:
+    extends: {file: ../../agents/market_lab/docker-compose.yml, service: market-lab-brain}
+    build: !reset null
+    profiles: !reset []
+    x-product: market-lab
+    image: ${IMAGE_PRODUCT_MARKET_LAB:?release sets the image}
+    environment:
+      <<: *crawler-proxy
+      DATABASE_URL: postgresql://agent_market_lab:${AGENT_DB_PASSWORD_MARKET_LAB}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+    networks: !override [tervory-gw-market_lab, market-lab-sandbox]
+  market-lab-sandbox:
+    extends: {file: ../../agents/market_lab/docker-compose.yml, service: market-lab-sandbox}
+    build: !reset null
+    profiles: !reset []
+    x-product: base-sandbox
+    image: ${IMAGE_PRODUCT_BASE_SANDBOX:?release sets the image}
+    networks: !override [market-lab-sandbox]
+  market-lab-browser:
+    extends: {file: ../../agents/market_lab/docker-compose.yml, service: market-lab-browser}
+    build: !reset null
+    profiles: !reset []
+    x-product: base-browser
+    image: ${IMAGE_PRODUCT_BASE_BROWSER:?release sets the image}
+    networks: !override [market-lab-browser]
+  market-lab-browser-gateway:
+    extends: {file: ../../agents/market_lab/docker-compose.yml, service: market-lab-browser-gateway}
+    build: !reset null
+    profiles: !reset []
+    x-product: base-browser-gateway
+    image: ${IMAGE_PRODUCT_BASE_BROWSER_GATEWAY:?release sets the image}
+    environment: *crawler-proxy
+    networks: !override [tervory-gw-market_lab, market-lab-browser, crawl]
 
   # Radix moved to Tervory-AI/tervory-radix (MOVED-PATHS.txt): agent-radix, radix-egress-proxy and
   # passive-egress run the one image that repo builds from agents/radix/Dockerfile, at the commit and
@@ -537,6 +590,38 @@ services:
     environment:
       DATABASE_URL: postgresql://agent_radix:${AGENT_DB_PASSWORD_RADIX}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
     networks: !override [tervory-gw-radix, radix-proxy-link, radix-egress]
+  # Brain (founder plan, Gate 3): runs the Radix room image with the brain command. Off until RADIX_BRAIN_ENABLED is true; the sandbox and
+  # browser are Base's locked images, the same Dockerfiles the product's compose names.
+  radix-brain:
+    extends: {file: ../../agents/radix/docker-compose.yml, service: radix-brain}
+    build: !reset null
+    profiles: !reset []
+    x-product: radix
+    image: ${IMAGE_PRODUCT_RADIX:?release sets the image}
+    environment: *crawler-proxy
+    networks: !override [tervory-gw-radix, radix-sandbox]
+  radix-sandbox:
+    extends: {file: ../../agents/radix/docker-compose.yml, service: radix-sandbox}
+    build: !reset null
+    profiles: !reset []
+    x-product: base-sandbox
+    image: ${IMAGE_PRODUCT_BASE_SANDBOX:?release sets the image}
+    networks: !override [radix-sandbox]
+  radix-browser:
+    extends: {file: ../../agents/radix/docker-compose.yml, service: radix-browser}
+    build: !reset null
+    profiles: !reset []
+    x-product: base-browser
+    image: ${IMAGE_PRODUCT_BASE_BROWSER:?release sets the image}
+    networks: !override [radix-browser]
+  radix-browser-gateway:
+    extends: {file: ../../agents/radix/docker-compose.yml, service: radix-browser-gateway}
+    build: !reset null
+    profiles: !reset []
+    x-product: base-browser-gateway
+    image: ${IMAGE_PRODUCT_BASE_BROWSER_GATEWAY:?release sets the image}
+    environment: *crawler-proxy
+    networks: !override [tervory-gw-radix, radix-browser, crawl]
 
   # Rig moved to Tervory-AI/tervory-rig (MOVED-PATHS.txt): the room and its Forge run the images
   # that repo's image.yml builds, at the commit and digest ops/servers/products-lock.json records
@@ -606,6 +691,25 @@ services:
     image: ${IMAGE_PRODUCT_BASE_BROWSER_GATEWAY:?release sets the image}
     environment: *crawler-proxy
     networks: !override [tervory-gw-tiger, tiger-browser, crawl]
+  # Brain (founder plan, Gate 3): runs the Tiger room image with the brain command; it uses the room's browser above. Off until TIGER_BRAIN_ENABLED is true; the sandbox and
+  # browser are Base's locked images, the same Dockerfiles the product's compose names.
+  tiger-brain:
+    extends: {file: ../../agents/tiger/docker-compose.yml, service: tiger-brain}
+    build: !reset null
+    profiles: !reset []
+    x-product: tiger-room
+    image: ${IMAGE_PRODUCT_TIGER_ROOM:?release sets the image}
+    environment:
+      <<: *crawler-proxy
+      DATABASE_URL: postgresql://agent_tiger:${AGENT_DB_PASSWORD_TIGER}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+    networks: !override [tervory-gw-tiger, tiger-sandbox]
+  tiger-sandbox:
+    extends: {file: ../../agents/tiger/docker-compose.yml, service: tiger-sandbox}
+    build: !reset null
+    profiles: !reset []
+    x-product: base-sandbox
+    image: ${IMAGE_PRODUCT_BASE_SANDBOX:?release sets the image}
+    networks: !override [tiger-sandbox]
 
   # Tisan moved to Tervory-AI/tervory-tisan (MOVED-PATHS.txt): its image is the one
   # ops/servers/products-lock.json pins by commit and digest, built by that repo's image.yml.
@@ -628,6 +732,40 @@ services:
     x-product: radix
     image: ${IMAGE_PRODUCT_RADIX:?release sets the image}
     networks: !override [tisan-figma-internal, tisan-egress]
+  # Brain (founder plan, Gate 3): runs the Tisan room image with the brain command. Off until TISAN_BRAIN_ENABLED is true; the sandbox and
+  # browser are Base's locked images, the same Dockerfiles the product's compose names.
+  tisan-brain:
+    extends: {file: ../../agents/tisan/docker-compose.yml, service: tisan-brain}
+    build: !reset null
+    profiles: !reset []
+    x-product: tisan
+    image: ${IMAGE_PRODUCT_TISAN:?release sets the image}
+    environment:
+      <<: *crawler-proxy
+      DATABASE_URL: postgresql://agent_tisan:${AGENT_DB_PASSWORD_TISAN}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+    networks: !override [tervory-gw-tisan, tisan-sandbox]
+  tisan-sandbox:
+    extends: {file: ../../agents/tisan/docker-compose.yml, service: tisan-sandbox}
+    build: !reset null
+    profiles: !reset []
+    x-product: base-sandbox
+    image: ${IMAGE_PRODUCT_BASE_SANDBOX:?release sets the image}
+    networks: !override [tisan-sandbox]
+  tisan-browser:
+    extends: {file: ../../agents/tisan/docker-compose.yml, service: tisan-browser}
+    build: !reset null
+    profiles: !reset []
+    x-product: base-browser
+    image: ${IMAGE_PRODUCT_BASE_BROWSER:?release sets the image}
+    networks: !override [tisan-browser]
+  tisan-browser-gateway:
+    extends: {file: ../../agents/tisan/docker-compose.yml, service: tisan-browser-gateway}
+    build: !reset null
+    profiles: !reset []
+    x-product: base-browser-gateway
+    image: ${IMAGE_PRODUCT_BASE_BROWSER_GATEWAY:?release sets the image}
+    environment: *crawler-proxy
+    networks: !override [tervory-gw-tisan, tisan-browser, crawl]
 
   # Trigger (CRM) moved to Tervory-AI/tervory-trigger: the room runs the image that repo builds, at
   # the commit and digest ops/servers/products-lock.json records (release.py); the service is the
@@ -883,6 +1021,14 @@ volumes:
   agent_zenas_data:
   agent_zenas_za_data:
   alloy_data:
+  market_lab_brain_data:
+  market_lab_browser_data:
+  radix_brain_data:
+  radix_browser_data:
+  tiger_brain_data:
+  tisan_brain_data:
+  tisan_browser_data:
+  ghost_brain_data:
 
 networks:
   # The only networks with a route out: the tunnel, the egress and relay helpers, and the
@@ -960,4 +1106,20 @@ networks:
     internal: true
   tisan-egress: {}
   trigger-checkers:
+    internal: true
+  market-lab-sandbox:
+    internal: true
+  market-lab-browser:
+    internal: true
+  radix-sandbox:
+    internal: true
+  radix-browser:
+    internal: true
+  tiger-sandbox:
+    internal: true
+  tisan-sandbox:
+    internal: true
+  tisan-browser:
+    internal: true
+  ghost-sandbox:
     internal: true
