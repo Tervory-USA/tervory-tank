@@ -76,8 +76,16 @@ def local_region(tank: Any, home: str | None, *, room: str = ROOM) -> str:
 
 @lru_cache(maxsize=16)
 def zenas_scope_rules(package_path: Path):
-    """Load the existing approved scope rules; never run its model fallback."""
-    spec = importlib.util.spec_from_file_location("brain_zenas_scope", package_path / "rules.py")
+    """Load the existing approved scope rules; never run its model fallback.
+
+    zenas.scope 1.3.0 and later bundle no rules.py: they read Tank's shared Zenas file
+    agents/zenas/core/scope_rules.py (its run.py finds it the same way, walking up from the package).
+    """
+    rules_path = package_path / "rules.py"
+    if not rules_path.is_file():
+        rules_path = next((parent / "agents/zenas/core/scope_rules.py" for parent in package_path.resolve().parents
+                           if (parent / "agents/zenas/core/scope_rules.py").is_file()), rules_path)
+    spec = importlib.util.spec_from_file_location("brain_zenas_scope", rules_path)
     if spec is None or spec.loader is None:
         raise HTTPException(503)
     rules = importlib.util.module_from_spec(spec)
