@@ -9,6 +9,9 @@
 # back to the release before the step and stops. The step reached goes into each release's
 # release.json, Tank's engine status route and a pull request for ops/servers/engine-switches.json.
 # No setting value is printed: secrets reach only the environment of the release steps.
+# Day one (founder, 7 Dec 2026): every engine feature is on. ops/servers/engine-day-one.json is
+# that target; on server day run this workflow once with through=STRIPE_METERING and
+# stripe_metering ticked, and it walks every step in order to that profile.
 name: engine-rollout
 
 on:
