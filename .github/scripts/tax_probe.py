@@ -1,4 +1,5 @@
 """Print the start of official sales tax rate files so their layouts can be checked. Writes nothing."""
+import html
 import io
 import re
 import sys
@@ -15,6 +16,13 @@ def show(url, body, ctype, mode=""):
     if mode.startswith("links="):
         text = body.decode("utf-8", errors="replace")
         print("links:", sorted(set(h for h in re.findall(r'href="([^"]+)"', text) if re.search(mode[6:], h, re.I)))[:200])
+        return
+    if mode.startswith("grep="):
+        text = body.decode("utf-8", errors="replace")
+        text = re.sub(r"<(script|style)\b.*?</\1>", " ", text, flags=re.S | re.I)
+        text = html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text)))
+        for match in list(re.finditer(mode[5:], text, re.I))[:25]:
+            print("...", text[max(0, match.start() - 300):match.end() + 500])
         return
     if mode == "text":
         text = body.decode("utf-8", errors="replace")
