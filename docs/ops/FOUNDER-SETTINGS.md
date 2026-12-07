@@ -1780,6 +1780,8 @@ limits and code directory. There is no new model provider or paid route setting.
 
 ## Rig store rooms (layout B)
 
+**On Tervory's own servers (7 Dec 2026), none of the Coolify names below is needed.** Tank's rooms door (tank/rooms_door.py) records each store room, and server a's updater starts it from the signed release with the locked Rig image. The updater makes each room's database password on the server and fills RIG_ROOM_* and RIG_TRUSTED_PROXY_CIDRS itself. Set TANK_KEY_RIG, RIG_RETAILER_KEY and the R2 and SMTP names below once. A missing setting never stops a release; that room fails to start, and its order says so.
+
 On the isolated enforce-lifecycle service only (the current layout runs none; Rig store rooms wait until one is chosen): RIG_COOLIFY_URL, RIG_COOLIFY_TOKEN, RIG_COOLIFY_PROJECT_UUID, RIG_COOLIFY_SERVER_UUID, RIG_COOLIFY_ENVIRONMENT, RIG_COOLIFY_GITHUB_APP_UUID. Use a dedicated Rig-only team/project/environment and the same server UUID as shared Rig. Token permissions: read, write and deploy (the deployment service's API needs deploy to delete an application); no root or read:sensitive. Do not reuse Autumbra’s token.
 
 On Tank and enforce-lifecycle only: RIG_LIFECYCLE_KEY. It must differ from AUTUMBRA_LIFECYCLE_KEY and all room keys.

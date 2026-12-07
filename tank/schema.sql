@@ -3514,6 +3514,20 @@ CREATE TABLE IF NOT EXISTS tank.rig_rooms (
     state text NOT NULL,
     updated_at timestamptz NOT NULL DEFAULT now()
 );
+-- The rooms door (tank/rooms_door.py): what the room server should start or stop. No secrets.
+CREATE TABLE IF NOT EXISTS tank.room_orders (
+    id bigserial PRIMARY KEY,
+    product text NOT NULL CHECK (product IN ('rig')),
+    tenant_id uuid NOT NULL,
+    action text NOT NULL CHECK (action IN ('create', 'destroy')),
+    state text NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'applying', 'done', 'failed')),
+    detail text NOT NULL DEFAULT '',
+    claimed_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS room_orders_open ON tank.room_orders (product, tenant_id, id)
+    WHERE state IN ('queued', 'applying');
 ALTER TABLE tank.rig_forge_jobs ADD COLUMN IF NOT EXISTS provider_started boolean NOT NULL DEFAULT false;
 ALTER TABLE tank.rig_forge_jobs ADD COLUMN IF NOT EXISTS provider_namespace text;
 ALTER TABLE tank.rig_forge_jobs ADD COLUMN IF NOT EXISTS provider_job_id text;
