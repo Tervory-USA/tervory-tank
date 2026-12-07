@@ -24,6 +24,11 @@ def show(url, body, ctype, mode=""):
         for match in list(re.finditer(mode[5:], text, re.I))[:25]:
             print("...", text[max(0, match.start() - 300):match.end() + 500])
         return
+    if mode.startswith("lines="):
+        found = [line for line in body.decode("utf-8", errors="replace").splitlines() if re.search(mode[6:], line)]
+        print(len(found), "lines")
+        print("\n".join(found[:600]))
+        return
     if mode == "text":
         text = body.decode("utf-8", errors="replace")
         text = re.sub(r"<(script|style)\b.*?</\1>", " ", text, flags=re.S | re.I)
