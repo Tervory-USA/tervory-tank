@@ -5280,8 +5280,8 @@ async def _rig_call(method: str, path: str, params: list[tuple[str, str]], conte
     if content is not None:
         headers["Content-Type"] = "application/json"
     base = RIG_AGENT_URL
-    if os.environ.get("RIG_LIFECYCLE_KEY"):
-        from rig_rooms import public_endpoint
+    from rig_rooms import public_endpoint, rooms_on
+    if rooms_on():
         named = next((value for name, value in params if name == "tenant_id"), None)
         if named is None and content:
             named = json.loads(content).get("tenant_id")

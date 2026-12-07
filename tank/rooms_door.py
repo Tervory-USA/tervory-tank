@@ -1,6 +1,6 @@
 """The rooms door: per-tenant rooms on Tervory's own servers (founder plan, Gate 3).
 
-Rig store rooms were started by Autumbra's lifecycle service through Coolify (RIG_COOLIFY_*).
+Rig store rooms used to be started through Coolify.
 The new servers run no Coolify, and nothing on them may reach the Docker daemon. So Tank only
 records what should exist, and the server applies it:
 

@@ -27,8 +27,8 @@ def build_router(tank):
             base = (os.environ.get('RIG_BRAIN_URL') or 'http://rig-brain:8001').rstrip('/')
         else:
             base = os.environ.get('AGENT_RIG_URL', 'http://agent-rig:8000').rstrip('/')
-            if os.environ.get('RIG_LIFECYCLE_KEY'):
-                from rig_rooms import public_endpoint
+            from rig_rooms import public_endpoint, rooms_on
+            if rooms_on():
                 base = await public_endpoint(tank.pool(), UUID(tenant))
         try:
             response = await tank._http.request(request.method, base + path,
