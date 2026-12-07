@@ -33,7 +33,9 @@ def workflow(name):
 class WorkflowTests(unittest.TestCase):
     def test_server_release_holds_the_deploy_group_through_the_live_check(self):
         flow = workflow('server-release.yml')
-        self.assertEqual(flow['concurrency']['group'], 'server-release')
+        # Every real deploy shares one group; only an automatic run before server day (it skips) gets its own.
+        self.assertEqual(flow['concurrency']['group'], "${{ (github.event_name == 'workflow_run' && vars.SERVERS_LIVE != 'true') "
+                         "&& format('server-release-idle-{0}', github.run_id) || 'server-release' }}")
         self.assertFalse(flow['concurrency']['cancel-in-progress'])
         check = flow['jobs']['live-check']
         self.assertEqual(check['needs'], 'release')
