@@ -31,6 +31,7 @@ class SignedInActor:
 
     tenant_id: UUID
     user_id: str
+    role: str = "member"
 
 
 async def authorized(x_tank_key: str = Header(default="")):
@@ -53,7 +54,7 @@ async def _verified_actor(request: Request, x_tank_key: str, *, required: bool):
         body = {}
     tenant = body.get("tenant_id") or request.query_params.get("tenant_id")
     actor = await signed_user(request, tenant_id=str(tenant or ""), product="trigger", required=required)
-    return SignedInActor(UUID(actor.tenant_id), actor.user_id) if actor else None
+    return SignedInActor(UUID(actor.tenant_id), actor.user_id, actor.role) if actor else None
 
 
 async def signed_in_actor(request: Request, x_tank_key: str = Header(default="")) -> SignedInActor:
@@ -217,6 +218,7 @@ async def post_write(
             memory=memory,
             user_id=user_id,
             contact_key=contact_key,
+            role=actor.role if actor is not None else None,
         )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
