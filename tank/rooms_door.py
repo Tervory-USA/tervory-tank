@@ -35,7 +35,11 @@ ACTIONS = ("create", "destroy")
 STATES = {("create", "done"): "created", ("create", "failed"): "unknown",
               ("destroy", "done"): "destroyed", ("destroy", "failed"): "unknown"}
 # Each product's own record of its rooms.
-RECORDS = {"rig": "tank.rig_rooms", "autumbra": "tank.autumbra_enforce_rooms"}
+# Whole statements, one per product, so no table name is ever built from data.
+MARK = {
+    "rig": "UPDATE tank.rig_rooms SET state=$2, updated_at=now() WHERE tenant_id=$1",
+    "autumbra": "UPDATE tank.autumbra_enforce_rooms SET state=$2, updated_at=now() WHERE tenant_id=$1",
+}
 # An order claimed this long ago without a report is handed out again (the server restarted).
 STALE_MINUTES = 15
 
@@ -123,9 +127,7 @@ async def report(conn, order_id: int, outcome: str, detail: str = "") -> dict[st
             order_id, outcome, detail[:500])
         if row is None:
             raise LookupError("no order is being applied with that id")
-        await conn.execute(
-            f"UPDATE {RECORDS[row['product']]} SET state=$2, updated_at=now() WHERE tenant_id=$1",
-            row["tenant_id"], STATES[(row["action"], outcome)])
+        await conn.execute(MARK[row["product"]], row["tenant_id"], STATES[(row["action"], outcome)])
     return {"id": order_id, "product": row["product"], "tenant_id": str(row["tenant_id"]),
             "action": row["action"], "outcome": outcome}
 
