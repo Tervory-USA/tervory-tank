@@ -320,6 +320,23 @@ def test_trigger_signin_on_both_servers_uses_the_managed_relay(rendered):
     assert rendered["networks"]["signin"]["internal"] and rendered["networks"]["signin-db"]["internal"]
 
 
+def test_zenas_brain_runs_the_room_image_on_the_room_corridor_only(rendered, raw):
+    services = rendered["services"]
+    brain = services["zenas-brain"]
+    assert raw["services"]["zenas-brain"]["x-product"] == "zenas"
+    assert brain["image"] == services["agent-zenas"]["image"]
+    assert brain["command"][:2] == ["uvicorn", "agents.zenas.core.brain_service:app"]
+    assert "8001" in brain["command"]
+    # Tank's task directory reaches zenas-brain:8001 on the Zenas corridor; nothing else, no route out.
+    assert set(brain["networks"]) == {"tervory-gw-zenas"}
+    assert rendered["networks"]["tervory-gw-zenas"]["internal"] is True
+    env = brain["environment"]
+    assert env["ZENAS_BRAIN_ENABLED"] == "placeholder-zenas_brain_enabled"
+    assert env["TANK_URL"] == "http://tank:8000" and env["TANK_REGION"] == "us-east"
+    assert env["TANK_KEY"] == "placeholder-tank_key_zenas"
+    assert services["tank"]["environment"]["ZENAS_BRAIN_ENABLED"] == "placeholder-zenas_brain_enabled"
+
+
 def test_skala_brain_reaches_only_tank_and_tank_reads_every_brain_switch(rendered, raw):
     networks, services = rendered["networks"], rendered["services"]
     brain = services["skala-brain"]
