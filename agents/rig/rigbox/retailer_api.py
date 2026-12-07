@@ -15,7 +15,7 @@ from rigbox.service import RigError
 from rigbox.quotes.senders import DeliveryError
 
 router = APIRouter()
-OPERATIONS = {"exchange-validate", "exchange-page", "exchange-row", "room-archive", "commerce-connect", "commerce-orders", "jurisdiction-timeout", "bank-transfer-surcharge", "store-delivery", "confirm-store-payment", "panel", "settings", "embed-keys", "import", "delete-products", "mapping", "price-rule", "exchange-rate", "templates", "approve", "reject", "suggest", "tiger", "watch-tenants", "watch-products", "watch-context"}
+OPERATIONS = {"exchange-validate", "exchange-page", "exchange-row", "room-archive", "group-site", "commerce-connect", "commerce-orders", "jurisdiction-timeout", "bank-transfer-surcharge", "store-delivery", "confirm-store-payment", "panel", "settings", "embed-keys", "import", "delete-products", "mapping", "price-rule", "exchange-rate", "templates", "approve", "reject", "suggest", "tiger", "watch-tenants", "watch-products", "watch-context"}
 
 
 @router.post("/internal/retailer/{operation}")
@@ -57,6 +57,18 @@ async def retailer_operation(operation: str, request: Request) -> JSONResponse:
                 result = await commerce_operation(cart(request), tenant,
                     {"commerce-connect": "connect", "commerce-orders": "orders"}.get(operation, operation), data)
             except CommerceError:
+                raise ValueError() from None
+        elif operation == "group-site":
+            # Only the founder marks the Tactical Nation, Inc group's own sites (6 Dec 2026).
+            if set(data) != {"group_site"}:
+                raise ValueError()
+            from rigbox.cart import mark_group_site
+            from rigbox.commerce import CommerceError
+            try:
+                result = await mark_group_site(service.store, tenant, data["group_site"], body.get("founder") is True)
+            except CommerceError as exc:
+                if str(exc) == "forbidden":
+                    raise RigError("forbidden", "Only the founder can mark a group site.", 403) from None
                 raise ValueError() from None
         elif operation == "watch-tenants":
             if tenant != "00000000-0000-0000-0000-000000000001":

@@ -190,10 +190,12 @@ class Retailer:
         async with self.store.atomic(tenant) as store:
             settings = dict(await store.rule(tenant) or {})
             if scope == "default":
+                if rule.get("formula") != "landed":
+                    settings.pop("formula", None)
                 settings.update(rule)
             else:
                 # A scoped rule cannot silently establish a zero-cost default.
-                if not all(key in settings for key in rule):
+                if "margin_percent" not in settings and settings.get("formula") != "landed":
                     raise ValueError("Set the default price rule first.")
                 settings["scopes"] = {**settings.get("scopes", {}), scope + ":" + identifier: rule}
             if data.get("shop_currency"):
