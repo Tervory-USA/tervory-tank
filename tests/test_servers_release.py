@@ -1111,3 +1111,14 @@ def test_day_one_engine_profile_switches_every_feature_on():
     assert all(state.values())
     workflow = (ROOT / ".github/workflows/engine-rollout.yml").read_text()
     assert "engine-day-one.json" in workflow and "- STRIPE_METERING" in workflow
+
+
+def test_room_templates_ship_in_the_release_and_never_stop_it():
+    # The rooms door (tank/rooms_door.py, updater.py): server a starts Rig store rooms from the
+    # template in the signed release; their names reach the server, none is required to release.
+    assert release.room_files() == {"rig": "agents/rig/docker-compose.room.yml"}
+    assert "agents/rig/docker-compose.room.yml" in release.bundle_files()
+    every, required, used = release.setting_names()
+    assert {"RIG_RETAILER_KEY", "TANK_KEY_RIG", "R2_ACCESS_KEY_ID_RIG"} <= every & used
+    room_only = {"RIG_RETAILER_KEY", "RIG_ROOM_TENANT", "RIG_ROOM_DB_PASSWORD"}
+    assert not room_only & set(release.missing_settings("a", {}))

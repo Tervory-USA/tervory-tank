@@ -111,7 +111,10 @@ ZA_REQUIRED = ("ZA_MANAGED_POSTGRES_HOSTPORT", "ZA_POSTGRES_PASSWORD", "ZA_REDIS
                "ZA_QDRANT_URL", "ZA_QDRANT_API_KEY", "ZA_AGENT_DB_PASSWORD_ZENAS")
 SHA = deploy_images.SHA
 VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(:?[?-])?")
-RELEASE_PROVIDED = {"RELEASE_SHA", "RELEASE_ID", "SERVER_ROLE", "COMPOSE_PROFILES", "CLOUDFLARE_TUNNEL_TOKEN"}
+RELEASE_PROVIDED = {"RELEASE_SHA", "RELEASE_ID", "SERVER_ROLE", "COMPOSE_PROFILES", "CLOUDFLARE_TUNNEL_TOKEN",
+                    # Filled per room by the updater's rooms door (updater.py ROOM_SETTINGS).
+                    "RIG_ROOM_TENANT", "RIG_ROOM_NAME", "RIG_ROOM_DATA_VOLUME", "RIG_ROOM_DB_VOLUME",
+                    "RIG_ROOM_NETWORK", "RIG_ROOM_DB_PASSWORD", "RIG_TRUSTED_PROXY_CIDRS"}
 RELEASE_ID = re.compile(r"[0-9a-f]{16}")
 # A required setting of a service that does not run on the servers still has to be set,
 # because Compose reads every service of a file it extends. It gets this value instead.
@@ -263,7 +266,16 @@ def compose_files(root: Path = ROOT, compose: str = PRODUCTION) -> list[str]:
         files.add(source_file)
         source = load_yaml((root / source_file).read_text())["services"][ext["service"]]
         files |= _host_files(source_file, source.get("volumes"))
+    files |= set(room_files(root, compose).values())
     return sorted(files)
+
+
+def room_files(root: Path = ROOT, compose: str = PRODUCTION) -> dict[str, str]:
+    """The rooms door's templates (x-tervory-rooms): product -> repo path of its room compose."""
+    data = load_yaml((root / compose).read_text())
+    base = PurePosixPath(compose).parent
+    return {product: str(PurePosixPath(os.path.normpath(str(base / rel))))
+            for product, rel in (data.get("x-tervory-rooms") or {}).items()}
 
 
 def bundle_files(root: Path = ROOT) -> list[str]:
@@ -274,8 +286,9 @@ def bundle_files(root: Path = ROOT) -> list[str]:
 def setting_names(root: Path = ROOT, compose: str = PRODUCTION) -> tuple[set[str], set[str], set[str]]:
     """(every name, names required anywhere, names used by a service that runs on the servers)."""
     every, required = set(), set()
+    rooms = set(room_files(root, compose).values())
     for rel in compose_files(root, compose):
-        if not rel.endswith(".yml"):
+        if not rel.endswith(".yml") or rel in rooms:
             continue
         for name, mark in VAR.findall((root / rel).read_text()):
             every.add(name)
@@ -289,6 +302,12 @@ def setting_names(root: Path = ROOT, compose: str = PRODUCTION) -> tuple[set[str
     nodes = {key.value: value for key, value in yaml.compose((root / compose).read_text()).value}
     for name, node in nodes["services"].value:
         override_fields[name.value] = {k.value for k, v in node.value if v.tag in ("!override", "!reset")}
+    # A room runs on the servers: every name its template reads is shipped there. None stops a
+    # release: a room that lacks one fails to start and Tank's order says so (rooms_door.py).
+    for rel in rooms:
+        names = {n for n, _ in VAR.findall((root / rel).read_text())}
+        every |= names
+        used |= names
     for name, service in production["services"].items():
         for config in service.get("configs", []):
             source = config if isinstance(config, str) else config["source"]

@@ -114,6 +114,7 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `TANK_REQUIRE_ASSERTION` | No | Defaults off. Enable after Workspace and the room images support signed requests. |
 | `TANK_WORKSPACE_ASSERTION_KEY` | Yes | Workspace and Tank share this organisation setting for Workspace assertions. Required when enforcement is on. |
 | `TANK_ROOM_ASSERTION_KEY` | Yes | Tank alone uses this organisation setting to sign per-task room notes. Required when enforcement is on. |
+| `ROOMS_DOOR` | No | Set to `servers` by the server layout, never by hand. Unset, Rig store rooms use the older lifecycle service (RIG_LIFECYCLE_KEY). |
 | `TANK_API_KEY` | Yes | Workspace requests cannot authenticate to Tank. |
 | `TANK_REGION` | No | Confirm the region of each deployment. Compose supplies regional defaults in the shared stacks. |
 | `TANK_API_DOCS_ENABLED` | No | Set true to serve Tank’s API documentation and OpenAPI schema. |
@@ -1779,6 +1780,8 @@ limits and code directory. There is no new model provider or paid route setting.
 **Base Plugins:** base.vault (existing switch in `workspace/app/base/plugin-panel.ts`; off for the Plugins-off check, on for the API key, file, source link and MCP checks). Set this in Tank's existing tool controls.
 
 ## Rig store rooms (layout B)
+
+**On Tervory's own servers (7 Dec 2026), none of the Coolify names below is needed.** Tank's rooms door (tank/rooms_door.py) records each store room, and server a's updater starts it from the signed release with the locked Rig image. The updater makes each room's database password on the server and fills RIG_ROOM_* and RIG_TRUSTED_PROXY_CIDRS itself. Set TANK_KEY_RIG, RIG_RETAILER_KEY and the R2 and SMTP names below once. A missing setting never stops a release; that room fails to start, and its order says so.
 
 On the isolated enforce-lifecycle service only (the current layout runs none; Rig store rooms wait until one is chosen): RIG_COOLIFY_URL, RIG_COOLIFY_TOKEN, RIG_COOLIFY_PROJECT_UUID, RIG_COOLIFY_SERVER_UUID, RIG_COOLIFY_ENVIRONMENT, RIG_COOLIFY_GITHUB_APP_UUID. Use a dedicated Rig-only team/project/environment and the same server UUID as shared Rig. Token permissions: read, write and deploy (the deployment service's API needs deploy to delete an application); no root or read:sensitive. Do not reuse Autumbra’s token.
 

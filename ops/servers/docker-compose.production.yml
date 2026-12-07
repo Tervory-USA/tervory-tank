@@ -32,6 +32,12 @@ x-tervory-volumes:
                agent_radix_data, agent_rig_data, agent_tiger_data, agent_tisan_data, agent_zenas_data,
                market_lab_brain_data, radix_brain_data, tiger_brain_data, tisan_brain_data, ghost_brain_data]
 
+# The rooms door (tank/rooms_door.py; ops/servers/updater.py starts them on server a): the room
+# template of each product, shipped in the signed release. Its settings are the server's settings
+# plus the room's own names (release.DOOR_PROVIDED), which the updater fills per room.
+x-tervory-rooms:
+  rig: ../../agents/rig/docker-compose.room.yml
+
 x-crawler-proxy: &crawler-proxy
   HTTP_PROXY: http://crawler-egress:3128
   HTTPS_PROXY: http://crawler-egress:3128
@@ -309,6 +315,8 @@ services:
     # za-tank repeats these (YAML anchor): the same release, switches and settings, its own region.
     environment: &server-tank-env
       TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
+      # Store rooms are ordered from Tank and started by server a's updater (tank/rooms_door.py).
+      ROOMS_DOOR: servers
       TANK_WORKSPACE_ASSERTION_KEY: ${TANK_WORKSPACE_ASSERTION_KEY:-}
       TANK_ROOM_ASSERTION_KEY: ${TANK_ROOM_ASSERTION_KEY:-}
       DATABASE_URL: postgresql://${POSTGRES_USER:-tervory}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
