@@ -72,7 +72,13 @@ def pages_enabled():
 
 def settings(network):
     ident, secret = CONFIG[network]['env']
-    values = {'client_id': os.environ.get(ident, ''), 'client_secret': os.environ.get(secret, '')}
+    # Literal reads keep every setting visible to the settings inventory.
+    if network == 'linkedin':
+        values = {'client_id': os.environ.get('TRIGGER_LINKEDIN_CLIENT_ID', ''),
+                  'client_secret': os.environ.get('TRIGGER_LINKEDIN_CLIENT_SECRET', '')}
+    else:
+        values = {'client_id': os.environ.get('TRIGGER_X_CLIENT_ID', ''),
+                  'client_secret': os.environ.get('TRIGGER_X_CLIENT_SECRET', '')}
     if not all(values.values()):
         raise HTTPException(503, {'missing_settings': [env for key, env in (('client_id', ident), ('client_secret', secret)) if not values[key]]})
     return values
