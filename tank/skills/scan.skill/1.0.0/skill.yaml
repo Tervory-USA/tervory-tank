@@ -1,0 +1,28 @@
+id: scan.skill
+version: 1.0.0
+agent: radix
+rung: 3
+description: >
+  Checks a pasted SKILL.md and its scripts before anyone installs it: the open format's rules
+  (name, description), steps that download and run code, read credentials, send data out,
+  disable safety checks or delete broadly, hidden characters, instructions aimed at the
+  assistant rather than the task, and secrets. Pure code, no network. Verdict pass, review or
+  block, with each finding's file, line and rule. The text of a matched secret is never returned.
+input:
+  type: object
+  required: [skill_md]
+  properties:
+    skill_md: {type: string, description: the SKILL.md text}
+    files:
+      type: array
+      description: other files of the skill, each {path, text}
+      items: {type: object, properties: {path: {type: string}, text: {type: string}}}
+output:
+  type: object
+  properties:
+    verdict: {type: string, enum: [pass, review, block]}
+    name: {type: string}
+    findings: {type: array}
+    block: {type: integer}
+    review: {type: integer}
+eval_threshold: 1.0
