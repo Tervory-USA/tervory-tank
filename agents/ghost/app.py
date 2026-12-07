@@ -160,19 +160,10 @@ async def watch(app: FastAPI) -> None:
 
 
 async def refresh_inventory(app: FastAPI) -> dict:
-    """Coolify (read-only, only when its token is set) and our own sites' headers."""
+    """Our own sites' headers."""
     store, http = app.state.store, app.state.http
     seen = advisory_watch.iso(advisory_watch.now_utc())
     result: dict = {}
-    try:
-        components = await inv.fetch_coolify(http)
-        if components is None:
-            result["coolify"] = "not_connected"
-        else:
-            store.replace_inventory(PLATFORM_TENANT, "coolify", [vars(c) for c in components], seen)
-            result["coolify"] = "ok"
-    except Exception:
-        result["coolify"] = "unavailable"
     failed = 0
     for app_name, host in inv.WATCHED_SITES.items():
         try:
@@ -183,8 +174,8 @@ async def refresh_inventory(app: FastAPI) -> dict:
             failed += 1
     result["headers"] = "ok" if not failed else f"{len(inv.WATCHED_SITES) - failed}_of_{len(inv.WATCHED_SITES)}"
     store.set_state(PLATFORM_TENANT, "inventory_refreshed", {
-        "at": seen, "complete": not failed and result["coolify"] != "unavailable", **result})
-    store.record_run(PLATFORM_TENANT, "inventory", "unavailable" if failed or result["coolify"] == "unavailable" else "checked")
+        "at": seen, "complete": not failed, **result})
+    store.record_run(PLATFORM_TENANT, "inventory", "unavailable" if failed else "checked")
     return result
 
 
@@ -196,7 +187,7 @@ async def nightly(app: FastAPI) -> None:
             try:
                 async with app.state.advisory_lock:
                     result = await refresh_inventory(app)
-                    app.state.inventory_status = "connected" if isinstance(result, dict) and result.get("headers") == "ok" and result.get("coolify") != "unavailable" else "unavailable"
+                    app.state.inventory_status = "connected" if isinstance(result, dict) and result.get("headers") == "ok" else "unavailable"
             except Exception:
                 app.state.inventory_status = "unavailable"
         await asyncio.sleep(1800)
