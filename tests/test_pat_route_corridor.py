@@ -121,10 +121,10 @@ def lookups(monkeypatch):
 
 def test_corridor_list_matches_the_workspace_proxy_plus_founder_roster():
     source = open("workspace/lib/tank.ts").read()
-    assert "GET: new RegExp(`^(tools|code-mcp-policy|code-models|code-sessions|code-sessions/${id}|threads|threads/${id}(/events)?|tasks/${id}/receipts)$`)" in source
+    assert "GET: new RegExp(`^(tools|code-mcp-policy|code-merge|code-models|code-sessions|code-sessions/${id}|threads|threads/${id}(/events)?|tasks/${id}/receipts)$`)" in source
     assert "POST: new RegExp(`^(code-attachments|complete|threads|threads/${id}/(turn|actions|code-turn|code-stream)|cards/${id}|build)$`)" in source
     assert "PATCH: new RegExp(`^threads/${id}$`)" in source
-    assert "PUT: /^code-mcp-policy$/" in source
+    assert "PUT: /^code-(mcp-policy|merge)$/" in source
     routes = set(endpoints())
     assert CORRIDOR | WINDOW_CORRIDOR <= routes
     for method, path in CORRIDOR:
