@@ -247,7 +247,9 @@ def parse_tx(page: str, url: str, checked: date, minimum: int = 1000) -> Read:
     read = Read("tx", {"TX"})
     start = quarter_start(checked)
     cities: list[dict] = []
-    for cells in _Cells().rows(page):
+    rows = _Cells().rows(page)
+    read.notes.append("rows: " + " | ".join(";".join(r) for r in rows[:60]))
+    for cells in rows:
         if len(cells) < 3 or not re.fullmatch(r"\d{7}", cells[1] or ""):
             continue
         name, code, local = cells[0], cells[1], rate(cells[2])

@@ -28,6 +28,6 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install readers
-        run: python -m pip install --disable-pip-version-check -r tank/requirements.txt
+        run: python -m pip install --disable-pip-version-check --require-hashes -r tank/requirements.lock
       - name: Read official sources
         run: python tank/tax_refresh.py
