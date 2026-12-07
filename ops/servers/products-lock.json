@@ -63,14 +63,14 @@
     },
     "tisan": {
       "repo": "Tervory-AI/tervory-tisan",
-      "commit": "5f3f45dd50951a89c5dfcb4bb8590db1bf00633e",
+      "commit": "04e4bf432f2dc193718ad707a4f6ab8729a6da1a",
       "image": "ghcr.io/tervory-ai/tisan",
-      "digest": "sha256:2b1cef2b9e5a5d7f8e996c8f3e5c518ff01ee5e5997dcb53bbe5c10775e0cc07",
+      "digest": "sha256:ac9009d538271bfa496b0151d9121f4fd3ad447ea8bc2a9bdedffd39307a3420",
       "mirror": {
         "path": "agents/tisan",
-        "tree": "0aeed8a16f049ce292991021e0e0da2b13eecc63"
+        "tree": "2a1e415aeea602075830ade9340716caa1458803"
       },
-      "tank_commit": "c17748a0ca2860b16e4ffc0a9a1beb589d7c915c",
+      "tank_commit": "756cb0ebbbb3b2fdf5312f3e22be551caca8eefc",
       "tank_paths": "agents/_chassis/chassis agents/_chassis/requirements.txt agents/rig/rigbox/reserve.py ops/live_check.mjs ops/live_check_banned.txt tank/cl100k_base.tiktoken"
     },
     "trigger": {
