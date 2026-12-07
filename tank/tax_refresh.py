@@ -312,8 +312,8 @@ def _tx_resolve(cities: list[dict], read: Read) -> list[dict]:
                     read.notes.append(f"tx: {label}: {', '.join(other)} listed under it is not its county ({hint})")
                 if left:
                     read.skipped += 1  # the area the left-out part covers is not loaded
-                    read.notes.append(f"tx: {label}: total fits without {', '.join(left)}"
-                                      " (applies only in part of the area; needs an address)")
+                    read.notes.append(f"tx: {label}: total fits without {', '.join(left)}, left out (it covers only"
+                                      " part of the area, which needs an address, or is listed in error)")
         if not _tx_ok(city) and city["code"] and city["code"].startswith("2") \
                 and not any(p[1] and p[1].startswith("4") for p in city["parts"]):
             known = county_rates.get(city["code"][1:4], set())
@@ -527,7 +527,7 @@ FL_FILE = "https://floridarevenue.com/Forms_library/current/dr15dss_{yy}.pdf"
 FL_LINE = re.compile(r"^(?P<county>[A-Z][A-Za-z.\- ]+?)\s+(?P<rate>\d*\.?\d+%|None)(?:\s|$)")
 
 
-def parse_fl(text: str, url: str, year: int, minimum: int = 60) -> Read:
+def parse_fl(text: str, url: str, year: int, minimum: int = 60, known_counties: Iterable[str] | None = None) -> Read:
     """DR-15DSS lists each county's total discretionary sales surtax for one calendar year."""
     read = Read("fl", {"FL"})
     if f"Calendar Year {year}" not in text:
@@ -537,10 +537,15 @@ def parse_fl(text: str, url: str, year: int, minimum: int = 60) -> Read:
         found = FL_LINE.match(line.strip())
         if not found or found["county"].strip() in {"Total", "County"}:
             continue
+        county = county_name(found["county"].strip())
+        if known_counties is not None:
+            county = match_county(county, known_counties)
+            if county is None:
+                read.notes.append(f"fl: not a county: {line.strip()[:80]}")
+                continue
         seen += 1
         if found["rate"] == "None":
             continue
-        county = county_name(found["county"].strip())
         read.rules.append(Rule("FL", "county:" + county, county, None, rate(found["rate"]), date(year, 1, 1),
                                date(year, 12, 31), "local:county:" + county, url))
     if seen < minimum:
@@ -587,6 +592,8 @@ def parse_il(text: str, url: str, checked: date, known_counties: Iterable[str], 
                 return start, value
         return None, None
 
+    from collections import Counter
+    why: Counter[str] = Counter()
     days = sorted({checked} | {p[0] for r in rows for p in r[4] if p[0] > checked})
     for day in days:
         county_rate: dict[str, tuple[date, Decimal]] = {}
@@ -599,7 +606,10 @@ def parse_il(text: str, url: str, checked: date, known_counties: Iterable[str], 
             start, value = at(periods, day)
             census = match_county(county, known)
             if value is None or override or census is None:
-                read.skipped += int(day == checked)
+                if day == checked:
+                    read.skipped += 1
+                    why["rates vary by address in the location" if override else
+                        "no single general merchandise rate" if value is None else "county not found"] += 1
                 continue
             if code[4:8] == "5000" or name == f"{county} COUNTY":
                 read.rules.append(Rule("IL", "county:" + code, census, None, value - IL_STATE_RATE, start, None,
@@ -607,11 +617,14 @@ def parse_il(text: str, url: str, checked: date, known_counties: Iterable[str], 
                 continue
             base = county_rate.get(county)
             if base is None or value < base[1]:
-                read.skipped += int(day == checked)
+                if day == checked:
+                    read.skipped += 1
+                    why["no county rate" if base is None else "below the county's unincorporated rate"] += 1
                 continue
             read.rules.append(Rule("IL", f"city:{code}", census, name.title(), value - base[1], max(start, base[0]),
                                    None, "local:" + code, url))
     read.rules = list(dict.fromkeys(read.rules))
+    read.notes += [f"il: {count} locations left out: {reason}" for reason, count in why.most_common()]
     return read
 
 
@@ -630,7 +643,7 @@ def parse_la(rows: Iterable[Iterable[Any]], url: str, start: date, known_countie
     part. Areas named by road, district or 'outside' a town need an address and are counted."""
     read = Read("la", {"LA"})
     known = list(known_counties)
-    header, areas = None, []
+    header, areas, jurisdiction = None, [], {}
     for row in rows:
         cells = list(row)
         if header is None:
@@ -641,17 +654,20 @@ def parse_la(rows: Iterable[Iterable[Any]], url: str, start: date, known_countie
             continue
         areas.append((str(cells[header["Jurisdiction Name"]]).strip(), str(cells[header["Domicile Code"]]),
                       " ".join(str(cells[header["Domicile Name"]]).split()), rate(cells[header["Tax Rate"]])))
+        jurisdiction.setdefault(areas[-1][0], str(cells[header["Jurisdiction Code"]]))
     if header is None or len(areas) < minimum:
         raise ValueError("Louisiana domicile listing looks incomplete")
     parish_rate: dict[str, Decimal] = {}
     for parish, code, name, value in areas:
         found = LA_PARISH.match(name)
         census = match_county(parish, known)
-        if found and census and match_county(found["name"], known) == census:
+        whole = code == jurisdiction.get(parish)
+        if census and (whole or (found and match_county(found["name"], known) == census)):
             parish_rate[parish] = value
             read.rules.append(Rule("LA", "parish:" + code, census, None, value, start, None, "local:" + code, url))
+    left: list[str] = []
     for parish, code, name, value in areas:
-        if LA_PARISH.match(name):
+        if code == jurisdiction.get(parish) or LA_PARISH.match(name):
             continue
         found = LA_CITY.match(name)
         census = match_county(parish, known)
@@ -659,9 +675,13 @@ def parse_la(rows: Iterable[Iterable[Any]], url: str, start: date, known_countie
         city = found and (found["name"] or found["limits"] or found["plain"])
         if not city or census is None or base is None or value < base:
             read.skipped += 1
+            left.append(f"{parish}: {name}")
             continue
         read.rules.append(Rule("LA", f"city:{code}", census, city.strip(), value - base, start, None,
                                "local:" + code, url))
+    if left:
+        read.notes.append(f"la: {len(left)} areas need an address or have no parish-wide rate, e.g. "
+                          + "; ".join(left[:60]))
     return read
 
 
@@ -843,7 +863,7 @@ def parse_ak(rows: Iterable[Iterable[Any]], url: str, start: date, minimum: int 
     read = Read("ak", {"AK"})
     header = None
     for row in rows:
-        cells = list(row)
+        cells = list(row) + [None] * 13
         if header is None:
             if cells and str(cells[0]).startswith("Borough / Census Tract Name"):
                 header = cells
@@ -1060,6 +1080,7 @@ async def read_ny(client: httpx.AsyncClient, today: date) -> list[Read]:
 
 
 async def read_fl(client: httpx.AsyncClient, today: date) -> list[Read]:
+    known = state_counties(await census_counties(client), "FL")
     reads = []
     for year in (today.year, today.year + 1):
         url = FL_FILE.format(yy=f"{year % 100:02d}")
@@ -1069,7 +1090,7 @@ async def read_fl(client: httpx.AsyncClient, today: date) -> list[Read]:
             if year == today.year:
                 raise
             continue  # next year's table is posted late in the year
-        reads.append(parse_fl(pdf_text(body), url, year))
+        reads.append(parse_fl(pdf_text(body), url, year, known_counties=known))
     return reads
 
 
