@@ -741,13 +741,19 @@ class GitleaksCredentialTests(unittest.TestCase):
     def test_empty_setting_is_not_a_secret(self):
         self.check_value('', 0, 0)
 
-    def test_new_session_credential_is_blocked(self):
+    @staticmethod
+    def credential():
+        """A fresh 64-character hex credential every run, with exactly 4.0 bits of entropy per
+        character: each hex digit appears four times in a random order. A plain token_hex(32) can
+        dip under gitleaks' 3.5 generic-api-key threshold by chance and fail this check at random."""
         import secrets
-        self.check_value(secrets.token_hex(32), 1, 1)
+        return "".join(secrets.SystemRandom().sample("0123456789abcdef" * 4, 64))
+
+    def test_new_session_credential_is_blocked(self):
+        self.check_value(self.credential(), 1, 1)
 
     def test_changing_a_credential_does_not_exempt_it(self):
-        import secrets
-        original = secrets.token_hex(32)
+        original = self.credential()
         self.check_value(('a' if original[0] != 'a' else 'b') + original[1:], 1, 1)
 
 
