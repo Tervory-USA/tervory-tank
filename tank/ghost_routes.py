@@ -17,6 +17,7 @@ import uuid
 from typing import Literal
 
 import admin
+import asyncpg
 from autumbra_savings import SavingsRequest
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
@@ -189,10 +190,19 @@ class EnforceTenant(BaseModel):
 
 @router.get("/autumbra/enforce/list", dependencies=[Depends(admin.require_admin)])
 async def enforce_list(x_tervory_tenant: uuid.UUID = Header()):
+    from trigger_routes import code_receipt
+    from rooms_door import on as door_on
+    if door_on():
+        async with runtime().pool().acquire() as conn:
+            rows = await conn.fetch("SELECT tenant_id, state, updated_at FROM tank.autumbra_enforce_rooms ORDER BY updated_at DESC")
+        ledger_id = await code_receipt(x_tervory_tenant, "autumbra.enforce.list", agent="ghost")
+        from rooms_door import room_name
+        rooms = [{"tenant_id": str(r["tenant_id"]), "state": r["state"], "updated_at": r["updated_at"].isoformat()} for r in rows]
+        items = [{"name": room_name("autumbra", r["tenant_id"]), "summary": r["tenant_id"], "status": r["state"]} for r in rooms]
+        return {"rooms": rooms, "items": items, "ledger_id": str(ledger_id), "cost_usd": 0}
     response = await call_room("GET", "ghost", "/ghost/autumbra/enforce/list")
     if response.status_code != 200:
         return Response(response.content, status_code=response.status_code, media_type="application/json")
-    from trigger_routes import code_receipt
     ledger_id = await code_receipt(x_tervory_tenant, "autumbra.enforce.list", agent="ghost")
     data = response.json()
     items = [{"name": row["name"], "summary": row["uuid"], "status": row["status"]} for row in data.get("applications", [])]
@@ -214,14 +224,51 @@ async def enforce_write_result(response, actor, tool):
             "ledger_id": str(await code_receipt(actor.tenant_id, tool, agent="ghost")), "cost_usd": 0}
 
 
+async def enforce_order(tenant: uuid.UUID, action: str, actor, tool):
+    """On Tervory's servers: record the client's Enforce room and order it through Tank's rooms
+    door (tank/rooms_door.py). Server a's updater starts or stops it and reports back."""
+    from rooms_door import place, room_name
+    from trigger_routes import code_receipt
+    pool = runtime().pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            if action == "create":
+                # A new client, or one whose room was destroyed or never confirmed, gets a room.
+                held = await conn.fetchval(
+                    "INSERT INTO tank.autumbra_enforce_rooms(tenant_id, state) VALUES($1, 'creating') "
+                    "ON CONFLICT (tenant_id) DO UPDATE SET state='creating', updated_at=now() "
+                    "WHERE tank.autumbra_enforce_rooms.state IN ('destroyed', 'unknown') RETURNING tenant_id", tenant)
+                if held is None:
+                    raise HTTPException(409, "This client already has an Enforce room. Check its receipt.")
+            else:
+                held = await conn.fetchval(
+                    "UPDATE tank.autumbra_enforce_rooms SET state='destroying', updated_at=now() "
+                    "WHERE tenant_id=$1 AND state IN ('created', 'unknown') RETURNING tenant_id", tenant)
+                if held is None:
+                    raise HTTPException(409, "This client has no running Enforce room to remove.")
+            try:
+                order = await place(conn, "autumbra", tenant, action)
+            except asyncpg.CheckViolationError:
+                # tank.room_orders made by Tank #1358 (Rig only) and carried over by a restore: its
+                # product check must name autumbra too before Enforce rooms can be ordered.
+                raise HTTPException(503, "This database's room order list predates Enforce rooms.") from None
+    status = "creating" if action == "create" else "destroying"
+    return {"name": room_name("autumbra", tenant), "status": status, "order": order,
+            "summary": f"order {order}: the room server applies it within a few minutes",
+            "ledger_id": str(await code_receipt(actor.tenant_id, tool, agent="ghost")), "cost_usd": 0}
+
+
 @router.post("/autumbra/enforce/create", dependencies=[Depends(admin.require_admin)])
 async def enforce_create(body: EnforceTenant, request: Request):
     from command import identity, require_tool
     from trigger_commands import confirmation
+    from rooms_door import on as door_on
     actor = await identity(request)
     tool = "autumbra.enforce.create"
     require_tool(actor, tool)
     confirmation(actor, tool, body.model_dump(mode="json"))
+    if door_on():
+        return await enforce_order(body.tenant_id, "create", actor, tool)
     tenant, user = __import__("command").verified_memory_actor(actor)
     response = await call_room("POST", "ghost", "/ghost/autumbra/enforce/plan-create",
                                body={"tenant_id": str(body.tenant_id), "execute": True},
@@ -233,10 +280,13 @@ async def enforce_create(body: EnforceTenant, request: Request):
 async def enforce_destroy(body: EnforceTenant, request: Request):
     from command import identity, require_tool
     from trigger_commands import confirmation
+    from rooms_door import on as door_on
     actor = await identity(request)
     tool = "autumbra.enforce.destroy"
     require_tool(actor, tool)
     confirmation(actor, tool, body.model_dump(mode="json"))
+    if door_on():
+        return await enforce_order(body.tenant_id, "destroy", actor, tool)
     tenant, user = __import__("command").verified_memory_actor(actor)
     response = await call_room("POST", "ghost", "/ghost/autumbra/enforce/plan-destroy",
                                body={"tenant_id": str(body.tenant_id), "execute": True},

@@ -9,7 +9,8 @@ records what should exist, and the server applies it:
    `python rooms_door.py next` inside the tank container: the queued orders, oldest first, each
    claimed as applying. It starts or stops the room with the room compose of the signed release
    and the locked image, then runs `python rooms_door.py report <id> done|failed`.
-3. The report moves the product's own record on (for Rig: tank.rig_rooms created or destroyed).
+3. The report moves the product's own record on (Rig: tank.rig_rooms; Autumbra Enforce:
+   tank.autumbra_enforce_rooms; created or destroyed).
 
 Nothing here starts a container or holds a secret; the room's database password is made and kept
 on the server. Destroy keeps the room's volumes (its data stays on the server until removed by hand).
@@ -24,11 +25,14 @@ import sys
 from typing import Any
 from uuid import UUID
 
-PRODUCTS = {"rig": "rig-room-"}
+# Product -> room name prefix (ops/servers/updater.py ROOM_PREFIXES holds the same names).
+PRODUCTS = {"rig": "rig-room-", "autumbra": "autumbra-enforce-"}
 ACTIONS = ("create", "destroy")
 # What a report does to the product's own record.
-RIG_STATES = {("create", "done"): "created", ("create", "failed"): "unknown",
+STATES = {("create", "done"): "created", ("create", "failed"): "unknown",
               ("destroy", "done"): "destroyed", ("destroy", "failed"): "unknown"}
+# Each product's own record of its rooms.
+RECORDS = {"rig": "tank.rig_rooms", "autumbra": "tank.autumbra_enforce_rooms"}
 # An order claimed this long ago without a report is handed out again (the server restarted).
 STALE_MINUTES = 15
 
@@ -81,10 +85,9 @@ async def report(conn, order_id: int, outcome: str, detail: str = "") -> dict[st
             order_id, outcome, detail[:500])
         if row is None:
             raise LookupError("no order is being applied with that id")
-        if row["product"] == "rig":
-            await conn.execute(
-                "UPDATE tank.rig_rooms SET state=$2, updated_at=now() WHERE tenant_id=$1",
-                row["tenant_id"], RIG_STATES[(row["action"], outcome)])
+        await conn.execute(
+            f"UPDATE {RECORDS[row['product']]} SET state=$2, updated_at=now() WHERE tenant_id=$1",
+            row["tenant_id"], STATES[(row["action"], outcome)])
     return {"id": order_id, "product": row["product"], "tenant_id": str(row["tenant_id"]),
             "action": row["action"], "outcome": outcome}
 

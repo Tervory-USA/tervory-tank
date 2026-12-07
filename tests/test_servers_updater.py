@@ -322,6 +322,9 @@ def test_rollbacks_are_recorded_for_monitoring(tmp_path, signer, host):
 TENANT = "0b1c2d3e-4f50-4612-8a7b-9c0d1e2f3a4b"
 ROOM = "rig-room-" + TENANT
 RIG = image("rig", 3).replace("tervory-tank/rig", "rig")
+ENFORCE = "autumbra-enforce-" + TENANT
+AUTUMBRA = image("autumbra-room", 3).replace("tervory-tank/autumbra-room", "autumbra-room")
+RADIX = image("radix", 3).replace("tervory-tank/radix", "radix")
 
 
 class RoomHost(FakeHost):
@@ -346,7 +349,10 @@ class RoomHost(FakeHost):
         if args[:3] == ["docker", "network", "inspect"]:
             self.calls.append(list(args))
             return subprocess.CompletedProcess(args, 0, b"172.30.0.0/16,\n", b"")
-        if args[:4] == ["docker", "compose", "--project-name", ROOM]:
+        if args[:2] == ["docker", "run"]:
+            self.room_calls.append(list(args))
+            return subprocess.CompletedProcess(args, 0, b"", b"")
+        if args[:4] == ["docker", "compose", "--project-name", ROOM] or args[3:4] == [ENFORCE]:
             self.room_calls.append(list(args))
             ok = not self.room_fails
             if check and not ok:
@@ -357,12 +363,14 @@ class RoomHost(FakeHost):
 
 def room_release(tmp_path, key, n=1):
     folder = make_release(tmp_path, key, n, BASE_SERVICES, sign=False,
-                          images={"IMAGE_MAIN_TANK": BASE_SERVICES["tank"]["image"], "IMAGE_PRODUCT_RIG": RIG})
-    template = folder / updater.ROOMS["rig"]["file"]
-    template.parent.mkdir(parents=True)
-    template.write_text("services: {room: {}, database: {}}\n")
+                          images={"IMAGE_MAIN_TANK": BASE_SERVICES["tank"]["image"], "IMAGE_PRODUCT_RIG": RIG,
+                                  "IMAGE_PRODUCT_AUTUMBRA_ROOM": AUTUMBRA, "IMAGE_PRODUCT_RADIX": RADIX})
     manifest = json.loads((folder / "release.json").read_text())
-    manifest["files"][updater.ROOMS["rig"]["file"]] = hashlib.sha256(template.read_bytes()).hexdigest()
+    for product, body in (("rig", "services: {room: {}, database: {}}\n"), ("autumbra", "services: {enforce: {}}\n")):
+        template = folder / updater.ROOMS[product]["file"]
+        template.parent.mkdir(parents=True, exist_ok=True)
+        template.write_text(body)
+        manifest["files"][updater.ROOMS[product]["file"]] = hashlib.sha256(template.read_bytes()).hexdigest()
     (folder / "release.json").write_text(json.dumps(manifest))
     subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", str(key), "-n", "tervory-release",
                     str(folder / "release.json")], check=True, capture_output=True)
@@ -380,8 +388,8 @@ def rooms(tmp_path, signer):
     return fake, up, paths
 
 
-def order(n, action, room=ROOM, tenant=TENANT):
-    return {"id": n, "product": "rig", "tenant_id": tenant, "action": action, "room": room}
+def order(n, action, room=ROOM, tenant=TENANT, product="rig"):
+    return {"id": n, "product": product, "tenant_id": tenant, "action": action, "room": room}
 
 
 def test_a_room_order_starts_the_room_with_the_locked_image_and_its_own_password(rooms):
@@ -435,3 +443,52 @@ def test_only_the_room_server_asks_for_room_orders(tmp_path, signer):
     fake.orders = [order(7, "create")]
     assert updater.Updater(paths, fake, role="b", release_repo=REPO, wait_s=5).check() == 0
     assert not any("exec" in c for c in fake.calls) and fake.room_calls == []
+
+
+def test_an_enforce_order_starts_the_clients_room_on_its_own_queue_folder(rooms):
+    # Autumbra Enforce (ops/servers/rooms/autumbra-enforce.yml): one room per client, no database
+    # and no password; it mounts only that client's folder of Watch's queue volume.
+    fake, up, paths = rooms
+    fake.orders = [order(11, "create", room=ENFORCE, product="autumbra")]
+    assert up.check() == 0
+    folder, pull, start = fake.room_calls
+    assert folder[:2] == ["docker", "run"] and folder[-1] == TENANT
+    assert f"{updater.QUEUE_VOLUME}:/queues" in folder and AUTUMBRA in folder
+    assert folder[folder.index("--network") + 1] == "none" and folder[folder.index("--user") + 1] == "1000:1000"
+    assert "--cap-drop" in folder and "--read-only" in folder
+    assert pull[-2:] == ["pull", "--quiet"] and pull[3] == ENFORCE
+    assert start[6:8] == ["--file", start[7]] and start[7].endswith(updater.ROOMS["autumbra"]["file"])
+    assert start[8:] == ["up", "--detach", "--no-build", "--wait", "--wait-timeout", "5"], "no override for Enforce"
+    env = Path(start[5]).read_text()
+    assert f"AUTUMBRA_ROOM_TENANT={TENANT}" in env and f"AUTUMBRA_ROOM_NAME={ENFORCE}" in env
+    assert f"AUTUMBRA_ROOM_HEALTH_VOLUME={ENFORCE}-health" in env and f"AUTUMBRA_ROOM_NETWORK={ENFORCE}-private" in env
+    assert "DB_PASSWORD" not in env and not (paths.state_dir / "rooms" / f"{ENFORCE}.env").exists()
+    assert fake.reports == [["11", "done", ""]]
+    fake.orders = [order(12, "destroy", room=ENFORCE, product="autumbra")]
+    assert up.check() == 0
+    assert fake.room_calls[-1][-2:] == ["down", "--remove-orphans"] and fake.reports[-1] == ["12", "done", ""]
+
+
+def test_an_order_whose_room_name_and_product_disagree_is_refused(rooms):
+    fake, up, _ = rooms
+    fake.orders = [order(13, "create", room=ENFORCE, product="rig"), order(14, "create", room=ROOM, product="autumbra")]
+    assert up.check() == 1
+    assert fake.room_calls == [] and [r[:2] for r in fake.reports] == [["13", "failed"], ["14", "failed"]]
+
+
+def test_the_enforce_template_keeps_the_room_sealed():
+    import yaml
+    template = yaml.safe_load((Path(__file__).resolve().parents[1] / "ops/servers/rooms/autumbra-enforce.yml").read_text())
+    services = template["services"]
+    assert set(services) == {"enforce", "egress-proxy", "health-observer", "health-egress-proxy"}
+    for name, service in services.items():
+        assert service["cap_drop"] == ["ALL"] and service["read_only"] is True, name
+        assert "no-new-privileges:true" in service["security_opt"] and not service.get("ports"), name
+        assert service["image"].startswith("${IMAGE_PRODUCT_"), name
+    enforce = services["enforce"]
+    assert enforce["networks"] == ["private"] and "TANK_KEY" not in str(enforce["environment"])
+    (queue,) = [v for v in enforce["volumes"] if isinstance(v, dict)]
+    assert queue["target"] == "/queue" and queue["volume"]["subpath"] == "${AUTUMBRA_ROOM_TENANT:?}"
+    assert template["volumes"]["queues"] == {"external": True, "name": updater.QUEUE_VOLUME}
+    assert template["networks"]["private"]["internal"] is True and template["networks"]["health"]["internal"] is True
+    assert set(services["egress-proxy"]["networks"]) == {"private", "egress"}

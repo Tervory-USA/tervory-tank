@@ -117,3 +117,71 @@ async def test_on_the_servers_onboarding_a_store_orders_its_room(pool, monkeypat
         await rooms_door.report(conn, claimed["id"], "done")
         assert await rig_rooms.endpoint(pool, actor) == f"http://rig-room-{tenant}:8003"
     assert receipts == ["rig.store.onboard", "rig.rooms.list"]
+
+
+@pytest.mark.asyncio
+async def test_enforce_room_orders_move_autumbras_own_record(pool):
+    tenant = uuid.uuid4()
+    async with pool.acquire() as conn:
+        await conn.execute("INSERT INTO tank.autumbra_enforce_rooms(tenant_id, state) VALUES($1, 'creating')", tenant)
+        order = await rooms_door.place(conn, "autumbra", tenant, "create")
+        (claimed,) = await rooms_door.claim(conn)
+        assert claimed["room"] == f"autumbra-enforce-{tenant}" and claimed["product"] == "autumbra"
+        await rooms_door.report(conn, order, "done")
+        assert await conn.fetchval("SELECT state FROM tank.autumbra_enforce_rooms WHERE tenant_id=$1", tenant) == "created"
+
+
+@pytest.mark.asyncio
+async def test_on_the_servers_the_founder_orders_a_clients_enforce_room(pool, monkeypatch):
+    import admin
+    import command
+    import ghost_routes
+    import trigger_commands
+    import trigger_routes
+    from command import Actor
+    client, founder = uuid.uuid4(), uuid.uuid4()
+    monkeypatch.setenv("ROOMS_DOOR", "servers")
+    receipts = []
+
+    async def receipt(tenant_id, tool, **_):
+        receipts.append(tool)
+        return uuid.uuid4()
+
+    async def identity(request):
+        return Actor(founder, "founder", True)
+
+    async def room(*args, **kwargs):
+        raise AssertionError("on the servers no lifecycle room is called")
+
+    monkeypatch.setattr(command, "identity", identity)
+    monkeypatch.setattr(command, "require_tool", lambda actor, tool: None)
+    monkeypatch.setattr(trigger_commands, "confirmation", lambda actor, tool, body: None)
+    monkeypatch.setattr(trigger_routes, "code_receipt", receipt)
+    monkeypatch.setattr(ghost_routes, "call_room", room)
+    monkeypatch.setattr(ghost_routes, "runtime", lambda: types.SimpleNamespace(pool=lambda: pool))
+    app = FastAPI()
+    app.include_router(ghost_routes.router)
+    app.dependency_overrides[admin.require_admin] = lambda: None
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client_http:
+        made = await client_http.post("/v1/ghost/autumbra/enforce/create", json={"tenant_id": str(client)})
+        assert made.status_code == 200, made.text
+        assert made.json()["status"] == "creating" and made.json()["name"] == f"autumbra-enforce-{client}"
+        again = await client_http.post("/v1/ghost/autumbra/enforce/create", json={"tenant_id": str(client)})
+        assert again.status_code == 409
+        early = await client_http.post("/v1/ghost/autumbra/enforce/destroy", json={"tenant_id": str(client)})
+        assert early.status_code == 409, "a room still being made is not removed"
+        async with pool.acquire() as conn:
+            (claimed,) = await rooms_door.claim(conn)
+            await rooms_door.report(conn, claimed["id"], "done")
+        listed = await client_http.get("/v1/ghost/autumbra/enforce/list", headers={"X-Tervory-Tenant": str(founder)})
+        assert listed.json()["rooms"][0]["state"] == "created"
+        gone = await client_http.post("/v1/ghost/autumbra/enforce/destroy", json={"tenant_id": str(client)})
+        assert gone.status_code == 200 and gone.json()["status"] == "destroying"
+        async with pool.acquire() as conn:
+            (claimed,) = await rooms_door.claim(conn)
+            assert claimed["action"] == "destroy"
+            await rooms_door.report(conn, claimed["id"], "done")
+        back = await client_http.post("/v1/ghost/autumbra/enforce/create", json={"tenant_id": str(client)})
+        assert back.status_code == 200, "a destroyed room can be made again"
+    assert receipts == ["autumbra.enforce.create", "autumbra.enforce.list", "autumbra.enforce.destroy",
+                        "autumbra.enforce.create"]

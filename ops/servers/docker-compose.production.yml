@@ -38,6 +38,8 @@ x-tervory-volumes:
 # plus the room's own names (release.DOOR_PROVIDED), which the updater fills per room.
 x-tervory-rooms:
   rig: ../../agents/rig/docker-compose.room.yml
+  # One Autumbra Enforce room per client; it mounts that client's folder of threat_queues.
+  autumbra: rooms/autumbra-enforce.yml
 
 x-crawler-proxy: &crawler-proxy
   HTTP_PROXY: http://crawler-egress:3128
