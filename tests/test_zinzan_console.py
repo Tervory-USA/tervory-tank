@@ -193,3 +193,41 @@ async def test_dealer_no_reply_time_is_each_tenants_own(room):
         async with room.pool.acquire() as conn:
             assert await conn.fetchval("SELECT no_reply_hours FROM tank.zinzan_settings WHERE tenant_id=$1", A) is None
             assert await conn.execute("UPDATE tank.zinzan_settings SET no_reply_hours=1 WHERE tenant_id=$1", A) == "UPDATE 0"
+
+
+@pytest.mark.asyncio
+async def test_console_link_is_a_one_use_edge_assertion_for_admins(monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+    from command_tools._user_assertion import verify_assertion
+
+    monkeypatch.setenv("TANK_KEY_RIG", "rig-placeholder")
+    monkeypatch.delenv("ZINZAN_CONSOLE_ORIGIN", raising=False)
+    app = FastAPI()
+    app.include_router(zinzan_console.build_router(SimpleNamespace(pool=lambda: None)))
+    member, admin = actor(A), command.Actor(A, "admin-user", False, tenant_admin=True)
+    for who, status in ((member, 403), (admin, 200)):
+        app.dependency_overrides[command.identity] = lambda who=who: who
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tank") as http:
+            response = await http.post("/v1/access/zinzan/console-link")
+        assert response.status_code == status
+    body = response.json()
+    url = urlsplit(body["url"])
+    assert (url.scheme, url.netloc, url.path, url.query) == ("https", "zinzan.tervory.com", "/console", "")
+    assert response.headers["cache-control"] == "private, no-store" and body["expires_in"] == 60
+    fragment = parse_qs(url.fragment)
+    seen = set()
+
+    async def once(tenant, nonce, expires):
+        fresh = nonce not in seen
+        seen.add(nonce)
+        return fresh
+
+    user = await verify_assertion(fragment["a"][0], key="rig-placeholder", product="rig", tenant_id=fragment["t"][0],
+                                  method="POST", target="/v1/zinzan/console/session", body=b"", consume_nonce=once)
+    assert (user.tenant_id, user.user_id, user.role) == (str(A), "admin-user", "admin")
+    with pytest.raises(PermissionError):
+        await verify_assertion(fragment["a"][0], key="rig-placeholder", product="rig", tenant_id=fragment["t"][0],
+                               method="POST", target="/v1/zinzan/console/session", body=b"", consume_nonce=once)
+    monkeypatch.setenv("ZINZAN_CONSOLE_ORIGIN", "http://zinzan.test")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tank") as http:
+        assert (await http.post("/v1/access/zinzan/console-link")).status_code == 503

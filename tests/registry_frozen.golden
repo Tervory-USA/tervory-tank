@@ -12062,6 +12062,13 @@
         "name": "save_settings"
       },
       {
+        "path": "/v1/access/zinzan/console-link",
+        "methods": [
+          "POST"
+        ],
+        "name": "console_link"
+      },
+      {
         "path": "/v1/training/graduation",
         "methods": [
           "GET"

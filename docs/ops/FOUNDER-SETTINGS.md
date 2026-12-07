@@ -33,6 +33,7 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `ZINZAN_TRACKING_DAY_CAP_MICROS` | No | Tracking is disabled until a positive account-wide UTC daily maximum in micro-USD is configured. |
 | `ZINZAN_LIVE_GPU_FLAVOR` | No | Live GPU tracking is off: Tank answers the live routes exactly as for an unknown path. Set it to a Hugging Face Jobs GPU flavour name such as t4-small or l4x1. |
 | `ZINZAN_LIVE_GPU_HARD_CAP_MICROS` | No | Live GPU tracking cannot quote or start. It is the account-wide UTC daily maximum in micro-USD across every store's live shows, with no default value. |
+| `ZINZAN_CONSOLE_ORIGIN` | No | The Zin.Zan console link uses https://zinzan.tervory.com. Set it only to point the link at another Zin.Zan edge, such as staging. The link is signed with `TANK_KEY_RIG`, which must equal the edge's `TANK_KEY`. |
 
 ### Autumbra
 
