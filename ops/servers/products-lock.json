@@ -236,6 +236,14 @@
       "digest": "sha256:794a3328fc2eaf0f2fc64161344f14195ce070fdbc530285d4dc89787942e36e",
       "tank_commit": "2eedb4d0ebec084d7b799a897b95d31b8204d23a",
       "tank_paths": "agents/_brain agents/_chassis/chassis"
+    },
+    "skala-brain": {
+      "repo": "Tervory-AI/tervory-skala",
+      "commit": "18cc98891f75c1ab92b88e9bc847bd848b105b93",
+      "image": "ghcr.io/tervory-ai/skala-brain",
+      "digest": "sha256:d2aa5e3d8f93640c16d7fe83f0bff4ef656d736e7729235a4bf3bbe2e986b010",
+      "tank_commit": "fafcfd25ed40f3ca0e36a551ce9a8078ff85e7bb",
+      "tank_paths": "agents/_chassis/chassis"
     }
   }
 }
