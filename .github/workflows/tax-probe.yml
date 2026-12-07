@@ -26,12 +26,7 @@ jobs:
       - name: Probe
         run: >
           python .github/scripts/tax_probe.py
-          "https://dor.mo.gov/taxation/business/tax-types/sales-use/rate-tables/2026/#links=(pdf|txt|csv|xls|zip)"
-          "https://www.tax.newmexico.gov/governments/gross-receipts-location-code-and-tax-rate-map/#links=(uploads|xls|pdf|csv)"
-          "https://www.tax.newmexico.gov/businesses/data-download/#links=(uploads|xls|csv|zip)"
-          "https://arsstc.org/wp-content/uploads/2026/11/ARSSTC-Sales-Tax-Rate-Sheet-11-1-26.xlsx"
-          "https://www.revenue.alabama.gov/sales-use/local-cities-and-counties-tax-rates-text-file/#links=(instruction|description|pdf)"
-          "https://www.dor.ms.gov/business/sales-use-tax/tourism-and-economic-development-taxes#grep=(remote|out-of-state|Jackson|special)"
-          "https://tax.illinois.gov/research/taxinformation/sales/level-the-playing-field.html#grep=(remote|destination|locally)"
-          "https://tax.illinois.gov/content/dam/soi/en/web/tax/research/taxrates/documents/salestaxrates/ordmache-current.txt"
-          "https://azdor.gov/sites/default/files/document/TPT_RATETABLE_ALL_12012026.csv#lines=,605,"
+          "https://dor.mo.gov/pdf/rates/2026/october2026.xlsx"
+          "https://www.arcgis.com/sharing/rest/search?q=GRT%20rate%20owner%3Anmtrd&f=json&num=20"
+          "https://www.arcgis.com/sharing/rest/search?q=gross%20receipts%20location%20code%20New%20Mexico&f=json&num=20"
+          "https://www.arcgis.com/sharing/rest/content/items/273e51b371f84a87a39e1e95870115ae/data?f=json"
