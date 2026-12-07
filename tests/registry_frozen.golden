@@ -12982,19 +12982,25 @@
         "name": "tisan_publish_git"
       },
       {
+        "path": "/v1/tisan/publish/review/status",
+        "methods": [
+          "POST"
+        ],
+        "name": "tisan_publish_review"
+      },
+      {
+        "path": "/v1/tisan/publish/review",
+        "methods": [
+          "POST"
+        ],
+        "name": "tisan_publish_review"
+      },
+      {
         "path": "/v1/tisan/publish/{action}",
         "methods": [
           "POST"
         ],
         "name": "tisan_publish_proxy"
-      },
-      {
-        "path": "/v1/tisan/promotion/{action}",
-        "methods": [
-          "GET",
-          "POST"
-        ],
-        "name": "tisan_promotion_proxy"
       },
       {
         "path": "/v1/tisan/handover/{action}",
