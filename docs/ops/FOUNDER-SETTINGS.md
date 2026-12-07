@@ -280,12 +280,6 @@ Configure only the integrations you plan to run. In particular, each model provi
 | Name | Secret | When unset |
 | --- | --- | --- |
 | `AUTUMBRA_CLOUDFLARE_WEBHOOK_SECRET` | Yes | Operations that require this credential cannot authenticate. |
-| `AUTUMBRA_COOLIFY_ENVIRONMENT` | No | The lifecycle service cannot authenticate or provision the isolated room. |
-| `AUTUMBRA_COOLIFY_GITHUB_APP_UUID` | No | The lifecycle service cannot authenticate or provision the isolated room. |
-| `AUTUMBRA_COOLIFY_PROJECT_UUID` | No | The lifecycle service cannot authenticate or provision the isolated room. |
-| `AUTUMBRA_COOLIFY_SERVER_UUID` | No | The lifecycle service cannot authenticate or provision the isolated room. |
-| `AUTUMBRA_COOLIFY_TOKEN` | Yes | The lifecycle service cannot authenticate or provision the isolated room. |
-| `AUTUMBRA_COOLIFY_URL` | No | The lifecycle service cannot authenticate or provision the isolated room. |
 | `AUTUMBRA_EDGE_CREDENTIAL` | Yes | Enforce cannot use its configured edge control credential. |
 | `AUTUMBRA_EDGE_WEBHOOK_SECRET` | Yes | Operations that require this credential cannot authenticate. |
 | `AUTUMBRA_GOOGLE_PUSH_AUDIENCE` | No | Google Workspace alert delivery cannot validate the expected audience. |
@@ -358,8 +352,6 @@ Configure only the integrations you plan to run. In particular, each model provi
 
 | Name | Secret | When unset |
 | --- | --- | --- |
-| `COOLIFY_TOKEN_GHOST_ACTIONS` | Yes | The deployment or monitoring job cannot access its configured target. |
-| `COOLIFY_URL` | No | The deployment or monitoring job cannot access its configured target. |
 | `FOUNDER_PUSH_URL` | Yes | The alert workflow files issues without sending a push notification. |
 | `RADIX_DEPLOY_TENANT_ID` | No | The deployment or monitoring job cannot access its configured target. |
 
@@ -1710,7 +1702,7 @@ One sign-in service serves every country, at auth.tervory.com on the servers. Se
 - Google Workspace alerts: AUTUMBRA_GOOGLE_PUSH_AUDIENCE, AUTUMBRA_GOOGLE_PUSH_SERVICE_ACCOUNT
 - Health and Undo: AUTUMBRA_HEALTH_SECRET, AUTUMBRA_HEALTH_URL (#649), AUTUMBRA_UNDO_TOKEN_SECRET, AUTUMBRA_MAILBOX_WEBHOOK_SECRET
 - Email: AUTUMBRA_SMTP_HOST, AUTUMBRA_SMTP_PORT, AUTUMBRA_SMTP_USER, AUTUMBRA_SMTP_PASSWORD, AUTUMBRA_SMTP_FROM
-- One Enforce per client (#622; on the enforce-lifecycle service only, never on Watch; the current layout runs no enforce-lifecycle service or deployment service, so this waits until one is chosen): AUTUMBRA_COOLIFY_URL, AUTUMBRA_COOLIFY_TOKEN (read and write, no deploy), AUTUMBRA_COOLIFY_PROJECT_UUID, AUTUMBRA_COOLIFY_SERVER_UUID, AUTUMBRA_COOLIFY_ENVIRONMENT, AUTUMBRA_COOLIFY_GITHUB_APP_UUID, AUTUMBRA_LIFECYCLE_KEY (on Tank and enforce-lifecycle only)
+- One Enforce per client (#622): each client's Enforce room starts through Tank's rooms door (tank/rooms_door.py), so it needs no deployment-service names. AUTUMBRA_LIFECYCLE_KEY (on Tank and enforce-lifecycle only)
 - Code-fix PRs: GHOST_GITHUB_TOKEN, GHOST_PATCH_PR_ENABLED
 
 **Radix own-repository scan** (on Tank): TANK_GITHUB_READ_TOKEN, read access to Tervory-AI/tervory-tank for verifying the current main commit.
