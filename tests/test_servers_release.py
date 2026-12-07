@@ -1089,3 +1089,14 @@ def test_product_image_workflow_supplies_tank_and_records_it():
     assert flow["permissions"] == {"contents": "read"}
     assert image["permissions"] == {"contents": "read", "packages": "write"}
     assert check["permissions"] == lock_pr["permissions"] == {"contents": "read"}
+
+
+def test_day_one_engine_profile_switches_every_feature_on():
+    # Founder, 7 Dec 2026: day one runs with every engine feature on. engine-rollout reaches this
+    # profile with through=STRIPE_METERING and stripe_metering ticked, one proven step at a time.
+    profile = json.loads((ROOT / "ops/servers/engine-day-one.json").read_text())
+    state = release.parse_switches(profile, "ops/servers/engine-day-one.json")
+    assert list(profile) == list(release.ENGINE_ORDER) and len(profile) == 27
+    assert all(state.values())
+    workflow = (ROOT / ".github/workflows/engine-rollout.yml").read_text()
+    assert "engine-day-one.json" in workflow and "- STRIPE_METERING" in workflow
