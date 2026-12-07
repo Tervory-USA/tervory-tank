@@ -25,6 +25,7 @@ ADAPTER_KEYS: dict[str, str] = {
     "legiscan": "LEGISCAN_API_KEY",
     "eia": "EIA_API_KEY",
     "noaa_climate": "NOAA_TOKEN",
+    "uspto": "USPTO_API_KEY",
 }
 
 # Live read only. FRED's terms forbid a database copy, so the feeds runner
