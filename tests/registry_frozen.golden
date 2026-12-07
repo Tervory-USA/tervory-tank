@@ -12968,6 +12968,13 @@
         "name": "console_link"
       },
       {
+        "path": "/v1/access/zinzan/shopify/claim",
+        "methods": [
+          "POST"
+        ],
+        "name": "shopify_claim"
+      },
+      {
         "path": "/v1/training/graduation",
         "methods": [
           "GET"

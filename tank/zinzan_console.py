@@ -13,7 +13,9 @@ from __future__ import annotations
 
 from typing import Literal
 
+import json
 import os
+import secrets
 from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -34,9 +36,46 @@ COUNTS = (
 )
 ROWS = 500
 CONSOLE_SESSION = "/v1/zinzan/console/session"
+SHOPIFY_CLAIM = "/v1/zinzan/admin/shopify/claim"
+# The store's Zin.Zan keys, made by Tank on the first Shopify claim and kept sealed in Rig's vault.
+KEYS = "zinzan_store_keys"
 COLUMNS = ",".join(f"count(*) FILTER (WHERE type='{kind}')::bigint AS {name}" for name, kind in COUNTS)
 # Used until the client sets a time. Founder decision pending (listed on the PR).
 DEFAULT_NO_REPLY_HOURS = 48
+
+
+class Claim(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    shop: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*\.myshopify\.com$", max_length=120)
+    claim: str = Field(min_length=16, max_length=200, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+def edge_origin() -> str | None:
+    origin = os.environ.get("ZINZAN_CONSOLE_ORIGIN", "https://zinzan.tervory.com").strip().rstrip("/")
+    parts = urlsplit(origin)
+    return None if parts.scheme != "https" or parts.path or parts.query or parts.fragment else origin
+
+
+async def store_keys(pool, tenant_id) -> dict:
+    """The tenant's publishable and admin keys, made once. Later claims reuse them, because the
+    edge only accepts the admin key whose hash it already holds for the tenant's store."""
+    import vault
+
+    context = f"plugins:v1:{tenant_id}:rig.vault:secret:{KEYS}"
+    async with pool.acquire() as conn:
+        sealed = await conn.fetchval("SELECT sealed FROM tank.vault_items WHERE tenant_id=$1 AND vault='rig.vault' "
+                                     "AND kind='secrets' AND name=$2", tenant_id, KEYS)
+        if sealed:
+            return json.loads(vault.open_seal(sealed, context)["value"])
+        keys = {"publishable_key": "rk_pub_" + secrets.token_urlsafe(32),
+                "admin_key": "rk_admin_" + secrets.token_urlsafe(32)}
+        metadata = json.dumps({"name": KEYS, "purpose": "zinzan", "mask": "••••••••"})
+        stored = await conn.fetchval("""INSERT INTO tank.vault_items(tenant_id,vault,kind,name,metadata,sealed)
+            VALUES($1,'rig.vault','secrets',$2,$3::jsonb,$4)
+            ON CONFLICT(tenant_id,vault,kind,name) DO UPDATE SET name=excluded.name RETURNING sealed""",
+            tenant_id, KEYS, metadata, vault.seal({"value": json.dumps(keys)}, context))
+    # Two claims at once keep whichever pair was stored first.
+    return json.loads(vault.open_seal(stored, context)["value"])
 
 
 class Settings(BaseModel):
@@ -111,5 +150,40 @@ def build_router(tank) -> APIRouter:
         user = SignedUser(tenant, actor.user_id, "owner" if actor.founder else "admin")
         assertion = sign_assertion("rig", user, "POST", CONSOLE_SESSION, b"", key=key)
         return {"url": origin + "/console#" + urlencode({"t": tenant, "a": assertion}), "expires_in": 60}
+
+    @router.post("/shopify/claim")
+    async def shopify_claim(body: Claim, response: Response, actor: Actor = Depends(identity)):
+        """Connects the shop that installed the Zin.Zan Shopify app to this tenant (tervory-zinzan
+        edge/src/shopify_app.py claim). Workspace's /zinzan/connect page sends {shop, claim} from
+        the install's fragment; Tank holds the store keys and signs the edge call. Owners and admins only.
+        """
+        response.headers["Cache-Control"] = "private, no-store"
+        if not (actor.founder or actor.tenant_admin):
+            raise HTTPException(403, "This tool is not available to this user")
+        key, origin = os.environ.get("TANK_KEY_RIG", "").strip(), edge_origin()
+        if not key or not origin:
+            raise HTTPException(503, "Zin.Zan unavailable")
+        keys = await store_keys(tank.pool(), actor.tenant_id)
+        raw = json.dumps({"shop": body.shop, "claim": body.claim, "publishable_key": keys["publishable_key"]},
+                         separators=(",", ":")).encode()
+        from command_tools._user_assertion import SignedUser, sign_assertion
+        import httpx
+        tenant = str(actor.tenant_id)
+        user = SignedUser(tenant, actor.user_id, "owner" if actor.founder else "admin")
+        headers = {"Content-Type": "application/json", "X-Tervory-Tenant": tenant, "X-Rig-Key": keys["admin_key"],
+                   "X-Tervory-User-Assertion": sign_assertion("rig", user, "PUT", SHOPIFY_CLAIM, raw, key=key)}
+        try:
+            async with httpx.AsyncClient(follow_redirects=False, timeout=30) as client:
+                answer = await client.put(origin + SHOPIFY_CLAIM, content=raw, headers=headers)
+        except httpx.HTTPError:
+            raise HTTPException(503, "Zin.Zan unavailable") from None
+        if answer.status_code == 200:
+            return {"connected": True, "shop": body.shop}
+        if answer.status_code == 403:
+            # A wrong, used or week-old claim: the merchant installs the app again for a fresh one.
+            raise HTTPException(410, "claim_expired")
+        if answer.status_code in (409, 422):
+            raise HTTPException(answer.status_code, "shopify_refused" if answer.status_code == 409 else "invalid")
+        raise HTTPException(503, "Zin.Zan unavailable")
 
     return router
