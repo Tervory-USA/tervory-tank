@@ -38,13 +38,66 @@ async function DashboardContents() {
   return <div className="dashboard-root dash-client-root" data-node-id="12:2">
     <LastSeenData data={{ screen: "/", jobsDone: values.jobsDone.toLocaleString("en-US"), saved,
       recent: values.recent.map(job => ({ title: job.title, status: statuses[job.status] ?? "" })) }} />
-    <aside className="dash-sidebar" aria-label="Main navigation"><div className="dash-logo"><img src="/brand/tervory-logo-reversed.png" width="180" height="33" alt="Tervory AI" /></div><nav className="dash-nav" aria-label="Workspace">{[["/", "Home"], ["/chats", "Chats"], ["/data", "Files"], ["/billing", "Billing"], ["/onboarding", "Settings"]].map(([href, label]) => <a key={href} href={href} aria-current={href === "/" ? "page" : undefined}>{label}</a>)}</nav></aside>
-    <div className="dash-client"><header className="dash-client-top"><DashboardGreeting firstName={firstName} /><span className="dash-note">{organisation}</span></header>
-      <form className="dash-ask" action={ask}><input className="dash-input" name="request" aria-label="What do you need today?" placeholder="What do you need today?" maxLength={20000} required /><a className="dash-button" href="/data">Add a file</a><button className="dash-button primary" type="submit">Go</button></form>
-      <div className="dash-client-kpis"><section className="dash-card"><p className="dash-label">Jobs done this month</p><p className="dash-value">{<a className="dashboard-source" href="/tasks">{values.jobsDone.toLocaleString("en-US")}</a>}</p></section><section className="dash-card"><p className="dash-label">You saved</p><p className="dash-value dash-good"><a className="savings-number" href="#your-savings">{saved}</a></p></section></div>
-      <div className="dash-client-columns"><section className="dash-card"><h2>Recent work</h2>{values.recent.length ? values.recent.map(job => <div className="dash-row" key={job.id}><a href={`/tasks#task-${encodeURIComponent(job.id)}`} style={{flex:1,color:"inherit",textDecoration:"none"}}>{job.title}</a><span className={`dash-status dash-status-${job.status}`}><img src={`/dashboards/client/status-dot-${job.status === "done" ? "ready" : job.status === "running" ? "in-progress" : job.status}.svg`} alt="" width="10" height="10" />{statuses[job.status]}</span></div>) : <p className="dash-empty">No work yet.</p>}</section></div>
-      <section className="dash-card"><h2>Your team</h2>{!team.some(member => values.grantedSquads.includes(member.grant ?? member.slug)) && <p className="dash-empty">Ask your organisation admin to enable a team member.</p>}<div className="dash-team">{team.filter(member => values.grantedSquads.includes(member.grant ?? member.slug)).map(member => <a className="dash-member" key={member.slug} href={`/${member.slug}`}><strong>{member.name}</strong><span className="dash-note">{member.job}</span></a>)}</div></section>
-      {!values.jobsDone && !values.recent.length && <p className="dash-empty">Ask for work above to fill your activity and savings.</p>}
+    <div className="dash-client">
+      <header className="dash-client-top">
+        <div className="dash-client-heading">
+          <DashboardGreeting firstName={firstName} />
+          <p className="dash-subtitle">Ask for work, track active jobs, and review verified savings in one place.</p>
+        </div>
+        <span className="dash-org-pill">{organisation}</span>
+      </header>
+      <form className="dash-ask" action={ask}>
+        <input className="dash-input" name="request" aria-label="What do you need today?" placeholder="What do you need today?" maxLength={20000} required />
+        <div className="dash-ask-actions">
+          <a className="dash-button" href="/data">Add a file</a>
+          <button className="dash-button primary" type="submit">Go</button>
+        </div>
+      </form>
+      <div className="dash-client-kpis">
+        <section className="dash-card dash-card-hero">
+          <p className="dash-label">Jobs done this month</p>
+          <p className="dash-value"><a className="dashboard-source" href="/tasks">{values.jobsDone.toLocaleString("en-US")}</a></p>
+          <a className="dash-card-link" href="/tasks">View task board</a>
+        </section>
+        <section className="dash-card dash-card-savings">
+          <p className="dash-label">You saved</p>
+          <p className="dash-value dash-good"><a className="savings-number" href="#your-savings">{saved}</a></p>
+          <a className="dash-card-link" href="#your-savings">Open live savings report</a>
+        </section>
+      </div>
+      <div className="dash-client-columns">
+        <section className="dash-card">
+          <div className="dash-card-head">
+            <h2>Recent work</h2>
+            <a className="dash-inline-link" href="/tasks">All tasks</a>
+          </div>
+          {values.recent.length ? values.recent.map(job => (
+            <div className="dash-row" key={job.id}>
+              <a className="dash-row-link" href={`/tasks#task-${encodeURIComponent(job.id)}`}>{job.title}</a>
+              <span className={`dash-status dash-status-${job.status}`}>
+                <img src={`/dashboards/client/status-dot-${job.status === "done" ? "ready" : job.status === "running" ? "in-progress" : job.status}.svg`} alt="" width="10" height="10" />
+                {statuses[job.status]}
+              </span>
+            </div>
+          )) : <p className="dash-empty">No work yet.</p>}
+        </section>
+        <section className="dash-card">
+          <div className="dash-card-head">
+            <h2>Your team</h2>
+            <a className="dash-inline-link" href="/chats">Open chats</a>
+          </div>
+          {!team.some(member => values.grantedSquads.includes(member.grant ?? member.slug)) && <p className="dash-empty">Ask your organisation admin to enable a team member.</p>}
+          <div className="dash-team">
+            {team.filter(member => values.grantedSquads.includes(member.grant ?? member.slug)).map(member => (
+              <a className="dash-member" key={member.slug} href={`/${member.slug}`}>
+                <strong>{member.name}</strong>
+                <span className="dash-note">{member.job}</span>
+              </a>
+            ))}
+          </div>
+        </section>
+      </div>
+      {!values.jobsDone && !values.recent.length && <p className="dash-empty dash-empty-banner">Ask for work above to fill your activity and savings.</p>}
       <div id="your-savings" className="dash-savings-report"><SavingsLive initial={savings} loadReport={readClientSavings} loadRevision={readSavingsRevision} loadRows={readClientSavingsRows}/></div>
     </div>
   </div>;

@@ -26,11 +26,11 @@ export const metadata: Metadata = {
 
 async function accessForRequest(): Promise<ShellAccess> {
   const mobile = await mobileIdentity();
-  if (mobile) return { founder: isListedFounder(mobile.userId, process.env["TERVORY_ADMIN_USER_IDS"]), reviewer: false };
+  if (mobile) return { founder: isListedFounder(mobile.userId, process.env["TERVORY_ADMIN_USER_IDS"]), reviewer: false, admin: mobile.tenantAdmin };
   const { userId, orgRole } = await auth();
   const founder = isListedFounder(userId, process.env["TERVORY_ADMIN_USER_IDS"]);
   const role = (orgRole ?? "").replace(/^org:/, "");
-  return { founder, reviewer: role === "reviewer" };
+  return { founder, reviewer: role === "reviewer", admin: role === "admin" };
 }
 
 async function readAccess(): Promise<ShellAccess> {
@@ -56,7 +56,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <InstallShell />
         {mobile && <MobileAccount name={mobile.orgName} />}
         <TriggerSigninProvider edgeWaiting={!!edgeContext()}>
-          <Shell founder={access.founder} reviewer={access.reviewer} readAccess={readAccess}>{children}</Shell>
+          <Shell founder={access.founder} reviewer={access.reviewer} admin={access.admin === true} readAccess={readAccess}>{children}</Shell>
         </TriggerSigninProvider>
       </body>
     </html>

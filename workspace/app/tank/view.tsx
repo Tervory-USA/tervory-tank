@@ -195,6 +195,25 @@ export function TankView({
       </aside>
       <div className="tk-main" data-scroll-root>
         <div className="tk-body">
+          <nav className="product-subnav" aria-label="Tank sections">
+            {MIDDLE_LINKS.map((link) => (
+              <a key={link.label} href={link.href}>
+                {link.label}
+              </a>
+            ))}
+            <button
+              className={plugins ? "active" : undefined}
+              type="button"
+              aria-current={plugins ? "true" : undefined}
+              onClick={() => {
+                closeMenu();
+                setPlugins(true);
+                document.getElementById("plugins")?.scrollIntoView({ block: "nearest" });
+              }}
+            >
+              Plugins
+            </button>
+          </nav>
           <header className="tk-header">
             <div>
               <h1>Tank</h1>

@@ -187,10 +187,10 @@ export async function personalCommandRequest(request: Request, path: string[],
   const id = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
   const target = path.join("/");
   const routes: Record<string, RegExp> = {
-    GET: new RegExp(`^(tools|code-mcp-policy|code-models|code-sessions|code-sessions/${id}|threads|threads/${id}(/events)?|tasks/${id}/receipts)$`),
+    GET: new RegExp(`^(tools|code-mcp-policy|code-merge|code-models|code-sessions|code-sessions/${id}|threads|threads/${id}(/events)?|tasks/${id}/receipts)$`),
     POST: new RegExp(`^(code-attachments|complete|threads|threads/${id}/(turn|actions|code-turn|code-stream)|cards/${id}|build)$`),
     PATCH: new RegExp(`^threads/${id}$`),
-    PUT: /^code-mcp-policy$/,
+    PUT: /^code-(mcp-policy|merge)$/,
   };
   const exchangeRoutes: Record<string, RegExp> = {
     GET: new RegExp(`^exchange/imports/${id}(/rejected)?$`),
@@ -1489,8 +1489,9 @@ export async function commandRequest(identity: { tenantId: string; userId: strin
     throw new CommandRequestError(503, "home_unavailable", "This workspace home is unavailable.");
   }
   // OPLI cloud sessions live at /v1/window-agents/ in Tank, as in the CLI corridor. Tank for
-  // developers (/v1/developer/) and Vouch (/v1/vouch/) take the same signed-in identity.
-  const own = ["window-agents/", "developer/", "vouch/"].some(prefix => path.startsWith(prefix));
+  // developers (/v1/developer/), Vouch (/v1/vouch/) and Zin.Zan's store links
+  // (/v1/access/zinzan/) take the same signed-in identity, role included.
+  const own = ["window-agents/", "developer/", "vouch/", "access/zinzan/"].some(prefix => path.startsWith(prefix));
   const url = new URL(own ? `/v1/${path}` : `/v1/command/${path}`, target.url);
   url.searchParams.delete("tenant_id");
   url.searchParams.delete("user_id");

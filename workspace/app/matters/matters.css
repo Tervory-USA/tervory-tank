@@ -2,7 +2,7 @@
   --fg: #001840;
   --bg: #f4f6fb;
   --card: #ffffff;
-  --line: #b8bfd0;
+  --line: #e2e7f0;
   --muted: #4a5672;
   --red: #e80008;
   color: var(--fg);
@@ -14,14 +14,16 @@
   margin: 0 0 8px;
 }
 .zenas-page .logo { height: 28px; width: auto; }
+.app-shell .zenas-page .logo { display: none; }
 .zenas-page .lede, .zenas-page .note { color: var(--muted); }
 .zenas-page .meta { font-family: var(--font-mono), "JetBrains Mono", ui-monospace, monospace; font-size: 12px; color: var(--muted); }
 .zenas-page .card {
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 14px 16px;
+  border-radius: 16px;
+  padding: 18px 20px;
   margin: 12px 0;
+  box-shadow: 0 1px 3px rgba(0, 24, 64, 0.04);
 }
 .zenas-page form { display: flex; flex-direction: column; gap: 8px; }
 .zenas-page input, .zenas-page textarea, .zenas-page select {

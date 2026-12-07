@@ -22,6 +22,7 @@ const TOP_LINKS = [
 
 const PAGE_LINKS = [
   { href: "/zenas/receipts", label: "Receipts" },
+  { href: "/zenas/street-law", label: "Street Law" },
   { href: "/matters", label: "Matters" },
   { href: "/review", label: "Review" },
 ] as const;
@@ -302,6 +303,30 @@ export function ZenasView({
         </div>
       </aside>
       <div ref={bodyRef} className={pluginsOpen ? "zn-body dimmed" : "zn-body"} data-scroll-root>
+        <nav className="product-subnav" aria-label="Zenas sections">
+          <button className={!pluginsOpen && section === "chats" ? "active" : undefined} type="button" aria-current={!pluginsOpen && section === "chats" ? "page" : undefined} onClick={showChats}>
+            Chats
+          </button>
+          {PAGE_LINKS.map((link) => (
+            <Link key={link.label} href={link.href}>
+              {link.label}
+            </Link>
+          ))}
+          <button className={!pluginsOpen && section === "moot" ? "active" : undefined} type="button" aria-current={!pluginsOpen && section === "moot" ? "page" : undefined} onClick={showMoot}>
+            {MOOT_LABEL}
+          </button>
+          <button className={!pluginsOpen && section === "deadlines" ? "active" : undefined} type="button" aria-current={!pluginsOpen && section === "deadlines" ? "page" : undefined} onClick={showDeadlines}>
+            Deadlines
+          </button>
+          <button className={pluginsOpen ? "active" : undefined} type="button" aria-expanded={pluginsOpen} onClick={openPlugins}>
+            Plugins
+          </button>
+          {founderLine ? (
+            <Link href="/zenas/feeds">
+              {founderLine}
+            </Link>
+          ) : null}
+        </nav>
         {section === "moot" ? <MootCourt /> : null}
         {section === "deadlines" ? <DeadlinesPanel /> : null}
         {section === "chats" ? (

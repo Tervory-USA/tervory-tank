@@ -174,6 +174,16 @@ export function Lab({
       </aside>
 
       <div className={tab === "search" ? "body home" : "body"}>
+        <nav className="product-subnav" aria-label="Rig sections">
+          {TABS.map((item) => (
+            <button key={item.id} type="button" className={item.id === tab && !pluginsOpen ? "on" : undefined} aria-current={item.id === tab && !pluginsOpen ? "page" : undefined} onClick={() => show(item.id)}>
+              {item.label}
+            </button>
+          ))}
+          <button type="button" className={pluginsOpen ? "on" : undefined} aria-expanded={pluginsOpen} onClick={() => { setMenuOpen(false); setApprove(null); setPluginsOpen(true); }}>
+            Plugins
+          </button>
+        </nav>
         {tab === "search" ? <SearchView query={query} onQuery={setQuery} hasCatalogue={products !== null && products > 0} unanswered={given !== undefined && products === null} /> : null}
 
         {tab === "overview" ? (
