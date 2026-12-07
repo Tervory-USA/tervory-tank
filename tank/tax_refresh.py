@@ -241,6 +241,91 @@ class _Cells:
 TX_COMPONENT = re.compile(r"^(?P<name>.*?)\s*(?P<code>\d{7})\s*(?P<rate>\.\d+)\s*(?P<total>\.\d+)?$")
 
 
+TX_TEST_ROWS = re.compile(r"^(Error Tax|Unspecified)\b", re.I)
+
+
+def _tx_ok(city: dict) -> bool:
+    return TX_STATE_RATE + city["rate"] + sum((p[2] for p in city["parts"]), Decimal(0)) == city["total"]
+
+
+def _tx_resolve(cities: list[dict], read: Read) -> list[dict]:
+    """Put the Comptroller's own components back together where its table lists them oddly, and
+    report every place that still does not add up to its total. Nothing here invents a rate: each
+    fix only uses components and totals from the same table, and the total must match exactly."""
+    county_rates: dict[str, set[tuple[str, str, Decimal]]] = {}
+    for city in cities:
+        for name, code, value in city["parts"]:
+            if code and code.startswith("4") and re.search(r"\bCo\.?$", name):
+                county_rates.setdefault(code[1:4], set()).add((name, code, value))
+    out: list[dict] = []
+    consumed: set[int] = set()
+    for i, city in enumerate(cities):
+        if i in consumed:
+            continue
+        label = f"{city['name']} ({city['code'] or 'no code'})"
+        if TX_TEST_ROWS.match(city["name"]):
+            read.notes.append(f"tx: {label}: the Comptroller's test or placeholder row, not a place")
+            read.skipped += 1
+            continue
+        # The same component listed twice under one place.
+        city["parts"] = list(dict.fromkeys(city["parts"]))
+        following = cities[i + 1] if i + 1 < len(cities) else None
+        if not _tx_ok(city) and following and following["code"] and following["code"][0] in "56" \
+                and not following["parts"] and following["name"].split()[0] == city["name"].split()[0] \
+                and _tx_ok({**city, "parts": city["parts"] + [(following["name"], following["code"], following["rate"])]}):
+            # A district inside the city (Northlake Mun Dev Dist) printed as its own row.
+            city["parts"].append((following["name"], following["code"], following["rate"]))
+            consumed.add(i + 1)
+            read.notes.append(f"tx: {label}: {following['name']} is the district inside it")
+        if not _tx_ok(city) and not city["parts"] and following and following["parts"] \
+                and TX_STATE_RATE + following["rate"] == following["total"] \
+                and _tx_ok({**city, "parts": following["parts"]}):
+            # Components printed under the next place in the list (Fort Davis's under Fruitvale).
+            city["parts"], following["parts"] = following["parts"], []
+            read.notes.append(f"tx: {label}: its components were listed under {following['name']}")
+        if not _tx_ok(city) and city["parts"]:
+            hint = city["county"]
+            parts = [p for p in city["parts"]
+                     if not (hint and re.search(r"\bCo\.?$", p[0]) and county_name(p[0]) != hint)]
+            fits = [combo for n in range(len(parts) + 1) for combo in _combinations(parts, n)
+                    if _tx_ok({**city, "parts": list(combo)})]
+            if len(fits) == 1:
+                other = [p[0] for p in city["parts"] if p not in parts]
+                left = [p[0] for p in parts if p not in fits[0]]
+                city["parts"] = list(fits[0])
+                if other:
+                    read.notes.append(f"tx: {label}: {', '.join(other)} listed under it is not its county ({hint})")
+                if left:
+                    read.skipped += 1  # the area the left-out part covers is not loaded
+                    read.notes.append(f"tx: {label}: total fits without {', '.join(left)}"
+                                      " (applies only in part of the area; needs an address)")
+        if not _tx_ok(city) and city["code"] and city["code"].startswith("2") \
+                and not any(p[1] and p[1].startswith("4") for p in city["parts"]):
+            known = county_rates.get(city["code"][1:4], set())
+            gap = city["total"] - TX_STATE_RATE - city["rate"] - sum((p[2] for p in city["parts"]), Decimal(0))
+            if len(known) == 1 and next(iter(known))[2] == gap:
+                part = next(iter(known))
+                city["parts"].append(part)
+                read.notes.append(f"tx: {label}: county part {part[0]} taken from its code ({city['code'][1:4]})")
+        if city["code"] and not city["code"].startswith("2"):
+            read.notes.append(f"tx: {label}: an area inside a special district, not a city; needs an address")
+            read.skipped += 1
+            continue
+        if not _tx_ok(city):
+            parts = ", ".join(f"{p[0]} {p[2]}" for p in city["parts"]) or "none listed"
+            read.notes.append(f"tx: {label}: total {city['total']} does not equal 0.0625 + city {city['rate']}"
+                              f" + components ({parts}); left out")
+            read.skipped += 1
+            continue
+        out.append(city)
+    return out
+
+
+def _combinations(items: list, n: int) -> list[tuple]:
+    from itertools import combinations
+    return list(combinations(items, n))
+
+
 def parse_tx(page: str, url: str, checked: date, minimum: int = 1000) -> Read:
     """City rows carry a local code, the city rate and the total; the rows after a city are the
     county, transit (MTA) and special district (SPD) parts that apply in it."""
@@ -260,20 +345,17 @@ def parse_tx(page: str, url: str, checked: date, minimum: int = 1000) -> Read:
         total = rate(cells[3]) if cells[3] else None
         if total is not None:
             county = None
-            hint = re.search(r"\(([^)]*?)\s+Co\.?\)$", name)
+            # "Abbott (Hill Co)"; "Corral City (Denton Co) - formerly Draper" keeps only its name.
+            hint = re.search(r"\(([^)]*?)\s+Co\.?\)", name)
             if hint:
                 county, name = county_name(hint.group(1)), name[:hint.start()].strip()
             cities.append({"name": name, "county": county, "code": code, "rate": local, "total": total, "parts": []})
         elif cities:
             cities[-1]["parts"].append((name, code, local))
+    cities = _tx_resolve(cities, read)
     seen_counties: set[str] = set()
     for city in cities:
         parts = city["parts"]
-        if TX_STATE_RATE + city["rate"] + sum((p[2] for p in parts), Decimal(0)) != city["total"]:
-            read.skipped += 1
-            if read.skipped <= 40:
-                read.notes.append(f"skipped: {city['name']} {city['code']} {city['rate']} {city['total']} {parts}")
-            continue
         county = city["county"]
         for name, code, value in parts:
             if re.search(r"\bCo\.?$", name):

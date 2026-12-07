@@ -64,6 +64,8 @@ def show(url, body, ctype, mode=""):
                 print(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " | ", tables[0]))[:3000])
             return
         print(text[:3000])
+        if name.endswith(".csv"):
+            print("...", text[len(text) // 2:len(text) // 2 + 3000])
     except Exception as error:
         print("could not read:", type(error).__name__, error)
 

@@ -91,6 +91,49 @@ def test_texas_city_table_splits_city_county_and_transit_parts():
         tr.parse_tx(TX_PAGE, tr.TX_CITIES, date(2026, 12, 7))
 
 
+TX_ODD = """<table><tr><th>Name</th><th>Local Code</th><th>Local Rate</th><th>Total Rate</th></tr>
+<tr><td>Bellville</td><td>2008011</td><td>.015000</td><td>.082500</td></tr>
+<tr><td>Austin Co</td><td>4008007</td><td>.005000</td><td></td></tr>
+<tr><td>Castroville</td><td>2163030</td><td>.015000</td><td>.082500</td></tr>
+<tr><td>Medina Co</td><td>4163003</td><td>.005000</td><td></td></tr>
+<tr><td>Castroville/Medina Co ESD 1</td><td>6163619</td><td>.015000</td><td></td></tr>
+<tr><td>Medina Co</td><td>4163003</td><td>.005000</td><td></td></tr>
+<tr><td>Corral City (Denton Co) - formerly Draper</td><td>2061293</td><td>.015000</td><td>.082500</td></tr>
+<tr><td>Corral City Mun Dev Dist</td><td>5061612</td><td>.005000</td><td></td></tr>
+<tr><td>Polk Co</td><td>4187005</td><td>.005000</td><td></td></tr>
+<tr><td>Error Tax</td><td>2254995</td><td>.010000</td><td>.077500</td></tr>
+<tr><td>Fort Davis</td><td></td><td></td><td>.082500</td></tr>
+<tr><td>Fruitvale</td><td>2234071</td><td>.020000</td><td>.082500</td></tr>
+<tr><td>Jeff Davis Co</td><td>4122003</td><td>.005000</td><td></td></tr>
+<tr><td>Jeff Davis Co Health Serv</td><td>5122502</td><td>.005000</td><td></td></tr>
+<tr><td>Jeff Davis Co Esd 1</td><td>5122511</td><td>.010000</td><td></td></tr>
+<tr><td>Johnson City/Blanco Co No Lib</td><td>6016609</td><td>.015000</td><td>.082500</td></tr>
+<tr><td>Northlake</td><td>2061319</td><td>.015000</td><td>.082500</td></tr>
+<tr><td>Northlake Mun Dev Dist</td><td>5061747</td><td>.005000</td><td>.082500</td></tr>
+<tr><td>South Frydek</td><td>2008084</td><td>.010000</td><td>.077500</td></tr>
+<tr><td>Tahoka</td><td>2153014</td><td>.015000</td><td>.080000</td></tr>
+<tr><td>Lynn Co</td><td>4153005</td><td>.005000</td><td></td></tr></table>"""
+
+
+def test_texas_odd_rows_are_put_back_together_from_the_comptrollers_own_parts():
+    read = tr.parse_tx(TX_ODD, tr.TX_CITIES, date(2026, 12, 7), minimum=1)
+    got = {(r.code, r.county, r.city, r.rate) for r in read.rules}
+    assert ("city:2163030:Medina", None, "Castroville", Decimal("0.015")) in got
+    assert not any("6163619" in r.code for r in read.rules)  # ESD area outside the city: needs an address
+    assert ("city:2061293:Denton", "Denton", "Corral City", Decimal("0.015")) in got
+    assert ("district:5061612:Corral City:Denton", "Denton", "Corral City", Decimal("0.005")) in got
+    assert not any(r.code == "county:4187005" for r in read.rules)  # Polk Co is not Corral City's county
+    assert ("district:5122511:Fort Davis:Jeff Davis", None, "Fort Davis", Decimal("0.01")) in got
+    assert ("city:2234071:", None, "Fruitvale", Decimal("0.02")) in got
+    assert not any(r.city == "Fruitvale" and "district" in r.code for r in read.rules)
+    assert ("district:5061747:Northlake:", None, "Northlake", Decimal("0.005")) in got
+    assert ("city:2008084:Austin", None, "South Frydek", Decimal("0.01")) in got  # county 008 from its code
+    assert not any(r.city in {"Tahoka", "Error Tax", "Johnson City/Blanco Co No Lib"} for r in read.rules)
+    assert read.skipped == 4  # ESD area, test row, district area, Tahoka (total disagrees with its parts)
+    notes = " ".join(read.notes)
+    assert "Tahoka" in notes and "test or placeholder" in notes and "needs an address" in notes
+
+
 def test_california_totals_become_county_and_city_parts():
     rows = [("Tax Rates Effective October 1, 2026",), ("Location", "Rate", "County", "Type"),
             ("Alameda County", "10.250%", "Alameda", "Unincorporated Area"),
