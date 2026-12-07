@@ -11,7 +11,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from tenant_db import tenant_scope
 from trigger_google import V4, GoogleFailure
-from trigger_marketing import SOCIAL, obj, public
+from trigger_marketing import SOCIAL, VIDEO, obj, public
 from trigger_marketing_contract import schedulable, utc_now
 
 MAX_ATTEMPTS = 3
@@ -34,7 +34,7 @@ class Publisher:
             # that claim to the send queue, including on another Tank instance.
             await conn.execute("""UPDATE tank.trigger_posts SET state='failed',delivery='uncertain',retryable=false,
                 retry_at=NULL,updated_at=now() WHERE tenant_id=$1 AND delivery='inflight' AND lease_until<now()""", tenant)
-            row = await conn.fetchrow('''SELECT p.* FROM tank.trigger_posts p WHERE tenant_id=$1 AND channel IN ('gbp','facebook','instagram','linkedin','x')
+            row = await conn.fetchrow('''SELECT p.* FROM tank.trigger_posts p WHERE tenant_id=$1 AND channel IN ('gbp','facebook','instagram','linkedin','x','tiktok','youtube')
                 AND (staged_check_at IS NULL OR staged_check_at<=now())
                 AND (channel='gbp' OR EXISTS(SELECT 1 FROM tank.trigger_meta_connections m
                     WHERE channel='facebook' AND m.tenant_id=p.tenant_id AND m.status='connected' AND m.sealed IS NOT NULL
@@ -44,7 +44,8 @@ class Publisher:
                     AND m.sealed IS NOT NULL AND m.instagram_id=p.location AND m.generation=p.connection_generation)
                 OR EXISTS(SELECT 1 FROM tank.trigger_social_connections s
                     WHERE s.tenant_id=p.tenant_id AND s.network=p.channel AND s.status='connected' AND s.sealed IS NOT NULL
-                    AND s.account_id=p.location AND s.generation=p.connection_generation))
+                    AND s.account_id=p.location AND s.generation=p.connection_generation
+                    AND (p.channel NOT IN ('tiktok','youtube') OR p.media_type='video')))
                 AND delivery='pending' AND planned_at<=now() AND attempts<$2 AND approved_revision=revision
                 AND (state='scheduled' OR (state='failed' AND retryable AND retry_at<=now()))
                 ORDER BY planned_at,id FOR UPDATE SKIP LOCKED LIMIT 1''', tenant, MAX_ATTEMPTS)
@@ -87,18 +88,19 @@ class Publisher:
                 if (not connection or connection['status'] != 'connected'
                         or connection['generation'] != row['connection_generation'] or connection['location'] != row['location']):
                     raise HTTPException(409)
-                if row['channel'] in SOCIAL:
-                    data = await self.social.publish(tenant, row['channel'], row['location'], row['text'], conn=conn)
-                elif row['channel'] == 'facebook':
-                    data = await self.meta.publish(tenant, row['location'], row['text'], conn=conn)
-                elif row['channel'] == 'instagram':
-                    data = await self.instagram(tenant, row, conn)
+                if row['channel'] in VIDEO or row['channel'] == 'instagram':
+                    data = await (self.social.video(tenant, row, conn=conn) if row['channel'] in VIDEO
+                                  else self.instagram(tenant, row, conn))
                     if data is None:
                         # Still processing: back to the queue in a minute without using an attempt.
                         row = await conn.fetchrow("""UPDATE tank.trigger_posts SET delivery='pending',attempts=attempts-1,
                             staged_checks=staged_checks+1,staged_check_at=now()+interval '1 minute',updated_at=now()
                             WHERE tenant_id=$1 AND id=$2 RETURNING *""", tenant, row['id'])
                         return public(row)
+                elif row['channel'] in SOCIAL:
+                    data = await self.social.publish(tenant, row['channel'], row['location'], row['text'], conn=conn)
+                elif row['channel'] == 'facebook':
+                    data = await self.meta.publish(tenant, row['location'], row['text'], conn=conn)
                 else:
                     data = await self.google.request(tenant, 'POST', V4 + row['location'] + '/localPosts',
                                                      conn=conn, json={'topicType': 'STANDARD', 'summary': row['text']})
@@ -171,7 +173,7 @@ async def publish_due(runtime):
     admin = runtime.admin_pool()
     with tenant_scope(None, administrative=True):
         tenants = await admin.fetch('''SELECT DISTINCT tenant_id FROM tank.trigger_posts p
-            WHERE channel IN ('gbp','facebook','instagram','linkedin','x') AND planned_at<=now()
+            WHERE channel IN ('gbp','facebook','instagram','linkedin','x','tiktok','youtube') AND planned_at<=now()
                 AND (staged_check_at IS NULL OR staged_check_at<=now()) AND (
                 (delivery='inflight' AND lease_until<now()) OR
                 (delivery='pending' AND attempts<3 AND (state='scheduled' OR
@@ -184,7 +186,8 @@ async def publish_due(runtime):
                     AND m.sealed IS NOT NULL AND m.instagram_id=p.location AND m.generation=p.connection_generation)
                 OR EXISTS(SELECT 1 FROM tank.trigger_social_connections s
                     WHERE s.tenant_id=p.tenant_id AND s.network=p.channel AND s.status='connected' AND s.sealed IS NOT NULL
-                    AND s.account_id=p.location AND s.generation=p.connection_generation))))
+                    AND s.account_id=p.location AND s.generation=p.connection_generation
+                    AND (p.channel NOT IN ('tiktok','youtube') OR p.media_type='video')))))
             ORDER BY tenant_id LIMIT 100''')
     for row in tenants:
         try:

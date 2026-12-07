@@ -128,7 +128,8 @@ def score_rows(rows, now):
     import re
     from datetime import timedelta
     formats = ('product description', 'Google Business Profile post', 'Facebook post', 'Instagram caption',
-               'LinkedIn post', 'X post', 'email', 'page meta description', 'article', None)
+               'LinkedIn post', 'X post', 'email', 'page meta description', 'article', 'TikTok caption',
+               'YouTube description', None)
     periods = {}
     for key, lower, upper in [('last_30_days', now-timedelta(days=30), now),
                               ('prior_30_days', now-timedelta(days=60), now-timedelta(days=30))]:

@@ -8,9 +8,15 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-Channel = Literal['gbp', 'facebook', 'instagram', 'linkedin', 'x']
+Channel = Literal['gbp', 'facebook', 'instagram', 'linkedin', 'x', 'tiktok', 'youtube']
 FORMATS = {'gbp': 'Google Business Profile post', 'facebook': 'Facebook post',
-           'instagram': 'Instagram caption', 'linkedin': 'LinkedIn post', 'x': 'X post'}
+           'instagram': 'Instagram caption', 'linkedin': 'LinkedIn post', 'x': 'X post',
+           'tiktok': 'TikTok caption', 'youtube': 'YouTube description'}
+# Who sees a video post. TikTok offers the first four (as its account allows); YouTube
+# public, unlisted and private. Never defaulted: the client chooses for each post.
+AUDIENCES = {'tiktok': {'public': 'PUBLIC_TO_EVERYONE', 'followers': 'FOLLOWER_OF_CREATOR',
+                        'friends': 'MUTUAL_FOLLOW_FRIENDS', 'private': 'SELF_ONLY'},
+             'youtube': {'public': 'public', 'unlisted': 'unlisted', 'private': 'private'}}
 
 
 class Args(BaseModel):
@@ -45,6 +51,8 @@ class Media(Post):
     # upload (TikTok, YouTube). Hostnames only: no IP literals, ports or credentials.
     media_url: str | None = Field(default=None, max_length=2048, pattern=MEDIA_URL)
     media_type: Literal['image', 'video'] | None = None
+    media_title: str | None = Field(default=None, min_length=1, max_length=100, pattern=r'^[^<>\x00-\x1f]+$')  # YouTube's title.
+    audience: Literal['public', 'followers', 'friends', 'unlisted', 'private'] | None = None
 
     @model_validator(mode='after')
     def pair(self):
@@ -113,7 +121,7 @@ class ReplyEdit(Reply):
     text: str = Field(min_length=1, max_length=20000)
 
 
-Network = Literal['linkedin', 'x']
+Network = Literal['linkedin', 'x', 'tiktok', 'youtube']
 
 
 class SocialArgs(Args):
@@ -121,7 +129,8 @@ class SocialArgs(Args):
 
 
 class SocialAccount(SocialArgs):
-    account_id: str = Field(pattern=r'^(?:urn:li:(?:person:[A-Za-z0-9_-]{1,100}|organization:[0-9]{1,30})|[0-9]{1,30})$')
+    # LinkedIn URNs; X user IDs, TikTok open_ids and YouTube channel IDs are plain tokens.
+    account_id: str = Field(pattern=r'^(?:urn:li:(?:person:[A-Za-z0-9_-]{1,100}|organization:[0-9]{1,30})|[A-Za-z0-9_.-]{1,100})$')
     generation: UUID | None = None
     brief_markdown: str = Field(default='', max_length=25000)
 
