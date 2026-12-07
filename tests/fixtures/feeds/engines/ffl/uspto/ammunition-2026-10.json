@@ -1,0 +1,22 @@
+{
+  "note": "Hand-written test shape of an Open Data Portal search response, not a recording; numbers and titles are placeholders. Replace with a recording once USPTO_API_KEY is set.",
+  "query": "ammunition",
+  "month": "2026-10",
+  "response": {
+    "count": 1,
+    "patentFileWrapperDataBag": [
+      {
+        "applicationNumberText": "90000003",
+        "applicationMetaData": {
+          "grantDate": "2026-10-20",
+          "filingDate": "2023-05-02",
+          "inventionTitle": "Placeholder record three",
+          "patentNumber": "90000003",
+          "firstApplicantName": "Placeholder applicant C",
+          "applicationStatusDescriptionText": "Patented Case"
+        }
+      }
+    ],
+    "requestIdentifier": "placeholder"
+  }
+}
