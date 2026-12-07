@@ -247,13 +247,17 @@ def parse_tx(page: str, url: str, checked: date, minimum: int = 1000) -> Read:
     read = Read("tx", {"TX"})
     start = quarter_start(checked)
     cities: list[dict] = []
-    rows = _Cells().rows(page)
-    read.notes.append("rows: " + " | ".join(";".join(r) for r in rows[:60]))
-    for cells in rows:
-        if len(cells) < 3 or not re.fullmatch(r"\d{7}", cells[1] or ""):
+    for cells in _Cells().rows(page):
+        if len(cells) < 4 or cells[0] == "Name":
             continue
-        name, code, local = cells[0], cells[1], rate(cells[2])
-        total = rate(cells[3]) if len(cells) > 3 and cells[3] else None
+        coded = bool(re.fullmatch(r"\d{7}", cells[1]))
+        if not coded and not (cells[1] == cells[2] == "" and cells[3]):
+            continue
+        # A row without a code but with a total is a place with no city tax (an unincorporated
+        # community); the rows after it are the county and district parts that apply there.
+        name, code = cells[0], cells[1] or None
+        local = rate(cells[2]) if cells[2] else Decimal(0)
+        total = rate(cells[3]) if cells[3] else None
         if total is not None:
             county = None
             hint = re.search(r"\(([^)]*?)\s+Co\.?\)$", name)
@@ -278,8 +282,9 @@ def parse_tx(page: str, url: str, checked: date, minimum: int = 1000) -> Read:
                     seen_counties.add(code)
                     read.rules.append(Rule("TX", "county:" + code, county_name(name), None, value, start, None,
                                            f"local:{code}", url))
-        read.rules.append(Rule("TX", f"city:{city['code']}:{county or ''}", county if city["county"] else None,
-                               city["name"], city["rate"], start, None, f"local:{city['code']}", url))
+        if city["code"]:
+            read.rules.append(Rule("TX", f"city:{city['code']}:{county or ''}", county if city["county"] else None,
+                                   city["name"], city["rate"], start, None, f"local:{city['code']}", url))
         for name, code, value in parts:
             if not re.search(r"\bCo\.?$", name):
                 read.rules.append(Rule("TX", f"district:{code}:{city['name']}:{county or ''}",

@@ -66,7 +66,11 @@ TX_PAGE = """<table><tr><th>Name</th><th>Local Code</th><th>Local Rate</th><th>T
 <tr><td>Austin</td><td>2227015</td><td>.010000</td><td>.082500</td></tr>
 <tr><td>Austin MTA</td><td>3227999</td><td>.010000</td><td></td></tr>
 <tr><td>Broken</td><td>2000001</td><td>.010000</td><td>.090000</td></tr>
-<tr><td>Ace</td><td></td><td>.067500</td><td></td></tr></table>"""
+<tr><td>Acton</td><td></td><td></td><td>.072500</td></tr>
+<tr><td>Hood Co</td><td>4111006</td><td>.005000</td><td></td></tr>
+<tr><td>Hood Co Dev Dist No 1</td><td>5111505</td><td>.005000</td><td></td></tr>
+<tr><td>Ace</td><td></td><td></td><td>.067500</td></tr>
+<tr><td>Polk Co</td><td>4187005</td><td>.005000</td><td></td></tr></table>"""
 
 
 def test_texas_city_table_splits_city_county_and_transit_parts():
@@ -77,6 +81,10 @@ def test_texas_city_table_splits_city_county_and_transit_parts():
     assert ("city:2221012:Jones", "Jones", "Abilene", Decimal("0.02")) in got
     assert ("city:2221012:Taylor", "Taylor", "Abilene", Decimal("0.02")) in got
     assert ("district:3227999:Austin:", None, "Austin", Decimal("0.01")) in got
+    # Unincorporated places: no city rate, but their county and district parts are kept.
+    assert ("county:4187005", "Polk", None, Decimal("0.005")) in got
+    assert ("district:5111505:Acton:Hood", None, "Acton", Decimal("0.005")) in got
+    assert not any(r.city == "Acton" and r.code.startswith("city:") for r in read.rules)
     assert all(r.start == date(2026, 10, 1) for r in read.rules)
     assert read.skipped == 1  # Broken's parts do not add up to its total: never guessed
     with pytest.raises(ValueError):
