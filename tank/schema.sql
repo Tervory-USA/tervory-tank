@@ -3053,6 +3053,52 @@ DO $$ BEGIN
  END IF;
 END $$;
 
+-- Trigger M3: LinkedIn and X connections (one account per tenant and network) and one-use consent states.
+CREATE TABLE IF NOT EXISTS tank.trigger_social_connections (
+ tenant_id uuid NOT NULL, network text NOT NULL CHECK(network IN ('linkedin','x')),
+ generation uuid NOT NULL, sealed text,
+ status text NOT NULL CHECK(status IN ('connected','disconnected')),
+ account_id text, account_name text, expires_at timestamptz, user_id text NOT NULL,
+ updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(tenant_id,network)
+);
+CREATE TABLE IF NOT EXISTS tank.trigger_social_states (
+ tenant_id uuid NOT NULL, network text NOT NULL CHECK(network IN ('linkedin','x')),
+ state_hash text NOT NULL, user_id text NOT NULL, generation uuid NOT NULL, sealed text NOT NULL,
+ expires_at timestamptz NOT NULL, consumed_at timestamptz, PRIMARY KEY(tenant_id,state_hash)
+);
+DO $$ BEGIN
+ IF EXISTS(SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+  ALTER TABLE tank.trigger_social_connections ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE tank.trigger_social_connections FORCE ROW LEVEL SECURITY;
+  IF NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid='tank.trigger_social_connections'::regclass AND polname='tenant_access') THEN
+   CREATE POLICY tenant_access ON tank.trigger_social_connections FOR ALL TO PUBLIC
+    USING(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+    WITH CHECK(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+  END IF;
+  IF NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid='tank.trigger_social_connections'::regclass AND polname='tenant_boundary') THEN
+   CREATE POLICY tenant_boundary ON tank.trigger_social_connections AS RESTRICTIVE FOR ALL TO PUBLIC
+    USING(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+    WITH CHECK(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+  END IF;
+ END IF;
+END $$;
+DO $$ BEGIN
+ IF EXISTS(SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+  ALTER TABLE tank.trigger_social_states ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE tank.trigger_social_states FORCE ROW LEVEL SECURITY;
+  IF NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid='tank.trigger_social_states'::regclass AND polname='tenant_access') THEN
+   CREATE POLICY tenant_access ON tank.trigger_social_states FOR ALL TO PUBLIC
+    USING(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+    WITH CHECK(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+  END IF;
+  IF NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid='tank.trigger_social_states'::regclass AND polname='tenant_boundary') THEN
+   CREATE POLICY tenant_boundary ON tank.trigger_social_states AS RESTRICTIVE FOR ALL TO PUBLIC
+    USING(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid)
+    WITH CHECK(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::uuid);
+  END IF;
+ END IF;
+END $$;
+
 -- Trigger B3: WhatsApp conversation identities, durable inbound claims and free-tier budget.
 -- Preserve the legacy web-only channel check; identify the delivery transport additively.
 ALTER TABLE tank.trigger_bot_conversations ADD COLUMN IF NOT EXISTS transport

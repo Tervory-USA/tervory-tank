@@ -18,7 +18,8 @@ router = APIRouter(prefix='/v1/command/trigger/console')
 MUTATIONS = {'trigger.crm.write', 'trigger.crm.payee.confirm', 'trigger.crm.bank.settings', 'trigger.crm.bank.post', 'trigger.post.create', 'trigger.post.edit', 'trigger.post.approve',
              'trigger.post.schedule', 'trigger.post.cancel', 'trigger.post.retry', 'trigger.gbp.connect',
              'trigger.gbp.disconnect', 'trigger.gbp.location.select', 'trigger.meta.connect',
-             'trigger.meta.disconnect', 'trigger.meta.page.select', 'trigger.gbp.reply.draft',
+             'trigger.meta.disconnect', 'trigger.meta.page.select', 'trigger.social.connect',
+             'trigger.social.disconnect', 'trigger.social.account.select', 'trigger.gbp.reply.draft',
              'trigger.gbp.reply.edit', 'trigger.gbp.reply.send', 'trigger.bot.settings',
              'trigger.bot.handover', 'trigger.bot.reply', 'trigger.bot.lead.confirm',
              'trigger.bot.quote.confirm', 'trigger.bot.source.add', 'trigger.bot.faq.add'}
@@ -126,6 +127,11 @@ async def marketing(area: str, actor: Annotated[command.Actor, Depends(command.i
             meta = await pool.fetchrow('''SELECT status,page_id,page_name,generation FROM tank.trigger_meta_connections
                 WHERE tenant_id=$1''', tenant)
         result = {'gbp': dict(google) if google else None, 'facebook': dict(meta) if meta else None}
+        if await pool.fetchval("SELECT to_regclass('tank.trigger_social_connections')"):
+            from trigger_social import NETWORKS, view
+            for network in NETWORKS:
+                result[network] = view(await pool.fetchrow('''SELECT network,status,account_id,account_name,generation,expires_at
+                    FROM tank.trigger_social_connections WHERE tenant_id=$1 AND network=$2''', tenant, network))
         if google and google['status'] == 'connected':
             from trigger_google import GoogleFailure
             try:
