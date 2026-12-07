@@ -8,11 +8,12 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from trigger_google import V4, Google, GoogleFailure
-from trigger_marketing_contract import FORMATS, schedulable, utc_now
+from trigger_marketing_contract import AUDIENCES, FORMATS, schedulable, utc_now
 from trigger_meta import Meta
 from trigger_social import Social
 
-SOCIAL = ('linkedin', 'x')
+SOCIAL = ('linkedin', 'x', 'tiktok', 'youtube')
+VIDEO = ('tiktok', 'youtube')  # Tank uploads the post's video; a started upload may already be public.
 
 
 def obj(value):
@@ -22,7 +23,7 @@ def obj(value):
 def public(row):
     keys = ('id', 'write_id', 'channel', 'format', 'text', 'report', 'voice_revision', 'revision',
             'approved_revision', 'state', 'planned_at', 'time_zone', 'location', 'platform_error',
-            'platform_id', 'platform_url', 'published_at', 'ledger_id', 'media_url', 'media_type')
+            'platform_id', 'platform_url', 'published_at', 'ledger_id', 'media_url', 'media_type', 'media_title', 'audience')
     result = {k: obj(row[k]) if k in {'report', 'voice_revision'} and row[k] is not None else row[k]
             for k in keys if k in row}
     if row.get('channel') in {'facebook', 'instagram', *SOCIAL}:
@@ -106,6 +107,8 @@ class Marketing:
                     or (row['delivery'] == 'inflight' and operation != 'post.cancel')):
                 raise HTTPException(409)
             state, target, generation = row['state'], row['location'], row['connection_generation']
+            if operation in {'post.edit', 'post.media'} and row['channel'] in VIDEO and row['staged_id']:
+                raise HTTPException(409)  # An upload already started may be public: cancel instead.
             if operation == 'post.edit':
                 if row['delivery'] == 'uncertain':
                     raise HTTPException(409)  # Unresolved external side effect cannot be replayed as an edit.
@@ -116,10 +119,11 @@ class Marketing:
                     WHERE tenant_id=$1 AND id=$2 RETURNING *''', tenant, args.post_id, args.text, json.dumps(report))
             elif operation == 'post.media':
                 # New media is new content: back to draft, approval again.
-                row = await conn.fetchrow('''UPDATE tank.trigger_posts SET media_url=$3,media_type=$4,revision=revision+1,
-                    state='draft',approved_revision=NULL,planned_at=NULL,time_zone=NULL,attempts=0,staged_id=NULL,
+                row = await conn.fetchrow('''UPDATE tank.trigger_posts SET media_url=$3,media_type=$4,media_title=$5,audience=$6,
+                    revision=revision+1,state='draft',approved_revision=NULL,planned_at=NULL,time_zone=NULL,attempts=0,staged_id=NULL,
                     staged_check_at=NULL,staged_checks=0,retryable=false,retry_at=NULL,platform_error=NULL,delivery='pending',
-                    updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *''', tenant, args.post_id, args.media_url, args.media_type)
+                    updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *''', tenant, args.post_id, args.media_url, args.media_type,
+                    args.media_title, args.audience)
             elif operation == 'post.approve':
                 if state != 'draft' or not schedulable(obj(row['report']), row['channel']):
                     raise HTTPException(409)
@@ -142,6 +146,10 @@ class Marketing:
                     if current is not None:
                         target, generation = current['location'], current['generation']
                         if (args.location, args.connection_generation) != (target, generation):
+                            raise HTTPException(409)
+                        # A connected video network needs the video, who sees it, and YouTube's title.
+                        if row['channel'] in VIDEO and (row['media_type'] != 'video' or row['audience'] not in AUDIENCES[row['channel']]
+                                                        or (row['channel'] == 'youtube' and not row['media_title'])):
                             raise HTTPException(409)
                 row = await conn.fetchrow('''UPDATE tank.trigger_posts SET state='approved',approved_revision=revision,
                     location=$3,connection_generation=$4,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *''',
@@ -203,6 +211,8 @@ class Marketing:
                 if post['summary'] == row['text'] and post['created'] >= claimed.replace(microsecond=0):
                     return post
             return None
+        if row['channel'] in VIDEO:
+            return None  # Never uncertain: the upload's own id is checked on the next attempt.
         if row['channel'] in SOCIAL:
             await self.social.fresh(tenant, row['channel'])
             for post in await self.social.published(tenant, row['channel'], row['location'], claimed, conn=conn):

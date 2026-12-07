@@ -1351,7 +1351,7 @@ class TigerMatchArgs(Body):
 
 TriggerFormat = Literal['product description', 'Google Business Profile post', 'Facebook post',
                         'Instagram caption', 'LinkedIn post', 'X post', 'email',
-                        'page meta description', 'article']
+                        'page meta description', 'article', 'TikTok caption', 'YouTube description']
 
 
 class TriggerCheckArgs(Body):

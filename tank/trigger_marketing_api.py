@@ -66,7 +66,7 @@ async def prepare(action, actor, conn):
             if binding:  # No linked Instagram account: the post is approved for posting by hand.
                 values.update(connection_generation=str(binding['generation']), location=binding['location'])
                 values['brief_markdown'] = preview({**dict(row), 'location': binding['location'], 'connection_generation': binding['generation']})
-        if op == 'post.approve' and row['channel'] in {'linkedin', 'x'}:
+        if op == 'post.approve' and row['channel'] in {'linkedin', 'x', 'tiktok', 'youtube'}:
             binding = await conn.fetchrow("""SELECT generation,account_id AS location FROM tank.trigger_social_connections
                 WHERE tenant_id=$1 AND network=$2 AND status='connected' AND account_id IS NOT NULL""", actor.tenant_id, row['channel'])
             if binding:  # Not connected: the post is approved for posting by hand.
@@ -262,7 +262,7 @@ async def meta_callback(request: Request, actor: Annotated[command.Actor, Depend
 
 @router.post('/v1/command/trigger-social/{network}/oauth/callback')
 async def social_callback(network: str, request: Request, actor: Annotated[command.Actor, Depends(command.identity)]):
-    if network not in {'linkedin', 'x'}:
+    if network not in {'linkedin', 'x', 'tiktok', 'youtube'}:
         raise HTTPException(404)
     actor = await authority(actor, 'trigger.social.connect')
     try:
@@ -273,5 +273,5 @@ async def social_callback(network: str, request: Request, actor: Annotated[comma
     except ValueError:
         raise HTTPException(422) from None
     from trigger_routes import code_receipt
-    await code_receipt(actor.tenant_id, 'trigger.social.connect', messages=[{'role':'user','content':'Connect ' + {'linkedin': 'LinkedIn', 'x': 'X'}[network]}], content=json.dumps(result, default=str))
+    await code_receipt(actor.tenant_id, 'trigger.social.connect', messages=[{'role':'user','content':'Connect ' + {'linkedin': 'LinkedIn', 'x': 'X', 'tiktok': 'TikTok', 'youtube': 'YouTube'}[network]}], content=json.dumps(result, default=str))
     return result

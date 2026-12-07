@@ -2673,7 +2673,7 @@ ALTER TABLE tank.trigger_bot_embed_keys ADD COLUMN IF NOT EXISTS source_id uuid;
 CREATE TABLE IF NOT EXISTS tank.trigger_posts (
  tenant_id uuid NOT NULL, id uuid NOT NULL DEFAULT gen_random_uuid(),
  write_id uuid, user_id text NOT NULL, operation_id uuid NOT NULL,
- channel text NOT NULL CHECK(channel IN ('gbp','facebook','instagram','linkedin','x')),
+ channel text NOT NULL CHECK(channel IN ('gbp','facebook','instagram','linkedin','x','tiktok','youtube')),
  format text NOT NULL, text text NOT NULL, report jsonb NOT NULL, voice_revision jsonb,
  revision integer NOT NULL DEFAULT 1, approved_revision integer,
  state text NOT NULL DEFAULT 'draft' CHECK(state IN ('draft','approved','scheduled','published','failed','cancelled')),
@@ -2695,6 +2695,12 @@ ALTER TABLE tank.trigger_posts ADD COLUMN IF NOT EXISTS media_type text CHECK(me
 ALTER TABLE tank.trigger_posts ADD COLUMN IF NOT EXISTS staged_id text;
 ALTER TABLE tank.trigger_posts ADD COLUMN IF NOT EXISTS staged_check_at timestamptz;
 ALTER TABLE tank.trigger_posts ADD COLUMN IF NOT EXISTS staged_checks integer NOT NULL DEFAULT 0;
+-- Trigger M5: TikTok and YouTube videos (Tank uploads them), the YouTube title and who sees the post.
+-- The channel and network checks above were widened in place (schema changes only add); the
+-- server-day databases are created fresh with them.
+ALTER TABLE tank.trigger_posts ADD COLUMN IF NOT EXISTS media_title text;
+ALTER TABLE tank.trigger_posts ADD COLUMN IF NOT EXISTS audience text
+ CHECK(audience IN ('public','followers','friends','unlisted','private'));
 CREATE TABLE IF NOT EXISTS tank.trigger_post_events (
  tenant_id uuid NOT NULL, id uuid NOT NULL DEFAULT gen_random_uuid(), post_id uuid NOT NULL,
  revision integer NOT NULL, state text NOT NULL, operation_id uuid NOT NULL,
@@ -3063,14 +3069,14 @@ END $$;
 
 -- Trigger M3: LinkedIn and X connections (one account per tenant and network) and one-use consent states.
 CREATE TABLE IF NOT EXISTS tank.trigger_social_connections (
- tenant_id uuid NOT NULL, network text NOT NULL CHECK(network IN ('linkedin','x')),
+ tenant_id uuid NOT NULL, network text NOT NULL CHECK(network IN ('linkedin','x','tiktok','youtube')),
  generation uuid NOT NULL, sealed text,
  status text NOT NULL CHECK(status IN ('connected','disconnected')),
  account_id text, account_name text, expires_at timestamptz, user_id text NOT NULL,
  updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(tenant_id,network)
 );
 CREATE TABLE IF NOT EXISTS tank.trigger_social_states (
- tenant_id uuid NOT NULL, network text NOT NULL CHECK(network IN ('linkedin','x')),
+ tenant_id uuid NOT NULL, network text NOT NULL CHECK(network IN ('linkedin','x','tiktok','youtube')),
  state_hash text NOT NULL, user_id text NOT NULL, generation uuid NOT NULL, sealed text NOT NULL,
  expires_at timestamptz NOT NULL, consumed_at timestamptz, PRIMARY KEY(tenant_id,state_hash)
 );
