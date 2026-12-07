@@ -1,17 +1,19 @@
 /* Zin.Zan console, Figma page 20 frame E (approved 25 Nov 2026). Light surface inside the Workspace shell. */
 .zz {
   --zz-text: #001840;
-  --zz-muted: #3d4a66;
-  --zz-line: #b8bfd0;
-  --zz-canvas: #f4f6fa;
+  --zz-muted: #4a5672;
+  --zz-line: #e2e7f0;
+  --zz-canvas: #f4f6fb;
   --zz-surface: #ffffff;
   --zz-success: #1e7a46;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 24px;
+  gap: 22px;
   min-height: 100%;
-  padding: 24px;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 28px 32px 56px;
   background: var(--zz-canvas);
   color: var(--zz-text);
   font-family: var(--font-inter), Inter, system-ui, sans-serif;
@@ -20,7 +22,7 @@
 .zz p, .zz h1, .zz h2, .zz ul { margin: 0; }
 .zz a { color: var(--zz-text); }
 .zz-icon { display: block; flex: none; }
-.zz h1.zz-title { font-family: var(--font-inter), Inter, system-ui, sans-serif; font-size: 32px; font-weight: 600; line-height: normal; letter-spacing: 0; }
+.zz h1.zz-title { font-family: var(--font-jost), Jost, sans-serif; font-size: 32px; font-weight: 300; line-height: 1.15; letter-spacing: 0; }
 .zz-muted { color: var(--zz-muted); }
 
 /* Workspace sections: Trigger / Action, Primary and Secondary (266:3032, 266:3034). */
