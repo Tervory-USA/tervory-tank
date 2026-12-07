@@ -680,6 +680,10 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `TRIGGER_META_INSTAGRAM` | No | Instagram posts stay hand-posted; Facebook is unaffected. |
 | `TRIGGER_X_CLIENT_ID` | No | The connector cannot identify or authenticate the affected account. |
 | `TRIGGER_X_CLIENT_SECRET` | Yes | The connector cannot identify or authenticate the affected account. |
+| `TRIGGER_TIKTOK_CLIENT_KEY` | No | TikTok posts stay hand-posted. |
+| `TRIGGER_TIKTOK_CLIENT_SECRET` | Yes | TikTok posts stay hand-posted. |
+| `TRIGGER_YOUTUBE_CLIENT_ID` | No | YouTube videos stay hand-posted. |
+| `TRIGGER_YOUTUBE_CLIENT_SECRET` | Yes | YouTube videos stay hand-posted. |
 | `TRIGGER_WHATSAPP_APP_SECRET` | Yes | The connector cannot identify or authenticate the affected account. |
 | `TRIGGER_WHATSAPP_BINDINGS` | No | Incoming numbers lack tenant and timezone bindings. |
 | `TRIGGER_WHATSAPP_TOKEN_*` | Yes | The connector cannot identify or authenticate the affected account. |
@@ -1689,6 +1693,8 @@ One sign-in service serves every country, at auth.tervory.com on the servers. Se
 **Trigger Google (Business Profile):** TRIGGER_GOOGLE_OAUTH_CLIENT_ID, TRIGGER_GOOGLE_OAUTH_CLIENT_SECRET
 **Trigger Facebook** (#624): TRIGGER_META_APP_ID, TRIGGER_META_APP_SECRET, TRIGGER_META_INSTAGRAM (Instagram through the same Page)
 **Trigger LinkedIn and X:** TRIGGER_LINKEDIN_CLIENT_ID, TRIGGER_LINKEDIN_CLIENT_SECRET, TRIGGER_LINKEDIN_PAGES, TRIGGER_X_CLIENT_ID, TRIGGER_X_CLIENT_SECRET
+
+**Trigger TikTok and YouTube:** TRIGGER_TIKTOK_CLIENT_KEY, TRIGGER_TIKTOK_CLIENT_SECRET, TRIGGER_YOUTUBE_CLIENT_ID, TRIGGER_YOUTUBE_CLIENT_SECRET
 **Trigger WhatsApp** (#624): TRIGGER_WHATSAPP_APP_SECRET, TRIGGER_WHATSAPP_VERIFY_TOKEN, TRIGGER_WHATSAPP_TOKEN_CONNECTOR, TRIGGER_WHATSAPP_BINDINGS (includes each number's timezone)
 **Trigger chat bot:** TRIGGER_BOT_HANDOVER_ADDRESSES, TRIGGER_BOT_TRUSTED_PROXY_CIDRS
 

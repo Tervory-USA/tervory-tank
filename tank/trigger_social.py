@@ -11,12 +11,27 @@ Official references (checked 7 Dec 2026):
   confidential client; offline.access gives a refresh token that rotates on use.
   POST https://api.x.com/2/tweets {"text"} returns data.id.
 
+- TikTok (Content Posting API, direct post): Login Kit authorize at
+  https://www.tiktok.com/v2/auth/authorize/ with client_key; token, refresh (may
+  rotate) and revoke at https://open.tiktokapis.com/v2/oauth/{token,revoke}/.
+  creator_info/query gives the privacy levels the account allows; video/init with
+  FILE_UPLOAD returns publish_id and upload_url; chunks (5-64 MB, the last up to
+  128 MB) are PUT with Content-Range (206 more, 201 done); status/fetch reports
+  PUBLISH_COMPLETE with publicaly_available_post_id, or FAILED with fail_reason.
+  Until TikTok audits the app, posts are visible to the creator only.
+- YouTube Data API v3: Google OAuth (offline access) with youtube.upload and
+  youtube.readonly; channels?mine=true names the channel; videos.insert by the
+  resumable protocol (session URI in Location, 308 with Range while incomplete,
+  "bytes */N" asks how far it got, 404 means start again). Title at most 100 and
+  description at most 5000 characters, neither with < or >.
+
 A connection is one account per tenant and network (a LinkedIn member or one of
 its pages; the X account that consented). Posts bind to that account and the
 connection generation at approval, like Facebook and Google Business Profile.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import os
@@ -26,15 +41,23 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import quote, urlencode
 from uuid import uuid4
 
+import trigger_media
 from fastapi import HTTPException
 from trigger_google import Google, GoogleFailure
-from trigger_marketing_contract import utc_now
+from trigger_marketing_contract import AUDIENCES, utc_now
 from vault import open_seal, seal
 
-NETWORKS = ('linkedin', 'x')
+NETWORKS = ('linkedin', 'x', 'tiktok', 'youtube')
 LINKEDIN_VERSION = '202611'
 LINKEDIN_API = 'https://api.linkedin.com/'
 X_API = 'https://api.x.com/2/'
+TIKTOK_API = 'https://open.tiktokapis.com/v2/'
+YOUTUBE_API = 'https://www.googleapis.com/youtube/v3/'
+YOUTUBE_UPLOAD = 'https://www.googleapis.com/upload/youtube/v3/videos'
+VIDEO_CHECKS = 30  # Once a minute while TikTok processes the upload: at most half an hour.
+TIKTOK_SINGLE = 64_000_000  # Up to this size one chunk; above it 10 MB chunks.
+TIKTOK_CHUNK = 10_000_000
+YOUTUBE_CHUNK = 32 * 256 * 1024  # 8 MiB, a multiple of 256 KiB as the resumable protocol asks.
 CONFIG = {
     'linkedin': {
         'auth': 'https://www.linkedin.com/oauth/v2/authorization',
@@ -54,12 +77,34 @@ CONFIG = {
         'page_scopes': (),
         'env': ('TRIGGER_X_CLIENT_ID', 'TRIGGER_X_CLIENT_SECRET'),
     },
+    'tiktok': {
+        'auth': 'https://www.tiktok.com/v2/auth/authorize/',
+        'token': TIKTOK_API + 'oauth/token/',
+        'revoke': TIKTOK_API + 'oauth/revoke/',
+        'redirect': 'https://app.tervory.com/oauth/trigger-tiktok/callback',
+        'scopes': ('user.info.basic', 'video.publish'),
+        'page_scopes': (),
+        'env': ('TRIGGER_TIKTOK_CLIENT_KEY', 'TRIGGER_TIKTOK_CLIENT_SECRET'),
+    },
+    'youtube': {
+        'auth': 'https://accounts.google.com/o/oauth2/v2/auth',
+        'token': 'https://oauth2.googleapis.com/token',
+        'revoke': 'https://oauth2.googleapis.com/revoke',
+        'redirect': 'https://app.tervory.com/oauth/trigger-youtube/callback',
+        'scopes': ('https://www.googleapis.com/auth/youtube.upload', 'https://www.googleapis.com/auth/youtube.readonly'),
+        'page_scopes': (),
+        'env': ('TRIGGER_YOUTUBE_CLIENT_ID', 'TRIGGER_YOUTUBE_CLIENT_SECRET'),
+    },
 }
 LITTLE_TEXT = re.compile(r'([\\|{}@\[\]()<>#*_~])')
 PERSON = re.compile(r'urn:li:person:[A-Za-z0-9_-]{1,100}')
 ORGANIZATION = re.compile(r'urn:li:organization:[0-9]{1,30}')
 POST_URN = re.compile(r'urn:li:(?:share|ugcPost):[0-9]{1,40}')
 X_ID = re.compile(r'[0-9]{1,30}')
+OPEN_ID = re.compile(r'[A-Za-z0-9_.-]{1,100}')
+CHANNEL_ID = re.compile(r'UC[A-Za-z0-9_-]{22}')
+VIDEO_ID = re.compile(r'[A-Za-z0-9_-]{11}')
+PUBLISH_ID = re.compile(r'[A-Za-z0-9_.~-]{1,64}')
 
 
 def context(tenant, network, purpose):
@@ -76,9 +121,15 @@ def settings(network):
     if network == 'linkedin':
         values = {'client_id': os.environ.get('TRIGGER_LINKEDIN_CLIENT_ID', ''),
                   'client_secret': os.environ.get('TRIGGER_LINKEDIN_CLIENT_SECRET', '')}
-    else:
+    elif network == 'x':
         values = {'client_id': os.environ.get('TRIGGER_X_CLIENT_ID', ''),
                   'client_secret': os.environ.get('TRIGGER_X_CLIENT_SECRET', '')}
+    elif network == 'tiktok':
+        values = {'client_id': os.environ.get('TRIGGER_TIKTOK_CLIENT_KEY', ''),
+                  'client_secret': os.environ.get('TRIGGER_TIKTOK_CLIENT_SECRET', '')}
+    else:
+        values = {'client_id': os.environ.get('TRIGGER_YOUTUBE_CLIENT_ID', ''),
+                  'client_secret': os.environ.get('TRIGGER_YOUTUBE_CLIENT_SECRET', '')}
     if not all(values.values()):
         raise HTTPException(503, {'missing_settings': [env for key, env in (('client_id', ident), ('client_secret', secret)) if not values[key]]})
     return values
@@ -124,17 +175,24 @@ class Social(Google):
             data = response.json() if response.content else {}
         except ValueError:
             raise SocialFailure(502, uncertain=may_have_sent) from None
+        error = data.get('error') if isinstance(data, dict) else None
         if response.is_success:
             if not isinstance(data, dict):
                 raise SocialFailure(502, uncertain=may_have_sent)
+            if isinstance(error, dict) and error.get('code') not in (None, 'ok'):
+                # TikTok reports some refusals (daily caps, bans) inside a 200.
+                status = 429 if error.get('code') == 'rate_limit_exceeded' else 400
+                raise SocialFailure(status, scrub(error.get('message') or str(error.get('code')), redactions))
             return data
         message = None
         if isinstance(data, dict):
-            # LinkedIn: {"message"}; X: {"detail"} or {"errors":[{"message"}]}; OAuth: {"error_description"}.
+            # LinkedIn: {"message"}; X: {"detail"} or {"errors":[{"message"}]}; OAuth: {"error_description"};
+            # TikTok and Google: {"error": {"message"}}.
             errors = data.get('errors')
             first = errors[0] if isinstance(errors, list) and errors and isinstance(errors[0], dict) else {}
+            nested = error if isinstance(error, dict) else {}
             message = next((m for m in (data.get('detail'), data.get('message'), first.get('message'),
-                                        data.get('error_description')) if isinstance(m, str)), None)
+                                        nested.get('message'), data.get('error_description')) if isinstance(m, str) and m), None)
         # A structured 4xx is a known refusal. A 5xx after a POST may have published.
         uncertain = may_have_sent and (response.status_code >= 500 or not isinstance(data, dict))
         raise SocialFailure(response.status_code, scrub(message, redactions), uncertain=uncertain)
@@ -167,6 +225,11 @@ class Social(Google):
                 utc_now() + timedelta(minutes=10))
         params = {'response_type': 'code', 'client_id': app['client_id'], 'redirect_uri': config['redirect'],
                   'scope': ' '.join(scopes(network)), 'state': state}
+        if network == 'tiktok':
+            params['client_key'] = params.pop('client_id')
+            params['scope'] = ','.join(scopes(network))
+        if network == 'youtube':
+            params.update(access_type='offline', prompt='consent')  # A refresh token on every consent.
         if network == 'x':
             challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
             params.update(code_challenge=challenge, code_challenge_method='S256')
@@ -177,6 +240,9 @@ class Social(Google):
         if network == 'x':
             basic = base64.b64encode(f"{app['client_id']}:{app['client_secret']}".encode()).decode()
             response = await self.http('POST', config['token'], data=form, headers={'Authorization': 'Basic ' + basic})
+        elif network == 'tiktok':
+            response = await self.http('POST', config['token'], data={**form, 'client_key': app['client_id'],
+                                                                      'client_secret': app['client_secret']})
         else:
             response = await self.http('POST', config['token'], data={**form, **app})
         data = self.result(response, (*redactions, app['client_secret']))
@@ -188,6 +254,11 @@ class Social(Google):
         bundle = {'access_token': token, 'expires_at': (utc_now() + timedelta(seconds=expires)).isoformat()}
         if refresh is not None:
             bundle['refresh_token'] = credential(refresh)
+        if network == 'tiktok':
+            open_id = data.get('open_id')
+            if not isinstance(open_id, str) or not OPEN_ID.fullmatch(open_id):
+                raise SocialFailure(502)
+            bundle['open_id'] = open_id
         return bundle
 
     async def _call(self, network, token, method, url, *, may_have_sent=False, redactions=(), headers=None, **kwargs):
@@ -197,7 +268,21 @@ class Social(Google):
                                    headers={'Authorization': 'Bearer ' + token, **(headers or {})}, **kwargs)
         return response, self.result(response, (token, settings(network)['client_secret'], *redactions), may_have_sent=may_have_sent)
 
-    async def _owner(self, network, token):
+    async def _owner(self, network, token, bundle=None):
+        if network == 'tiktok':
+            info = await self._creator(token)
+            name = info.get('creator_username')
+            return bundle['open_id'], '@' + name if isinstance(name, str) and re.fullmatch(r'[A-Za-z0-9_.]{1,24}', name) else 'TikTok account'
+        if network == 'youtube':
+            _, data = await self._call(network, token, 'GET', YOUTUBE_API + 'channels', params={'part': 'snippet', 'mine': 'true'})
+            items = data.get('items')
+            channel = items[0] if isinstance(items, list) and items and isinstance(items[0], dict) else None
+            if channel is None:
+                raise SocialFailure(409, 'This Google account has no YouTube channel.')
+            if not CHANNEL_ID.fullmatch(str(channel.get('id', ''))):
+                raise SocialFailure(502)
+            snippet = channel.get('snippet') if isinstance(channel.get('snippet'), dict) else {}
+            return channel['id'], scrub(snippet.get('title'), (token,)) or 'YouTube channel'
         if network == 'linkedin':
             _, data = await self._call(network, token, 'GET', LINKEDIN_API + 'v2/userinfo')
             sub = data.get('sub')
@@ -228,7 +313,7 @@ class Social(Google):
         if network == 'x':
             form['code_verifier'] = saved['verifier']
         bundle = await self._token(network, form, (code, saved['verifier']))
-        account, name = await self._owner(network, bundle['access_token'])
+        account, name = await self._owner(network, bundle['access_token'], bundle)
         bundle['owner'] = account
         encrypted = seal(bundle, context(actor.tenant_id, network, str(row['generation'])))
         async with self.pool.acquire() as conn, conn.transaction():
@@ -317,6 +402,8 @@ class Social(Google):
         return {'location': row['account_id'], 'generation': row['generation']}
 
     async def publish(self, tenant, network, account, text, *, conn):
+        if network in {'tiktok', 'youtube'}:
+            raise HTTPException(409)  # Videos go through video().
         row, bundle = await self.bundle(tenant, network, conn=conn)
         if row['account_id'] != account:
             raise HTTPException(409)
@@ -378,6 +465,131 @@ class Social(Google):
                           'searchUrl': 'https://x.com/i/web/status/' + item['id']})
         return found
 
+    async def _creator(self, token, redactions=()):
+        _, data = await self._call('tiktok', token, 'POST', TIKTOK_API + 'post/publish/creator_info/query/',
+                                   redactions=redactions, headers={'Content-Type': 'application/json; charset=UTF-8'}, content=b'{}')
+        info = data.get('data')
+        if not isinstance(info, dict):
+            raise SocialFailure(502)
+        return info
+
+    async def _clear(self, conn, tenant, row):
+        await conn.execute('UPDATE tank.trigger_posts SET staged_id=NULL,staged_checks=0 WHERE tenant_id=$1 AND id=$2', tenant, row['id'])
+
+    async def video(self, tenant, row, *, conn):
+        """Upload the post's video. Returns the published post, or None while TikTok processes it.
+
+        The upload's id (TikTok publish_id, YouTube session) is kept on the post before
+        the last byte is sent, so a lost answer is settled by asking about that upload,
+        never by sending the video again.
+        """
+        network = row['channel']
+        connection, bundle = await self.bundle(tenant, network, conn=conn)
+        if connection['account_id'] != row['location'] or row['media_type'] != 'video':
+            raise HTTPException(409)
+        token = credential(bundle.get('access_token'))
+        redactions = tuple(v for v in bundle.values() if isinstance(v, str))
+        if network == 'youtube':
+            return await self._youtube(tenant, row, token, redactions, conn)
+        return await self._tiktok(tenant, row, connection, token, redactions, conn)
+
+    async def _tiktok(self, tenant, row, connection, token, redactions, conn):
+        json_headers = {'Content-Type': 'application/json; charset=UTF-8'}
+        publish_id = row['staged_id']
+        if not publish_id:
+            level = AUDIENCES['tiktok'].get(row['audience'])
+            options = (await self._creator(token, redactions)).get('privacy_level_options')
+            if not isinstance(options, list) or level not in options:
+                raise SocialFailure(422, 'This TikTok account does not allow that audience for posts. Choose another.')
+            async with trigger_media.video(row['media_url']) as file:
+                chunk = file.size if file.size <= TIKTOK_SINGLE else TIKTOK_CHUNK
+                total = file.size // chunk
+                _, data = await self._call('tiktok', token, 'POST', TIKTOK_API + 'post/publish/video/init/', redactions=redactions,
+                    headers=json_headers, json={'post_info': {'title': row['text'], 'privacy_level': level},
+                                                'source_info': {'source': 'FILE_UPLOAD', 'video_size': file.size,
+                                                                'chunk_size': chunk, 'total_chunk_count': total}})
+                init = data.get('data') if isinstance(data.get('data'), dict) else {}
+                publish_id, upload = init.get('publish_id'), init.get('upload_url')
+                if (not isinstance(publish_id, str) or not PUBLISH_ID.fullmatch(publish_id) or not isinstance(upload, str)
+                        or not re.fullmatch(r'https://[a-z0-9.-]+\.tiktokapis\.com/[^\s]{1,2000}', upload)):
+                    raise SocialFailure(502)
+                await conn.execute('UPDATE tank.trigger_posts SET staged_id=$3,staged_checks=0 WHERE tenant_id=$1 AND id=$2',
+                                   tenant, row['id'], publish_id)
+                for index in range(total):
+                    start = index * chunk
+                    end = file.size - 1 if index == total - 1 else start + chunk - 1
+                    last = index == total - 1
+                    try:
+                        response = await self.http('PUT', upload, content=await asyncio.to_thread(file.read, start, end), headers={
+                            'Content-Type': file.content_type, 'Content-Range': f'bytes {start}-{end}/{file.size}'})
+                    except GoogleFailure:
+                        if not last:
+                            await self._clear(conn, tenant, row)  # Nothing posts before the last chunk.
+                        raise  # After the last chunk the status check below settles it.
+                    if response.status_code != (201 if last else 206):
+                        await self._clear(conn, tenant, row)
+                        self.result(response, (*redactions, upload))
+                        raise SocialFailure(502)
+        _, data = await self._call('tiktok', token, 'POST', TIKTOK_API + 'post/publish/status/fetch/', redactions=redactions,
+                                   headers=json_headers, json={'publish_id': publish_id})
+        info = data.get('data') if isinstance(data.get('data'), dict) else {}
+        status = info.get('status')
+        if status == 'PUBLISH_COMPLETE':
+            ids = info.get('publicaly_available_post_id')  # TikTok's spelling.
+            post = str(ids[0]) if isinstance(ids, list) and ids and re.fullmatch(r'[0-9]{1,30}', str(ids[0])) else None
+            user = (connection['account_name'] or '').removeprefix('@')
+            url = ('https://www.tiktok.com/@' + user + '/video/' + post) if post and re.fullmatch(r'[A-Za-z0-9_.]{1,24}', user) else None
+            return {'name': post or publish_id, 'searchUrl': url}  # A creator-only post has no public id.
+        if status in {'PROCESSING_UPLOAD', 'PROCESSING_DOWNLOAD'} and row['staged_checks'] < VIDEO_CHECKS:
+            return None
+        await self._clear(conn, tenant, row)
+        if status == 'FAILED':
+            reason = info.get('fail_reason')
+            reason = reason.replace('_', ' ') if isinstance(reason, str) and re.fullmatch(r'[a-z_]{1,60}', reason) else 'no reason given'
+            raise SocialFailure(422, 'TikTok could not post the video (' + reason + ').')
+        if status == 'SEND_TO_USER_INBOX':
+            raise SocialFailure(422, 'TikTok sent the video to the creator\'s inbox to finish there.')
+        if status in {'PROCESSING_UPLOAD', 'PROCESSING_DOWNLOAD'}:
+            raise SocialFailure(422, 'TikTok did not finish processing the video in time.')
+        raise SocialFailure(502)
+
+    async def _youtube(self, tenant, row, token, redactions, conn):
+        purpose = 'upload:' + str(row['id'])
+        session = open_seal(row['staged_id'], context(tenant, 'youtube', purpose))['uri'] if row['staged_id'] else None
+        auth = {'Authorization': 'Bearer ' + token}
+        async with trigger_media.video(row['media_url']) as file:
+            offset = None
+            if session:
+                # How far did the earlier upload get? A finished one answers with the video.
+                response = await self.http('PUT', session, content=b'', headers={**auth, 'Content-Range': f'bytes */{file.size}'})
+                if response.status_code in {404, 410}:
+                    session = None  # Expired: start again.
+                elif response.status_code == 308:
+                    offset = received(response)
+                else:
+                    return uploaded(self.result(response, (*redactions, session)))
+            if session is None:
+                response = await self.http('POST', YOUTUBE_UPLOAD, params={'uploadType': 'resumable', 'part': 'snippet,status'},
+                    headers={**auth, 'X-Upload-Content-Length': str(file.size), 'X-Upload-Content-Type': file.content_type},
+                    json={'snippet': {'title': row['media_title'], 'description': row['text'], 'categoryId': '22'},
+                          'status': {'privacyStatus': AUDIENCES['youtube'][row['audience']], 'selfDeclaredMadeForKids': False}})
+                self.result(response, redactions)
+                session = response.headers.get('location', '')
+                if not session.startswith(YOUTUBE_UPLOAD + '?') or any(c.isspace() for c in session) or len(session) > 4000:
+                    raise SocialFailure(502)
+                await conn.execute('UPDATE tank.trigger_posts SET staged_id=$3 WHERE tenant_id=$1 AND id=$2', tenant, row['id'],
+                                   seal({'uri': session}, context(tenant, 'youtube', purpose)))
+                offset = 0
+            while True:
+                end = min(offset + YOUTUBE_CHUNK, file.size) - 1
+                response = await self.http('PUT', session, content=await asyncio.to_thread(file.read, offset, end), headers={
+                    **auth, 'Content-Type': file.content_type, 'Content-Range': f'bytes {offset}-{end}/{file.size}'})
+                if response.status_code != 308:
+                    return uploaded(self.result(response, (*redactions, session)))
+                offset = received(response)
+                if offset >= file.size:
+                    raise SocialFailure(502)
+
     def matches(self, network, text, summary):
         return summary == (little_text(text) if network == 'linkedin' else text)
 
@@ -393,8 +605,15 @@ class Social(Google):
                                                headers={'Authorization': 'Basic ' + basic})
                     self.result(response, (*[v for v in bundle.values() if isinstance(v, str)], app['client_secret']))
             return
-        response = await self.http('POST', CONFIG[network]['revoke'], data={**app, 'token': token})
-        self.result(response, (token, app['client_secret']))
+        if network == 'tiktok':
+            response = await self.http('POST', CONFIG[network]['revoke'], data={'client_key': app['client_id'],
+                                        'client_secret': app['client_secret'], 'token': token})
+        elif network == 'youtube':
+            # Revoking the refresh token ends the whole grant.
+            response = await self.http('POST', CONFIG[network]['revoke'], data={'token': bundle.get('refresh_token') or token})
+        else:
+            response = await self.http('POST', CONFIG[network]['revoke'], data={**app, 'token': token})
+        self.result(response, (*[v for v in bundle.values() if isinstance(v, str)], app['client_secret']))
 
     async def disconnect(self, tenant, network, generation):
         check_network(network)
@@ -408,6 +627,24 @@ class Social(Google):
                 account_id=NULL,account_name=NULL,expires_at=NULL,updated_at=now() WHERE tenant_id=$1 AND network=$2""", tenant, network)
             await conn.execute('DELETE FROM tank.trigger_social_states WHERE tenant_id=$1 AND network=$2', tenant, network)
         return {'network': network, 'status': 'disconnected'}
+
+
+def received(response):
+    """The next byte YouTube wants, from a 308's Range header (none: nothing yet)."""
+    value = response.headers.get('range')
+    if value is None:
+        return 0
+    match = re.fullmatch(r'bytes=0-([0-9]{1,15})', value.strip())
+    if not match:
+        raise SocialFailure(502)
+    return int(match[1]) + 1
+
+
+def uploaded(data):
+    ident = data.get('id')
+    if not isinstance(ident, str) or not VIDEO_ID.fullmatch(ident):
+        raise SocialFailure(502)
+    return {'name': ident, 'searchUrl': 'https://www.youtube.com/watch?v=' + ident}
 
 
 def view(row):
