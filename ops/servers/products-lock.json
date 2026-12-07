@@ -99,11 +99,15 @@
     },
     "zenas": {
       "repo": "Tervory-AI/tervory-zenas",
-      "commit": "9424dae47432ec867ffce0b342566d7f338c8db2",
+      "commit": "8ab2083e063fd13824076a566e0acbd07ace3ee3",
       "image": "ghcr.io/tervory-ai/zenas",
-      "digest": "sha256:3d858c7026baeadccbc5eb98f6d497bdda701f8e24a276e6be5a6391c7e30a75",
-      "tank_commit": "15bf643e957cdde1aa16f3d059e196258092cf87",
-      "tank_paths": "agents/_chassis/chassis agents/_chassis/requirements.txt agents/rig/rigbox/reserve.py agents/tiger/alert_email.py agents/zenas/core/areas.json agents/zenas/core/scope_rules.py agents/zenas/pool/schema.sql agents/zenas/schema.sql"
+      "digest": "sha256:d316116d3528c61c141fccf893d4bc74a0daab624cc90e48a1e229f5a7085e14",
+      "tank_commit": "2ecd2ee6b221ea4467b6ebe266188ab0ff624a75",
+      "tank_paths": "agents/_chassis/chassis agents/_chassis/requirements.txt agents/rig/rigbox/reserve.py agents/tiger/alert_email.py agents/zenas/core/areas.json agents/zenas/core/scope_rules.py agents/zenas/pool/schema.sql agents/zenas/schema.sql",
+      "mirror": {
+        "path": "agents/zenas/core/engine.py",
+        "tree": "6f2b4f92078cc758fba6f1f7df8b94df1b89e624"
+      }
     },
     "market-lab-researcher": {
       "repo": "Tervory-AI/tervory-market-lab",
