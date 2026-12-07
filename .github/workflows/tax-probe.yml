@@ -26,5 +26,6 @@ jobs:
       - name: Probe
         run: >
           python .github/scripts/tax_probe.py
-          "https://dor.mo.gov/pdf/rates/2026/october2026.xlsx#rows=(-000'|JACKSON|ST. LOUIS|KANSAS CITY|SPRINGFIELD|COLUMBIA)"
-          "https://services5.arcgis.com/f4lpEvI6fkgVYigk/arcgis/rest/services?f=json"
+          "https://services5.arcgis.com/f4lpEvI6fkgVYigk/arcgis/rest/services/New_Mexico_gross_receipts_tax_July_2026_June_2027_pub_WM/FeatureServer?f=json"
+          "https://services5.arcgis.com/f4lpEvI6fkgVYigk/arcgis/rest/services/New_Mexico_gross_receipts_tax_July_2026_June_2027_pub_WM/FeatureServer/0?f=json"
+          "https://services5.arcgis.com/f4lpEvI6fkgVYigk/arcgis/rest/services/New_Mexico_gross_receipts_tax_July_2026_June_2027_pub_WM/FeatureServer/0/query?where=1%3D1&outFields=*&returnGeometry=false&resultRecordCount=40&f=json"
