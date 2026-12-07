@@ -62,7 +62,7 @@ REQUIRED = {"invoice": ("payment_reference", "amount", "currency", "account_numb
 
 def check_character(body: str) -> str:
     """Luhn mod 32 over Crockford's alphabet: catches every single-character error and
-    every swap of two neighbouring characters."""
+    every swap of two neighbouring characters except "0" with "Z" (new_reference avoids it)."""
     total, factor = 0, 2
     for character in reversed(body):
         addend = factor * ALPHABET.index(character)
@@ -77,8 +77,13 @@ def valid_reference(value: str) -> bool:
 
 
 def new_reference() -> str:
-    body = "".join(secrets.choice(ALPHABET) for _ in range(BODY_LENGTH))
-    return body + check_character(body)
+    # Luhn mod 32 misses one swap: the first and last characters ("0" and "Z") side by
+    # side. Issue no reference with that pair, so every neighbour swap is caught.
+    while True:
+        body = "".join(secrets.choice(ALPHABET) for _ in range(BODY_LENGTH))
+        reference = body + check_character(body)
+        if "0Z" not in reference and "Z0" not in reference:
+            return reference
 
 
 def normalise(text: str) -> str:

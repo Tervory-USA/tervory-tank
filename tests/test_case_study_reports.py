@@ -50,6 +50,9 @@ async def api(monkeypatch):
             await conn.execute((ROOT / "agents/trigger/schema.sql").read_text())
             await conn.execute((ROOT / "tank/schema.sql").read_text())
         monkeypatch.setattr(main, "_pool", pool)
+        # Founder reads take main's admin pool when one is set; an earlier test's
+        # startup can leave a closed one behind, so this database serves both.
+        monkeypatch.setattr(main, "_admin_pool", None)
         monkeypatch.setattr(main, "box_region", lambda: "us-east")
         monkeypatch.setenv("TANK_API_KEY", "local-fixture")
         set_founders(monkeypatch, "fixture-founder")

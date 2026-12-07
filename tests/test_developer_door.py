@@ -1,6 +1,5 @@
 """Tank for developers (tank/developer_door.py) on real Postgres: keys, budgets, the receipt feed."""
 import os
-import sys
 import types
 import uuid
 from decimal import Decimal
@@ -64,7 +63,7 @@ class Engine:
 def door(monkeypatch, pool, actor, cost=Decimal("0.40")):
     monkeypatch.setenv("DEVELOPER_DOOR_ENABLED", "true")
     engine = Engine(pool, cost)
-    monkeypatch.setitem(sys.modules, "main", engine)
+    monkeypatch.setattr(developer_door, "tank", lambda: engine)
     app = FastAPI()
     app.include_router(developer_door.router)
     app.dependency_overrides[command.identity] = lambda: actor

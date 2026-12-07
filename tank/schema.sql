@@ -5246,6 +5246,64 @@ BEGIN
         END LOOP;
     END IF;
 END $$;
+-- Vouch (tank/vouch.py): per-agent spend limits for paid tools, data and compute, the vendors
+-- each agent may use, and one row per purchase request with its decision and receipt.
+-- Tervory never holds the money; these rows are limits, decisions and receipts only.
+CREATE TABLE IF NOT EXISTS tank.vouch_agents (
+    tenant_id uuid NOT NULL,
+    agent text NOT NULL CHECK (agent ~ '^[a-z0-9][a-z0-9._-]{0,63}$'),
+    monthly_budget_usd numeric(12,2) NOT NULL CHECK (monthly_budget_usd > 0),
+    auto_approve_usd numeric(12,2) NOT NULL DEFAULT 0 CHECK (auto_approve_usd >= 0),
+    skill_level smallint NOT NULL DEFAULT 0 CHECK (skill_level BETWEEN 0 AND 3),
+    frozen boolean NOT NULL DEFAULT false,
+    updated_by text NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id, agent)
+);
+CREATE TABLE IF NOT EXISTS tank.vouch_vendors (
+    tenant_id uuid NOT NULL,
+    agent text NOT NULL,
+    vendor text NOT NULL CHECK (vendor ~ '^[a-z0-9][a-z0-9.-]{0,252}$'),
+    added_by text NOT NULL,
+    added_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id, agent, vendor),
+    FOREIGN KEY (tenant_id, agent) REFERENCES tank.vouch_agents(tenant_id, agent) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS tank.vouch_purchases (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id uuid NOT NULL,
+    agent text NOT NULL,
+    vendor text NOT NULL,
+    amount_usd numeric(12,2) NOT NULL CHECK (amount_usd > 0),
+    purpose text NOT NULL CHECK (length(purpose) BETWEEN 1 AND 500),
+    state text NOT NULL CHECK (state IN ('approved','held','refused','paid','cancelled')),
+    reason text NOT NULL,
+    requested_by text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    decided_by text,
+    decided_at timestamptz,
+    paid_usd numeric(12,2) CHECK (paid_usd >= 0 AND paid_usd <= amount_usd),
+    reference text CHECK (reference IS NULL OR length(reference) BETWEEN 1 AND 200),
+    paid_at timestamptz,
+    CHECK ((state = 'paid') = (paid_at IS NOT NULL AND paid_usd IS NOT NULL AND reference IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS vouch_purchases_month ON tank.vouch_purchases (tenant_id, agent, created_at);
+-- Follow an existing RLS rollout; do not turn it on for a legacy installation.
+DO $$
+DECLARE target text;
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_class WHERE oid='tank.command_threads'::regclass AND relrowsecurity) THEN
+        FOREACH target IN ARRAY ARRAY['tank.vouch_agents','tank.vouch_vendors','tank.vouch_purchases'] LOOP
+            EXECUTE format('ALTER TABLE %s ENABLE ROW LEVEL SECURITY', target);
+            EXECUTE format('ALTER TABLE %s FORCE ROW LEVEL SECURITY', target);
+            IF NOT EXISTS (SELECT 1 FROM pg_policy WHERE polrelid=target::regclass AND polname='tenant_access') THEN
+                EXECUTE format('CREATE POLICY tenant_access ON %s FOR ALL TO PUBLIC '
+                    'USING (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid) '
+                    'WITH CHECK (tenant_id=NULLIF(current_setting(''app.tenant_id'',true),'''')::uuid)', target);
+            END IF;
+        END LOOP;
+    END IF;
+END $$;
 -- BEGIN GENERATED AGENT MEMORY (hermes/record_schema.py)
 CREATE SCHEMA IF NOT EXISTS agent_tank;
 CREATE TABLE IF NOT EXISTS agent_tank.memory_records (

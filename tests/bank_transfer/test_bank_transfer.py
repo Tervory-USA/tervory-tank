@@ -133,6 +133,7 @@ async def test_reference_check_character_and_uniqueness_per_tenant(clients):
             swapped = sample[:position] + sample[position + 1] + sample[position] + sample[position + 2:]
             assert not bank.valid_reference(swapped)
     assert not any(c in "ILOU" for r in references for c in r)
+    assert not any("0Z" in r or "Z0" in r for r in references), "the one swap Luhn mod 32 cannot see"
     spaced = " ".join([sample[:3], sample[3:6].lower(), sample[6:]])
     assert bank.find_reference(spaced) == sample
     assert bank.find_reference("PAYMENT " + sample.lower() + " THANKS") == sample
