@@ -787,6 +787,41 @@ export function MarketLabView({
       </aside>
       <div className="ml-main" data-scroll-root>
         <div className="ml-body">
+          <nav className="product-subnav" aria-label="Market Lab sections">
+            {SECTIONS.map((section) => (
+              <button
+                key={section.id}
+                className={!pluginsOpen && active === section.id ? "active" : undefined}
+                type="button"
+                aria-current={!pluginsOpen && active === section.id ? "page" : undefined}
+                onClick={() => openSection(section.id)}
+              >
+                {section.label}
+              </button>
+            ))}
+            <button
+              className={pluginsOpen ? "active" : undefined}
+              type="button"
+              aria-expanded={pluginsOpen}
+              onClick={() => {
+                setMenu(false);
+                setPluginsOpen(true);
+              }}
+            >
+              Plugins
+            </button>
+            {quarantine ? (
+              <button
+                className={!pluginsOpen && active === "quarantine" ? "active" : undefined}
+                type="button"
+                aria-current={!pluginsOpen && active === "quarantine" ? "page" : undefined}
+                onClick={() => openSection("quarantine")}
+              >
+                Feed review
+              </button>
+            ) : null}
+            <a href="/market-lab/receipts">Usage</a>
+          </nav>
           <header className="ml-header" id="overview">
             <div>
               <h1>Market Lab</h1>

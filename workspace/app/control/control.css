@@ -1,9 +1,5 @@
-/* Scoped to this route: the client dashboard still uses dashboard.css unchanged. */
-.app-shell:has(.control-panel) { display: block; min-height: 100vh; background: #f4f6fa; }
-.app-shell:has(.control-panel) > :not(.shell-main) { display: none; }
-.app-shell:has(.control-panel) .shell-main { margin: 0 !important; padding: 0 !important; width: 100%; max-width: none; }
-.app-shell:has(.control-panel) .shell-main > main { max-width: none !important; width: 100%; margin: 0 !important; padding: 0 !important; }
-.control-panel { color-scheme: light; background: #f4f6fa; color: #001840; min-height: 100vh; padding: 24px 32px 32px; display: flex; flex-direction: column; gap: 18px; font: 400 13px/normal var(--font-inter), sans-serif; }
+/* Founder Control panel runs inside the unified workspace shell. */
+.control-panel { color-scheme: light; background: #f4f6fb; color: #001840; min-height: 100%; max-width: 1220px; margin: 0 auto; padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 18px; font: 400 13px/normal var(--font-inter), sans-serif; }
 .control-panel * { box-sizing: border-box; }
 .control-panel h1, .control-panel h2, .control-panel p { margin: 0; }
 .control-panel h2 { font: 600 16px/normal var(--font-inter), sans-serif; }
@@ -11,17 +7,18 @@
 .control-panel a:focus-visible, .control-panel button:focus-visible { outline: 2px solid #001840; outline-offset: 3px; }
 .control-top { display: flex; align-items: center; gap: 14px; width: 100%; }
 .control-top > img { width: 180px; height: 33px; object-fit: contain; flex-shrink: 0; }
-.control-top h1 { font: 300 22px/normal var(--font-jost), sans-serif; color: #3d4a66; white-space: nowrap; }
+.app-shell .control-top > img { display: none; }
+.control-top h1 { font: 300 28px/1.15 var(--font-jost), sans-serif; color: #001840; white-space: nowrap; }
 .control-top > button { margin-left: auto; }
-.control-panel .control-button { display: inline-block; flex-shrink: 0; padding: 7px 12px; border: 1px solid #b8bfd0; border-radius: 8px; background: white; color: #001840; font: 600 13px/normal var(--font-inter), sans-serif; white-space: nowrap; cursor: pointer; }
+.control-panel .control-button { display: inline-block; flex-shrink: 0; padding: 8px 14px; border: 1px solid #b8bfd0; border-radius: 10px; background: white; color: #001840; font: 600 13px/normal var(--font-inter), sans-serif; white-space: nowrap; cursor: pointer; }
 .control-panel .control-button:disabled { cursor: default; opacity: 1; }
 .control-panel .control-button.primary { background: #001840; color: white; border: 0; }
 .control-panel .control-button.green { background: #1e7a46; color: white; border: 0; }
 .control-panel .control-button.danger { padding: 10px 18px; background: #e80008; color: white; border: 0; font-size: 14px; }
-.control-card { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; border: 1px solid #b8bfd0; border-radius: 14px; padding: 20px; background: white; }
-.control-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; width: 100%; }
+.control-card { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; border: 1px solid #e2e7f0; border-radius: 16px; padding: 20px 22px; background: white; box-shadow: 0 1px 3px rgba(0, 24, 64, 0.04); }
+.control-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; width: 100%; }
 .control-metric { gap: 6px; }
-.control-label { font-size: 13px; color: #3d4a66; }
+.control-label { font-size: 13px; color: #4a5672; }
 .control-number, .control-value, .control-needs-count { font-family: var(--font-mono), monospace; font-variant-numeric: tabular-nums; }
 .control-value { font-size: 26px; white-space: nowrap; }
 .control-metric-sub { display: flex; gap: 8px; align-items: center; width: 100%; color: #3d4a66; font-size: 12px; white-space: normal; flex-wrap: wrap; }
