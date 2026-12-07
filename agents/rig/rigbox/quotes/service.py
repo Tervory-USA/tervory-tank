@@ -149,6 +149,9 @@ class QuoteService(Service):
         from datetime import datetime, timezone
         from rigbox.locate_live import Holds, LocateRefused, hold_secret, read_token
 
+        if (await self.store.commerce_config(tenant_id)).get("group_site") is not True:
+            # Ordering from other stores runs only on the group's own sites (founder, 6 Dec 2026).
+            raise RigError("unavailable", "Ordering from other stores is not available.", 503)
         row = await self._locate_row(tenant_id, str(body.get("product_id") or ""))
         self._quote_fields(body.get("contact"))
         retailer = await self.store.retailer(tenant_id) or {}
@@ -202,6 +205,9 @@ class QuoteService(Service):
             "supplier_order_failed", "needs_person"
         }:
             raise RigError("not_found", "The request is not valid.", 404)
+        if (await self.store.commerce_config(tenant_id)).get("group_site") is not True:
+            # Ordering from other stores runs only on the group's own sites (founder, 6 Dec 2026).
+            raise RigError("unavailable", "Ordering from other stores is not available.", 503)
         payload = quote["payload"]
 
         def response(state: dict[str, Any]) -> dict[str, Any]:
