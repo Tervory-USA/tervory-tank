@@ -216,8 +216,11 @@ CHANNELS = {"gbp": {"status": "connected", "location": "locations/1", "location_
 
 
 def test_trigger_needs_both_channels_live_and_the_store_widget_on():
-    call = lambda method, path, body: (200, CHANNELS)  # noqa: E731
-    widget = lambda method, path, body: (200, {"enabled": True, "capture": True, "available": False})  # noqa: E731
+    def call(method, path, body):
+        return 200, CHANNELS
+
+    def widget(method, path, body):
+        return 200, {"enabled": True, "capture": True, "available": False}
     assert live.trigger(call, widget)["passed"]
     off = {"gbp": {"status": "disconnected"}, "facebook": {**CHANNELS["facebook"], "choices": []}}
     failed = live.trigger(lambda *a: (200, off), lambda *a: (403, None))
