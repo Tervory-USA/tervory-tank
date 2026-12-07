@@ -145,19 +145,19 @@ def test_settings_file_holds_only_names_from_the_compose_files_and_the_tunnel_to
 def test_missing_required_setting_is_named_and_no_value_is_printed(capsys):
     values = all_values()
     values.pop("MANAGED_POSTGRES_HOSTPORT")
-    values.pop("SANDBOX_KEY_RIG")   # required only by a Rig service that does not run on the servers
+    values.pop("R2_BACKUP_RECIPIENT")   # required only by a service that does not run on the servers
     with pytest.raises(SystemExit) as stopped:
         release.settings_text("a", values, "t" * 60)
     message = str(stopped.value)
-    assert "MANAGED_POSTGRES_HOSTPORT" in message and "SANDBOX_KEY_RIG" not in message
+    assert "MANAGED_POSTGRES_HOSTPORT" in message and "R2_BACKUP_RECIPIENT" not in message
     assert "value-of-" not in message
 
 
 def test_a_setting_not_used_on_the_servers_gets_a_harmless_value():
     values = all_values()
-    values.pop("SANDBOX_KEY_RIG")
+    values.pop("R2_BACKUP_RECIPIENT")
     text = release.settings_text("a", values, "t" * 60)
-    assert f"SANDBOX_KEY_RIG={release.NOT_ON_SERVERS}" in text
+    assert f"R2_BACKUP_RECIPIENT={release.NOT_ON_SERVERS}" in text
 
 
 def fake_age(args, input=None, capture_output=True):
@@ -567,11 +567,12 @@ def test_the_repository_lock_is_valid_and_its_mirrors_match_this_tree():
         ("market-lab-sandbox", "base-sandbox"), ("market-research", "market-lab-researcher"),
         ("passive-egress", "radix"), ("radix-brain", "radix"), ("radix-browser", "base-browser"),
         ("radix-browser-gateway", "base-browser-gateway"), ("radix-egress-proxy", "radix"),
-        ("radix-sandbox", "base-sandbox"), ("rig-browser", "base-browser"),
+        ("radix-sandbox", "base-sandbox"), ("rig-brain", "rig-brain"), ("rig-browser", "base-browser"),
         ("rig-browser-gateway", "base-browser-gateway"), ("rig-forge", "rig-forge"),
-        ("rig-forge-egress", "rig-forge"), ("tiger", "tiger"), ("tiger-brain", "tiger-room"),
-        ("tiger-browser", "base-browser"), ("tiger-browser-gateway", "base-browser-gateway"),
-        ("tiger-sandbox", "base-sandbox"), ("tisan-brain", "tisan"), ("tisan-browser", "base-browser"),
+        ("rig-forge-egress", "rig-forge"), ("rig-sandbox", "base-sandbox"), ("tiger", "tiger"),
+        ("tiger-brain", "tiger-room"), ("tiger-browser", "base-browser"),
+        ("tiger-browser-gateway", "base-browser-gateway"), ("tiger-sandbox", "base-sandbox"),
+        ("tisan-brain", "tisan"), ("tisan-browser", "base-browser"),
         ("tisan-browser-gateway", "base-browser-gateway"), ("tisan-sandbox", "base-sandbox"),
         ("workspace", "workspace")]
     assert {n.var for n in release.needs() if n.source == "radix"} == {"IMAGE_PRODUCT_RADIX"}
@@ -593,7 +594,7 @@ def test_readiness_names_what_a_deploy_would_stop_on_and_never_a_value():
     # The same required names settings_text would stop on, and no more.
     values = dict(ready)
     values.pop("MANAGED_POSTGRES_HOSTPORT")
-    values.pop("SANDBOX_KEY_RIG")   # required only by a Rig service that does not run on the servers
+    values.pop("R2_BACKUP_RECIPIENT")   # required only by a service that does not run on the servers
     values["SERVER_B_AGE_RECIPIENT"] = "value-of-not-a-key"
     values.pop("RELEASE_SIGNING_KEY")
     problems = release.readiness(values, release.ROLES)
