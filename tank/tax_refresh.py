@@ -271,7 +271,7 @@ def parse_tx(page: str, url: str, checked: date, minimum: int = 1000) -> Read:
         parts = city["parts"]
         if TX_STATE_RATE + city["rate"] + sum((p[2] for p in parts), Decimal(0)) != city["total"]:
             read.skipped += 1
-            if read.skipped <= 12:
+            if read.skipped <= 40:
                 read.notes.append(f"skipped: {city['name']} {city['code']} {city['rate']} {city['total']} {parts}")
             continue
         county = city["county"]
