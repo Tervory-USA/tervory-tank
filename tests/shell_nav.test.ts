@@ -71,13 +71,16 @@ test("Base section links the real parts of the page", () => {
   assert.equal(linkIsCurrent("/billing?tab=usage", "/billing", "tab=usage", ""), true);
 });
 
-test("workspace routes use the shared shell; auth and squad product roots use their own", () => {
+test("signed-in routes use the shared shell; auth, mobile and moot pages use their own", () => {
+  // Workspace sidebar redesign (tervory-workspace #43): every signed-in page shares the sidebar.
   for (const path of SHELL_ROUTES) assert.equal(usesOwnShell(path), false, path);
-  assert.equal(usesOwnShell("/"), true);
+  assert.equal(usesOwnShell("/"), false);
   assert.equal(usesOwnShell("/sign-in"), true);
   assert.equal(usesOwnShell("/sign-up/verify"), true);
-  for (const path of ["/base", "/tiger", "/market-lab", "/rig", "/tisan", "/radix", "/zenas", "/skala", "/tank"]) {
-    assert.equal(usesOwnShell(path), true, path);
+  assert.equal(usesOwnShell("/mobile"), true);
+  assert.equal(usesOwnShell("/moot"), true);
+  for (const path of ["/base", "/tiger", "/market-lab", "/rig", "/tisan", "/radix", "/zenas", "/skala", "/tank", "/trigger", "/settings/profile"]) {
+    assert.equal(usesOwnShell(path), false, path);
   }
   assert.equal(usesOwnShell("/zenas/feeds"), false);
   assert.equal(usesOwnShell("/skala/gold"), false);
