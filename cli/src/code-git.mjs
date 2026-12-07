@@ -11,7 +11,7 @@ export async function gitProcess(command, args, local, signal) {
   catch { throw refuse(); }
 }
 
-export async function gitSlash(name, value, local, io, mode, { process = gitProcess } = {}) {
+export async function gitSlash(name, value, local, io, mode, { process = gitProcess, mergeAllowed = async () => ({ allowed: false }) } = {}) {
   const clean = text => redactSecrets(String(text));
   const approve = async (label, detail) => { io.write(clean(detail) + '\n'); return io.interactive === true && (await io.prompt(label))?.trim().toLowerCase() === 'y'; };
   if (mode === 'plan') throw refuse();
@@ -41,6 +41,7 @@ export async function gitSlash(name, value, local, io, mode, { process = gitProc
     if (!await approve('Switch branch [y/N] ', value)) return;
     await checked(['switch', ...(exists.code === 0 ? [] : ['-c']), value]); return;
   }
+  if (name === '/merge') return merge(value, local, io, { process, mergeAllowed, checked, clean });
   if (name !== '/pr' || value) throw refuse();
   try { await process('gh',['auth','status'],local,io.signal); }
   catch { throw missingSetting('gh authentication', 'Install gh and run gh auth login before using /pr. Nothing was pushed.'); }
@@ -55,4 +56,29 @@ export async function gitSlash(name, value, local, io, mode, { process = gitProc
   await process('git',['-c','core.hooksPath=/dev/null','-c','push.followTags=false','push','--no-force','--set-upstream',remote,`HEAD:refs/heads/${branch}`],local,io.signal);
   if (!await approve('Create pull request [y/N] ', 'gh pr create --fill')) return;
   io.write(clean(await process('gh',['pr','create','--fill'],local,io.signal)) + '\n');
+}
+
+// Merge from OPLI (founder, 1 Dec 2026): the founder only, after typing the pull request number,
+// behind a Tank setting that stays off. Tank answers allowed only for the founder with it on.
+async function merge(value, local, io, { process, mergeAllowed, checked, clean }) {
+  if (!/^[1-9][0-9]{0,8}$/.test(value)) { io.write('Use /merge <pull request number>.\n'); return; }
+  let allowed = false;
+  try { allowed = (await mergeAllowed())?.allowed === true; } catch { allowed = false; }
+  if (!allowed) { io.write('Merge from OPLI is off. Nothing was merged.\n'); return; }
+  if (io.interactive !== true) throw refuse();
+  try { await process('gh',['auth','status'],local,io.signal); }
+  catch { throw missingSetting('gh authentication', 'Install gh and run gh auth login before using /merge. Nothing was merged.'); }
+  const remote = await checked(['remote','get-url','--push','--all','origin']);
+  if (!/^(?:https:\/\/github\.com\/|git@github\.com:)[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\.git)?$/.test(remote)) throw refuse();
+  let pull;
+  try { pull = JSON.parse(await process('gh',['pr','view',value,'--json','number,title,state,headRefName,baseRefName,headRefOid,mergeStateStatus,url'],local,io.signal)); }
+  catch { throw refuse(); }
+  if (pull?.number !== Number(value) || !/^[0-9a-f]{40}$/.test(pull.headRefOid ?? '')) throw refuse();
+  if (pull.state !== 'OPEN') { io.write(`Pull request ${value} is not open. Nothing was merged.\n`); return; }
+  io.write(clean(`#${pull.number} ${pull.title}\n${pull.headRefName} into ${pull.baseRefName}\nMerge state: ${pull.mergeStateStatus}\n${pull.url}\n`));
+  const typed = (await io.prompt(`Type ${value} to merge: `))?.trim();
+  if (typed !== value) { io.write('Not merged.\n'); return; }
+  // The head the founder saw is the head that merges; a newer push refuses.
+  await process('gh',['pr','merge',value,'--merge','--match-head-commit',pull.headRefOid],local,io.signal);
+  io.write(`Merged pull request ${value}.\n`);
 }
