@@ -550,20 +550,30 @@ def test_the_repository_lock_is_valid_and_its_mirrors_match_this_tree():
     assert "skala" in lock
     head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     release.check_mirrors(head, {k: v for k, v in lock.items() if not v.get("commit")}, lambda ref: "")
-    # Base's room and companions, Market Lab's room and researcher, Radix's three services (one image), Rig's room
+    # Base's room and companions, the product brains with their sandboxes and browsers (Base's images),
+    # Market Lab's room and researcher, Radix's three services (one image), Rig's room
     # and Forge, Tiger's browser, Tisan, the Trigger (CRM) room, the Workspace and Zenas (also its ZA room) are the production services
     # that take a moved product's image; every other service keeps today's path (built from this repository). Until a
     # product's line has a built commit and digest, the release refuses to plan and names it.
     assert sorted((n.service, n.source) for n in release.needs() if n.kind == "product") == [
-        ("agent-base", "base"), ("agent-ghost", "autumbra-room"), ("agent-market-lab", "market-lab"), ("agent-radix", "radix"),
-        ("agent-rig", "rig"), ("agent-tiger", "tiger-room"), ("agent-tisan", "tisan"), ("agent-trigger", "trigger"),
-        ("agent-zenas", "zenas"), ("agent-zenas-za", "zenas"), ("base-brain", "base-brain"), ("base-browser", "base-browser"),
+        ("agent-base", "base"), ("agent-ghost", "autumbra-room"), ("agent-market-lab", "market-lab"),
+        ("agent-radix", "radix"), ("agent-rig", "rig"), ("agent-tiger", "tiger-room"), ("agent-tisan", "tisan"),
+        ("agent-trigger", "trigger"), ("agent-zenas", "zenas"), ("agent-zenas-za", "zenas"),
+        ("base-brain", "base-brain"), ("base-browser", "base-browser"),
         ("base-browser-gateway", "base-browser-gateway"), ("base-sandbox", "base-sandbox"),
-        ("figma-egress-proxy", "radix"), ("ghost-browser", "autumbra-browser"), ("market-research", "market-lab-researcher"),
-        ("passive-egress", "radix"), ("radix-egress-proxy", "radix"), ("rig-browser", "base-browser"),
+        ("figma-egress-proxy", "radix"), ("ghost-brain", "autumbra-room"), ("ghost-browser", "autumbra-browser"),
+        ("ghost-sandbox", "base-sandbox"), ("market-lab-brain", "market-lab"),
+        ("market-lab-browser", "base-browser"), ("market-lab-browser-gateway", "base-browser-gateway"),
+        ("market-lab-sandbox", "base-sandbox"), ("market-research", "market-lab-researcher"),
+        ("passive-egress", "radix"), ("radix-brain", "radix"), ("radix-browser", "base-browser"),
+        ("radix-browser-gateway", "base-browser-gateway"), ("radix-egress-proxy", "radix"),
+        ("radix-sandbox", "base-sandbox"), ("rig-browser", "base-browser"),
         ("rig-browser-gateway", "base-browser-gateway"), ("rig-forge", "rig-forge"),
-        ("rig-forge-egress", "rig-forge"), ("tiger", "tiger"), ("tiger-browser", "base-browser"),
-        ("tiger-browser-gateway", "base-browser-gateway"), ("workspace", "workspace")]
+        ("rig-forge-egress", "rig-forge"), ("tiger", "tiger"), ("tiger-brain", "tiger-room"),
+        ("tiger-browser", "base-browser"), ("tiger-browser-gateway", "base-browser-gateway"),
+        ("tiger-sandbox", "base-sandbox"), ("tisan-brain", "tisan"), ("tisan-browser", "base-browser"),
+        ("tisan-browser-gateway", "base-browser-gateway"), ("tisan-sandbox", "base-sandbox"),
+        ("workspace", "workspace")]
     assert {n.var for n in release.needs() if n.source == "radix"} == {"IMAGE_PRODUCT_RADIX"}
     unbuilt = [p for p in PRODUCTS if not (lock[p].get("commit") and lock[p].get("digest"))]
     if unbuilt:
