@@ -80,6 +80,8 @@ export const SHELL_ROUTES: readonly string[] = [
 /** SigninDirectory auth and Figma squad product roots that already render their own left panel. */
 const OWN_SHELL = [
   "/settings/paid-steps",
+  "/settings/developers",
+  "/settings/vouch",
   "/", // Frame 12:2 client dashboard owns its five-item navigation.
   "/trigger",
   "/sign-in",
