@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { addProduct, removeProduct } from "./actions";
+import { addProduct, removeProduct, updateProduct } from "./actions";
 import { EVERY_OPTIONS, FOOT, LEDE } from "./copy";
-import { ALERT_HISTORY, SECTIONS, searchTiger, type ProductRow, type ReadRow, type Section, type TigerData } from "./model";
+import { ALERT_HISTORY, ALERT_KINDS, SECTIONS, searchTiger, type AlertKind, type ProductRow, type ReadRow, type Section, type TigerData } from "./model";
 import { SquadLinks } from "../squad-links";
 import { AttemptTime, PageLink, Pill, SimpleTable, useDialogFocus } from "./parts";
 import { PositionViews } from "./position-views";
@@ -267,7 +267,9 @@ function Overview({ data, onWatch, onAlerts }: { data: TigerData; onWatch: () =>
 }
 
 function Watch({ rows, note, onHide }: { rows: ProductRow[]; note: string | null; onHide: (id: string) => void }) {
-  return (
+  const [editing, setEditing] = useState<ProductRow | null>(null);
+  return (<>
+    {editing ? <WatchControls row={editing} onClose={() => setEditing(null)} /> : null}
     <section className="block">
       <div className="title-row">
         <h2>Watch list</h2>
@@ -287,6 +289,7 @@ function Watch({ rows, note, onHide }: { rows: ProductRow[]; note: string | null
                 <td className="muted"><AttemptTime row={row} /></td>
                 <td><RowStatus row={row} /></td>
                 <td className="end">
+                  {row.live ? <button type="button" className="text" onClick={() => setEditing(row)}>Settings</button> : null}
                   {row.live ? (
                     <form action={removeProduct}>
                       <input type="hidden" name="id" value={row.id} />
@@ -305,6 +308,74 @@ function Watch({ rows, note, onHide }: { rows: ProductRow[]; note: string | null
         <span>{note ?? `${rows.length} on the watch list`}</span>
       </div>
     </section>
+  </>);
+}
+
+/** What each alert switch means, in the approved alert order. */
+const ALERT_CHOICES: Record<AlertKind, string> = {
+  price: "The price changes",
+  stock: "The stock changes",
+  new_product: "A new product is listed",
+  below_cost: "A competitor's price is below your cost",
+  market_gap: "Every watched competitor is out of stock and you are in stock",
+};
+
+function AlertChoices({ initial }: { initial: Record<AlertKind, boolean> }) {
+  const [on, setOn] = useState(initial);
+  return (
+    <fieldset>
+      <legend>Alert me when</legend>
+      {(Object.keys(ALERT_KINDS) as AlertKind[]).map((kind) => (
+        <label className="check" key={kind}>
+          <input name={kind} type="checkbox" checked={on[kind]} onChange={(event) => setOn((current) => ({ ...current, [kind]: event.target.checked }))} />
+          {ALERT_CHOICES[kind]}
+        </label>
+      ))}
+      <span className="fine">Alerts are sent only after a completed check confirms a change.</span>
+    </fieldset>
+  );
+}
+
+/** Card controls: on/off, how often, how big a price move, and the five alerts. Off keeps every choice. */
+function WatchControls({ row, onClose }: { row: ProductRow; onClose: () => void }) {
+  const dialog = useDialogFocus(onClose);
+  const [enabled, setEnabled] = useState(row.enabled);
+  const every = EVERY_OPTIONS.some((option) => option.value === row.everyValue) ? row.everyValue : "6h";
+  return (
+    <div className="scrim" role="presentation" onClick={onClose}>
+      <div ref={dialog} tabIndex={-1} className="popup narrow" role="dialog" aria-modal="true" aria-labelledby="controls-title" onClick={(event) => event.stopPropagation()}>
+        <form action={updateProduct} className="add-form">
+          <input type="hidden" name="id" value={row.id} />
+          <div className="popup-head">
+            <div>
+              <h2 id="controls-title">Watch settings</h2>
+              <p className="sub">{row.name ?? row.store}</p>
+            </div>
+            <button type="button" className="text" onClick={onClose}>Close</button>
+          </div>
+          <label className="check">
+            <input name="enabled" type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
+            {enabled ? "On: Tiger checks this page" : "Off: no checks and no alerts. Your choices below are kept."}
+          </label>
+          <label>
+            How often
+            <select name="every" defaultValue={every}>
+              {EVERY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          </label>
+          <label>
+            Alert on a price move of at least (%)
+            <input name="threshold" type="number" min="0" max="100" step="0.01" defaultValue={row.thresholdPercent} inputMode="decimal" />
+            <span className="fine">0 alerts on any price change.</span>
+          </label>
+          <AlertChoices initial={row.alerts} />
+          <div className="actions">
+            <button type="button" className="line small" onClick={onClose}>Cancel</button>
+            <button type="submit" className="primary">Save</button>
+          </div>
+        </form>
+      </div>
+    </div>
   );
 }
 
@@ -340,8 +411,6 @@ function Results({ hit }: { hit: NonNullable<ReturnType<typeof searchTiger>> }) 
 
 function AddProduct({ onClose }: { onClose: () => void }) {
   const dialog = useDialogFocus(onClose);
-  const [priceOn, setPriceOn] = useState(true);
-  const [stockOn, setStockOn] = useState(true);
   return (
     <div className="scrim" role="presentation" onClick={onClose}>
       <div ref={dialog} tabIndex={-1} className="popup narrow" role="dialog" aria-modal="true" aria-labelledby="add-title" onClick={(event) => event.stopPropagation()}>
@@ -364,18 +433,7 @@ function AddProduct({ onClose }: { onClose: () => void }) {
               {EVERY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
           </label>
-          <fieldset>
-            <legend>Alert me when</legend>
-            <label className="check">
-              <input name="price" type="checkbox" checked={priceOn} onChange={(event) => setPriceOn(event.target.checked)} />
-              The price changes
-            </label>
-            <label className="check">
-              <input name="stock" type="checkbox" checked={stockOn} onChange={(event) => setStockOn(event.target.checked)} />
-              The stock changes
-            </label>
-            <span className="fine">Alerts are sent only after a completed check confirms a change.</span>
-          </fieldset>
+          <AlertChoices initial={{ price: true, stock: true, new_product: true, below_cost: true, market_gap: true }} />
           <div className="actions">
             <button type="button" className="line small" onClick={onClose}>Cancel</button>
             <button type="submit" className="primary">Start watching</button>

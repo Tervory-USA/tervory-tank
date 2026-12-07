@@ -808,7 +808,13 @@ export type TigerWatch = {
   threshold: number | string;
   alert_price?: boolean;
   alert_stock?: boolean;
+  alert_new_product?: boolean;
+  alert_below_cost?: boolean;
+  alert_market_gap?: boolean;
 };
+
+/** Per-watch alert switches, as Tiger stores them. */
+export type TigerAlertSwitches = Pick<TigerWatch, "alert_price" | "alert_stock" | "alert_new_product" | "alert_below_cost" | "alert_market_gap">;
 
 export type TigerMatch = {
   site_label?: string;
@@ -907,7 +913,7 @@ export function listTigerWatches(tenantId: string): Promise<{ watches: TigerWatc
 
 export function createTigerWatch(
   tenantId: string,
-  input: { url: string; label: string; every: string; threshold: number; alert_price?: boolean; alert_stock?: boolean },
+  input: { url: string; label: string; every: string; threshold: number } & TigerAlertSwitches,
 ): Promise<TigerWatch> {
   return tigerCall<TigerWatch>("/v1/tiger/watchlist", {
     method: "POST",
@@ -919,9 +925,24 @@ export function createTigerWatch(
       threshold: input.threshold,
       alert_price: input.alert_price ?? true,
       alert_stock: input.alert_stock ?? true,
+      alert_new_product: input.alert_new_product ?? true,
+      alert_below_cost: input.alert_below_cost ?? true,
+      alert_market_gap: input.alert_market_gap ?? true,
       enabled: true,
       engine: "",
     }),
+  });
+}
+
+/** Card controls: on/off, interval, threshold and the five alert switches. Values are kept while a watch is off. */
+export function updateTigerWatch(
+  tenantId: string,
+  watchId: string,
+  input: { enabled: boolean; every: string; threshold: number } & TigerAlertSwitches,
+): Promise<TigerWatch> {
+  return tigerCall<TigerWatch>(`/v1/tiger/watchlist/${encodeURIComponent(watchId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ tenant_id: tenantId, ...input }),
   });
 }
 
