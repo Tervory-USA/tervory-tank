@@ -197,12 +197,12 @@
       "repo": "Tervory-AI/tervory-radix",
       "commit": "52ad53a82bf8a5e7b94591dfcb38d9cb780adedc",
       "image": "ghcr.io/tervory-ai/radix",
-      "digest": "sha256:a40958b055958c4a6999e33e50aad5b527e93ebddd301e9dfa0a83d8037d5944",
+      "digest": "sha256:f07239f482ee44fe76aa233c6cbc287aa9b0fbaa995db46498849df090b71705",
       "mirror": {
         "path": "agents/radix",
         "tree": "18986f49c940d49b351a3b98730fed2922e6c7b5"
       },
-      "tank_commit": "caf817c1dc922f19c47868730a4b525ea375a02b",
+      "tank_commit": "e2e209d419babf4e227eebe50dd485e9afb3ac5e",
       "tank_paths": "agents/_chassis/chassis agents/_chassis/requirements.txt"
     },
     "autumbra-room": {
