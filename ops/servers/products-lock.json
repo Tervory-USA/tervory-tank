@@ -101,8 +101,8 @@
       "repo": "Tervory-AI/tervory-zenas",
       "commit": "94d066e27d4cca0dd736ae612850917e1841a5b4",
       "image": "ghcr.io/tervory-ai/zenas",
-      "digest": "sha256:6a1d0917c60046583d762748038f67dee52906bfd93ad07f673ab11122767af9",
-      "tank_commit": "a7cc87423769e082f141f898b47f8101f6b2650f",
+      "digest": "sha256:10c64a7aab8882727eaed7fb9783c5795ea84ab94b9213d72f2d1f61456c9386",
+      "tank_commit": "05da82e4888c441428fd7b21fbdefe2cf7449da0",
       "tank_paths": "agents/_chassis/chassis agents/_chassis/requirements.txt agents/rig/rigbox/reserve.py agents/tiger/alert_email.py agents/zenas/core/areas.json agents/zenas/core/scope_rules.py agents/zenas/pool/schema.sql agents/zenas/schema.sql",
       "mirror": {
         "path": "agents/zenas/core/engine.py",
