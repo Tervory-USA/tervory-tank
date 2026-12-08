@@ -11,7 +11,7 @@ import httpx
 from rigbox.deadline import bounded
 
 from rigbox.service import RigError
-from .contracts import Job, Report, Result, Progress
+from .contracts import Job, Report, Result, Progress, STUDIO_FILES
 
 
 def photo_sources():
@@ -22,6 +22,11 @@ def photo_sources():
 class Forge(Protocol):
     async def submit(self, job: Job) -> Result: ...
     async def poll(self, job: Job) -> Result: ...
+    async def studio(self, job: Job, name: str) -> bytes:
+        if self.files is None or name not in STUDIO_FILES:
+            raise RigError("forge_unavailable", "The product files are not connected.", 503)
+        return await self.files.studio(job, name)
+
     async def artifact(self, job: Job) -> bytes: ...
 
 
@@ -95,12 +100,20 @@ class BrainForge:
             if len(raw) != report["bytes"] or len(raw) > job.max_bytes:
                 raise ValueError("wrong artifact size")
             data = add_anchors(raw, job)
+            # Studio media are optional; only known names with a studio receipt count.
+            studio = [n for n in report.get("studio", []) if n in STUDIO_FILES] if "studio" in stages else []
             parsed = Report(outward_faces=True, watertight=True, real_size=True, gltf_valid=True,
                 triangles=report["triangles"], size_bytes=len(data), dimensions_mm=report["dimensions_mm"],
-                compression="meshopt", sha256=hashlib.sha256(data).hexdigest(), anchors=job.anchors, receipt_ids=receipts)
+                compression="meshopt", sha256=hashlib.sha256(data).hexdigest(), anchors=job.anchors, receipt_ids=receipts,
+                studio=list(dict.fromkeys(studio)))
             return Result(id=job.id, tenant_id=job.tenant_id, status="draft", report=parsed, progress=progress)
         except (ValueError, KeyError, TypeError, AttributeError):
             raise RigError("forge_invalid", "The product service returned an invalid result.", 502) from None
+
+    async def studio(self, job: Job, name: str) -> bytes:
+        if self.files is None or name not in STUDIO_FILES:
+            raise RigError("forge_unavailable", "The product files are not connected.", 503)
+        return await self.files.studio(job, name)
 
     async def artifact(self, job: Job) -> bytes:
         if self.files is None:

@@ -421,6 +421,14 @@ CREATE TABLE IF NOT EXISTS agent_rig.rig_3d_kiosks (
     revision bigint NOT NULL DEFAULT 0 CHECK (revision >= 0),
     PRIMARY KEY (tenant_id,id)
 );
+-- Store-defined finishes (for example coating colours) for a product's 3D view.
+CREATE TABLE IF NOT EXISTS agent_rig.rig_3d_finishes (
+    tenant_id uuid NOT NULL,
+    product_id text NOT NULL,
+    finishes jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(finishes) = 'array'),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id, product_id)
+);
 -- End RIG-5.
 
 -- Prompt2: approved store supplier network. Private inputs never selected as products.
