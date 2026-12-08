@@ -38,6 +38,8 @@ class _Pool:
         return _Conn()
 
 
+QDRANT_IMAGE = "qdrant/qdrant:v1.20.0@sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2"
+
 def test_health_includes_sha(monkeypatch) -> None:
     monkeypatch.setenv("TANK_GIT_SHA", "abc1234")
     monkeypatch.setattr(main, "pool", lambda: _Pool())
@@ -97,8 +99,8 @@ def test_compose_healthcheck_targets_tank_health() -> None:
             assert "healthcheck" in spec, f"{name} {service} has no health check"
     boston = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
     south_africa = yaml.safe_load((ROOT / "docker-compose.za.yml").read_text(encoding="utf-8"))
-    assert boston["services"]["qdrant"]["image"] == "qdrant/qdrant:v1.20.0"
-    assert south_africa["services"]["qdrant"]["image"] == "qdrant/qdrant:v1.20.0"
+    assert boston["services"]["qdrant"]["image"] == QDRANT_IMAGE
+    assert south_africa["services"]["qdrant"]["image"] == QDRANT_IMAGE
 
 
 def test_health_reports_the_server_release_id(monkeypatch) -> None:
