@@ -20,4 +20,4 @@
 .trigger-content:has(> .paid-settings) { padding:0; display:block; }
 .trigger-content > .paid-settings { width:100%; }
 
-@media(max-width:767px) { .trigger-content:has(> .paid-settings) { padding-top:64px; } }
+@media(max-width:767px) { .trigger-content:has(> .paid-settings) { padding-top:64px; } .app-shell .trigger-content:has(> .paid-settings) { padding-top:0; } }
