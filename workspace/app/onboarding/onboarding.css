@@ -1,17 +1,17 @@
 .onboard {
   --onb-fg: #001840;
   --onb-red: #E80008;
-  --onb-line: #B8BFD0;
-  --onb-muted: #5B6478;
+  --onb-line: #e2e7f0;
+  --onb-muted: #4a5672;
   --onb-tint: #F4F6FB;
   --onb-card: #ffffff;
   color-scheme: light;
   color: var(--onb-fg);
-  background: var(--onb-tint);
+  background: transparent;
   font-family: var(--onb-body), Inter, sans-serif;
-  margin: -24px -16px -120px;
-  padding: 28px 16px 72px;
-  min-height: calc(100vh - 56px);
+  margin: 0;
+  padding: 0 0 56px;
+  min-height: 0;
 }
 
 .onboard h1,
@@ -22,12 +22,13 @@
   letter-spacing: 0;
 }
 
-.onboard h1 { font-size: 32px; line-height: 1.15; margin: 12px 0 8px; }
+.onboard h1 { font-size: 32px; line-height: 1.15; margin: 8px 0 8px; }
 .onboard h2 { font-size: 22px; margin: 22px 0 8px; }
 .onboard p { margin: 0 0 12px; }
 .onboard .lede { color: var(--onb-muted); max-width: 62ch; }
 
 .onboard .logo { display: block; height: 28px; width: auto; }
+.app-shell .onboard .logo { display: none; }
 
 .onboard .steps {
   display: flex;

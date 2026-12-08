@@ -695,8 +695,8 @@ async def room_post(tenant, path: str, raw: bytes, headers: dict[str, str]):
     if main._http is None or not key:
         raise HTTPException(502, "room unavailable")
     base = main.RIG_AGENT_URL
-    if os.environ.get("RIG_LIFECYCLE_KEY"):
-        from rig_rooms import public_endpoint
+    from rig_rooms import public_endpoint, rooms_on
+    if rooms_on():
         base = await public_endpoint(main.pool(), UUID(str(tenant)))
     try:
         return await main._http.request("POST", base + path, params=[("tenant_id", str(tenant))], content=raw,

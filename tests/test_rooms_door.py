@@ -86,7 +86,6 @@ async def test_on_the_servers_onboarding_a_store_orders_its_room(pool, monkeypat
     from command import Actor
     tenant = uuid.uuid4()
     monkeypatch.setenv("ROOMS_DOOR", "servers")
-    monkeypatch.delenv("RIG_LIFECYCLE_KEY", raising=False)
     receipts = []
 
     async def receipt(tenant_id, tool, **_):

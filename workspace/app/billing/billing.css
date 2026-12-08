@@ -1,16 +1,16 @@
 .billing {
   --bill-fg: #001840;
   --bill-red: #E80008;
-  --bill-line: #B8BFD0;
+  --bill-line: #e2e7f0;
   --bill-muted: #4a5570;
-  --bill-faint: #7e88a0;
+  --bill-faint: #56627a;
   --bill-tint: #F4F6FB;
   --bill-card: #ffffff;
   --bill-paid: #1f7a4d;
   color: var(--bill-fg);
-  background: var(--bill-tint);
-  margin: -24px -16px -120px;
-  padding: 36px 8px 72px;
+  background: transparent;
+  margin: 0;
+  padding: 0 0 48px;
 }
 
 .billing h1,

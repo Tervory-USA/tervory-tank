@@ -35,9 +35,9 @@ const browser=await chromium.launch({executablePath:process.env.CORE2_CHROMIUM,h
 try {
  const page=await browser.newPage();page.setDefaultTimeout(10000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.clock.install();await page.goto(`http://127.0.0.1:${server.address().port}/client`);
- await page.locator('a[href="#your-savings"]').waitFor();
+ await page.locator('a.savings-number[href="#your-savings"]').waitFor();
  assert.equal(await page.locator('#your-savings').isVisible(),false,'Savings report starts behind its dashboard link');
- await page.locator('a[href="#your-savings"]').click();
+ await page.locator('a.savings-number[href="#your-savings"]').click();
  await page.getByRole('heading',{name:'What you saved',exact:true}).waitFor();
  assert.equal(await page.locator('.savings-set').count(),1);
  for(const name of ['Spent and would have cost','Saved to date','Saved this month','Done at no AI cost','Saved by team member'])assert.equal(await page.getByRole('heading',{name,exact:true}).count(),1);
@@ -75,9 +75,9 @@ try {
  const options=await page.getByLabel('Client',{exact:true}).locator('option').allTextContents();assert.deepEqual(options,['Everything','All clients','Tervory (platform)','Example client']);
  for(const [tenant,title] of [['clients','All clients'],['00000000-0000-0000-0000-000000000001','Tervory (platform)']]){await page.goto(`http://127.0.0.1:${server.address().port}/founder?tenant_id=${tenant}`);await page.locator('.savings-set').getByRole('heading',{name:title,exact:true}).waitFor();}
  await page.goto(`http://127.0.0.1:${server.address().port}/client?tiny`);
- await page.locator('a[href="#your-savings"]').waitFor();
+ await page.locator('a.savings-number[href="#your-savings"]').waitFor();
  assert.equal(await page.locator('#your-savings').isVisible(),false,'Savings report starts behind its dashboard link');
- await page.locator('a[href="#your-savings"]').click();
+ await page.locator('a.savings-number[href="#your-savings"]').click();
  await page.getByRole('heading',{name:'What you saved',exact:true}).waitFor();
  assert((await page.locator('.savings-axis').first().innerText()).includes('$0.00000001'));
  assert(!/NaN|Infinity/.test(await page.locator('.savings-chart').first().innerHTML()));

@@ -82,9 +82,8 @@ def lifecycle_message(timestamp: str, method: str, path: str, content: bytes,
 
 async def call_room(method: str, room: str, path: str, *, body=None, params=None, tenant=None,
                     user=None, timeout=60):
-    rig_lifecycle = room == "ghost" and path.startswith("/rig/rooms/")
-    lifecycle = rig_lifecycle or (room == "ghost" and path.startswith("/ghost/autumbra/enforce/"))
-    key = os.environ.get("RIG_LIFECYCLE_KEY" if rig_lifecycle else "AUTUMBRA_LIFECYCLE_KEY" if lifecycle else f"TANK_KEY_{room.upper()}", "")
+    lifecycle = room == "ghost" and path.startswith("/ghost/autumbra/enforce/")
+    key = os.environ.get("AUTUMBRA_LIFECYCLE_KEY" if lifecycle else f"TANK_KEY_{room.upper()}", "")
     http = runtime()._http
     if not key or http is None:
         raise HTTPException(503, "The room is unavailable.")
@@ -215,7 +214,7 @@ async def enforce_write_result(response, actor, tool):
     result = response.json()
     outcome = (result.get("receipt") or {}).get("outcome", "unknown")
     if outcome not in {"created", "destroyed", "absent"}:
-        raise HTTPException(409, f"Enforce outcome {outcome}; check Coolify before repeating")
+        raise HTTPException(409, f"Enforce outcome {outcome}; check the room before repeating")
     from trigger_routes import code_receipt
     receipt = result.get("receipt") or {}
     facts = [str(receipt["uuid"])] if receipt.get("uuid") else []
