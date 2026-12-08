@@ -1,13 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 
 import { POST } from "../app/api/quote/route";
+import { handle } from "../lib/quote-store";
 import { checkQuote, outcomeOf, WORDS } from "../app/quote/fields";
-import site from "../lib/enquiry-site.json";
+import { localD1 } from "./d1";
 
 const submission = "3f1c2a4e-1b2c-4d3e-8f40-5a6b7c8d9e0f";
 const valid = {
@@ -21,25 +17,20 @@ const valid = {
   },
   items: [{ type: "product", description: "Placeholder product", quantity: 2, notes: "" }],
 };
-let folder = "";
+let db = localD1();
 
 beforeEach(() => {
-  folder = mkdtempSync(join(tmpdir(), "quote-"));
-  process.env.TISAN_ENQUIRY_DIR = folder;
-});
-afterEach(() => {
-  delete process.env.TISAN_ENQUIRY_DIR;
-  rmSync(folder, { recursive: true, force: true });
+  db = localD1();
 });
 
-const post = (body: unknown, type = "application/json") =>
-  POST(
-    new Request("http://site.invalid/api/quote", {
-      method: "POST",
-      headers: { "content-type": type },
-      body: typeof body === "string" ? body : JSON.stringify(body),
-    }),
-  );
+const request = (body: unknown, type = "application/json", peer = "192.0.2.1") =>
+  new Request("http://site.invalid/api/quote", {
+    method: "POST",
+    headers: { "content-type": type, "cf-connecting-ip": peer },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+const post = (body: unknown, type = "application/json", peer = "192.0.2.1") =>
+  handle(request(body, type, peer), db);
 
 test("the rules match the quote store's limits", () => {
   expect(checkQuote(valid)).toEqual({
@@ -81,9 +72,7 @@ test("a saved request is acknowledged once and replays safely", async () => {
   expect(await first.json()).toEqual({ ok: true });
   expect((await post(valid)).status).toBe(202);
   expect((await post({ ...valid, items: [{ ...valid.items[0], quantity: 3 }] })).status).toBe(409);
-  const db = new DatabaseSync(join(folder, site.id, "quotes.sqlite"));
-  const rows = db.prepare("SELECT submission, request FROM quotes").all();
-  db.close();
+  const rows = db.raw.prepare("SELECT submission, request FROM quotes").all();
   expect(rows).toHaveLength(1);
   expect(JSON.parse(String(rows[0].request))).toEqual({
     contact: { name: "Visitor", email: "visitor@example.invalid", reply_method: "email" },
@@ -96,8 +85,9 @@ test("bad requests, robots and a missing store are refused", async () => {
   expect((await post("{not json")).status).toBe(400);
   expect((await post({ ...valid, website: "spam" })).status).toBe(400);
   expect((await post({ ...valid, items: [] })).status).toBe(400);
-  delete process.env.TISAN_ENQUIRY_DIR;
-  expect((await post(valid)).status).toBe(503);
+  expect((await handle(request(valid), null)).status).toBe(503);
+  // Outside Cloudflare (no SITE_DB binding) the route refuses rather than losing a request.
+  expect((await POST(request(valid))).status).toBe(503);
 });
 
 test("one sender is limited to ten requests in ten minutes", async () => {
@@ -108,6 +98,30 @@ test("one sender is limited to ten requests in ten minutes", async () => {
   expect(
     (await post({ ...valid, submission: "3f1c2a4e-1b2c-4d3e-8f40-5a6b7c8d9eff" })).status,
   ).toBe(429);
+  // Another sender is still served; a replay of a saved request is never limited.
+  expect(
+    (
+      await post(
+        { ...valid, submission: "3f1c2a4e-1b2c-4d3e-8f40-5a6b7c8d9efe" },
+        undefined,
+        "192.0.2.2",
+      )
+    ).status,
+  ).toBe(202);
+  expect(
+    (await post({ ...valid, submission: "3f1c2a4e-1b2c-4d3e-8f40-5a6b7c8d9e00" })).status,
+  ).toBe(202);
+});
+
+test("the whole site is limited to a hundred requests in ten minutes", async () => {
+  for (let n = 0; n < 100; n++) {
+    const id = `3f1c2a4e-1b2c-4d3e-8f40-${String(n).padStart(12, "0")}`;
+    expect((await post({ ...valid, submission: id }, undefined, `198.51.100.${n}`)).status).toBe(
+      202,
+    );
+  }
+  const late = { ...valid, submission: "3f1c2a4e-1b2c-4d3e-8f40-ffffffffffff" };
+  expect((await post(late, undefined, "203.0.113.9")).status).toBe(429);
 });
 
 test("states read as sent only after a saved acknowledgement", () => {

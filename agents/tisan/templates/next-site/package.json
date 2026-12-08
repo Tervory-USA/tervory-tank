@@ -13,9 +13,13 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "lhci": "lhci autorun",
-    "test:visual": "node scripts/require-frames.cjs && playwright test e2e/visual.spec.ts --project=desktop"
+    "test:visual": "node scripts/require-frames.cjs && playwright test e2e/visual.spec.ts --project=desktop",
+    "cf:build": "opennextjs-cloudflare build",
+    "cf:preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "cf:deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy"
   },
   "dependencies": {
+    "@opennextjs/cloudflare": "1.20.20",
     "next": "15.5.29",
     "react": "19.3.1",
     "react-dom": "19.3.1"
@@ -35,7 +39,8 @@
     "prettier": "3.9.10",
     "tailwindcss": "4.3.3",
     "typescript": "5.9.3",
-    "vitest": "5.0.5"
+    "vitest": "5.0.5",
+    "wrangler": "4.171.1"
   },
   "overrides": {
     "sharp": "0.35.5",
@@ -49,6 +54,7 @@
     "zod": "4.6.7",
     "@typescript-eslint/eslint-plugin": "8.73.0",
     "@typescript-eslint/parser": "8.73.0",
-    "chrome-launcher": "1.2.3"
+    "chrome-launcher": "1.2.3",
+    "terser": "5.51.4"
   }
 }

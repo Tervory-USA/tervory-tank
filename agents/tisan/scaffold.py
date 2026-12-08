@@ -34,7 +34,7 @@ _CORE_COLOURS = ("ink", "paper", "accent", "line")
 _CORE_FONTS = ("heading", "body")
 _STANDARD_PAGES = ("home", "about", "contact", "privacy")
 _IGNORED_PAGES = {"404", "not-found"}
-_SKIP_DIRS = {"node_modules", ".next", "playwright-report", "test-results", ".lighthouseci", "out", ".quality-checks.json", ".k6-check.json"}
+_SKIP_DIRS = {"node_modules", ".next", "playwright-report", "test-results", ".lighthouseci", ".open-next", ".wrangler", "out", ".quality-checks.json", ".k6-check.json"}
 _LABELS = {"home": "Home", "about": "About", "contact": "Contact", "privacy": "Privacy", "quote": "Request a quote"}
 # Kept only when the brief asks for it: a public quote request page (app/quote, app/api/quote).
 _OPTIONAL_PAGES = ("quote",)
@@ -300,6 +300,8 @@ def write_project(brief: dict[str, Any], dest: Path, *, tenant: str = "") -> Non
             "playwright-report",
             "test-results",
             ".lighthouseci",
+            ".open-next",
+            ".wrangler",
             "out",
             "tsconfig.tsbuildinfo",
             "quality-secrets.fixture",
@@ -314,6 +316,10 @@ def write_project(brief: dict[str, Any], dest: Path, *, tenant: str = "") -> Non
         (dest / "tailwind.config.ts").write_text(render_tailwind(brief["colours"]), encoding="utf-8")
     site_id = hashlib.sha256(f"{tenant}/{brief['slug']}".encode()).hexdigest()
     (dest / "lib/enquiry-site.json").write_text('{ "id": "' + site_id + '" }\n')
+    # The client's own Cloudflare Worker and D1 database take the site's name (63 characters at most).
+    worker = brief["slug"][:63].rstrip("-") or "site"
+    config = dest / "wrangler.jsonc"
+    config.write_text(config.read_text(encoding="utf-8").replace("next-site", worker), encoding="utf-8")
     _rename_package(dest, brief["slug"])
     keep = set(brief["pages"])
     if "about" not in keep:
@@ -325,6 +331,7 @@ def write_project(brief: dict[str, Any], dest: Path, *, tenant: str = "") -> Non
         shutil.rmtree(dest / "app" / "api" / "quote", ignore_errors=True)
         (dest / "e2e" / "quote.spec.ts").unlink(missing_ok=True)
         (dest / "tests" / "quote.test.ts").unlink(missing_ok=True)
+        (dest / "lib" / "quote-store.ts").unlink(missing_ok=True)
     if "contact" not in keep:
         shutil.rmtree(dest / "app" / "contact", ignore_errors=True)
         shutil.rmtree(dest / "app" / "api" / "contact", ignore_errors=True)
@@ -334,6 +341,8 @@ def write_project(brief: dict[str, Any], dest: Path, *, tenant: str = "") -> Non
         # delivery states. A site without that page must not ship either.
         (dest / "e2e" / "contact.spec.ts").unlink(missing_ok=True)
         (dest / "tests" / "contact-states.test.ts").unlink(missing_ok=True)
+        (dest / "tests" / "contact-store.test.ts").unlink(missing_ok=True)
+        (dest / "lib" / "contact-store.ts").unlink(missing_ok=True)
     for page in brief["pages"]:
         copy = brief.get("resolved_copy", {}).get(page)
         if page in _OPTIONAL_PAGES:

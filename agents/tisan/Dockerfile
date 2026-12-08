@@ -60,7 +60,7 @@ RUN apt-get update \
     && PLAYWRIGHT_BROWSERS_PATH=/opt/tisan-browser /opt/tisan-check/node_modules/.bin/playwright install --with-deps chromium \
     && rm -rf /tmp/npm-warm \
     && chown -R agent:agent /opt/npm-cache /data
-COPY agents/tisan/app.py agents/tisan/promotion.py agents/tisan/promotion_api.py agents/tisan/publish.py agents/tisan/builder.py agents/tisan/runtime.py agents/tisan/upstream.py agents/tisan/archive.py agents/tisan/storage.py agents/tisan/quotes.py agents/tisan/schema.sql /app/
+COPY agents/tisan/app.py agents/tisan/promotion.py agents/tisan/publish.py agents/tisan/builder.py agents/tisan/runtime.py agents/tisan/upstream.py agents/tisan/archive.py agents/tisan/storage.py agents/tisan/quotes.py agents/tisan/schema.sql /app/
 COPY agents/tisan/savings.py /app/savings.py
 COPY agents/tisan/gates_memory.py agents/tisan/memory_api.py agents/tisan/brain_service.py agents/tisan/plan_jobs.py /app/
 COPY tank/cl100k_base.tiktoken /app/cl100k_base.tiktoken

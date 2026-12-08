@@ -202,9 +202,6 @@ async def eval_case(body: EvalCase, x_tank_key: str = Header(default="")) -> dic
     except ValueError:
         return {"refused": True, "error": "invalid eval input"}
 
-# API-only promotion reuses founder identity, the Tisan data volume and Coolify.
-_load_beside({}, 'tisan_promotion_api', 'promotion_api.py').mount(
-    app, _load_beside({}, 'tisan_promotion', 'promotion.py'))
 
 _load_beside({}, 'tisan_publish', 'publish.py').mount(app, _load_beside({}, 'tisan_publish_promotion', 'promotion.py'))
 
