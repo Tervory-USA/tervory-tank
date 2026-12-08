@@ -1,6 +1,4 @@
-"""Store-room onboarding: on Tervory's servers through Tank's rooms door (rooms_door.py), elsewhere
-over the existing signed Autumbra lifecycle corridor."""
-import os
+"""Store-room onboarding on Tervory's servers, through Tank's rooms door (rooms_door.py)."""
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -17,13 +15,13 @@ def host(tenant):
 
 async def record(pool, tenant):
     async with pool.acquire() as conn:
-        return await conn.fetchrow('SELECT coolify_uuid, state FROM tank.rig_rooms WHERE tenant_id=$1', tenant)
+        return await conn.fetchrow('SELECT state FROM tank.rig_rooms WHERE tenant_id=$1', tenant)
 
 
 def rooms_on():
-    """Store rooms are switched on: the servers' rooms door, or the Autumbra lifecycle key."""
+    """Store rooms are switched on: the servers' rooms door."""
     from rooms_door import on
-    return on() or bool(os.environ.get('RIG_LIFECYCLE_KEY'))
+    return on()
 
 
 async def endpoint(pool, actor):
@@ -68,7 +66,6 @@ def register(parent, identity, db):
     @router.post('/{action}')
     async def operation(action: str, body: Empty, request: Request, actor=Depends(identity)):
         from command import require_tool
-        from ghost_routes import call_room
         from trigger_commands import confirmation
         from trigger_routes import code_receipt
         from access import rig_request
@@ -80,7 +77,7 @@ def register(parent, identity, db):
         if action != 'list':
             confirmation(actor, tool, {})
         if not rooms_on():
-            raise HTTPException(503, 'Rig lifecycle is not configured.')
+            raise HTTPException(503, 'Rig store rooms need the rooms door (ROOMS_DOOR=servers).')
         from main import box_region
         if box_region() != 'us-east':
             raise HTTPException(403, 'Rig store rooms must stay on their configured home box.')
@@ -102,8 +99,7 @@ def register(parent, identity, db):
                 claimed = await conn.fetchval("UPDATE tank.rig_rooms SET state='destroying',updated_at=now() WHERE tenant_id=$1 AND state='created' RETURNING tenant_id", actor.tenant_id)
             if claimed is None:
                 raise HTTPException(409, 'Another room operation is in progress.')
-        from rooms_door import on as door_on
-        if door_on() and action != 'list':
+        if action != 'list':
             # The room server starts or stops the room within a minute or two and reports back.
             try:
                 async with pool.acquire() as conn:
@@ -115,33 +111,11 @@ def register(parent, identity, db):
             status = 'creating' if action == 'onboard' else 'destroying'
             return {'name': 'Rig room', 'status': status, 'order': order,
                     'ledger_id': str(await code_receipt(actor.tenant_id, tool, agent='rig')), 'cost_usd': 0}
-        if door_on():
-            async with pool.acquire() as conn:
-                rows = await conn.fetch('SELECT tenant_id,state,updated_at FROM tank.rig_rooms WHERE tenant_id=$1', actor.tenant_id)
-            return {'name': 'Rig room', 'status': 'listed', 'cost_usd': 0,
-                    'rooms': [{'tenant_id': str(r['tenant_id']), 'state': r['state'],
-                               'updated_at': r['updated_at'].isoformat()} for r in rows],
-                    'ledger_id': str(await code_receipt(actor.tenant_id, tool, agent='rig'))}
-        try:
-            response = await call_room('POST', 'ghost', '/rig/rooms/' + {'onboard': 'create'}.get(action, action),
-                body={'tenant_id': str(actor.tenant_id)}, timeout=150)
-            if response.status_code != 200:
-                raise HTTPException(409, 'Room lifecycle did not confirm success; inspect Coolify before repeating.')
-            result = response.json()
-            if action != 'list':
-                receipt = result.get('receipt') or {}
-                expected = 'created' if action == 'onboard' else 'destroyed'
-                state = receipt.get('outcome', 'unknown')
-                async with pool.acquire() as conn:
-                    await conn.execute('UPDATE tank.rig_rooms SET state=$2,coolify_uuid=COALESCE($3,coolify_uuid),updated_at=now() WHERE tenant_id=$1', actor.tenant_id, state, receipt.get('uuid'))
-                if state != expected and not (action == 'destroy' and state == 'absent'):
-                    raise HTTPException(409, 'Room outcome is uncertain; inspect Coolify before repeating.')
-            return {**result, 'name': 'Rig room', 'status': result.get('receipt', {}).get('outcome', 'listed'),
-                    'ledger_id': str(await code_receipt(actor.tenant_id, tool, agent='rig')), 'cost_usd': 0}
-        except Exception:
-            if action != 'list':
-                async with pool.acquire() as conn:
-                    await conn.execute("UPDATE tank.rig_rooms SET state='unknown',updated_at=now() WHERE tenant_id=$1 AND state IN ('creating','destroying')", actor.tenant_id)
-            raise
+        async with pool.acquire() as conn:
+            rows = await conn.fetch('SELECT tenant_id,state,updated_at FROM tank.rig_rooms WHERE tenant_id=$1', actor.tenant_id)
+        return {'name': 'Rig room', 'status': 'listed', 'cost_usd': 0,
+                'rooms': [{'tenant_id': str(r['tenant_id']), 'state': r['state'],
+                           'updated_at': r['updated_at'].isoformat()} for r in rows],
+                'ledger_id': str(await code_receipt(actor.tenant_id, tool, agent='rig'))}
 
     parent.include_router(router)

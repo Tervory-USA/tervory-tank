@@ -294,7 +294,10 @@ async def figures(conn, tenant, form, period, supplements):
                 totals[item["line"]] += Decimal(item["amount"])
             if row["kind"] == "sale":
                 for category in {entry["line"] for entry in entries}:
-                    category_sales[category] += Decimal(line["net"])
+                    # A capped rule (Florida surtax) taxes less than the line's net; report what it taxed.
+                    taxed = [Decimal(e["taxable_base"]) for e in entries
+                             if e["line"] == category and e.get("basis") == "net" and "taxable_base" in e]
+                    category_sales[category] += min(taxed) if taxed else Decimal(line["net"])
                 sales += Decimal(line["net"])
             else:
                 returns -= Decimal(line["net"])

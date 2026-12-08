@@ -90,7 +90,8 @@ def test_page_matches_the_panel_and_hides_keys():
 
     nav = NAV.read_text(encoding="utf-8")
     own = nav.split("const OWN_SHELL = ", 1)[1].split("] as const", 1)[0]
-    assert '"/tank"' in own
+    # Workspace sidebar redesign (tervory-workspace #43): every signed-in page shares the sidebar.
+    assert '"/tank"' not in own
     routes = nav.split("export const SHELL_ROUTES", 1)[1].split("];", 1)[0]
     assert '"/tank"' not in routes
 

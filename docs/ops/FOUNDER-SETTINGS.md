@@ -124,7 +124,7 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `TANK_REQUIRE_ASSERTION` | No | Defaults off. Enable after Workspace and the room images support signed requests. |
 | `TANK_WORKSPACE_ASSERTION_KEY` | Yes | Workspace and Tank share this organisation setting for Workspace assertions. Required when enforcement is on. |
 | `TANK_ROOM_ASSERTION_KEY` | Yes | Tank alone uses this organisation setting to sign per-task room notes. Required when enforcement is on. |
-| `ROOMS_DOOR` | No | Set to `servers` by the server layout, never by hand. Unset, Rig store rooms use the older lifecycle service (RIG_LIFECYCLE_KEY). |
+| `ROOMS_DOOR` | No | Set to `servers` by the server layout, never by hand. Unset, Rig store rooms are off. |
 | `DEVELOPER_DOOR_ENABLED` | No | `true` opens Tank for developers: tenant admins make developer keys with a monthly budget each, and developers call Tank with them and read their receipts. Off by default; switch on in the test phase. |
 | `TRIGGER_SHOPIFY_ENABLED` | No | `true` opens the Trigger News app's door: a tenant admin links a Shopify shop (its key is shown once and pasted into the app), and each article the shop publishes becomes a Trigger post on the networks chosen, as drafts for approval or scheduled automatically. Off by default; switch on in the test phase. |
 | `VOUCH_ENABLED` | No | `true` opens Vouch: tenant admins give each agent a monthly budget, an auto-approve line and a vendor list; agents ask before buying, a person decides held purchases, and each purchase gets one receipt. The client's own accounts pay; Tervory never holds money. Off by default; switch on in the test phase. |
@@ -230,7 +230,7 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `ZA_QDRANT_API_KEY` | Yes | In SERVER_SETTINGS. With ZA on, the release stops and names it. |
 | `ZA_AGENT_DB_PASSWORD_ZENAS` | Yes | In SERVER_SETTINGS: the ZA Zenas room's database password. With ZA on, the release stops and names it. |
 | `ZA_CHASSIS_ADMIN_DATABASE_URL_ZENAS` | Yes | In SERVER_SETTINGS. Optional, as for the main Zenas room. |
-| `SERVERS_LIVE` | No | Repository variable. Set it to `true` on server day, after the first release is healthy on both servers. Until then the scheduled watchdog, signed-in-check, engine-live-proof and engine-side-by-side runs stop green and open no issue; a run by hand still checks. |
+| `SERVERS_LIVE` | No | Repository variable. Set it to `true` on server day, after the first release is healthy on both servers. Until then the scheduled watchdog, signed-in-check, engine-live-proof and engine-side-by-side runs stop green and open no issue; a run by hand still checks. It also holds back the automatic server deploy after each merge, so no deploy waits for your approval before then: the first release on server day is started by hand (server-release, op deploy). |
 | `BACKUP_AGE_KEY` | Yes | restore-to-managed secret (production environment): the age identity that decrypts the R2 backups. The restore stops before reading a backup. |
 | `GHCR_PULL_TOKEN` | Yes | Required organisation secret, set once in Tervory-AI → Settings → Secrets and variables → Actions with repository access covering Tank. Use a classic PAT with only `read:packages`, owned by the organisation owner used for server pulls. Product image checks stop and name this secret if missing. Enter the same PAT once per server at the masked `sudo tervory-settings ghcr` prompt. |
 | `GHCR_PULL_USER` | No | Set the bootstrap username to the GitHub login of the PAT owner. Actions discovers this login from the PAT unless the organisation variable supplies it. |
@@ -309,7 +309,6 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `AUTUMBRA_SMTP_USER` | No | Mail delivery depends on the configured transport for this product. |
 | `AUTUMBRA_UNDO_TOKEN_SECRET` | Yes | Operations that require this credential cannot authenticate. |
 | `CLOUDFLARE_API_TOKEN_ENFORCE` | Yes | Operations that require this credential cannot authenticate. |
-| `COOLIFY_TOKEN_GHOST` | Yes | Operations that require this credential cannot authenticate. |
 | `ENFORCE_OSS_ARMED` | No | This switch does not enable or arm the feature. The service checks its other supported switch names. |
 | `ENFORCE_OSS_ENABLED` | No | This switch does not enable or arm the feature. The service checks its other supported switch names. |
 | `GHOST_BRAIN_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
@@ -470,14 +469,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `RIG_3D_PRICE_ID` | No | The paid Rig 3D add-on is unavailable. |
 | `RIG_ADMIN_KEY` | Yes | Operations that require this credential cannot authenticate. |
 | `RIG_BRAIN_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
-| `RIG_COOLIFY_ENVIRONMENT` | No | The lifecycle service cannot authenticate or provision the isolated room. |
-| `RIG_COOLIFY_GITHUB_APP_UUID` | No | The lifecycle service cannot authenticate or provision the isolated room. |
-| `RIG_COOLIFY_PROJECT_UUID` | No | The lifecycle service cannot authenticate or provision the isolated room. |
-| `RIG_COOLIFY_SERVER_UUID` | No | The lifecycle service cannot authenticate or provision the isolated room. |
-| `RIG_COOLIFY_TOKEN` | Yes | Rig store lifecycle operations cannot authenticate to the dedicated deployment-service scope at RIG_COOLIFY_URL. |
-| `RIG_COOLIFY_URL` | No | The lifecycle service cannot authenticate or provision the isolated room. |
 | `RIG_FORGE_TRELLIS_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
-| `RIG_LIFECYCLE_KEY` | Yes | The lifecycle service cannot authenticate or provision the isolated room. |
 | `RIG_LOCATE_HOLD_SECRET` | Yes | Locate refuses to confirm a hold. |
 | `RIG_LOCATE_ORDER_MODE` | No | Locate records no supplier order. |
 | `RIG_MEMORY_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
@@ -798,7 +790,6 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `AUTUMBRA_SMTP_PORT` | No | Uses the mailer’s default port. |
 | `AUTUMBRA_URL` | No | The consumer receives no configured setting. |
 | `AUTUMBRA_WEEKLY_INTERVAL_SEC` | No | The consumer tries its next configured alternative. |
-| `COOLIFY_URL_GHOST` | No | Compose supplies the service default. |
 | `ENFORCE_DATA_VOLUME` | No | Compose passes an empty setting to the service. |
 | `ENFORCE_DRAIN_INTERVAL_SEC` | No | The consumer tries its next configured alternative. |
 | `ENFORCE_HOST` | No | Uses the consumer’s built-in fallback. |
@@ -1812,9 +1803,7 @@ limits and code directory. There is no new model provider or paid route setting.
 
 **On Tervory's own servers (7 Dec 2026), none of the Coolify names below is needed.** Tank's rooms door (tank/rooms_door.py) records each store room, and server a's updater starts it from the signed release with the locked Rig image. The updater makes each room's database password on the server and fills RIG_ROOM_* and RIG_TRUSTED_PROXY_CIDRS itself. Set TANK_KEY_RIG, RIG_RETAILER_KEY and the R2 and SMTP names below once. A missing setting never stops a release; that room fails to start, and its order says so.
 
-On the isolated enforce-lifecycle service only (the current layout runs none; Rig store rooms wait until one is chosen): RIG_COOLIFY_URL, RIG_COOLIFY_TOKEN, RIG_COOLIFY_PROJECT_UUID, RIG_COOLIFY_SERVER_UUID, RIG_COOLIFY_ENVIRONMENT, RIG_COOLIFY_GITHUB_APP_UUID. Use a dedicated Rig-only team/project/environment and the same server UUID as shared Rig. Token permissions: read, write and deploy (the deployment service's API needs deploy to delete an application); no root or read:sensitive. Do not reuse Autumbra’s token.
 
-On Tank and enforce-lifecycle only: RIG_LIFECYCLE_KEY. It must differ from AUTUMBRA_LIFECYCLE_KEY and all room keys.
 
 Per store application only: RIG_ROOM_DB_PASSWORD (unique URL-safe value), plus the existing names in the create receipt’s founder_fills. The lifecycle supplies RIG_ROOM_TENANT, RIG_ROOM_NAME, RIG_ROOM_DATA_VOLUME, RIG_ROOM_DB_VOLUME and RIG_ROOM_NETWORK; never edit these bindings. Existing R2 settings are needed for the retained bucket snapshot before destroy. See [Rig room operations](RIG-STORE-ROOMS.md).
 

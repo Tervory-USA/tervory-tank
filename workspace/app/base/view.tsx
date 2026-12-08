@@ -210,6 +210,31 @@ export function BaseView({
 
       <div className="bcp-main" data-scroll-root tabIndex={0} role="region" aria-label="Base" inert={dialogOpen || undefined}>
         <div className="bcp-body">
+          <nav className="product-subnav" aria-label="Base sections">
+            {pageNav.map((item) => (
+              <a
+                key={item.id}
+                href={`#${item.id}`}
+                aria-current={!dialogOpen && active === item.id ? "true" : undefined}
+                onClick={(event) => {
+                  event.preventDefault();
+                  go(item.id);
+                }}
+              >
+                <span>{item.label}</span>
+                {item.count === null ? null : <span className="product-subnav-count">{item.count}</span>}
+              </a>
+            ))}
+            <button
+              type="button"
+              className={dialogOpen ? "active" : undefined}
+              aria-haspopup="dialog"
+              aria-expanded={dialogOpen}
+              onClick={openPlugins}
+            >
+              Plugins
+            </button>
+          </nav>
           <section id="overview" className="bcp-intro">
             <div>
               <p className="bcp-crumb">

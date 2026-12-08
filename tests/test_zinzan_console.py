@@ -231,3 +231,80 @@ async def test_console_link_is_a_one_use_edge_assertion_for_admins(monkeypatch):
     monkeypatch.setenv("ZINZAN_CONSOLE_ORIGIN", "http://zinzan.test")
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tank") as http:
         assert (await http.post("/v1/access/zinzan/console-link")).status_code == 503
+
+
+class FakeVault:
+    """tank.vault_items for one test: the row the claim route reads and writes."""
+
+    def __init__(self):
+        self.rows = {}
+
+    def acquire(self):
+        vault = self
+
+        class Conn:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+
+            async def fetchval(self, sql, tenant, name, *rest):
+                if sql.startswith("SELECT"):
+                    return vault.rows.get((tenant, name))
+                return vault.rows.setdefault((tenant, name), rest[1])
+
+        return Conn()
+
+
+@pytest.mark.asyncio
+async def test_shopify_claim_keeps_store_keys_in_rig_vault_and_signs_the_edge_call(monkeypatch):
+    import base64
+    import json
+    from command_tools._user_assertion import verify_assertion
+
+    monkeypatch.setenv("TANK_KEY_RIG", "rig-placeholder")
+    monkeypatch.setenv("TANK_VAULT_KEY", base64.b64encode(b"k" * 32, altchars=b"-_").decode())
+    monkeypatch.delenv("ZINZAN_CONSOLE_ORIGIN", raising=False)
+    store, sent, answers = FakeVault(), [], [200, 200, 403, 409]
+
+    async def edge(request: httpx.Request):
+        sent.append(request)
+        return httpx.Response(answers[len(sent) - 1], json={})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(edge), **kw))
+    app = FastAPI()
+    app.include_router(zinzan_console.build_router(SimpleNamespace(pool=lambda: store)))
+    claim = {"shop": "fixture-shop.myshopify.com", "claim": "c" * 43}
+
+    async def post(who, body=claim):
+        app.dependency_overrides[command.identity] = lambda: who
+        async with real(transport=httpx.ASGITransport(app=app), base_url="http://tank") as http:
+            return await http.post("/v1/access/zinzan/shopify/claim", json=body)
+
+    assert (await post(actor(A))).status_code == 403 and not sent
+    admin = command.Actor(A, "admin-user", False, tenant_admin=True)
+    assert (await post(admin, {**claim, "shop": "evil.example.com"})).status_code == 422 and not sent
+    first = await post(admin)
+    assert first.status_code == 200 and first.json() == {"connected": True, "shop": claim["shop"]}
+    assert (await post(admin)).status_code == 200
+    one, two = sent
+    assert str(one.url) == "https://zinzan.tervory.com/v1/zinzan/admin/shopify/claim" and one.method == "PUT"
+    body = json.loads(one.content)
+    assert set(body) == {"shop", "claim", "publishable_key"} and body["publishable_key"].startswith("rk_pub_")
+    admin_key = one.headers["x-rig-key"]
+    assert admin_key.startswith("rk_admin_") and one.headers["x-tervory-tenant"] == str(A)
+    # The same keys on every claim: the edge only accepts the admin key it already holds.
+    assert two.headers["x-rig-key"] == admin_key and json.loads(two.content) == body
+    assert list(store.rows) == [(A, "zinzan_store_keys")] and admin_key not in store.rows[(A, "zinzan_store_keys")]
+
+    async def once(tenant, nonce, expires):
+        return True
+
+    user = await verify_assertion(one.headers["x-tervory-user-assertion"], key="rig-placeholder", product="rig",
+                                  tenant_id=str(A), method="PUT", target="/v1/zinzan/admin/shopify/claim",
+                                  body=one.content, consume_nonce=once)
+    assert user.role == "admin"
+    assert (await post(admin)).status_code == 410
+    assert (await post(admin)).status_code == 409

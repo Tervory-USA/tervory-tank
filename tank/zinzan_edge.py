@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 import zinzan_channels
 import zinzan_live
+import zinzan_shopper
 import zinzan_tracking
 from command import Actor, identity
 from command_tools._user_assertion import PostgresNonces, signed_user
@@ -259,6 +260,7 @@ def build_router(tank):
                     fingerprint(body, exclude={"provider_job_id", "result_sha256"}),
                 )
 
+    router.include_router(zinzan_shopper.build_router(tank, authenticate))
     router.include_router(zinzan_channels.build_router(tank))
     router.include_router(
         zinzan_live.build_router(tank, authenticate, entitled, selection, identity)
