@@ -309,7 +309,6 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `AUTUMBRA_SMTP_USER` | No | Mail delivery depends on the configured transport for this product. |
 | `AUTUMBRA_UNDO_TOKEN_SECRET` | Yes | Operations that require this credential cannot authenticate. |
 | `CLOUDFLARE_API_TOKEN_ENFORCE` | Yes | Operations that require this credential cannot authenticate. |
-| `COOLIFY_TOKEN_GHOST` | Yes | Operations that require this credential cannot authenticate. |
 | `ENFORCE_OSS_ARMED` | No | This switch does not enable or arm the feature. The service checks its other supported switch names. |
 | `ENFORCE_OSS_ENABLED` | No | This switch does not enable or arm the feature. The service checks its other supported switch names. |
 | `GHOST_BRAIN_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
@@ -470,14 +469,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `RIG_3D_PRICE_ID` | No | The paid Rig 3D add-on is unavailable. |
 | `RIG_ADMIN_KEY` | Yes | Operations that require this credential cannot authenticate. |
 | `RIG_BRAIN_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
-| `RIG_COOLIFY_ENVIRONMENT` | No | The lifecycle service cannot authenticate or provision the isolated room. |
-| `RIG_COOLIFY_GITHUB_APP_UUID` | No | The lifecycle service cannot authenticate or provision the isolated room. |
-| `RIG_COOLIFY_PROJECT_UUID` | No | The lifecycle service cannot authenticate or provision the isolated room. |
-| `RIG_COOLIFY_SERVER_UUID` | No | The lifecycle service cannot authenticate or provision the isolated room. |
-| `RIG_COOLIFY_TOKEN` | Yes | Rig store lifecycle operations cannot authenticate to the dedicated deployment-service scope at RIG_COOLIFY_URL. |
-| `RIG_COOLIFY_URL` | No | The lifecycle service cannot authenticate or provision the isolated room. |
 | `RIG_FORGE_TRELLIS_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
-| `RIG_LIFECYCLE_KEY` | Yes | The lifecycle service cannot authenticate or provision the isolated room. |
 | `RIG_LOCATE_HOLD_SECRET` | Yes | Locate refuses to confirm a hold. |
 | `RIG_LOCATE_ORDER_MODE` | No | Locate records no supplier order. |
 | `RIG_MEMORY_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
@@ -798,7 +790,6 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `AUTUMBRA_SMTP_PORT` | No | Uses the mailer’s default port. |
 | `AUTUMBRA_URL` | No | The consumer receives no configured setting. |
 | `AUTUMBRA_WEEKLY_INTERVAL_SEC` | No | The consumer tries its next configured alternative. |
-| `COOLIFY_URL_GHOST` | No | Compose supplies the service default. |
 | `ENFORCE_DATA_VOLUME` | No | Compose passes an empty setting to the service. |
 | `ENFORCE_DRAIN_INTERVAL_SEC` | No | The consumer tries its next configured alternative. |
 | `ENFORCE_HOST` | No | Uses the consumer’s built-in fallback. |
@@ -1812,9 +1803,7 @@ limits and code directory. There is no new model provider or paid route setting.
 
 **On Tervory's own servers (7 Dec 2026), none of the Coolify names below is needed.** Tank's rooms door (tank/rooms_door.py) records each store room, and server a's updater starts it from the signed release with the locked Rig image. The updater makes each room's database password on the server and fills RIG_ROOM_* and RIG_TRUSTED_PROXY_CIDRS itself. Set TANK_KEY_RIG, RIG_RETAILER_KEY and the R2 and SMTP names below once. A missing setting never stops a release; that room fails to start, and its order says so.
 
-On the isolated enforce-lifecycle service only (the current layout runs none; Rig store rooms wait until one is chosen): RIG_COOLIFY_URL, RIG_COOLIFY_TOKEN, RIG_COOLIFY_PROJECT_UUID, RIG_COOLIFY_SERVER_UUID, RIG_COOLIFY_ENVIRONMENT, RIG_COOLIFY_GITHUB_APP_UUID. Use a dedicated Rig-only team/project/environment and the same server UUID as shared Rig. Token permissions: read, write and deploy (the deployment service's API needs deploy to delete an application); no root or read:sensitive. Do not reuse Autumbra’s token.
 
-On Tank and enforce-lifecycle only: RIG_LIFECYCLE_KEY. It must differ from AUTUMBRA_LIFECYCLE_KEY and all room keys.
 
 Per store application only: RIG_ROOM_DB_PASSWORD (unique URL-safe value), plus the existing names in the create receipt’s founder_fills. The lifecycle supplies RIG_ROOM_TENANT, RIG_ROOM_NAME, RIG_ROOM_DATA_VOLUME, RIG_ROOM_DB_VOLUME and RIG_ROOM_NETWORK; never edit these bindings. Existing R2 settings are needed for the retained bucket snapshot before destroy. See [Rig room operations](RIG-STORE-ROOMS.md).
 
