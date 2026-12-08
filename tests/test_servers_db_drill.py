@@ -146,7 +146,9 @@ def drill(tmp_path):
     finally:
         if os.environ.get("GITHUB_STEP_SUMMARY"):
             for name in box.names[1:]:
-                print(f"--- {name}\n" + "\n".join(json.dumps(e) for e in box.logs(name)[-40:]))
+                state = docker("inspect", "-f", "{{.State.Status}} exit={{.State.ExitCode}}", name, check=False)
+                raw = subprocess.run(["docker", "logs", "--tail", "60", name], capture_output=True, text=True)
+                print(f"--- {name} ({state})\n{raw.stdout}{raw.stderr}")
         box.cleanup()
 
 
