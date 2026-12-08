@@ -1,0 +1,52 @@
+# The database drill (founder, 8 Dec 2026: our own Postgres on servers a and b, backed up to R2).
+# Builds ops/servers/db exactly as server-release does, then proves with real Postgres and
+# pgBackRest against a local S3 server with R2's rules: first backup, standby restored from the
+# backups, WAL shipped through the bucket, takeover when the primary is gone, the old primary
+# rejoining, and a rebuilt server restored from the bucket alone. Weekly as well, so a change
+# upstream (Postgres, pgBackRest) cannot break the restore unnoticed. Touches no secret, R2 or server.
+name: servers-db
+
+on:
+  pull_request:
+    paths:
+      - ops/servers/db/**
+      - tests/test_servers_db.py
+      - tests/test_servers_db_drill.py
+      - .github/workflows/servers-db.yml
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: servers-db-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  drill:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12.14"
+      - name: Install the pinned test tools
+        run: python -m pip install --disable-pip-version-check --require-hashes -r .github/requirements-servers.lock
+      - name: Build the database image (as server-release builds it)
+        run: docker build --tag tervory-db:drill ops/servers/db
+      - name: The guard's rules (no Docker)
+        run: python -m pytest -q -p no:cacheprovider tests/test_servers_db.py
+      - name: Backup, standby, takeover, rejoin and restore
+        env:
+          SERVERS_DB_DRILL: "1"
+        run: python -m pytest -q -p no:cacheprovider -s tests/test_servers_db_drill.py --junitxml=servers-db-drill.xml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: servers-db-drill
+          path: servers-db-drill.xml

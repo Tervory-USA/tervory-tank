@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import tempfile
 from urllib.parse import quote, unquote, urlsplit
 
@@ -270,11 +271,24 @@ async def qdrant_backup_once(owner: str = 'uploads') -> list[dict]:
         await store.close()
 
 
+def is_standby() -> bool:
+    """True on the servers' standby database (ops/servers/db): its copy is not the primary's
+    newest, and the primary's own worker backs up the same data. Unknown counts as primary."""
+    try:
+        env = backup_environment()
+    except StorageError:
+        return False
+    result = subprocess.run(['psql', '-XAtq', '-c', 'select pg_is_in_recovery()'], env=env,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=60)
+    return result.returncode == 0 and result.stdout.strip() == 't'
+
+
 def _print_result(payload: dict) -> None:
     print(json.dumps(payload), flush=True)
 
 
-async def main(owner: str, nightly: bool, target: str = 'all', *, identity: bool = False) -> None:
+async def main(owner: str, nightly: bool, target: str = 'all', *, identity: bool = False,
+               primary_only: bool = False) -> None:
     assert_backup_owner(owner, identity=identity)
     public = backup_public(owner)
     if identity and (target != 'database' or owner != 'zenas' or os.environ.get('TANK_REGION') not in {'za', 'us-east'}):
@@ -298,6 +312,11 @@ async def main(owner: str, nightly: bool, target: str = 'all', *, identity: bool
             if next_run <= now:
                 next_run += timedelta(days=1)
             await asyncio.sleep((next_run - now).total_seconds())
+        if primary_only and await asyncio.to_thread(is_standby):
+            _print_result({'kind': 'skipped', 'reason': 'standby'})
+            if not nightly:
+                return
+            continue
         if target in {'database', 'all'}:
             result = await backup_once(owner, identity=True) if identity else await backup_once(owner)
             _print_result({'kind': 'database', 'bucket': result['bucket'],
@@ -314,11 +333,14 @@ if __name__ == '__main__':
     parser.add_argument('--owner', choices=['uploads', 'zenas'], default='uploads')
     parser.add_argument('--target', choices=['database', 'qdrant', 'all'], default='all')
     parser.add_argument('--identity', action='store_true', help='Trigger sign-in database only')
+    parser.add_argument('--primary-only', action='store_true',
+                        help='skip a night on the servers\' standby database (ops/servers/db)')
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--once', action='store_true')
     mode.add_argument('--nightly', action='store_true')
     args = parser.parse_args()
     try:
-        asyncio.run(main(args.owner, args.nightly, args.target, identity=args.identity))
+        asyncio.run(main(args.owner, args.nightly, args.target, identity=args.identity,
+                         primary_only=args.primary_only))
     except Exception:
         raise SystemExit('Encrypted backup failed; no complete backup was confirmed. Check worker configuration.') from None

@@ -68,7 +68,7 @@ def test_each_app_takes_the_newest_commit_that_has_all_its_images():
     rooms = [n for n in wanted if n.kind == "app" and n.compose != "docker-compose.yml"]
     present = {f"{n.repo}:{C[2]}" for n in main} | {f"{n.repo}:{C[0]}" for n in main[:-1]}  # C0 is incomplete
     present |= {f"{n.repo}:{C[4]}" for n in rooms}
-    present |= {f"{release.EDGE_REPO}:{C[0]}", f"{release.CLOUDFLARED_REPO}:2026.11.0",
+    present |= {f"{release.EDGE_REPO}:{C[0]}", f"{release.DB_REPO}:{C[0]}", f"{release.CLOUDFLARED_REPO}:2026.11.0",
                 f"{release.ALLOY_REPO}:{release.ALLOY_VERSION}"}
     refs = release.resolve(C[0], wanted, with_built_products(fake_digest(present)), C,
                            cloudflared_version="2026.11.0", lock=BUILT_LOCK)
@@ -82,6 +82,7 @@ def test_each_app_takes_the_newest_commit_that_has_all_its_images():
     for n in rooms:
         assert refs[n.var].startswith(f"{n.repo}:{C[4]}@")
     assert refs["IMAGE_SERVERS_EDGE"] == f"{release.EDGE_REPO}:{C[0]}@{DIGEST}"
+    assert refs["IMAGE_SERVERS_DB"] == f"{release.DB_REPO}:{C[0]}@{DIGEST}"
     assert refs["IMAGE_CLOUDFLARED"] == f"{release.CLOUDFLARED_REPO}:2026.11.0@{DIGEST}"
     assert refs["IMAGE_ALLOY"] == f"{release.ALLOY_REPO}:{release.ALLOY_VERSION}@{DIGEST}"
     for ref in refs.values():
@@ -90,7 +91,7 @@ def test_each_app_takes_the_newest_commit_that_has_all_its_images():
 
 def test_missing_images_stop_the_release_with_the_app_named():
     with pytest.raises(deploy_images.MissingImage, match="no commit at or before ffffffff has images for"):
-        release.resolve(C[0], release.needs(), with_built_products(fake_digest({f"{release.EDGE_REPO}:{C[0]}",
+        release.resolve(C[0], release.needs(), with_built_products(fake_digest({f"{release.EDGE_REPO}:{C[0]}", f"{release.DB_REPO}:{C[0]}",
                                                             f"{release.CLOUDFLARED_REPO}:2026.11.0",
                                                             f"{release.ALLOY_REPO}:{release.ALLOY_VERSION}"})),
                         C, cloudflared_version="2026.11.0", lock=BUILT_LOCK)
@@ -100,7 +101,7 @@ def test_missing_images_stop_the_release_with_the_app_named():
 def test_a_product_with_no_built_line_stops_the_release_with_the_product_named(product):
     # Every app image and every other product is in the registry: only this product's lock line is missing.
     present = {f"{n.repo}:{C[0]}" for n in release.needs() if n.kind == "app"}
-    present |= {f"{release.EDGE_REPO}:{C[0]}", f"{release.CLOUDFLARED_REPO}:2026.11.0",
+    present |= {f"{release.EDGE_REPO}:{C[0]}", f"{release.DB_REPO}:{C[0]}", f"{release.CLOUDFLARED_REPO}:2026.11.0",
                 f"{release.ALLOY_REPO}:{release.ALLOY_VERSION}"}
     lock = {**BUILT_LOCK, product: {**BUILT_LOCK[product], "commit": None, "digest": None}}
     with pytest.raises(deploy_images.MissingImage,
@@ -144,20 +145,20 @@ def test_settings_file_holds_only_names_from_the_compose_files_and_the_tunnel_to
 
 def test_missing_required_setting_is_named_and_no_value_is_printed(capsys):
     values = all_values()
-    values.pop("MANAGED_POSTGRES_HOSTPORT")
-    values.pop("R2_BACKUP_RECIPIENT")   # required only by a service that does not run on the servers
+    values.pop("DB_BACKUP_PASSPHRASE")
+    values.pop("TRIGGER_SIGNIN_SMTP_PASSWORD")   # required only by a service that does not run on the servers
     with pytest.raises(SystemExit) as stopped:
         release.settings_text("a", values, "t" * 60)
     message = str(stopped.value)
-    assert "MANAGED_POSTGRES_HOSTPORT" in message and "R2_BACKUP_RECIPIENT" not in message
+    assert "DB_BACKUP_PASSPHRASE" in message and "TRIGGER_SIGNIN_SMTP_PASSWORD" not in message
     assert "value-of-" not in message
 
 
 def test_a_setting_not_used_on_the_servers_gets_a_harmless_value():
     values = all_values()
-    values.pop("R2_BACKUP_RECIPIENT")
+    values.pop("TRIGGER_SIGNIN_SMTP_PASSWORD")
     text = release.settings_text("a", values, "t" * 60)
-    assert f"R2_BACKUP_RECIPIENT={release.NOT_ON_SERVERS}" in text
+    assert "TRIGGER_SIGNIN_SMTP_PASSWORD=" + release.NOT_ON_SERVERS in text
 
 
 def fake_age(args, input=None, capture_output=True):
@@ -595,18 +596,18 @@ def test_readiness_names_what_a_deploy_would_stop_on_and_never_a_value():
     assert release.readiness(ready, release.ROLES) == []
     # The same required names settings_text would stop on, and no more.
     values = dict(ready)
-    values.pop("MANAGED_POSTGRES_HOSTPORT")
-    values.pop("R2_BACKUP_RECIPIENT")   # required only by a service that does not run on the servers
+    values.pop("DB_BACKUP_PASSPHRASE")
+    values.pop("TRIGGER_SIGNIN_SMTP_PASSWORD")   # required only by a service that does not run on the servers
     values["SERVER_B_AGE_RECIPIENT"] = "value-of-not-a-key"
     values.pop("RELEASE_SIGNING_KEY")
     problems = release.readiness(values, release.ROLES)
-    assert problems == ["server a: required settings not set: MANAGED_POSTGRES_HOSTPORT",
-                        "server b: required settings not set: MANAGED_POSTGRES_HOSTPORT",
+    assert problems == ["server a: required settings not set: DB_BACKUP_PASSPHRASE",
+                        "server b: required settings not set: DB_BACKUP_PASSPHRASE",
                         "server b: SERVER_B_AGE_RECIPIENT is not an age public key",
                         "RELEASE_SIGNING_KEY is not an ssh private key"]
     assert "value-of-" not in " ".join(problems)
-    assert release.missing_settings("a", values) == ["MANAGED_POSTGRES_HOSTPORT"]
-    with pytest.raises(SystemExit, match="MANAGED_POSTGRES_HOSTPORT"):
+    assert release.missing_settings("a", values) == ["DB_BACKUP_PASSPHRASE"]
+    with pytest.raises(SystemExit, match="DB_BACKUP_PASSPHRASE"):
         release.settings_text("a", values, "t" * 60)
 
 
@@ -655,12 +656,13 @@ def test_market_lab_services_use_the_two_product_images():
 
 def test_server_matrix_accounts_for_every_service_and_builds_no_room():
     matrix = {(row["compose"], row["service"]) for row in release.engine_matrix()}
-    engines = {"Ferry", "agent-roles", "hermes", "litellm", "mcp", "searxng", "tank"}
+    engines = {"Ferry", "agent-roles", "hermes", "litellm", "mcp", "r2-backup", "searxng", "tank"}
     assert matrix == {("docker-compose.yml", service) for service in engines}
     lock = release.load_lock()
     for compose in (release.PRODUCTION, release.GPU):
         wanted = release.needs(compose=compose)
-        upstream = {"trigger-languagetool", "trigger-signin-api", "trigger-signin-login"} if compose == release.PRODUCTION else set()
+        upstream = {"trigger-languagetool", "trigger-signin-api", "trigger-signin-login", "redis", "qdrant",
+                    "za-redis", "za-qdrant"} if compose == release.PRODUCTION else set()
         services = release.load_yaml((ROOT / compose).read_text())["services"]
         assert {n.service for n in wanted} == services.keys() - upstream
         for n in wanted:
@@ -1128,3 +1130,15 @@ def test_room_templates_ship_in_the_release_and_never_stop_it():
     room_only = {"RIG_RETAILER_KEY", "RIG_ROOM_TENANT", "RIG_ROOM_DB_PASSWORD", "AUTUMBRA_ROOM_TENANT",
                  "AUTUMBRA_ROOM_HEALTH_VOLUME", "CLOUDFLARE_API_TOKEN_ENFORCE"}
     assert not room_only & set(release.missing_settings("a", {}))
+
+
+def test_the_database_backup_passphrase_comes_from_backup_age_key(monkeypatch):
+    """No extra secret: server-release derives the pgBackRest passphrase from BACKUP_AGE_KEY."""
+    key = "AGE-SECRET-KEY-1" + "Q" * 58
+    monkeypatch.setenv("BACKUP_AGE_KEY", key)
+    monkeypatch.delenv("SERVER_SETTINGS", raising=False)
+    values = release._environment_values()
+    assert values["DB_BACKUP_PASSPHRASE"] == release.db_passphrase.db_backup_passphrase(key)
+    assert key not in values["DB_BACKUP_PASSPHRASE"] and len(values["DB_BACKUP_PASSPHRASE"]) == 64
+    monkeypatch.setenv("BACKUP_AGE_KEY", "not-a-key")
+    assert "DB_BACKUP_PASSPHRASE" not in release._environment_values()

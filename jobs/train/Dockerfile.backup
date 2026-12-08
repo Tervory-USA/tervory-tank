@@ -9,7 +9,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 1000 backup-worker
 COPY --chown=backup-worker:backup-worker agents/_chassis/chassis/__init__.py agents/_chassis/chassis/storage.py /app/agents/_chassis/chassis/
-COPY --chown=backup-worker:backup-worker jobs/train/backup.py jobs/train/r2_archive.py /app/jobs/train/
+COPY --chown=backup-worker:backup-worker jobs/train/backup.py jobs/train/r2_archive.py jobs/train/qdrant_follow.py /app/jobs/train/
+# qdrant_follow.py (servers a and b) restores snapshots with the restore tool's own checks.
+COPY --chown=backup-worker:backup-worker ops/restore_target.py /app/ops/
 USER backup-worker
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 CMD ["python", "jobs/train/backup.py", "--owner", "uploads", "--nightly"]

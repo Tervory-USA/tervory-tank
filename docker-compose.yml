@@ -244,7 +244,7 @@ services:
 
   qdrant:
     # Same pin as the South Africa stack. :latest made the two regions drift.
-    image: qdrant/qdrant:v1.20.0
+    image: qdrant/qdrant:v1.20.0@sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2
     restart: unless-stopped
     environment:
       TRIGGER_SIGNIN_SETUP_TOKEN: "disabled"

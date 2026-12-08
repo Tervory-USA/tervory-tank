@@ -12,8 +12,12 @@
 #     x-tervory-volumes, which are still per server (see the pull request). One exception,
 #     read-only: alloy (monitoring) reads the host journal and the numbers tervory-metrics
 #     writes on the host (ops/servers/monitoring/host_metrics.py), nothing else;
-#   - Postgres is managed (Neon) and reached through the relay named postgres; Redis and
-#     Qdrant are the settings REDIS_URL and QDRANT_URL (managed, or the paired server);
+#   - Postgres, Redis and Qdrant are our own, on both servers (founder, 8 Dec 2026: self-host,
+#     no managed database accounts). Postgres (ops/servers/db) is primary on one server and a
+#     standby on the other, which replays the primary's WAL from Cloudflare R2; R2 also holds
+#     the nightly encrypted backups (pgBackRest, and backup.py's dumps and Qdrant snapshots).
+#     Redis is a cache on each server. Each server's Qdrant is restored from the snapshots
+#     (jobs/train/qdrant_follow.py). The stores' volumes are listed under x-tervory-volumes;
 #   - Tiger's browser and the market researcher sit on the internal crawl network and leave
 #     only through crawler-egress (rate limits per destination host).
 #
@@ -25,11 +29,14 @@ x-tervory-volumes:
   # cache: losing it loses nothing a user saved. room-local: tenant files a room keeps on
   # this server until the chassis FileStore moves to R2 (the load balancer sends all traffic
   # to server a while b is healthy-standby, so these stay on one server in normal running).
-  cache: [tank_trace_outbox, litellm_trace_outbox, tiger_sessions, base_browser_data, ghost_browser_data,
+  cache: [r2_backup_spool, za_r2_backup_spool, tank_trace_outbox, litellm_trace_outbox, tiger_sessions, base_browser_data, ghost_browser_data,
           rig_browser_data, tiger_browser_data, rig_forge_data, alloy_data,
           market_lab_browser_data, radix_browser_data, tisan_browser_data, trigger_browser_data]
+  # stores: the databases themselves. Postgres's copy in R2 is the backup; Redis is a cache;
+  # Qdrant comes back from its nightly snapshots.
+  stores: [pgdata, redisdata, qdrantdata, za_pgdata, za_redisdata, za_qdrantdata]
   room-local: [agent_base_data, base_brain_data, agent_ghost_data, threat_queues, agent_market_lab_data,
-               agent_radix_data, agent_rig_data, agent_tiger_data, agent_tisan_data, agent_zenas_data,
+               agent_radix_data, agent_rig_data, agent_tiger_data, agent_tisan_data, agent_zenas_data, agent_zenas_za_data, zenas_brain_za_data,
                market_lab_brain_data, radix_brain_data, tiger_brain_data, tisan_brain_data, ghost_brain_data,
                rig_brain_data, trigger_brain_data, skala_brain_data, zenas_brain_data]
 
@@ -172,27 +179,49 @@ services:
                tervory-gw-tisan, tervory-gw-trigger, tervory-gw-zenas, tervory-gw-ghost,
                tervory-gw-zenas-za]
 
-  # Named postgres so every service and room keeps its postgres:5432 address.
-  postgres:
-    image: ${IMAGE_SERVERS_EDGE:?release sets the image}
-    command: [python, pg_relay.py]
+  # Our own Postgres (ops/servers/db/db_guard.py). Named postgres so every service and room keeps
+  # its postgres:5432 address. Primary on the server holding the lease in R2, standby on the
+  # other; the guard backs up to R2 every night and takes over when the primary is gone.
+  postgres: &server-db
+    image: ${IMAGE_SERVERS_DB:?release sets the image}
     restart: unless-stopped
-    mem_limit: 256m
-    cpus: 1
-    read_only: true
+    mem_limit: 16g
+    cpus: 4
+    shm_size: 1g
+    stop_grace_period: 2m
+    # The image's postgres user (uid 999), which owns the data volume: no capability needed.
+    user: "999:999"
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    environment:
-      PG_RELAY_TARGET: ${MANAGED_POSTGRES_HOSTPORT:?host:port of the managed Postgres}
+    environment: &server-db-env
+      SERVER_ROLE: ${SERVER_ROLE:?the updater sets the server role}
+      DB_STANZA: main
+      POSTGRES_USER: ${POSTGRES_USER:-tervory}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?the database owner password}
+      POSTGRES_DB: ${POSTGRES_DB:-tervory}
+      PGBACKREST_PG1_PATH: /var/lib/postgresql/data/pgdata
+      PGBACKREST_PG1_USER: ${POSTGRES_USER:-tervory}
+      PGBACKREST_PG1_DATABASE: ${POSTGRES_DB:-tervory}
+      PGBACKREST_REPO1_S3_ENDPOINT: ${R2_ACCOUNT_ID:?Cloudflare account id}.r2.cloudflarestorage.com
+      PGBACKREST_REPO1_S3_BUCKET: tervory-uploads
+      PGBACKREST_REPO1_S3_KEY: ${R2_ACCESS_KEY_ID_UPLOADS:?R2 key for the uploads bucket}
+      PGBACKREST_REPO1_S3_KEY_SECRET: ${R2_SECRET_ACCESS_KEY_UPLOADS:?R2 secret for the uploads bucket}
+      PGBACKREST_REPO1_PATH: /servers-db/main
+      # Made by the release from BACKUP_AGE_KEY (release.db_backup_passphrase): no extra secret.
+      PGBACKREST_REPO1_CIPHER_PASS: ${DB_BACKUP_PASSPHRASE:?the release derives it from BACKUP_AGE_KEY}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health', timeout=3)"]
+      test: [CMD-SHELL, "pg_isready -q -h /var/run/postgresql && python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/live', timeout=3)\""]
       interval: 15s
       timeout: 5s
       retries: 10
+      # A rebuilt server restores from R2 first (about 1-3 minutes per GB).
+      start_period: 2h
     networks:
       default: {}
-      signin-db:
-        aliases: ["${TRIGGER_SIGNIN_DB_HOST:?Neon endpoint hostname}"]
+      signin-db: {}
+      db-health: {}
       tervory-gw-template: {}
       tervory-gw-tiger: {}
       tervory-gw-trigger: {}
@@ -203,6 +232,74 @@ services:
       tervory-gw-base: {}
       tervory-gw-rig: {}
       tervory-gw-ghost: {}
+
+  # A cache on each server (nothing in it is a record). Upstream image by digest, from the
+  # main compose file.
+  redis:
+    extends: {file: ../../docker-compose.yml, service: redis}
+    mem_limit: 4g
+    cpus: 1
+    command: [redis-server, --appendonly, "yes", --maxmemory, 3gb, --maxmemory-policy, allkeys-lru]
+    # The image's redis user (uid 999), which owns /data.
+    user: "999:999"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment: !override {}
+    networks: [stores]
+
+  # Memory vectors. Snapshots go to R2 every night from the primary (r2-backup); each server
+  # restores them into its own Qdrant (qdrant-follow).
+  qdrant:
+    extends: {file: ../../docker-compose.yml, service: qdrant}
+    mem_limit: 8g
+    cpus: 2
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment: !override
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?Qdrant API key}
+      QDRANT__TELEMETRY_DISABLED: "true"
+    networks: [stores]
+
+  # Nightly encrypted dump and Qdrant snapshots to R2 (02:00 UTC), on the primary only; the
+  # standby's worker logs a skip. The format restore-to-managed and the restore drill read.
+  r2-backup:
+    extends: {file: ../../docker-compose.yml, service: r2-backup}
+    build: !reset null
+    image: ${IMAGE_MAIN_R2_BACKUP:?release sets the image}
+    command: [python, jobs/train/backup.py, --owner, uploads, --nightly, --primary-only]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-tervory}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tervory}
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_API_KEY: ${QDRANT_API_KEY:?Qdrant API key}
+      R2_BACKUP_RECIPIENT: ${R2_BACKUP_RECIPIENT:?public age key of the backups}
+    depends_on: !override
+      postgres: {condition: service_healthy}
+      qdrant: {condition: service_healthy}
+    networks: [default, stores]
+
+  # Fills this server's Qdrant from the newest snapshots: on the standby every night, and on
+  # either server whenever its Qdrant is empty (jobs/train/qdrant_follow.py).
+  qdrant-follow:
+    extends: {file: ../../docker-compose.yml, service: r2-backup}
+    build: !reset null
+    image: ${IMAGE_MAIN_R2_BACKUP:?release sets the image}
+    command: [python, jobs/train/qdrant_follow.py, --owner, uploads]
+    tmpfs: ["/tmp:size=8g,mode=1777"]
+    volumes: !reset []
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-tervory}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tervory}
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_API_KEY: ${QDRANT_API_KEY:?Qdrant API key}
+      BACKUP_AGE_KEY: ${BACKUP_AGE_KEY:?the backups' age identity}
+    healthcheck: !override
+      test: [CMD, python, -c, "import os; os.kill(1, 0)"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+    depends_on: !override
+      postgres: {condition: service_healthy}
+      qdrant: {condition: service_healthy}
+    networks: [default, stores]
 
   # What the load balancers' monitor asks (health.<domain>/health): ok only while Tank, the
   # Workspace, MCP and Rig all answer healthy here, since every public host lands on one of them.
@@ -221,7 +318,7 @@ services:
       interval: 15s
       timeout: 5s
       retries: 10
-    networks: [edge, signin]
+    networks: [edge, signin, db-health]
 
   # The private path to the GPU server (docker-compose.gpu.yml), for LiteLLM only. Off unless
   # TERVOR_GPU_SERVING_ENABLED is true (the release then turns on the profile tervor-gpu).
@@ -260,7 +357,7 @@ services:
       tervory.oneshot: "true"
     environment:
       TRIGGER_SIGNIN_SETUP_TOKEN: "disabled"
-      DATABASE_URL: postgresql://${POSTGRES_USER:-tervory}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-tervory}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
       AGENT_DB_PASSWORD_TEMPLATE: ${AGENT_DB_PASSWORD_TEMPLATE:-}
       AGENT_DB_PASSWORD_TIGER: ${AGENT_DB_PASSWORD_TIGER:-}
       AGENT_DB_PASSWORD_TRIGGER: ${AGENT_DB_PASSWORD_TRIGGER:-}
@@ -282,11 +379,12 @@ services:
     mem_limit: 4g
     cpus: 2
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-tervory}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
-      QDRANT_URL: ${QDRANT_URL:?managed or paired-server Qdrant}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-tervory}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
+      QDRANT_URL: http://qdrant:6333
       TANK_REGION: ${TANK_REGION:-us-east}
     depends_on: !override
       postgres: {condition: service_healthy}
+      qdrant: {condition: service_healthy}
 
   litellm:
     extends: {file: ../../docker-compose.yml, service: litellm}
@@ -322,9 +420,9 @@ services:
       ROOMS_DOOR: servers
       TANK_WORKSPACE_ASSERTION_KEY: ${TANK_WORKSPACE_ASSERTION_KEY:-}
       TANK_ROOM_ASSERTION_KEY: ${TANK_ROOM_ASSERTION_KEY:-}
-      DATABASE_URL: postgresql://${POSTGRES_USER:-tervory}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
-      REDIS_URL: ${REDIS_URL:?managed or paired-server Redis}
-      QDRANT_URL: ${QDRANT_URL:?managed or paired-server Qdrant}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-tervory}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      QDRANT_URL: http://qdrant:6333
       LANGFUSE_ENABLED: ${LANGFUSE_ENABLED:-false}
       TAX_REPORTING_ENABLED: ${TAX_REPORTING_ENABLED:-false}
       ACCESS_BROWSER_KEY_RIG: ${ACCESS_BROWSER_KEY_RIG:-}
@@ -379,8 +477,10 @@ services:
       TERVOR_GPU_SERVING_ENABLED: ${TERVOR_GPU_SERVING_ENABLED:-false}
     depends_on: !override
       postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      qdrant: {condition: service_healthy}
       litellm: {condition: service_started}
-    networks: !override [default, edge, research-internal, tiger-control, tervory-gw-template, tervory-gw-tiger, tervory-gw-trigger,
+    networks: !override [default, edge, stores, research-internal, tiger-control, tervory-gw-template, tervory-gw-tiger, tervory-gw-trigger,
                          tervory-gw-market_lab, tervory-gw-radix, tervory-gw-tisan, tervory-gw-zenas,
                          tervory-gw-base, tervory-gw-rig, tervory-gw-ghost, tervory-gw-skala]
 
@@ -456,7 +556,7 @@ services:
     environment:
       <<: *crawler-proxy
       TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
-      DATABASE_URL: postgresql://agent_base:${AGENT_DB_PASSWORD_BASE}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      DATABASE_URL: postgresql://agent_base:${AGENT_DB_PASSWORD_BASE}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
       CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_BASE:-}
       CHASSIS_RLS_ADMIN_ROLE: agent_base_admin
     networks: !override [tervory-gw-base]
@@ -528,7 +628,7 @@ services:
       TANK_READ_TOKEN: ${TANK_READ_TOKEN:-}
       <<: *crawler-proxy
       TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
-      DATABASE_URL: postgresql://agent_market_lab:${AGENT_DB_PASSWORD_MARKET_LAB}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      DATABASE_URL: postgresql://agent_market_lab:${AGENT_DB_PASSWORD_MARKET_LAB}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
       CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_MARKET_LAB:-}
       CHASSIS_RLS_ADMIN_ROLE: agent_market_lab_admin
     networks: !override [tervory-gw-market_lab]
@@ -542,7 +642,7 @@ services:
     image: ${IMAGE_PRODUCT_MARKET_LAB:?release sets the image}
     environment:
       <<: *crawler-proxy
-      DATABASE_URL: postgresql://agent_market_lab:${AGENT_DB_PASSWORD_MARKET_LAB}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      DATABASE_URL: postgresql://agent_market_lab:${AGENT_DB_PASSWORD_MARKET_LAB}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
     networks: !override [tervory-gw-market_lab, market-lab-sandbox]
   market-lab-sandbox:
     extends: {file: ../../agents/market_lab/docker-compose.yml, service: market-lab-sandbox}
@@ -578,7 +678,7 @@ services:
     image: ${IMAGE_PRODUCT_RADIX:?release sets the image}
     environment:
       TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
-      DATABASE_URL: postgresql://agent_radix:${AGENT_DB_PASSWORD_RADIX}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      DATABASE_URL: postgresql://agent_radix:${AGENT_DB_PASSWORD_RADIX}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
       CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_RADIX:-}
       CHASSIS_RLS_ADMIN_ROLE: agent_radix_admin
     networks: !override [tervory-gw-radix, radix-proxy-link]
@@ -599,7 +699,7 @@ services:
     x-product: radix
     image: ${IMAGE_PRODUCT_RADIX:?release sets the image}
     environment:
-      DATABASE_URL: postgresql://agent_radix:${AGENT_DB_PASSWORD_RADIX}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      DATABASE_URL: postgresql://agent_radix:${AGENT_DB_PASSWORD_RADIX}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
     networks: !override [tervory-gw-radix, radix-proxy-link, radix-egress]
   # Brain (founder plan, Gate 3): runs the Radix room image with the brain command. Off until RADIX_BRAIN_ENABLED is true; the sandbox and
   # browser are Base's locked images, the same Dockerfiles the product's compose names.
@@ -647,7 +747,7 @@ services:
     environment:
       <<: *crawler-proxy
       TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
-      DATABASE_URL: postgresql://agent_rig:${AGENT_DB_PASSWORD_RIG}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      DATABASE_URL: postgresql://agent_rig:${AGENT_DB_PASSWORD_RIG}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
       CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_RIG:-}
       CHASSIS_RLS_ADMIN_ROLE: agent_rig_admin
     networks: !override [tervory-gw-rig, edge]
@@ -731,7 +831,7 @@ services:
     environment:
       <<: *crawler-proxy
       TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
-      DATABASE_URL: postgresql://agent_tiger:${AGENT_DB_PASSWORD_TIGER}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      DATABASE_URL: postgresql://agent_tiger:${AGENT_DB_PASSWORD_TIGER}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
       CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_TIGER:-}
       CHASSIS_RLS_ADMIN_ROLE: agent_tiger_admin
     networks: !override [tervory-gw-tiger, tiger-control]
@@ -758,7 +858,7 @@ services:
     image: ${IMAGE_PRODUCT_TIGER_ROOM:?release sets the image}
     environment:
       <<: *crawler-proxy
-      DATABASE_URL: postgresql://agent_tiger:${AGENT_DB_PASSWORD_TIGER}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      DATABASE_URL: postgresql://agent_tiger:${AGENT_DB_PASSWORD_TIGER}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
     networks: !override [tervory-gw-tiger, tiger-sandbox]
   tiger-sandbox:
     extends: {file: ../../agents/tiger/docker-compose.yml, service: tiger-sandbox}
@@ -779,7 +879,7 @@ services:
     environment:
       <<: *crawler-proxy
       TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
-      DATABASE_URL: postgresql://agent_tisan:${AGENT_DB_PASSWORD_TISAN}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      DATABASE_URL: postgresql://agent_tisan:${AGENT_DB_PASSWORD_TISAN}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
       CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_TISAN:-}
       CHASSIS_RLS_ADMIN_ROLE: agent_tisan_admin
     networks: !override [tervory-gw-tisan, tisan-figma-internal]
@@ -799,7 +899,7 @@ services:
     image: ${IMAGE_PRODUCT_TISAN:?release sets the image}
     environment:
       <<: *crawler-proxy
-      DATABASE_URL: postgresql://agent_tisan:${AGENT_DB_PASSWORD_TISAN}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      DATABASE_URL: postgresql://agent_tisan:${AGENT_DB_PASSWORD_TISAN}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
     networks: !override [tervory-gw-tisan, tisan-sandbox]
   tisan-sandbox:
     extends: {file: ../../agents/tisan/docker-compose.yml, service: tisan-sandbox}
@@ -835,7 +935,7 @@ services:
     environment:
       <<: *crawler-proxy
       TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
-      DATABASE_URL: postgresql://agent_trigger:${AGENT_DB_PASSWORD_TRIGGER}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      DATABASE_URL: postgresql://agent_trigger:${AGENT_DB_PASSWORD_TRIGGER}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
       CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_TRIGGER:-}
       CHASSIS_RLS_ADMIN_ROLE: agent_trigger_admin
     networks: !override [tervory-gw-trigger, trigger-checkers]
@@ -897,7 +997,7 @@ services:
       R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
       R2_ACCESS_KEY_ID_ZENAS: ${R2_ACCESS_KEY_ID_ZENAS:-}
       R2_SECRET_ACCESS_KEY_ZENAS: ${R2_SECRET_ACCESS_KEY_ZENAS:-}
-      DATABASE_URL: postgresql://agent_zenas:${AGENT_DB_PASSWORD_ZENAS}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      DATABASE_URL: postgresql://agent_zenas:${AGENT_DB_PASSWORD_ZENAS}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
       CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_ZENAS:-}
       CHASSIS_RLS_ADMIN_ROLE: agent_zenas_admin
       TANK_URL: http://tank:8000
@@ -946,7 +1046,7 @@ services:
     environment: &zenas-brain-env
       BRAIN_ROOM: zenas
       ZENAS_BRAIN_ENABLED: ${ZENAS_BRAIN_ENABLED:-false}
-      DATABASE_URL: postgresql://agent_zenas:${AGENT_DB_PASSWORD_ZENAS}@postgres:5432/${POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      DATABASE_URL: postgresql://agent_zenas:${AGENT_DB_PASSWORD_ZENAS}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
       TANK_REGION: us-east
       TANK_URL: http://tank:8000
       TANK_KEY: ${TANK_KEY_ZENAS:-}
@@ -968,23 +1068,115 @@ services:
   # main stack (one Tank build; the region is a setting) and shares no database, cache, vector
   # store or room corridor with it. Compose profile za: on while ZA_ON_SERVERS is true (release.py).
   za-postgres:
+    <<: *server-db
     profiles: [za]
-    image: ${IMAGE_SERVERS_EDGE:?release sets the image}
-    command: [python, pg_relay.py]
-    restart: unless-stopped
-    mem_limit: 256m
+    mem_limit: 8g
+    cpus: 2
+    environment:
+      <<: *server-db-env
+      DB_STANZA: za
+      POSTGRES_USER: ${ZA_POSTGRES_USER:-tervory}
+      POSTGRES_PASSWORD: ${ZA_POSTGRES_PASSWORD:-}
+      POSTGRES_DB: ${ZA_POSTGRES_DB:-tervory}
+      PGBACKREST_PG1_USER: ${ZA_POSTGRES_USER:-tervory}
+      PGBACKREST_PG1_DATABASE: ${ZA_POSTGRES_DB:-tervory}
+      # ZA's backups stay in ZA's own bucket, with the ZA Zenas key.
+      PGBACKREST_REPO1_S3_BUCKET: tervory-zenas-za
+      PGBACKREST_REPO1_S3_KEY: ${R2_ACCESS_KEY_ID_ZENAS:-}
+      PGBACKREST_REPO1_S3_KEY_SECRET: ${R2_SECRET_ACCESS_KEY_ZENAS:-}
+      PGBACKREST_REPO1_PATH: /servers-db/za
+    volumes:
+      - za_pgdata:/var/lib/postgresql/data
+    networks: [za, tervory-gw-zenas-za]
+
+  za-redis:
+    extends: {file: ../../docker-compose.yml, service: redis}
+    profiles: [za]
+    mem_limit: 2g
     cpus: 0.5
-    read_only: true
+    command: [redis-server, --appendonly, "yes", --maxmemory, 1536mb, --maxmemory-policy, allkeys-lru]
+    # The image's redis user (uid 999), which owns /data.
+    user: "999:999"
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    environment:
-      PG_RELAY_TARGET: ${ZA_MANAGED_POSTGRES_HOSTPORT:-}
-    healthcheck:
-      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health', timeout=3)"]
-      interval: 15s
+    environment: !override {}
+    volumes: !override
+      - za_redisdata:/data
+    networks: [za-stores]
+
+  za-qdrant:
+    extends: {file: ../../docker-compose.yml, service: qdrant}
+    profiles: [za]
+    mem_limit: 4g
+    cpus: 1
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment: !override
+      QDRANT__SERVICE__API_KEY: ${ZA_QDRANT_API_KEY:-}
+      QDRANT__TELEMETRY_DISABLED: "true"
+    volumes: !override
+      - za_qdrantdata:/qdrant/storage
+    networks:
+      za-stores:
+        # backup.py and qdrant_follow.py only ever call http://qdrant:6333.
+        aliases: [qdrant]
+
+  # ZA's nightly dump and snapshots, to ZA's own bucket (as the old ZA box did).
+  za-r2-backup:
+    extends: {file: ../../docker-compose.yml, service: r2-backup}
+    build: !reset null
+    image: ${IMAGE_MAIN_R2_BACKUP:?release sets the image}
+    profiles: [za]
+    command: [python, jobs/train/backup.py, --owner, zenas, --nightly, --primary-only]
+    volumes: !override
+      - za_r2_backup_spool:/tmp
+    environment: !override
+      TANK_REGION: za
+      AGENT_NAME: zenas
+      DATABASE_URL: postgresql://${ZA_POSTGRES_USER:-tervory}:${ZA_POSTGRES_PASSWORD}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_API_KEY: ${ZA_QDRANT_API_KEY:-}
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ACCESS_KEY_ID_ZENAS: ${R2_ACCESS_KEY_ID_ZENAS:-}
+      R2_SECRET_ACCESS_KEY_ZENAS: ${R2_SECRET_ACCESS_KEY_ZENAS:-}
+      R2_BUCKET_ZENAS_ZA: tervory-zenas-za
+      R2_BUCKET: tervory-zenas-za
+      R2_BACKUP_RECIPIENT: ${R2_BACKUP_RECIPIENT:-}
+    depends_on: !override
+      za-postgres: {condition: service_healthy}
+      za-qdrant: {condition: service_healthy}
+    networks: !override [za, za-stores]
+
+  za-qdrant-follow:
+    extends: {file: ../../docker-compose.yml, service: r2-backup}
+    build: !reset null
+    image: ${IMAGE_MAIN_R2_BACKUP:?release sets the image}
+    profiles: [za]
+    command: [python, jobs/train/qdrant_follow.py, --owner, zenas]
+    tmpfs: ["/tmp:size=4g,mode=1777"]
+    volumes: !reset []
+    environment: !override
+      TANK_REGION: za
+      AGENT_NAME: zenas
+      DATABASE_URL: postgresql://${ZA_POSTGRES_USER:-tervory}:${ZA_POSTGRES_PASSWORD}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_API_KEY: ${ZA_QDRANT_API_KEY:-}
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ACCESS_KEY_ID_ZENAS: ${R2_ACCESS_KEY_ID_ZENAS:-}
+      R2_SECRET_ACCESS_KEY_ZENAS: ${R2_SECRET_ACCESS_KEY_ZENAS:-}
+      R2_BUCKET_ZENAS_ZA: tervory-zenas-za
+      R2_BUCKET: tervory-zenas-za
+      R2_BACKUP_RECIPIENT: ${R2_BACKUP_RECIPIENT:-}
+      BACKUP_AGE_KEY: ${BACKUP_AGE_KEY:-}
+    healthcheck: !override
+      test: [CMD, python, -c, "import os; os.kill(1, 0)"]
+      interval: 60s
       timeout: 5s
-      retries: 10
-    networks: [za, tervory-gw-zenas-za]
+      retries: 3
+    depends_on: !override
+      za-postgres: {condition: service_healthy}
+      za-qdrant: {condition: service_healthy}
+    networks: !override [za, za-stores]
 
   za-agent-roles:
     profiles: [za]
@@ -998,7 +1190,7 @@ services:
     environment:
       TRIGGER_SIGNIN_SETUP_TOKEN: "disabled"
       TANK_REGION: za
-      DATABASE_URL: postgresql://${ZA_POSTGRES_USER:-tervory}:${ZA_POSTGRES_PASSWORD}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      DATABASE_URL: postgresql://${ZA_POSTGRES_USER:-tervory}:${ZA_POSTGRES_PASSWORD}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}?sslmode=disable
       AGENT_DB_PASSWORD_ZENAS: ${ZA_AGENT_DB_PASSWORD_ZENAS:-}
     depends_on:
       za-postgres: {condition: service_healthy}
@@ -1013,12 +1205,13 @@ services:
     mem_limit: 2g
     cpus: 1
     environment:
-      DATABASE_URL: postgresql://${ZA_POSTGRES_USER:-tervory}:${ZA_POSTGRES_PASSWORD}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
-      QDRANT_URL: ${ZA_QDRANT_URL:-}
+      DATABASE_URL: postgresql://${ZA_POSTGRES_USER:-tervory}:${ZA_POSTGRES_PASSWORD}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}?sslmode=disable
+      QDRANT_URL: http://qdrant:6333
       QDRANT_API_KEY: ${ZA_QDRANT_API_KEY:-}
     depends_on: !override
       za-postgres: {condition: service_healthy}
-    networks: !override [za, tervory-gw-zenas-za]
+      za-qdrant: {condition: service_healthy}
+    networks: !override [za, za-stores, tervory-gw-zenas-za]
 
   za-litellm:
     profiles: [za]
@@ -1048,16 +1241,18 @@ services:
     environment:
       <<: *server-tank-env
       TANK_REGION: za
-      DATABASE_URL: postgresql://${ZA_POSTGRES_USER:-tervory}:${ZA_POSTGRES_PASSWORD}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
-      REDIS_URL: ${ZA_REDIS_URL:-}
-      QDRANT_URL: ${ZA_QDRANT_URL:-}
+      DATABASE_URL: postgresql://${ZA_POSTGRES_USER:-tervory}:${ZA_POSTGRES_PASSWORD}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}?sslmode=disable
+      REDIS_URL: redis://za-redis:6379/0
+      QDRANT_URL: http://qdrant:6333
       QDRANT_API_KEY: ${ZA_QDRANT_API_KEY:-}
       LITELLM_URL: http://za-litellm:4000
       ZENAS_AGENT_URL: http://agent-zenas-za:8000
     depends_on: !override
       za-postgres: {condition: service_healthy}
+      za-redis: {condition: service_healthy}
+      za-qdrant: {condition: service_healthy}
       za-litellm: {condition: service_started}
-    networks: !override [za, tervory-gw-zenas-za]
+    networks: !override [za, za-stores, tervory-gw-zenas-za]
 
   agent-zenas-za:
     profiles: [za]
@@ -1070,7 +1265,7 @@ services:
       <<: *zenas-room-env
       TANK_REGION: za
       R2_BUCKET: tervory-zenas-za
-      DATABASE_URL: postgresql://agent_zenas:${ZA_AGENT_DB_PASSWORD_ZENAS:-}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      DATABASE_URL: postgresql://agent_zenas:${ZA_AGENT_DB_PASSWORD_ZENAS:-}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}?sslmode=disable
       CHASSIS_ADMIN_DATABASE_URL: ${ZA_CHASSIS_ADMIN_DATABASE_URL_ZENAS:-}
       TANK_URL: http://za-tank:8000
       HERMES_URL: http://za-hermes:8000
@@ -1103,7 +1298,7 @@ services:
     environment:
       <<: *zenas-brain-env
       TANK_REGION: za
-      DATABASE_URL: postgresql://agent_zenas:${ZA_AGENT_DB_PASSWORD_ZENAS:-}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}?${PG_URL_OPTIONS:-sslmode=require}
+      DATABASE_URL: postgresql://agent_zenas:${ZA_AGENT_DB_PASSWORD_ZENAS:-}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}?sslmode=disable
       TANK_URL: http://za-tank:8000
     volumes:
       - zenas_brain_za_data:/data
@@ -1131,18 +1326,17 @@ configs:
         Enabled: false
       Database:
         Postgres:
-          Host: |-
-            ${TRIGGER_SIGNIN_DB_HOST:?Neon endpoint hostname}
+          Host: postgres
           Port: 5432
           Database: |-
-            ${TRIGGER_SIGNIN_DATABASE:?dedicated Neon database}
+            ${TRIGGER_SIGNIN_DATABASE:-zitadel}
           User:
             Username: |-
-              ${TRIGGER_SIGNIN_DB_USER:?dedicated identity database owner}
+              ${TRIGGER_SIGNIN_DB_USER:-zitadel}
             Password: |-
               ${TRIGGER_SIGNIN_DB_PASSWORD:?identity database password}
             SSL:
-              Mode: verify-full
+              Mode: disable
       DefaultInstance:
         Features:
           LoginV2:
@@ -1188,6 +1382,14 @@ volumes:
   zenas_brain_data:
   zenas_brain_za_data:
   trigger_brain_data:
+  r2_backup_spool:
+  za_r2_backup_spool:
+  pgdata:
+  redisdata:
+  qdrantdata:
+  za_pgdata:
+  za_redisdata:
+  za_qdrantdata:
   trigger_browser_data:
 
 networks:
@@ -1198,6 +1400,14 @@ networks:
   signin:
     internal: true
   signin-db:
+    internal: true
+  # The load balancer's health asks the database guard which server is primary.
+  db-health:
+    internal: true
+  # Redis and Qdrant: no route out; Tank, Hermes and the backup workers reach them here.
+  stores:
+    internal: true
+  za-stores:
     internal: true
   edge:
     internal: true
@@ -1229,7 +1439,7 @@ networks:
   tervory-gw-zenas:
     name: tervory-gw-zenas
     internal: true
-  # South Africa: its own route out (LiteLLM, Tank, the relay to its managed Postgres) and its
+  # South Africa: its own route out (LiteLLM, Tank, its Postgres's backups to R2) and its
   # own internal room corridor. Nothing of the main stack joins either, except the tunnel (za)
   # and the crawler egress proxy (corridor).
   za:

@@ -683,6 +683,386 @@
           "description": "The nightly backup (jobs/train/backup.py, service r2-backup) logs one line per finished database archive. None arrived in 26 hours.",
           "__dashboardUid__": "tervory-overview"
         }
+      },
+      {
+        "uid": "tervory-database-backup-missing-main",
+        "title": "Main database: no full backup in 26 hours",
+        "condition": "C",
+        "data": [
+          {
+            "refId": "A",
+            "queryType": "instant",
+            "relativeTimeRange": {
+              "from": 93600,
+              "to": 0
+            },
+            "datasourceUid": "${LOGS}",
+            "model": {
+              "refId": "A",
+              "expr": "sum(count_over_time({job=\"tervory/journal\", service=\"postgres\"} |= \"\\\"kind\\\": \\\"database-backup\\\"\" |= \"\\\"ok\\\": true\" [26h]))",
+              "queryType": "instant",
+              "intervalMs": 1000,
+              "maxDataPoints": 43200
+            }
+          },
+          {
+            "refId": "B",
+            "datasourceUid": "__expr__",
+            "relativeTimeRange": {
+              "from": 0,
+              "to": 0
+            },
+            "model": {
+              "refId": "B",
+              "type": "reduce",
+              "expression": "A",
+              "reducer": "last",
+              "settings": {
+                "mode": "dropNN"
+              }
+            }
+          },
+          {
+            "refId": "C",
+            "datasourceUid": "__expr__",
+            "relativeTimeRange": {
+              "from": 0,
+              "to": 0
+            },
+            "model": {
+              "refId": "C",
+              "type": "threshold",
+              "expression": "B",
+              "conditions": [
+                {
+                  "evaluator": {
+                    "type": "lt",
+                    "params": [
+                      1
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "for": "0s",
+        "noDataState": "Alerting",
+        "execErrState": "Error",
+        "isPaused": false,
+        "labels": {
+          "severity": "critical",
+          "team": "founder"
+        },
+        "annotations": {
+          "summary": "The servers' own database has not finished a full backup to R2 in 26 hours",
+          "description": "The database on the primary server (service postgres) takes a full pgBackRest backup into R2 every night at 02:00 UTC and logs one line when it finishes. None arrived in 26 hours. Changes are still copied to R2 every minute; this is about the nightly full copy.",
+          "__dashboardUid__": "tervory-overview"
+        }
+      },
+      {
+        "uid": "tervory-database-backup-missing-za",
+        "title": "ZA database: no full backup in 26 hours",
+        "condition": "C",
+        "data": [
+          {
+            "refId": "A",
+            "queryType": "instant",
+            "relativeTimeRange": {
+              "from": 93600,
+              "to": 0
+            },
+            "datasourceUid": "${LOGS}",
+            "model": {
+              "refId": "A",
+              "expr": "sum(count_over_time({job=\"tervory/journal\", service=\"za-postgres\"} |= \"\\\"kind\\\": \\\"database-backup\\\"\" |= \"\\\"ok\\\": true\" [26h]))",
+              "queryType": "instant",
+              "intervalMs": 1000,
+              "maxDataPoints": 43200
+            }
+          },
+          {
+            "refId": "B",
+            "datasourceUid": "__expr__",
+            "relativeTimeRange": {
+              "from": 0,
+              "to": 0
+            },
+            "model": {
+              "refId": "B",
+              "type": "reduce",
+              "expression": "A",
+              "reducer": "last",
+              "settings": {
+                "mode": "dropNN"
+              }
+            }
+          },
+          {
+            "refId": "C",
+            "datasourceUid": "__expr__",
+            "relativeTimeRange": {
+              "from": 0,
+              "to": 0
+            },
+            "model": {
+              "refId": "C",
+              "type": "threshold",
+              "expression": "B",
+              "conditions": [
+                {
+                  "evaluator": {
+                    "type": "lt",
+                    "params": [
+                      1
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "for": "0s",
+        "noDataState": "Alerting",
+        "execErrState": "Error",
+        "isPaused": false,
+        "labels": {
+          "severity": "critical",
+          "team": "founder"
+        },
+        "annotations": {
+          "summary": "The ZA database has not finished a full backup to R2 in 26 hours",
+          "description": "Same as the main database, for ZA (service za-postgres, bucket tervory-zenas-za).",
+          "__dashboardUid__": "tervory-overview"
+        }
+      },
+      {
+        "uid": "tervory-database-takeover",
+        "title": "A database server took over or stepped down",
+        "condition": "C",
+        "data": [
+          {
+            "refId": "A",
+            "queryType": "instant",
+            "relativeTimeRange": {
+              "from": 600,
+              "to": 0
+            },
+            "datasourceUid": "${LOGS}",
+            "model": {
+              "refId": "A",
+              "expr": "sum(count_over_time({job=\"tervory/journal\", service=~\"postgres|za-postgres\"} |~ \"\\\"kind\\\": \\\"database-(takeover|fence)\\\"\" != \"\\\"event\\\": \\\"lifted\\\"\" [10m]))",
+              "queryType": "instant",
+              "intervalMs": 1000,
+              "maxDataPoints": 43200
+            }
+          },
+          {
+            "refId": "B",
+            "datasourceUid": "__expr__",
+            "relativeTimeRange": {
+              "from": 0,
+              "to": 0
+            },
+            "model": {
+              "refId": "B",
+              "type": "reduce",
+              "expression": "A",
+              "reducer": "last",
+              "settings": {
+                "mode": "dropNN"
+              }
+            }
+          },
+          {
+            "refId": "C",
+            "datasourceUid": "__expr__",
+            "relativeTimeRange": {
+              "from": 0,
+              "to": 0
+            },
+            "model": {
+              "refId": "C",
+              "type": "threshold",
+              "expression": "B",
+              "conditions": [
+                {
+                  "evaluator": {
+                    "type": "gt",
+                    "params": [
+                      0
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "for": "0s",
+        "noDataState": "OK",
+        "execErrState": "Error",
+        "isPaused": false,
+        "labels": {
+          "severity": "warning",
+          "team": "founder"
+        },
+        "annotations": {
+          "summary": "The database moved to the other server, or a server stopped writing",
+          "description": "The primary could not renew its lease in R2 (server down or cut off), so it stopped taking writes and the other server took over after about 6 minutes. Apps keep working against the new primary. Nothing to do unless it repeats; the old primary rejoins as standby by itself.",
+          "__dashboardUid__": "tervory-overview"
+        }
+      },
+      {
+        "uid": "tervory-database-standby-behind",
+        "title": "Standby database is more than 1 GB behind",
+        "condition": "C",
+        "data": [
+          {
+            "refId": "A",
+            "queryType": "instant",
+            "relativeTimeRange": {
+              "from": 900,
+              "to": 0
+            },
+            "datasourceUid": "${LOGS}",
+            "model": {
+              "refId": "A",
+              "expr": "max(max_over_time({job=\"tervory/journal\", service=~\"postgres|za-postgres\"} |= \"\\\"kind\\\": \\\"database-standby\\\"\" | json | unwrap lag_bytes [15m]))",
+              "queryType": "instant",
+              "intervalMs": 1000,
+              "maxDataPoints": 43200
+            }
+          },
+          {
+            "refId": "B",
+            "datasourceUid": "__expr__",
+            "relativeTimeRange": {
+              "from": 0,
+              "to": 0
+            },
+            "model": {
+              "refId": "B",
+              "type": "reduce",
+              "expression": "A",
+              "reducer": "last",
+              "settings": {
+                "mode": "dropNN"
+              }
+            }
+          },
+          {
+            "refId": "C",
+            "datasourceUid": "__expr__",
+            "relativeTimeRange": {
+              "from": 0,
+              "to": 0
+            },
+            "model": {
+              "refId": "C",
+              "type": "threshold",
+              "expression": "B",
+              "conditions": [
+                {
+                  "evaluator": {
+                    "type": "gt",
+                    "params": [
+                      1073741824
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "for": "15m",
+        "noDataState": "OK",
+        "execErrState": "Error",
+        "isPaused": false,
+        "labels": {
+          "severity": "warning",
+          "team": "founder"
+        },
+        "annotations": {
+          "summary": "The standby has fallen more than 1 GB behind the primary for 15 minutes",
+          "description": "The standby replays changes from R2. If it stays behind, a takeover would take longer to catch up. Usually R2 access or disk speed on the standby.",
+          "__dashboardUid__": "tervory-overview"
+        }
+      },
+      {
+        "uid": "tervory-database-guard-errors",
+        "title": "Database guard or Qdrant refill is failing",
+        "condition": "C",
+        "data": [
+          {
+            "refId": "A",
+            "queryType": "instant",
+            "relativeTimeRange": {
+              "from": 3600,
+              "to": 0
+            },
+            "datasourceUid": "${LOGS}",
+            "model": {
+              "refId": "A",
+              "expr": "sum(count_over_time({job=\"tervory/journal\", service=~\"postgres|za-postgres|qdrant-follow|za-qdrant-follow\"} |~ \"\\\"ok\\\": false|\\\"event\\\": \\\"failed\\\"\" [1h]))",
+              "queryType": "instant",
+              "intervalMs": 1000,
+              "maxDataPoints": 43200
+            }
+          },
+          {
+            "refId": "B",
+            "datasourceUid": "__expr__",
+            "relativeTimeRange": {
+              "from": 0,
+              "to": 0
+            },
+            "model": {
+              "refId": "B",
+              "type": "reduce",
+              "expression": "A",
+              "reducer": "last",
+              "settings": {
+                "mode": "dropNN"
+              }
+            }
+          },
+          {
+            "refId": "C",
+            "datasourceUid": "__expr__",
+            "relativeTimeRange": {
+              "from": 0,
+              "to": 0
+            },
+            "model": {
+              "refId": "C",
+              "type": "threshold",
+              "expression": "B",
+              "conditions": [
+                {
+                  "evaluator": {
+                    "type": "gt",
+                    "params": [
+                      2
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "for": "0s",
+        "noDataState": "OK",
+        "execErrState": "Error",
+        "isPaused": false,
+        "labels": {
+          "severity": "warning",
+          "team": "founder"
+        },
+        "annotations": {
+          "summary": "The database guard or the Qdrant refill reported repeated failures in the last hour",
+          "description": "Lines with \"ok\": false from the database guard (lease, backup) or \"failed\" from qdrant-follow. Read the lines in Logs for the reason.",
+          "__dashboardUid__": "tervory-overview"
+        }
       }
     ]
   }

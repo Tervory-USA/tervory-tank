@@ -27,7 +27,6 @@ def _load(name: str, path: Path):
 
 
 egress = _load("servers_egress", ROOT / "ops/servers/edge/egress_proxy.py")
-relay = _load("servers_pg_relay", ROOT / "ops/servers/edge/pg_relay.py")
 server_health = _load("servers_server_health", ROOT / "ops/servers/edge/server_health.py")
 
 
@@ -156,36 +155,6 @@ def test_limits_come_from_settings(monkeypatch):
         egress.Limits.from_env()
 
 
-def test_pg_relay_passes_bytes_to_its_one_target_and_answers_health(monkeypatch):
-    async def scenario():
-        async def database(reader, writer):
-            writer.write(b"db:" + await reader.read(100))
-            await writer.drain()
-            writer.close()
-        upstream = await asyncio.start_server(database, "127.0.0.1", 0)
-        target = ("127.0.0.1", upstream.sockets[0].getsockname()[1])
-        server = relay.Relay(target, max_clients=1)
-        listener = await asyncio.start_server(server.handle, "127.0.0.1", 0)
-        probe = await asyncio.start_server(relay.health, "127.0.0.1", 0)
-        async with upstream, listener, probe:
-            reader, writer = await asyncio.open_connection("127.0.0.1", listener.sockets[0].getsockname()[1])
-            writer.write(b"startup")
-            await writer.drain()
-            assert await asyncio.wait_for(reader.read(100), timeout=5) == b"db:startup"
-            writer.close()
-            r, w = await asyncio.open_connection("127.0.0.1", probe.sockets[0].getsockname()[1])
-            w.write(b"GET /health HTTP/1.1\r\n\r\n")
-            await w.drain()
-            assert (await r.read(100)).startswith(b"HTTP/1.1 200")
-            w.close()
-    asyncio.run(scenario())
-    monkeypatch.setenv("PG_RELAY_TARGET", "ep-example.neon.tech:5432")
-    assert relay.target() == ("ep-example.neon.tech", 5432)
-    monkeypatch.setenv("PG_RELAY_TARGET", "postgresql://user@host/db")
-    with pytest.raises(SystemExit):
-        relay.target()
-
-
 def _backends(answers: dict[str, tuple[int, bytes]]):
     """Local HTTP backends: name -> (status, body). Returns name -> url and the servers to close."""
     import threading
@@ -247,7 +216,9 @@ def test_server_health_defaults_cache_and_refuses_bad_settings():
     assert checks == {"signin": "http://trigger-signin-api:8080/debug/ready",
                       "login": "http://trigger-signin-login:3000/ui/v2/login/healthy",
                       "tank": "http://tank:8000/health", "workspace": "http://workspace:3000/api/health",
-                      "mcp": "http://mcp:8000/health", "rig": "http://agent-rig:8000/health"}
+                      "mcp": "http://mcp:8000/health", "rig": "http://agent-rig:8000/health",
+                      # The database guard: 2xx only where the primary runs (ops/servers/db).
+                      "database": "http://postgres:8081/role"}
     for bad in ("", "tank", "tank=https://tank/health", "no name=http://x/health"):
         with pytest.raises(SystemExit):
             server_health.parse_checks(bad)

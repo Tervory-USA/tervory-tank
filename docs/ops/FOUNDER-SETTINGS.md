@@ -93,6 +93,8 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 
 ### Shared stores and room databases
 
+Postgres, Redis and Qdrant run on servers a and b themselves (founder, 8 Dec 2026), for the main stack and for ZA. There is no database account to open anywhere: make up the passwords below, and the backups go to R2 with the keys under Storage and backups. The servers' own Postgres takes over on the other server by itself if one goes down.
+
 | Name | Secret | When unset |
 | --- | --- | --- |
 | `POSTGRES_PASSWORD` | Yes | The shared database cannot initialize or authenticate dependent services. |
@@ -109,8 +111,8 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 
 | Name | Secret | When unset |
 | --- | --- | --- |
-| `R2_ACCESS_KEY_ID_UPLOADS` | Yes | Tank uploads and the main stack backup job lack their scoped R2 access identity. |
-| `R2_ACCESS_KEY_ID_ZENAS` | Yes | The regional backup deployment requires its scoped storage configuration. |
+| `R2_ACCESS_KEY_ID_UPLOADS` | Yes | Tank uploads, the main stack backup job and the servers' own database backups (pgBackRest, every minute and nightly) lack their scoped R2 access identity. |
+| `R2_ACCESS_KEY_ID_ZENAS` | Yes | The regional backup deployment and ZA's own database backups require their scoped storage configuration. With ZA on, the release stops and names it. |
 | `R2_ACCOUNT_ID` | No | The regional backup deployment requires its scoped storage configuration. |
 | `R2_BACKUP_RECIPIENT` | No | The backup job refuses to create an unencrypted backup. |
 | `R2_BUCKET_ZENAS_ZA` | No | ZA Zenas storage refuses to use the unconfigured regional bucket. |
@@ -190,10 +192,8 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `TRIGGER_SIGNIN_DIRECTORY_TOKEN` | Yes | Workspace cannot authenticate directory lookups. |
 | `TRIGGER_SIGNIN_LOGIN_CLIENT_PAT_EXPIRATION` | No | The sign-in deployment fails Compose validation. |
 | `TRIGGER_SIGNIN_MACHINE_TOKEN` | Yes | First bootstrap can use its machine key. Completed setup requires the machine credential on subsequent runs. |
-| `IDENTITY_TARGET_DATABASE_URL` | Yes | Organisation secret, set once. Restore requires the dedicated identity database owner URL. |
-| `TRIGGER_SIGNIN_DATABASE` | No | Dedicated identity database name in the shared Neon project, supplied in SERVER_SETTINGS. |
-| `TRIGGER_SIGNIN_DB_HOST` | No | Hostname of the shared Neon endpoint. The internal relay preserves its TLS name. |
-| `TRIGGER_SIGNIN_DB_USER` | No | Identity database owner for the server runtime, supplied in SERVER_SETTINGS. |
+| `TRIGGER_SIGNIN_DATABASE` | No | In SERVER_SETTINGS. The sign-in database's name on the servers' own Postgres; uses zitadel. The day-one move (restore-to-servers) creates it. |
+| `TRIGGER_SIGNIN_DB_USER` | No | In SERVER_SETTINGS. The sign-in database's owner on the servers' own Postgres; uses zitadel. |
 | `TRIGGER_SIGNIN_LOGIN_TOKEN` | Yes | Existing login client token for the restored identity instance, supplied in SERVER_SETTINGS. |
 | `TRIGGER_SIGNIN_MASTERKEY` | Yes | The sign-in deployment fails Compose validation. |
 | `TRIGGER_SIGNIN_POSTGRES_ADMIN_PASSWORD` | Yes | The sign-in deployment fails Compose validation. |
@@ -212,8 +212,6 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `CLOUDFLARE_ACCOUNT_ID` | No | One value for every workflow: the repository secret the Workspace deploy and the restore already read (server-release, engine-rollout and monitoring read the variable of the same name first, then that secret). The Cloudflare step and the release stop and name it; the restore workflow's Hyperdrive job stops before calling Cloudflare. |
 | `CLOUDFLARE_API_TOKEN` | Yes | server-release and restore secret (one token: Tunnel, Load Balancing, DNS and Notifications edit, plus what the restore workflow's Hyperdrive job needs). The Cloudflare step and the release stop and name it; the Hyperdrive job stops before calling Cloudflare. |
 | `CLOUDFLARE_ZONE_ID` | No | server-release variable. The Cloudflare step stops and names it. |
-| `MANAGED_POSTGRES_HOSTPORT` | No | In SERVER_SETTINGS (host:port of Neon). Compose refuses to start the Postgres relay without it. |
-| `PG_URL_OPTIONS` | No | In SERVER_SETTINGS. Compose supplies sslmode=require; Neon also needs options=endpoint%3D<id>. |
 | `RELEASE_SIGNING_KEY` | Yes | server-release secret (ssh ed25519 private key). The release stops before publishing. |
 | `SERVER_SETTINGS` | Yes | server-release secret: every app setting, one NAME=value per line. The release lists each missing required name and stops. |
 | `SERVER_A_AGE_RECIPIENT` | No | server-release variable: server a's age public key, printed at the end of its bootstrap. The release stops before encrypting anything and names it. |
@@ -221,17 +219,14 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `SERVER_GPU_AGE_RECIPIENT` | No | server-release variable: the GPU server's age public key, printed at the end of its bootstrap. With TERVOR_GPU_SERVER true, the release stops and names it. |
 | `SERVER_STEERING` | No | server-release variable. Uses off: server a while it is healthy, server b the moment it is not (failover). random spreads traffic over both. |
 | `ZA_ON_SERVERS` | No | In SERVER_SETTINGS. Founder, 7 Dec 2026: ZA (za.tervory.com) runs on servers a and b, so unset means true. `false` leaves the ZA stack (compose profile za) off. Any other value stops the release. |
-| `ZA_MANAGED_POSTGRES_HOSTPORT` | No | In SERVER_SETTINGS: host:port of ZA's own managed Postgres (a separate database from the main one). With ZA on, the release stops and names it. |
 | `ZA_POSTGRES_USER` | No | In SERVER_SETTINGS. Defaults to tervory. |
 | `ZA_POSTGRES_PASSWORD` | Yes | In SERVER_SETTINGS. With ZA on, the release stops and names it. |
 | `ZA_POSTGRES_DB` | No | In SERVER_SETTINGS. Defaults to tervory. |
-| `ZA_REDIS_URL` | Yes | In SERVER_SETTINGS: ZA's own Redis. With ZA on, the release stops and names it. |
-| `ZA_QDRANT_URL` | No | In SERVER_SETTINGS: ZA's own Qdrant. With ZA on, the release stops and names it. |
 | `ZA_QDRANT_API_KEY` | Yes | In SERVER_SETTINGS. With ZA on, the release stops and names it. |
 | `ZA_AGENT_DB_PASSWORD_ZENAS` | Yes | In SERVER_SETTINGS: the ZA Zenas room's database password. With ZA on, the release stops and names it. |
 | `ZA_CHASSIS_ADMIN_DATABASE_URL_ZENAS` | Yes | In SERVER_SETTINGS. Optional, as for the main Zenas room. |
 | `SERVERS_LIVE` | No | Repository variable. Set it to `true` on server day, after the first release is healthy on both servers. Until then the scheduled watchdog, signed-in-check, engine-live-proof and engine-side-by-side runs stop green and open no issue; a run by hand still checks. It also holds back the automatic server deploy after each merge, so no deploy waits for your approval before then: the first release on server day is started by hand (server-release, op deploy). |
-| `BACKUP_AGE_KEY` | Yes | restore-to-managed secret (production environment): the age identity that decrypts the R2 backups. The restore stops before reading a backup. |
+| `BACKUP_AGE_KEY` | Yes | Production environment secret, set once: the age identity that decrypts the R2 backups. server-release also derives the servers' database backup passphrase from it (DB_BACKUP_PASSPHRASE), so it never changes once the servers hold backups. server-release, restore-to-servers and restore-to-managed stop and name it. |
 | `GHCR_PULL_TOKEN` | Yes | Required organisation secret, set once in Tervory-AI → Settings → Secrets and variables → Actions with repository access covering Tank. Use a classic PAT with only `read:packages`, owned by the organisation owner used for server pulls. Product image checks stop and name this secret if missing. Enter the same PAT once per server at the masked `sudo tervory-settings ghcr` prompt. |
 | `GHCR_PULL_USER` | No | Set the bootstrap username to the GitHub login of the PAT owner. Actions discovers this login from the PAT unless the organisation variable supplies it. |
 | `TANK_READ_TOKEN` | Yes | Organisation secret, set once. Contents read on tervory-tank only. Product CI needs it to fetch Tank's source at run time. |
@@ -1093,7 +1088,26 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `HYPERDRIVE_DATABASE_URL` | Yes | The restore workflow's Hyperdrive job stops; nothing is created. |
 | `RESTORE_QDRANT_API_KEY` | Yes | The restore sends no Qdrant API key (loopback or keyless Qdrant only). |
 | `RESTORE_QDRANT_URL` | No | A restore of a backup holding Qdrant snapshots stops in preflight unless run with qdrant=skip. |
-| `TARGET_DATABASE_URL` | Yes | The restore workflow stops in preflight; nothing is written. |
+| `TARGET_DATABASE_URL` | Yes | Only for restore-to-managed (a restore into an outside Postgres, kept for a restore test). Not needed on server day: the servers run their own database and restore-to-servers moves the backups in. The restore workflow stops in preflight; nothing is written. |
+| `IDENTITY_TARGET_DATABASE_URL` | Yes | Only for restore-to-managed, as TARGET_DATABASE_URL: the outside identity database owner URL. Not needed on server day. |
+| `IMAGE_MAIN_R2_BACKUP` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the backup and qdrant-follow without it. |
+| `DB_STANZA` | No | Set by the production compose (main, or za for ZA); never set by hand. The database guard uses main. |
+| `DB_TICK_S` | No | Uses the guard's built-in fallback (15 s between lease checks). Only the restore drill shortens it. |
+| `DB_LEASE_S` | No | Uses the guard's built-in fallback (300 s lease). Only the restore drill shortens it. |
+| `DB_SKEW_S` | No | Uses the guard's built-in fallback (60 s clock margin before a takeover). Only the restore drill shortens it. |
+| `DB_FENCE_S` | No | Uses the guard's built-in fallback (120 s without renewing before the primary stops taking writes). Only the restore drill shortens it. |
+| `DB_BACKUP_HOUR_UTC` | No | Uses the guard's built-in fallback (the full backup at 02:00 UTC). |
+| `PGDATA` | No | Set by the database image; never set by hand. |
+| `PGBACKREST_REPO1_PATH` | No | Set by the production compose (/servers-db/main or /servers-db/za); never set by hand. The database guard stops without it. |
+| `PGBACKREST_REPO1_S3_BUCKET` | No | Set by the production compose (tervory-uploads, or tervory-zenas-za for ZA); never set by hand. |
+| `PGBACKREST_REPO1_S3_ENDPOINT` | No | Set by the production compose from R2_ACCOUNT_ID; never set by hand. The database waits for R2 without it. |
+| `PGBACKREST_REPO1_S3_KEY` | Yes | Set by the production compose from the R2 key of its bucket; never set by hand. |
+| `PGBACKREST_REPO1_S3_KEY_SECRET` | Yes | Set by the production compose from the R2 key of its bucket; never set by hand. |
+| `PGBACKREST_REPO1_S3_REGION` | No | Set by the database image (auto, as R2 expects). |
+| `PGBACKREST_REPO1_STORAGE_CA_FILE` | No | Uses the system certificates. Only the restore drill sets it, for its local S3. |
+| `PGBACKREST_REPO1_STORAGE_PORT` | No | Uses 443. Only the restore drill sets it, for its local S3. |
+| `SERVERS_DB_DRILL` | No | The two-server database drill is skipped. The servers-db workflow sets it to 1. |
+| `SERVERS_DB_IMAGE` | No | The drill uses the image the servers-db workflow builds (tervory-db:drill). |
 
 ### Tank
 
@@ -1535,9 +1549,9 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `IMAGE_PRODUCT_WORKSPACE` | No | Set by the release: the Workspace's image (ghcr.io/tervory-ai/workspace, built in tervory-workspace) at the commit and digest ops/servers/products-lock.json records; never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_ZENAS` | No | Set by the release (Zenas's image from Tervory-AI/tervory-zenas, by the commit and digest in ops/servers/products-lock.json); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_SERVERS_EDGE` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_SERVERS_DB` | No | Set by the release: the servers' own Postgres image (ops/servers/db) by commit and digest; never set by hand. Compose refuses to start the database without it. |
+| `DB_BACKUP_PASSPHRASE` | Yes | Set by the release, derived from BACKUP_AGE_KEY; never set by hand. Encrypts the database's backups in R2. Compose refuses to start the database without it. |
 | `IMAGE_PRODUCT_TIGER_ROOM` | No | The release sets this from the product commit and digest in products-lock.json. |
-| `PG_RELAY_MAX_CLIENTS` | No | Uses the consumer’s built-in fallback (200). |
-| `PG_RELAY_TARGET` | No | Compose sets it from MANAGED_POSTGRES_HOSTPORT; the relay stops if it is missing. |
 | `RELEASE_ID` | No | Set by the release; never set by hand. Tank's /health reports it, so a deploy waits for that exact release (two releases of one commit differ only by their engine switches). |
 | `RELEASE_SHA` | No | Set by the release; never set by hand. Compose refuses to start Tank without it. |
 | `SERVER_ROLE` | No | Set by the updater on each server (a or b, from bootstrap); never set by hand. Compose refuses to start Alloy without it. |

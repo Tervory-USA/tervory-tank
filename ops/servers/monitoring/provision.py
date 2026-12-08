@@ -55,6 +55,8 @@ CF_WEBHOOK = "tervory-founder"
 REQUIRED_ALERTS = {
     "tervory-server-down-a", "tervory-server-down-b", "tervory-service-unhealthy", "tervory-disk-over-80",
     "tervory-memory-over-90", "tervory-error-rate-spike", "tervory-deploy-rolled-back", "tervory-backups-missing",
+    "tervory-database-backup-missing-main", "tervory-database-backup-missing-za", "tervory-database-takeover",
+    "tervory-database-standby-behind",
 }
 
 

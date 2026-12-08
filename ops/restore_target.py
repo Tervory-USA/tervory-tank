@@ -463,9 +463,15 @@ def decrypt(source: Path, destination: Path, identity: Path) -> None:
     destination.chmod(0o600)
 
 
+def za_store(store) -> bool:
+    """ZA's own backups (r2-backup-za): the ZA Zenas bucket, under its public platform prefix."""
+    return store.region == 'za' and store.owner == 'zenas'
+
+
 async def list_backups(store) -> list[dict]:
-    prefix = store._prefix(PLATFORM_TENANT, 'backups', public=False)
-    return catalogue(await store.objects(PLATFORM_TENANT, 'backups', public=False), prefix)
+    public = za_store(store)
+    prefix = store._prefix(PLATFORM_TENANT, 'backups', public=public)
+    return catalogue(await store.objects(PLATFORM_TENANT, 'backups', public=public), prefix)
 
 
 IDENTITY_MANIFEST = re.compile(
@@ -528,8 +534,8 @@ async def restore(*, store, backup: str, target_name: str, target_url: str, iden
 
     if TARGET_NAME.fullmatch(target_name) is None:
         raise RestoreError('target name must be lowercase letters, digits and hyphens')
-    if store.region != 'us-east' or store.owner != 'uploads':
-        raise RestoreError('Restore reads the us-east UPLOADS backups only')
+    if not (store.region == 'us-east' and store.owner == 'uploads') and not za_store(store):
+        raise RestoreError('Restore reads the us-east UPLOADS backups or ZA\'s own backups only')
     env = target_environment(target_url)
     target = Target(env)
     entries = await list_backups(store)
@@ -574,7 +580,7 @@ async def restore(*, store, backup: str, target_name: str, target_url: str, iden
         folder = Path(directory)
         database = selected['database.dump.age']
         await restore_archive(store, database['name'], folder / 'database.age', 'backups',
-                              tenant_id=PLATFORM_TENANT, public=False)
+                              tenant_id=PLATFORM_TENANT, public=za_store(store))
         phase('download_and_verify_manifest')
         plain = folder / 'database.dump'
         try:
@@ -636,7 +642,7 @@ async def restore(*, store, backup: str, target_name: str, target_url: str, iden
                 collections[name] = {'restored': False, 'reason': 'qdrant=skip'}
                 continue
             encrypted, snapshot = folder / 'snapshot.age', folder / 'snapshot'
-            await restore_archive(store, entry['name'], encrypted, 'backups', tenant_id=PLATFORM_TENANT, public=False)
+            await restore_archive(store, entry['name'], encrypted, 'backups', tenant_id=PLATFORM_TENANT, public=za_store(store))
             try:
                 decrypt(encrypted, snapshot, identity)
                 encrypted.unlink()
@@ -720,7 +726,8 @@ def write_summary(text: str) -> None:
 
 async def _main(args) -> dict:
     identity_command = args.command in ('list-identity', 'restore-identity')
-    store = Storage('zenas' if identity_command else 'uploads')
+    # TANK_REGION=za: ZA's own dumps in tervory-zenas-za (the servers' day-one move, seed.py).
+    store = Storage('zenas' if identity_command or os.environ.get('TANK_REGION') == 'za' else 'uploads')
     try:
         if args.command == 'list-identity':
             return {'backups': await identity_backups(store), 'scope': 'us-east identity'}
