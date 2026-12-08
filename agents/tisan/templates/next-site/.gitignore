@@ -7,3 +7,6 @@ test-results
 tsconfig.tsbuildinfo
 
 .quality-checks.json
+.open-next
+.wrangler
+.dev.vars

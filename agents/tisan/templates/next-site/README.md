@@ -1,6 +1,7 @@
 # Next site
 
 The template keeps the existing contact form, `/api/contact`, and privacy page.
+It is built for Cloudflare Workers with OpenNext (`open-next.config.ts`, `wrangler.jsonc`).
 With no `content/site.json`, the home route renders no content and all other
 unrecognized paths return an empty 404. There are no default site labels.
 
@@ -57,3 +58,17 @@ load external scripts or frames. With section visuals pending, the template does
 not yet supply those notices on every page, so deployment is refused. Nothing in
 this plumbing publishes a site. The founder's real-site browser test follows the
 builder work and approved Figma implementation.
+
+## Cloudflare
+
+- `npm run cf:build` builds the Worker into `.open-next/` (OpenNext Cloudflare).
+- `npm run cf:preview` serves that build locally in workerd; `npm run cf:deploy` deploys it.
+- Contact enquiries and quote requests are saved in the site's D1 database (binding
+  `SITE_DB`). Its tables are in `migrations/`; apply them with
+  `npx wrangler d1 migrations apply SITE_DB --local` (or `--remote`). The stores are
+  `lib/contact-store.ts` and `lib/quote-store.ts`; without the binding both forms answer 503.
+- Each sender may send ten requests per form in ten minutes (by `CF-Connecting-IP`), the site
+  a hundred.
+- Tervory's review hosting (tervory-client-sites `review.yml`) builds and deploys each
+  published build with its own Wrangler config; `wrangler.jsonc` is for the client's own
+  Cloudflare account at go-live (see the handover's `HOSTING.md`).
