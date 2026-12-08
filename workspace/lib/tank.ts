@@ -376,6 +376,18 @@ export async function baseProductRequest(tenantId: string, path: string, query: 
   }, 30_000, async response => new Response([204, 205, 304].includes(response.status) ? null : await response.arrayBuffer(), { status: response.status, headers: response.headers }));
 }
 
+// Base case-study audits (founder only): Tank checks the admin header against TERVORY_ADMIN_USER_IDS.
+export async function baseAuditRequest(tenantId: string, adminUserId: string, path: string,
+  query: URLSearchParams = new URLSearchParams(), body?: Record<string, unknown>): Promise<Response> {
+  const parameters = new URLSearchParams(query);
+  parameters.set("tenant_id", tenantId);
+  return tenantBoundedFetch(tenantId, `${TANK_URL}/v1/base-product/${path}${body ? "" : `?${parameters}`}`, {
+    method: body ? "POST" : "GET", cache: "no-store", redirect: "error",
+    headers: { "Content-Type": "application/json", "X-Tank-Key": TANK_API_KEY, "X-Tervory-Admin": adminUserId },
+    ...(body ? { body: JSON.stringify({ ...body, tenant_id: tenantId }) } : {}),
+  }, 60_000, async response => new Response([204, 205, 304].includes(response.status) ? null : await response.arrayBuffer(), { status: response.status, headers: response.headers }));
+}
+
 // RIG-5: all 3D Workspace traffic, including private previews, stays server-side.
 export type RigThreeDOperation = "capabilities" | "dashboard" | "submit" | "approve" | "mounts" | "reset" | "preview" | "runtime";
 export async function rigThreeDRequest(
@@ -1489,8 +1501,9 @@ export async function commandRequest(identity: { tenantId: string; userId: strin
     throw new CommandRequestError(503, "home_unavailable", "This workspace home is unavailable.");
   }
   // OPLI cloud sessions live at /v1/window-agents/ in Tank, as in the CLI corridor. Tank for
-  // developers (/v1/developer/) and Vouch (/v1/vouch/) take the same signed-in identity.
-  const own = ["window-agents/", "developer/", "vouch/"].some(prefix => path.startsWith(prefix));
+  // developers (/v1/developer/), Vouch (/v1/vouch/) and Zin.Zan's store links
+  // (/v1/access/zinzan/) take the same signed-in identity, role included.
+  const own = ["window-agents/", "developer/", "vouch/", "access/zinzan/"].some(prefix => path.startsWith(prefix));
   const url = new URL(own ? `/v1/${path}` : `/v1/command/${path}`, target.url);
   url.searchParams.delete("tenant_id");
   url.searchParams.delete("user_id");

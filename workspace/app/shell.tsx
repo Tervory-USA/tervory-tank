@@ -18,16 +18,18 @@ import {
 } from "./product-nav";
 import { InAppShell, SquadFounderProvider, SquadLinks } from "./squad-links";
 
-export type ShellAccess = { founder: boolean; reviewer: boolean };
+export type ShellAccess = { founder: boolean; reviewer: boolean; admin?: boolean };
 
 export function Shell({
   founder: initialFounder,
   reviewer: initialReviewer,
+  admin: initialAdmin = false,
   readAccess,
   children,
 }: {
   founder: boolean;
   reviewer: boolean;
+  admin?: boolean;
   readAccess: () => Promise<ShellAccess>;
   children: React.ReactNode;
 }) {
@@ -38,6 +40,7 @@ export function Shell({
   const { isLoaded, isSignedIn, userId } = useSignin();
   const [founder, setFounder] = useState(initialFounder);
   const [reviewer, setReviewer] = useState(initialReviewer);
+  const [admin, setAdmin] = useState(initialAdmin);
   const [menu, setMenu] = useState(false);
 
   useEffect(() => {
@@ -48,11 +51,13 @@ export function Shell({
         if (!live) return;
         setFounder(value.founder);
         setReviewer(value.reviewer);
+        setAdmin(value.admin === true);
       })
       .catch(() => {
         if (!live) return;
         setFounder(false);
         setReviewer(false);
+        setAdmin(false);
       });
     return () => {
       live = false;
@@ -109,8 +114,8 @@ export function Shell({
           {menu ? (
             <button type="button" className="shell-dim" aria-label="Close menu" onClick={closeMenu} />
           ) : null}
-          <Suspense fallback={<ShellBar pathname={pathname} search="" hash="" founder={founder} reviewer={reviewer} menu={menu} onClose={closeMenu} />}>
-            <ShellBarLive pathname={pathname} founder={founder} reviewer={reviewer} menu={menu} onClose={closeMenu} />
+          <Suspense fallback={<ShellBar pathname={pathname} search="" hash="" founder={founder} reviewer={reviewer} admin={admin} menu={menu} onClose={closeMenu} />}>
+            <ShellBarLive pathname={pathname} founder={founder} reviewer={reviewer} admin={admin} menu={menu} onClose={closeMenu} />
           </Suspense>
           <div className="shell-main">
             <header className="shell-topbar" aria-label="Page header">
@@ -153,11 +158,13 @@ function ShellBarLive({
   pathname,
   founder,
   reviewer,
+  admin,
   menu,
   onClose,
 }: {
   founder: boolean;
   reviewer: boolean;
+  admin: boolean;
   menu: boolean;
   onClose: () => void;
   pathname: string;
@@ -179,6 +186,7 @@ function ShellBarLive({
       hash={hash}
       founder={founder}
       reviewer={reviewer}
+      admin={admin}
       menu={menu}
       onClose={onClose}
     />
@@ -191,6 +199,7 @@ function ShellBar({
   hash,
   founder,
   reviewer,
+  admin,
   menu,
   onClose,
 }: {
@@ -199,10 +208,11 @@ function ShellBar({
   hash: string;
   founder: boolean;
   reviewer: boolean;
+  admin: boolean;
   menu: boolean;
   onClose: () => void;
 }) {
-  const section = pageSection(pathname, founder, reviewer);
+  const section = pageSection(pathname, founder, reviewer, admin);
   const current = (href: string) => linkIsCurrent(href, pathname, search, hash);
   // SigninDirectory 7 (Core 3) removed <SignedIn>; check the session with useAuth instead.
   const { isSignedIn } = useSignin();
