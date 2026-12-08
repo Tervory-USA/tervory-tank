@@ -109,9 +109,11 @@ class Drill:
 
     def role(self, container: str) -> str:
         out = docker("exec", container, "python3", "-c",
-                     "import urllib.request,json\n"
-                     "try:\n print(json.load(urllib.request.urlopen('http://127.0.0.1:8081/role',timeout=3))['role'])\n"
-                     "except Exception as e:\n print('down')", check=False)
+                     "import urllib.request,urllib.error,json\n"
+                     "try:\n r=urllib.request.urlopen('http://127.0.0.1:8081/role',timeout=3)\n"
+                     "except urllib.error.HTTPError as e:\n r=e\n"  # a standby answers 503
+                     "except Exception:\n r=None\n"
+                     "print(json.load(r)['role'] if r else 'down')", check=False)
         return out
 
     def logs(self, container: str) -> list[dict]:

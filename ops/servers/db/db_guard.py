@@ -188,7 +188,8 @@ def backups() -> list[dict]:
 class Database:
     """What the guard asks of the local Postgres. Tests replace it."""
     def up(self) -> bool:
-        return run(["pg_isready", "-q", "-h", SOCKET], check=False, timeout=10).returncode == 0
+        return run(["pg_isready", "-q", "-h", SOCKET, "-U", os.environ.get("POSTGRES_USER", "tervory"),
+                    "-d", os.environ.get("POSTGRES_DB", "tervory")], check=False, timeout=10).returncode == 0
 
     def in_recovery(self) -> bool:
         return sql("select pg_is_in_recovery()") == "t"
