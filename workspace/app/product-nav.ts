@@ -248,6 +248,10 @@ export function pageMeta(pathname: string, founder = false, reviewer = false): P
   return { title: "Workspace", subtitle: "" };
 }
 
+function settingsPage(path: string): boolean {
+  return path === "/settings" || path.startsWith("/settings/") || path === "/onboarding" || path.startsWith("/onboarding/");
+}
+
 function founderPage(pathname: string): boolean {
   const path = cleanPath(pathname);
   return path === "/control" || path.startsWith("/control/")
@@ -258,9 +262,11 @@ function founderPage(pathname: string): boolean {
 }
 
 /** The current page's own section, directly under Squad. Null when the page is already in the standard list. */
-export function pageSection(pathname: string, founder = false, reviewer = false): PageSection | null {
+export function pageSection(pathname: string, founder = false, reviewer = false, admin = false): PageSection | null {
   const path = cleanPath(pathname);
   if (!founder && founderPage(path)) return null;
+  // The settings pages answer only tenant admins (and the founder); members never see their links.
+  if (!founder && !admin && settingsPage(path)) return null;
   if ((path === "/review" || path.startsWith("/review/")) && !reviewer) return null;
   const match = PAGE_SECTIONS.find((section) => path === section.prefix || path.startsWith(`${section.prefix}/`));
   return match ? { title: match.title, links: match.links } : null;
@@ -299,9 +305,9 @@ export function linkIsCurrent(href: string, pathname: string, search = "", hash 
 }
 
 /** Labels in sidebar order, for tests. Squad is the single pop-out control. */
-export function sidebarLabels(pathname: string, founder: boolean, reviewer: boolean): string[] {
+export function sidebarLabels(pathname: string, founder: boolean, reviewer: boolean, admin = false): string[] {
   const labels: string[] = [...TOP_LINKS.map((link) => link.label), "Squad"];
-  const section = pageSection(pathname, founder, reviewer);
+  const section = pageSection(pathname, founder, reviewer, admin);
   if (section) labels.push(section.title, ...section.links.map((link) => link.label));
   labels.push(...REST_LINKS.map((link) => link.label));
   if (reviewer) labels.push(REVIEW_LINK.label);

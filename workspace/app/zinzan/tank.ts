@@ -2,8 +2,9 @@ import "server-only";
 // The console reads and writes only through Tank (founder rule), as the signed-in tenant.
 // Transfers: Tank's FFL transfer-request routes (tank/ffl_transfers.py, PR #882).
 // Dot analytics and the dealer no-reply time: tank/zinzan_console.py.
-import { accessRequest, type AccessIdentity } from "@/lib/tank";
-import { currentTenant } from "@/lib/tenant";
+import { accessRequest, commandRequest, type AccessIdentity } from "@/lib/tank";
+import { activeTenant, currentTenant } from "@/lib/tenant";
+import { triggerIdentity } from "@/lib/trigger";
 import {
   isTransferId, noReplyHours,
   type Analytics, type ConsoleSettings, type Grouping, type OrdersData, type Transfer,
@@ -41,4 +42,27 @@ export const zinzanTank = {
     return accessRequest<ConsoleSettings>(actor, "zinzan/settings", { no_reply_hours: hours });
   },
   analytics: (actor: AccessIdentity, by: Grouping) => accessRequest<Analytics>(actor, `zinzan/analytics?by=${by}`),
+  // "Open store console": Tank makes a one-use, 60-second link to the console on the Zin.Zan
+  // edge (Tank #1409); the sign-in rides in the link's fragment. Owners and admins only.
+  async consoleLink(actor: StoreActor): Promise<{ status: number; url: string | null }> {
+    const answer = await commandRequest(actor, "access/zinzan/console-link", { method: "POST", body: "{}" }, { passThroughErrors: true });
+    if (!answer.ok) { await answer.body?.cancel().catch(() => {}); return { status: answer.status, url: null }; }
+    const body: unknown = await answer.json();
+    const url = body && typeof body === "object" ? (body as { url?: unknown }).url : null;
+    return { status: answer.status, url: typeof url === "string" ? url : null };
+  },
+  // The Shopify app's one-use claim (tervory-zinzan #55, Tank #1442): 200 connected,
+  // 410 claim_expired, 403 not an owner or admin, 409 Shopify refused, 422 bad input.
+  async claimShop(actor: StoreActor, shop: string, claim: string): Promise<number> {
+    const answer = await commandRequest(actor, "access/zinzan/shopify/claim", { method: "POST", body: JSON.stringify({ shop, claim }) }, { passThroughErrors: true });
+    await answer.body?.cancel().catch(() => {});
+    return answer.status;
+  },
 };
+
+/** The signed-in user as Tank's command routes see them; tenantAdmin sends the org:admin role. */
+export type StoreActor = AccessIdentity & { tenantAdmin?: boolean };
+
+export async function storeActor(): Promise<StoreActor | null> {
+  return triggerIdentity(await activeTenant());
+}

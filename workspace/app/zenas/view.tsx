@@ -22,6 +22,7 @@ const TOP_LINKS = [
 
 const PAGE_LINKS = [
   { href: "/zenas/receipts", label: "Receipts" },
+  { href: "/zenas/street-law", label: "Street Law" },
   { href: "/matters", label: "Matters" },
   { href: "/review", label: "Review" },
 ] as const;
