@@ -32,7 +32,7 @@ Skill `tisan.scaffold` (job kind `scaffold`). Input:
 }
 ```
 
-The tenant is the job's `tenant_id`. Brand colours and fonts become CSS variables and Tailwind tokens. Pages use those tokens. The contact form posts to `/api/contact`, which saves the message in the private enquiry folder (`TISAN_ENQUIRY_DIR`) on the site's own host. Add `quote` to `pages` for a public quote request page at `/quote` (no menu, no sign-in): shoppers list products or services, and `/api/quote` saves each request in `quotes.sqlite` in the same folder. Nothing is emailed or sent to Tervory; the site's owner replies. There is no analytics and no third-party script.
+The tenant is the job's `tenant_id`. Brand colours and fonts become CSS variables and Tailwind tokens. Pages use those tokens. Sites are Next.js 15 apps built for Cloudflare Workers with OpenNext (`npm run cf:build`, `open-next.config.ts`, `wrangler.jsonc`). The contact form posts to `/api/contact`, which saves the message in the site's own D1 database (binding `SITE_DB`, tables in `migrations/`). Add `quote` to `pages` for a public quote request page at `/quote` (no menu, no sign-in): shoppers list products or services, and `/api/quote` saves each request in the same database. Without the binding both forms answer 503. Each publish is deployed for review by tervory-client-sites' `review.yml` on Cloudflare; go-live is the handover package for the client's own Cloudflare account. Nothing is emailed or sent to Tervory; the site's owner replies. There is no analytics and no third-party script.
 
 Before it returns, the room runs `npm ci`, `npm run lint`, `npm run build`, and `npm test`. The project is stored at `/data/builds/<tenant>/<slug>/<n>.tar.gz` with a manifest: `files`, `token_set`, and `checks`.
 

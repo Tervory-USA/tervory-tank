@@ -1,6 +1,7 @@
 """One durable request: approved live frame -> existing build -> scanned staging.
 
-Production remains a separate founder-only promotion operation.
+Staging is the site's Cloudflare review deploy. `awaiting_promote` means the founder reviews it;
+go-live is the founder's handover to the client's own hosting (handover.py), never automatic.
 """
 from __future__ import annotations
 
@@ -194,15 +195,14 @@ def service(ctx, pool, loader, root):
         import asyncio
         async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as http:
             journal = core.Journal(root / 'promotion.sqlite3')
-            publish = publisher.Publisher(core, journal, core.Coolify(http,
-                os.environ.get('TISAN_COOLIFY_URL', ''), os.environ.get('TISAN_COOLIFY_TOKEN', '')),
-                http, root, os.environ.get('TANK_URL', 'http://tank:8000'), os.environ.get('TANK_KEY', ''))
+            publish = publisher.Publisher(core, journal, http, root, os.environ.get('TANK_URL', 'http://tank:8000'),
+                                          os.environ.get('TANK_KEY', ''))
             body = publisher.PublishRequest(tenant_id=tenant, slug=built['slug'], build=built['build'],
                                            operation_id=uuid5(UUID(ident), 'staging'))
             row = await publish.run(body, actor)
-            deadline = asyncio.get_running_loop().time() + 480
+            deadline = asyncio.get_running_loop().time() + 780
             while row['result'] == 'pending' and asyncio.get_running_loop().time() < deadline:
-                await asyncio.sleep(2)
+                await asyncio.sleep(5)
                 row = await publish.status(body, actor)
             return row
     return Pipeline(Journal(root / 'promotion.sqlite3'), approved, read, build, stage, gold)
@@ -221,9 +221,8 @@ async def refresh_staging(result, loader, root):
     if row is None:
         return result  # No acknowledged side effect: do not retry from a status read.
     async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as http:
-        service = publisher.Publisher(core, journal, core.Coolify(http,
-            os.environ.get('TISAN_COOLIFY_URL', ''), os.environ.get('TISAN_COOLIFY_TOKEN', '')),
-            http, root, os.environ.get('TANK_URL', 'http://tank:8000'), os.environ.get('TANK_KEY', ''))
+        service = publisher.Publisher(core, journal, http, root, os.environ.get('TANK_URL', 'http://tank:8000'),
+                                      os.environ.get('TANK_KEY', ''))
         body = publisher.PublishRequest(tenant_id=tenant, slug=result['slug'], build=result['build'], operation_id=operation)
         row = await service.status(body, row['actor'])
     result['staging'] = {key: row[key] for key in ('id', 'result', 'details')}
@@ -233,45 +232,6 @@ async def refresh_staging(result, loader, root):
     result.update(pipeline_status=state, summary=state, ok=state == 'awaiting_promote', status='done')
     if state == 'awaiting_promote':
         result.update(url=row['details']['url'], commit=row['details']['commit'])
-    result['steps'].append({'state': state, 'at': datetime.now(timezone.utc).isoformat()})
-    Journal(root / 'promotion.sqlite3').save(result)
-    return result
-
-
-async def refresh_production(result, loader, root):
-    """Link founder operations to their originating staged commit, never promote."""
-    if not result.get('commit') or not result.get('slug'):
-        return result
-    core = loader('tisan_promotion', 'promotion.py')
-    journal = core.Journal(root / 'promotion.sqlite3')
-    history = journal.history(result['tenant_id'], result['slug'])
-    promotion = next((row for row in history if row['action'] == 'promote'
-                      and row['details'].get('expected') == result['commit']), None)
-    if promotion is None:
-        return result
-    rollback = next((row for row in history[:history.index(promotion)] if row['action'] == 'rollback'
-                     and (row['details'].get('previous') == result['commit']
-                          or row['details'].get('recovery_of') == promotion['id'])), None)
-    row = rollback or promotion
-    if row['result'] == 'pending':
-        async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as http:
-            async def no_dispatch(*args):
-                raise ValueError('status cannot dispatch')
-            status = core.Promotion(journal, core.Coolify(http,
-                os.environ.get('TISAN_COOLIFY_URL', ''), os.environ.get('TISAN_COOLIFY_TOKEN', '')),
-                no_dispatch, no_dispatch)
-            row = await status.status(result['tenant_id'], result['slug'], row['id'])
-    if row['result'] == 'succeeded':
-        state = 'rolled_back' if row['action'] == 'rollback' else 'promoted'
-    elif row['result'] in {'failed', 'refused', 'unknown'}:
-        state = row['action'] + '_' + row['result']
-    else:
-        state = 'rollback_pending' if row['action'] == 'rollback' else 'promotion_pending'
-    previous = result.get('production', {})
-    if result.get('pipeline_status') == state and previous.get('id') == row['id']:
-        return result
-    result.update(pipeline_status=state, summary=state, ok=row['result'] == 'succeeded', status='done',
-                  production={key: row[key] for key in ('id', 'action', 'result', 'details')})
     result['steps'].append({'state': state, 'at': datetime.now(timezone.utc).isoformat()})
     Journal(root / 'promotion.sqlite3').save(result)
     return result
@@ -377,7 +337,6 @@ def mount(app, loader):
                 if receipt:
                     result = {**result, 'ledger_id': str(identifier), 'receipt': public(receipt)}
         try:
-            result = await refresh_staging(result, loader, root)
-            return await refresh_production(result, loader, root)
+            return await refresh_staging(result, loader, root)
         except (ValueError, KeyError, OSError, TimeoutError, httpx.HTTPError):
             return result

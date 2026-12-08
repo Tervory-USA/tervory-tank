@@ -21,14 +21,12 @@ except ModuleNotFoundError:
 CORE = ('DATABASE_URL', 'TANK_KEY', 'DATA_DIR')
 R2 = ('R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID_TISAN', 'R2_SECRET_ACCESS_KEY_TISAN')
 FIGMA = ('FIGMA_TOKEN', 'TISAN_FIGMA_FILES')
-COOLIFY = ('TISAN_COOLIFY_URL', 'TISAN_COOLIFY_TOKEN')
 CAPABILITIES = {
     'heartbeat': ('HERMES_URL', 'TANK_KEY'),
     'figma_live': FIGMA,
     'build': (*FIGMA, 'TANK_URL', 'TANK_KEY', 'HERMES_URL'),
-    'pipeline': (*FIGMA, *COOLIFY, 'TANK_URL', 'TANK_KEY', 'TERVORY_ADMIN_USER_IDS', 'HERMES_URL'),
-    'publish': (*COOLIFY, 'TANK_URL', 'TANK_KEY', 'TERVORY_ADMIN_USER_IDS'),
-    'promotion': (*COOLIFY, 'TANK_URL', 'TANK_KEY', 'TERVORY_ADMIN_USER_IDS'),
+    'pipeline': (*FIGMA, 'TANK_URL', 'TANK_KEY', 'TERVORY_ADMIN_USER_IDS', 'HERMES_URL'),
+    'publish': ('TANK_URL', 'TANK_KEY', 'TERVORY_ADMIN_USER_IDS'),
     'archive': ('DATA_DIR', *R2),
     'storage': R2,
     'founder': ('TANK_KEY', 'TERVORY_ADMIN_USER_IDS'),
@@ -226,11 +224,9 @@ def install(app, loader, *, preflight=None, secure=False):
             needed = CAPABILITIES['pipeline']
         elif path in {'/publish/build', '/publish/status'}:
             needed = CAPABILITIES['publish']
-        elif path in {'/promotion/promote', '/promotion/rollback', '/promotion/status'}:
-            needed = CAPABILITIES['promotion']
         elif path == '/handover' or path.startswith('/handover/'):
             needed = CAPABILITIES['founder']
-        elif path.startswith(('/quotes', '/promotion/')) or path in {'/gold/pages', '/gold/approve'}:
+        elif path.startswith('/quotes') or path in {'/gold/pages', '/gold/approve'}:
             needed = CAPABILITIES['founder']
         elif request.method == 'POST' and path == '/jobs':
             try:

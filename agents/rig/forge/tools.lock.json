@@ -3,10 +3,10 @@
   "assets": [
     {
       "name": "blender",
-      "version": "4.5.3",
-      "url": "https://download.blender.org/release/Blender4.5/blender-4.5.3-linux-x64.tar.xz",
-      "sha256": "975c58fcb244273838534bba771e64ad87739216b0f9b39a888531a49a72d845",
-      "published": "https://download.blender.org/release/Blender4.5/blender-4.5.3.sha256"
+      "version": "4.5.15",
+      "url": "https://download.blender.org/release/Blender4.5/blender-4.5.15-linux-x64.tar.xz",
+      "sha256": "0d2b8bb2efe97e6c8eb57de6b7322f8800e1984e3125b60decca5f6771e4773e",
+      "published": "https://download.blender.org/release/Blender4.5/blender-4.5.15.sha256"
     },
     {
       "name": "gltfpack",

@@ -32,24 +32,29 @@ account you own. Nothing in it connects back to Tervory.
 
 ## What it needs
 
-- Node.js 22 or newer.
-- A host that runs a Node.js app. Vercel, Netlify, Cloudflare and most
-  hosting companies that offer Node.js all work.
+- A Cloudflare account of your own (the free plan is enough to start).
+- Node.js 22 or newer on the computer you deploy from.
+
+The site is a Next.js app built for Cloudflare Workers with OpenNext. Contact
+enquiries and quote requests are kept in your own Cloudflare D1 database.
 
 ## Put it online
 
-1. Put this folder in a Git repository you own, or upload it to your host.
-2. Set the build command to `npm ci && npm run build`.
-3. Set the start command to `npm start`. Hosts made for Next.js do this for you.
-4. Point your domain at your host, following your host's instructions.
+1. Put this folder in a Git repository you own, or keep it on your computer.
+2. Run `npm ci`, then `npx wrangler login` and sign in to your Cloudflare account.
+3. Create the database: `npx wrangler d1 create <name>`, using the name in
+   `wrangler.jsonc`. Copy the `database_id` it prints into `wrangler.jsonc`.
+4. Create its tables: `npx wrangler d1 migrations apply SITE_DB --remote`.
+5. Deploy: `npm run cf:deploy`. Wrangler prints your site's address.
+6. Point your domain at it in the Cloudflare dashboard (Workers, your site,
+   Settings, Domains and routes).
 
-## Contact form
+## Contact and quote requests
 
-If your site has a contact form, set these on your host:
-
-- `TISAN_ENQUIRY_DIR`: a private folder on your host where enquiries are kept.
-- `TISAN_CONTACT_TRUST_PROXY`: leave empty unless your host tells you it sets
-  the visitor address header for you.
+They are saved in the D1 database, never emailed or sent to Tervory. Read them
+in the Cloudflare dashboard (D1, your database, Console), for example
+`SELECT * FROM enquiries ORDER BY received DESC`. Each sender may send ten
+requests in ten minutes, and the site a hundred.
 
 ## Checking it
 

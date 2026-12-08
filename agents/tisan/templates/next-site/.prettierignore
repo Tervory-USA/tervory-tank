@@ -7,3 +7,5 @@ test-results
 
 # Shared contract is maintained across the three Tisan branches.
 sections/manifest.json
+.open-next
+.wrangler

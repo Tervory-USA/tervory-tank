@@ -1,0 +1,19 @@
+// Cloudflare Workers config for this site on your own Cloudflare account (see HOSTING.md).
+// Tervory's review hosting writes its own config; this file is what you deploy with.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "next-site",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-06-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "d1_databases": [
+    {
+      // Contact enquiries and quote requests. Create with: npx wrangler d1 create next-site
+      "binding": "SITE_DB",
+      "database_name": "next-site",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations",
+    },
+  ],
+}

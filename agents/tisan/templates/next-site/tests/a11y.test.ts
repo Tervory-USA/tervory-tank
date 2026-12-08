@@ -5,7 +5,13 @@ import { expect, test } from "vitest";
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
-    if (name === "node_modules" || name === ".next" || name === "playwright-report") {
+    if (
+      name === "node_modules" ||
+      name === ".next" ||
+      name === ".open-next" ||
+      name === ".wrangler" ||
+      name === "playwright-report"
+    ) {
       continue;
     }
     const path = join(dir, name);
@@ -69,6 +75,6 @@ test("contact form posts to the enquiry inbox and has labels", () => {
   expect(page).toContain('htmlFor="contact-name"');
   expect(page).toContain('htmlFor="contact-email"');
   expect(page).toContain('htmlFor="contact-message"');
-  const route = readFileSync("app/api/contact/route.ts", "utf8");
+  const route = readFileSync("lib/contact-store.ts", "utf8");
   expect(route).toContain("status: 202");
 });

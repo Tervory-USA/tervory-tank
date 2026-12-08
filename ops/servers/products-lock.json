@@ -63,14 +63,14 @@
     },
     "tisan": {
       "repo": "Tervory-AI/tervory-tisan",
-      "commit": "daa3efed832745776d28157caaa57146ded5c7e3",
+      "commit": "53cfbf7bd97337a3eb42c7a3987370640a34bc9f",
       "image": "ghcr.io/tervory-ai/tisan",
-      "digest": "sha256:5b28c43d2892ef88db0b0c5b84c8eef362227bacdafbf6bf487334a80fde0767",
+      "digest": "sha256:27b81cfc42c67d3412cf7bc4803e19b28b83b34cd251ef64a2fd0eae4f55a596",
       "mirror": {
         "path": "agents/tisan",
-        "tree": "b08c22eceaf1e1f80b380a27539c408b290901a7"
+        "tree": "f26cc35568adeec6eb38193032f35a8b0466cb88"
       },
-      "tank_commit": "e2e209d419babf4e227eebe50dd485e9afb3ac5e",
+      "tank_commit": "705ecf6634822191443121190bfd8cbb5ef7f62c",
       "tank_paths": "agents/_chassis/chassis agents/_chassis/requirements.txt agents/rig/rigbox/reserve.py ops/live_check.mjs ops/live_check_banned.txt tank/cl100k_base.tiktoken"
     },
     "trigger": {
@@ -127,22 +127,22 @@
     },
     "rig-forge": {
       "repo": "Tervory-AI/tervory-rig",
-      "commit": "4cebf46ab5dc666322149ff7ae429c8feec814f8",
+      "commit": "366faf0a497b5a56f7f758988f76ce6a98e3c8cc",
       "image": "ghcr.io/tervory-ai/rig-forge",
-      "digest": "sha256:0c0f3c56e7bd06a57dc347f6dd3504709de3e3c886d7da1100cee4e17b70bdfc",
-      "tank_commit": "e2e209d419babf4e227eebe50dd485e9afb3ac5e",
+      "digest": "sha256:b5bc619b7fcacb0b52ca63acd8e07ed3d7fc14e10ed295bfb6f0b1192b5be5ce",
+      "tank_commit": "f9b494e7ef4aab7e777dc0fee463fe047eb95777",
       "tank_paths": ""
     },
     "rig": {
       "repo": "Tervory-AI/tervory-rig",
-      "commit": "4cebf46ab5dc666322149ff7ae429c8feec814f8",
+      "commit": "366faf0a497b5a56f7f758988f76ce6a98e3c8cc",
       "image": "ghcr.io/tervory-ai/rig",
-      "digest": "sha256:5af62011e3c0629ec785c1c479d8cb18a0b347ff63a20a0d654ba9f9006918ef",
+      "digest": "sha256:26c6fbcb9b596939169ed7c8b60e2d678928054cc1cebce33e65da75f6013a67",
       "mirror": {
         "path": "agents/rig",
-        "tree": "e198f56198007492714c01a485f8cccfcb7229fb"
+        "tree": "1d2d134767575daa479ca300546d558e529ceeed"
       },
-      "tank_commit": "e2e209d419babf4e227eebe50dd485e9afb3ac5e",
+      "tank_commit": "c0dfbe08f66f5e9757c305c587904139d92d52b2",
       "tank_paths": "agents/_chassis/chassis agents/_chassis/requirements.txt"
     },
     "market-lab": {
@@ -207,10 +207,10 @@
     },
     "autumbra-room": {
       "repo": "Tervory-AI/tervory-autumbra",
-      "commit": "fd955eb2f68364b2c9639d8fd4f64bcbc6f9d2a8",
+      "commit": "eb88cc943fcf08c7115e13e40c9b351a147d469a",
       "image": "ghcr.io/tervory-ai/autumbra-room",
-      "digest": "sha256:300574f30cda880d20734bf3acd691b4fbd24e201917b4eae0427cf82065a39d",
-      "tank_commit": "e2e209d419babf4e227eebe50dd485e9afb3ac5e",
+      "digest": "sha256:0cd60879806140d95f49f7a8a26df407e3faf00282496ba910fa761601b190a8",
+      "tank_commit": "cc0abb2faa46b5267fee4c56a5f90727dbc2ce18",
       "tank_paths": "agents/_chassis/chassis agents/rig/docker-compose.room.yml agents/rig/rigbox/reserve.py"
     },
     "autumbra-browser": {
@@ -231,10 +231,10 @@
     },
     "rig-brain": {
       "repo": "Tervory-AI/tervory-rig",
-      "commit": "4cebf46ab5dc666322149ff7ae429c8feec814f8",
+      "commit": "366faf0a497b5a56f7f758988f76ce6a98e3c8cc",
       "image": "ghcr.io/tervory-ai/rig-brain",
-      "digest": "sha256:2e5f9acf4c812285836f4d4f63fc1f88360b26acc80c1958695d477c0594d91a",
-      "tank_commit": "e2e209d419babf4e227eebe50dd485e9afb3ac5e",
+      "digest": "sha256:05c936db21bff28080bea76024e5d6c124e76dce4ddae45afd1e7da422a4c51b",
+      "tank_commit": "c0dfbe08f66f5e9757c305c587904139d92d52b2",
       "tank_paths": "agents/_brain agents/_chassis/chassis"
     },
     "skala-brain": {
