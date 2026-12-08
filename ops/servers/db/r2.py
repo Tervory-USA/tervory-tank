@@ -15,6 +15,8 @@ import hmac
 import http.client
 import os
 import ssl
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from typing import Callable
 from urllib.parse import quote, urlsplit
@@ -104,21 +106,24 @@ class Bucket:
 
     def _http(self, method: str, scheme: str, path: str, headers: dict[str, str], body: bytes) -> Response:
         host = headers["host"]
+        if scheme != "https":
+            raise R2Error("the database backup endpoint must be https")
+        # A CA file only in the CI drill's local S3 server, which has its own certificate.
+        context = ssl.create_default_context(cafile=os.environ.get("PGBACKREST_REPO1_STORAGE_CA_FILE") or None)
+        opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context))
+        request = urllib.request.Request(f"https://{host}{path}", data=body or None, headers=headers, method=method)
         try:
-            if scheme == "https":
-                # A CA file only in the CI drill's local S3 server, which has its own certificate.
-                context = ssl.create_default_context(cafile=os.environ.get("PGBACKREST_REPO1_STORAGE_CA_FILE") or None)
-                conn = http.client.HTTPSConnection(host, timeout=20, context=context)
-            else:
-                raise R2Error("the database backup endpoint must be https")
-            conn.request(method, path, body=body or None, headers=headers)
-            answer = conn.getresponse()
-            data = answer.read(1 << 20)
-            etag = answer.getheader("etag", "") or ""
-            conn.close()
+            try:
+                answer = opener.open(request, timeout=20)
+            except urllib.error.HTTPError as refused:  # 404 and 412 are answers, not transport errors
+                answer = refused
+            with answer:
+                data = answer.read(1 << 20)
+                etag = answer.headers.get("etag", "") or ""
+                status = answer.status if hasattr(answer, "status") and answer.status else answer.code
         except (OSError, http.client.HTTPException):
             raise R2Error("the database backup bucket is unreachable") from None
-        return Response(answer.status, data, etag)
+        return Response(status, data, etag)
 
 
 def from_environment(environ: dict[str, str] | None = None) -> Bucket:

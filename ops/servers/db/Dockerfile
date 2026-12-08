@@ -23,6 +23,8 @@ ENV PGDATA=/var/lib/postgresql/data/pgdata \
     PGBACKREST_PG1_SOCKET_PATH=/var/run/postgresql \
     PGBACKREST_START_FAST=y \
     PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# The servers run it as 999:999 (postgres) too; the guard also copes with root.
+USER postgres
 ENTRYPOINT ["python3", "/opt/tervory/db_guard.py"]
 CMD ["start"]
 HEALTHCHECK NONE
