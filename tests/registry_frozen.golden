@@ -14998,6 +14998,13 @@
         "name": "call"
       },
       {
+        "path": "/v1/rig/3d/workspace-upload/{name}",
+        "methods": [
+          "POST"
+        ],
+        "name": "upload"
+      },
+      {
         "path": "/v1/agents/rig/savings/query",
         "methods": [
           "POST"
