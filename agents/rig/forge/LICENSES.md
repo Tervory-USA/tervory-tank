@@ -17,7 +17,7 @@ is invoked as a separate executable, never imported or linked into this service.
 | TRELLIS.2 | 75fbf0183001ed9876c8dbb35de6b68552ee08bd | [MIT](https://github.com/microsoft/TRELLIS.2/tree/75fbf0183001ed9876c8dbb35de6b68552ee08bd) |
 | nvdiffrast / nvdiffrec | commits in gpu/sources.lock.json | **NVIDIA Source Code License: research or evaluation purposes only; commercial use unresolved.** See [nvdiffrast](https://github.com/NVlabs/nvdiffrast/blob/v0.4.0/LICENSE.txt) and retained notices |
 | CuMesh, FlexGEMM, utils3d, O-Voxel | commits in gpu/sources.lock.json | Upstream MIT notices; Eigen is MPL-2.0; retained submodule licences |
-| FlashAttention | 2.7.3 | [BSD-3-Clause](https://github.com/Dao-AILab/flash-attention/tree/v2.7.3) |
+| FlashAttention | 2.8.3.post2 | [BSD-3-Clause](https://github.com/Dao-AILab/flash-attention/tree/v2.8.3.post2) |
 | CUDA / PyTorch GPU base | image digests in gpu/Dockerfile.* | NVIDIA CUDA EULA / PyTorch BSD-style; image licences retained |
 | TRELLIS checkpoint bundles | revisions in gpu/models.lock.json | Microsoft model cards / MIT; DINOv3 has its own [Meta licence and gated access](https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m) |
 

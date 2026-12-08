@@ -93,10 +93,6 @@ async def require_lifecycle(request: Request):
     await verify_lifecycle(request, "AUTUMBRA_LIFECYCLE_KEY")
 
 
-async def require_rig_lifecycle(request: Request):
-    await verify_lifecycle(request, "RIG_LIFECYCLE_KEY")
-
-
 def create_app():
     from .app import bounded_json
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -106,6 +102,4 @@ def create_app():
         status = setting_status("lifecycle")
         return {"ok": True, "ready": status["configured"], **status}
     register(app, require_lifecycle, bounded_json)
-    from .rig_lifecycle import register as register_rig
-    register_rig(app, require_rig_lifecycle)
     return app

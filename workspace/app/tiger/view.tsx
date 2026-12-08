@@ -119,6 +119,16 @@ export function TigerApp({
       </aside>
 
       <div className="body">
+        <nav className="product-subnav" aria-label="Tiger sections">
+          {SECTIONS.map((item) => (
+            <button key={item.id} type="button" className={item.id === section ? "on" : undefined} aria-current={item.id === section ? "page" : undefined} onClick={() => show(item.id)}>
+              {item.label}
+            </button>
+          ))}
+          <button type="button" className={help ? "on" : undefined} aria-expanded={help} onClick={() => { setHelp((open) => !open); setMenuOpen(false); }}>
+            Support
+          </button>
+        </nav>
         <form className={query ? "search on" : "search"} role="search" onSubmit={(event) => { event.preventDefault(); setQuery(draft.trim()); }}>
           {comparing ? <img className="search-icon" src="/tiger/search.svg" alt="" /> : <SearchIcon />}
           <input

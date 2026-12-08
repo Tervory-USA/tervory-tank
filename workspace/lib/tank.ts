@@ -187,10 +187,10 @@ export async function personalCommandRequest(request: Request, path: string[],
   const id = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
   const target = path.join("/");
   const routes: Record<string, RegExp> = {
-    GET: new RegExp(`^(tools|code-mcp-policy|code-models|code-sessions|code-sessions/${id}|threads|threads/${id}(/events)?|tasks/${id}/receipts)$`),
+    GET: new RegExp(`^(tools|code-mcp-policy|code-merge|code-models|code-sessions|code-sessions/${id}|threads|threads/${id}(/events)?|tasks/${id}/receipts)$`),
     POST: new RegExp(`^(code-attachments|complete|threads|threads/${id}/(turn|actions|code-turn|code-stream)|cards/${id}|build)$`),
     PATCH: new RegExp(`^threads/${id}$`),
-    PUT: /^code-mcp-policy$/,
+    PUT: /^code-(mcp-policy|merge)$/,
   };
   const exchangeRoutes: Record<string, RegExp> = {
     GET: new RegExp(`^exchange/imports/${id}(/rejected)?$`),

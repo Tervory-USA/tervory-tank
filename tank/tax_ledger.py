@@ -134,8 +134,12 @@ async def sale(conn, tenant, report, store):
                 if multiplier is None:
                     issues.add("catalogue_unit_conversion_required")
                     continue
+            taxed = net
+            if basis == "net" and rule.get("item_cap") is not None:
+                # Only the first item_cap of each single item is taxed (Florida surtax).
+                taxed = min(net, Decimal(rule["item_cap"]) * quantity)
             amount = (
-                net * rule["rate"]
+                taxed * rule["rate"]
                 if basis == "net"
                 else quantity * multiplier * rule["fixed_amount"]
             )
@@ -147,7 +151,7 @@ async def sale(conn, tenant, report, store):
                     "type": rule["tax_type"],
                     "basis": basis,
                     "taxable_base": str(
-                        net if basis == "net" else quantity * multiplier
+                        taxed if basis == "net" else quantity * multiplier
                     ),
                     "rate_or_amount": str(
                         rule["rate"] if basis == "net" else rule["fixed_amount"]
@@ -227,7 +231,7 @@ def reverse(report, original, previous):
                     **rule,
                     "amount": str(-amount),
                     "taxable_base": str(
-                        -part
+                        -(rounded(Decimal(rule["taxable_base"]) * part / base) if base else part)
                         if field == "net"
                         else -part * Decimal(rule["units_per_item"])
                     ),

@@ -16,3 +16,4 @@
 .autumbra-threat-meta code{font-size:12px;overflow-wrap:anywhere}
 @media(max-width:600px){.autumbra-threat-head{flex-direction:column;align-items:flex-start;gap:6px}}
 .ghost-panel{min-width:0;overflow-wrap:anywhere}.ghost-look>*{min-width:0}.ghost-panel summary{min-height:44px;align-content:center}.ghost-result{min-height:3em}.ghost-panel button{min-width:7rem}.ghost-head a{min-height:44px;align-content:center}
+.app-shell .ghost-panel{padding:28px 32px 64px}.app-shell .ghost-head img{display:none}.app-shell .ghost-watch{border-radius:16px}.app-shell .ghost-look,.app-shell .ghost-shield,.app-shell .ghost-numbers,.app-shell .ghost-error{background:#fff;border-color:#e2e7f0;border-radius:16px;box-shadow:0 1px 3px rgba(0,24,64,.04)}.app-shell .ghost-numbers{overflow:hidden;background:#e2e7f0}.app-shell .ghost-panel select,.app-shell .ghost-panel button,.app-shell .ghost-state,.app-shell .autumbra-threat-status,.app-shell .ghost-panel details{border-radius:10px}

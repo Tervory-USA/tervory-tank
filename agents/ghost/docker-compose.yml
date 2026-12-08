@@ -33,8 +33,6 @@ services:
       AUTUMBRA_EDGE_WEBHOOK_SECRET: ${AUTUMBRA_EDGE_WEBHOOK_SECRET:-}
       AUTUMBRA_MAILBOX_WEBHOOK_SECRET: ${AUTUMBRA_MAILBOX_WEBHOOK_SECRET:-}
       # GHOST-2 inventory: read-only Coolify API token, by name only. Empty = not connected.
-      COOLIFY_TOKEN_GHOST: ${COOLIFY_TOKEN_GHOST:-}
-      COOLIFY_URL_GHOST: ${COOLIFY_URL_GHOST:-}
       # Existing draft-only dogfood PR path; founder fills the existing scoped token.
       GHOST_PATCH_PR_ENABLED: ${GHOST_PATCH_PR_ENABLED:-0}
       GHOST_GITHUB_TOKEN: ${GHOST_GITHUB_TOKEN:-}
@@ -68,13 +66,6 @@ services:
     security_opt: [no-new-privileges:true]
     environment:
       AUTUMBRA_LIFECYCLE_KEY: ${AUTUMBRA_LIFECYCLE_KEY:-}
-      RIG_LIFECYCLE_KEY: ${RIG_LIFECYCLE_KEY:-}
-      RIG_COOLIFY_URL: ${RIG_COOLIFY_URL:-}
-      RIG_COOLIFY_TOKEN: ${RIG_COOLIFY_TOKEN:-}
-      RIG_COOLIFY_PROJECT_UUID: ${RIG_COOLIFY_PROJECT_UUID:-}
-      RIG_COOLIFY_SERVER_UUID: ${RIG_COOLIFY_SERVER_UUID:-}
-      RIG_COOLIFY_ENVIRONMENT: ${RIG_COOLIFY_ENVIRONMENT:-}
-      RIG_COOLIFY_GITHUB_APP_UUID: ${RIG_COOLIFY_GITHUB_APP_UUID:-}
       PYTHONDONTWRITEBYTECODE: "1"
     networks: [gw]
   ghost-browser:

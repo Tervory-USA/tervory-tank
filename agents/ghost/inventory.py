@@ -1,7 +1,6 @@
 """GHOST-2 part 1: what every site runs.
 
 Sources, all read-only:
-- the Coolify API (GET only, token by the name COOLIFY_TOKEN_GHOST);
 - the repo's Dockerfiles and lockfiles (``scan_repo``; posted to the intake);
 - each watched site's Server / X-Powered-By headers (our own sites only);
 - a host report posted to ``POST /ghost/inventory/report``. Ghost has no Docker
@@ -13,13 +12,11 @@ named headers, response bodies and any credential are never stored or logged.
 from __future__ import annotations
 
 import json
-import os
 import re
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Iterable
-from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -425,69 +422,6 @@ async def fetch_headers(http, app: str, host: str) -> list[Component]:
 
 
 # ---------- Coolify API (read-only) ----------
-
-def coolify_settings() -> tuple[str, str]:
-    """Return (base_url, token). The token is read from the environment by name and never logged."""
-    token = os.environ.get("COOLIFY_TOKEN_GHOST", "").strip()
-    base = (os.environ.get("COOLIFY_URL_GHOST", "").strip() or "https://coolify.tervory.com").rstrip("/")
-    parsed = urlparse(base)
-    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query:
-        raise ValueError("COOLIFY_URL_GHOST must be a plain https base URL.")
-    return base, token
-
-
-def coolify_components(applications: list[dict], services: list[dict], version: str | None) -> list[Component]:
-    items: list[Component] = []
-    if version:
-        cleaned = clean_version(version)
-        if cleaned:
-            items.append(Component("coolify", "software", "coolify", cleaned))
-    for row in [*applications, *services]:
-        if not isinstance(row, dict) or not isinstance(row.get("name"), str):
-            continue
-        app = container_app(row["name"])
-        image = row.get("docker_registry_image_name")
-        if isinstance(image, str) and image:
-            tag = row.get("docker_registry_image_tag") or "latest"
-            items.extend(image_components(app, f"{image}:{tag}"))
-        for fqdn in str(row.get("fqdn") or "").split(","):
-            host = urlparse(fqdn.strip()).hostname if "://" in fqdn else fqdn.strip()
-            if host and re.fullmatch(r"[a-z0-9.-]{1,253}", host.lower()):
-                items.append(Component(app, "domain", host.lower(), "current"))
-        for port in re.findall(r"(\d{1,5}):\d{1,5}", str(row.get("ports_mappings") or "")):
-            if 0 < int(port) < 65536:
-                items.append(Component(app, "port", port, "public"))
-    return dedupe(items)
-
-
-async def fetch_coolify(http) -> list[Component] | None:
-    """GET-only reads. Returns None when the token is not configured (no call is made)."""
-    base, token = coolify_settings()
-    if not token:
-        return None
-    headers = {"Authorization": "Bearer " + token, "Accept": "application/json"}
-
-    async def get(path: str):
-        try:
-            response = await http.get(base + path, headers=headers, follow_redirects=False, timeout=20)
-        except Exception:
-            raise RuntimeError("Coolify did not answer.") from None
-        if response.status_code != 200 or len(response.content) > 10_000_000:
-            raise RuntimeError("Coolify did not answer.")
-        try:
-            return response.json()
-        except ValueError:
-            raise RuntimeError("Coolify did not answer.") from None
-
-    applications = await get("/api/v1/applications")
-    services = await get("/api/v1/services")
-    version = await get("/api/v1/version")
-    if (not isinstance(applications, list) or not isinstance(services, list)
-            or any(not isinstance(row, dict) for row in applications + services)):
-        raise RuntimeError("Coolify did not answer.")
-    return coolify_components(applications, services,
-                              version if isinstance(version, str) else None)
-
 
 def main(argv: list[str]) -> int:
     """`python -m ghost.inventory scan-repo PATH` or `host-report FILE` prints an intake body."""
