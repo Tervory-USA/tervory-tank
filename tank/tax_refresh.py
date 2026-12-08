@@ -151,6 +151,7 @@ class Rule:
     end: date | None
     form_line: str
     source_url: str
+    item_cap: Decimal | None = None   # highest taxable amount of one item (Florida surtax)
 
 
 @dataclass
@@ -551,13 +552,17 @@ def parse_fl(text: str, url: str, year: int, minimum: int = 60, known_counties: 
         if found["rate"] == "None":
             continue
         read.rules.append(Rule("FL", "county:" + county, county, None, rate(found["rate"]), date(year, 1, 1),
-                               date(year, 12, 31), "local:county:" + county, url))
+                               date(year, 12, 31), "local:county:" + county, url, FL_SURTAX_CAP))
     if seen < minimum:
         raise ValueError("Florida surtax table looks incomplete")
-    read.notes.append("Florida surtax applies to the first $5,000 of each single item; the rest of an item over"
-                      " that pays state tax only")
+    read.notes.append("Florida surtax applies to the first $5,000 of each single item (item_cap); the rest of an"
+                      " item over that pays state tax only")
     return read
 
+
+# s. 212.054(2)(b)1., Florida Statutes: the surtax applies only to the first $5,000 of the sales amount of any
+# single item; DR-15DSS repeats it. The ledger caps each item's taxable amount at this figure.
+FL_SURTAX_CAP = Decimal("5000")
 
 IL_FILE = ("https://tax.illinois.gov/content/dam/soi/en/web/tax/research/taxrates/documents/salestaxrates/"
            "ordmache-current.txt")
@@ -1279,11 +1284,13 @@ async def apply(conn: Any, read: Read, checked: date) -> dict[str, int]:
                 continue
             ident = rule_id(read.source, rule)
             present.add(ident)
-            row = await conn.fetchrow("SELECT rate,end_date FROM tank.tax_rules WHERE id=$1", ident)
+            row = await conn.fetchrow("SELECT rate,end_date,item_cap FROM tank.tax_rules WHERE id=$1", ident)
             if row is not None:
-                if Decimal(row["rate"]) != rule.rate or row["end_date"] != rule.end:
-                    await conn.execute("UPDATE tank.tax_rules SET rate=$2,end_date=$3,source_url=$4,source_date=$5"
-                                       " WHERE id=$1", ident, rule.rate, rule.end, rule.source_url, checked)
+                cap = None if row["item_cap"] is None else Decimal(row["item_cap"])
+                if Decimal(row["rate"]) != rule.rate or row["end_date"] != rule.end or cap != rule.item_cap:
+                    await conn.execute("UPDATE tank.tax_rules SET rate=$2,end_date=$3,source_url=$4,source_date=$5,"
+                                       "item_cap=$6 WHERE id=$1", ident, rule.rate, rule.end, rule.source_url, checked,
+                                       rule.item_cap)
                     corrected += 1
                 continue
             if rule.code == "state":
@@ -1312,8 +1319,9 @@ async def apply(conn: Any, read: Read, checked: date) -> dict[str, int]:
             # Same rate as the open version (a table re-read next quarter): nothing changed.
             same = await conn.fetchval(
                 "SELECT id FROM tank.tax_rules WHERE id LIKE $1 AND rate=$2 AND start_date<=$3"
-                " AND (end_date IS NULL OR end_date>=$3) AND end_date IS NOT DISTINCT FROM $4 LIMIT 1",
-                pattern, rule.rate, rule.start, rule.end)
+                " AND (end_date IS NULL OR end_date>=$3) AND end_date IS NOT DISTINCT FROM $4"
+                " AND item_cap IS NOT DISTINCT FROM $5::numeric LIMIT 1",
+                pattern, rule.rate, rule.start, rule.end, rule.item_cap)
             if same is not None:
                 present.add(same)
                 continue
@@ -1324,11 +1332,11 @@ async def apply(conn: Any, read: Read, checked: date) -> dict[str, int]:
                 pattern, ident, rule.start - timedelta(days=1), rule.start)).split()[-1])
             await conn.execute(
                 "INSERT INTO tank.tax_rules(id,country,state,county,city,target,tax_type,basis,rate,payer,start_date,"
-                "end_date,form_code,frequency,portal,form_line,source_url,source_date) VALUES"
-                "($1,'US',$2,$3,$4,'product','sales','net',$5,$6,$7,$8,$9,'assigned',$10,$11,$12,$13)",
+                "end_date,form_code,frequency,portal,form_line,source_url,source_date,item_cap) VALUES"
+                "($1,'US',$2,$3,$4,'product','sales','net',$5,$6,$7,$8,$9,'assigned',$10,$11,$12,$13,$14)",
                 ident, rule.state, rule.county, rule.city, rule.rate,
                 "retailer" if rule.state in {"AZ", "HI", "NM"} else "buyer", rule.start, rule.end,
-                rule.state + "-SUT", portal(rule.state), rule.form_line, rule.source_url, checked)
+                rule.state + "-SUT", portal(rule.state), rule.form_line, rule.source_url, checked, rule.item_cap)
             added += 1
         if read.rules:
             # A jurisdiction missing from a complete file no longer taxes: end its open version.
