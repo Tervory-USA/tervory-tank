@@ -1,0 +1,48 @@
+id: tax.sales_use
+version: 1.3.0
+agent: tank
+rung: 3
+description: >
+  Estimate US sales and use tax for an order from Tervory's own cited rates, and show in which
+  states a seller has passed the registration threshold. Pure code. Never adds tax to an order,
+  files or pays; the client or their accountant confirms and files.
+input:
+  type: object
+  properties:
+    operation: {type: string, enum: [estimate, nexus], default: estimate}
+    ship_to:
+      type: object
+      properties:
+        country: {type: string}
+        state: {type: string}
+        county: {type: string}
+        city: {type: string}
+        zip: {type: string}
+    sale_date: {type: string, format: date}
+    currency: {type: string}
+    lines:
+      type: array
+      items:
+        type: object
+        properties:
+          line_id: {type: string}
+          net_amount: {type: [string, number]}
+          quantity: {type: [string, number], default: 1}
+    store_checkout_charges_tax: {type: boolean}
+    tax_charged: {type: [string, number]}
+    as_of: {type: string, format: date}
+    registered: {type: array, items: {type: string}}
+    sales_by_state: {type: object}
+output:
+  type: object
+  properties:
+    estimate: {type: string}
+    rate: {type: string}
+    lines: {type: array}
+    store_handles_tax: {type: boolean}
+    adds_to_order_total: {type: boolean}
+    issues: {type: array}
+    states: {type: array}
+    register: {type: array}
+    notice: {type: string}
+eval_threshold: 1.0
