@@ -11,6 +11,9 @@ trip); the others count when their own health path answers 2xx. Nothing from a b
 answer is passed on. The result is kept for a few seconds, so the monitor's probes from many
 regions cost each backend one request. GET /live answers 200 for Docker.
 
+The database counts too: its guard answers 2xx only where the writable primary runs, so the
+standby server reports unhealthy (by design) until it takes over, and traffic moves with it.
+
 The release still watches Tank itself on health-<role>.<domain> (the release id), so this
 service only decides whether the load balancer keeps sending traffic here.
 
@@ -30,7 +33,10 @@ from typing import Callable
 DEFAULT_CHECKS = ("tank=http://tank:8000/health,workspace=http://workspace:3000/api/health,"
                   "mcp=http://mcp:8000/health,rig=http://agent-rig:8000/health,"
                   "signin=http://trigger-signin-api:8080/debug/ready,"
-                  "login=http://trigger-signin-login:3000/ui/v2/login/healthy")
+                  "login=http://trigger-signin-login:3000/ui/v2/login/healthy,"
+                  # Our own Postgres (ops/servers/db): 2xx only on the server holding the primary,
+                  # so the load balancer follows the database after a takeover.
+                  "database=http://postgres:8081/role")
 # Only names whose answer must say "ok": true; the others need a 2xx.
 JSON_OK = frozenset({"tank"})
 CACHE_S = 5.0

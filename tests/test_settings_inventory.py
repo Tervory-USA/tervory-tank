@@ -105,7 +105,7 @@ def test_discovers_reads_and_reports_either_missing_entry(tmp_path):
     assert set(omissions(tmp_path, reads)) == {"PY_REQUIRED", "JS_OBJECT"}
 
 
-SERVER_DAY_WORKFLOWS = ("server-release", "engine-rollout", "monitoring", "restore-to-managed",
+SERVER_DAY_WORKFLOWS = ("server-release", "engine-rollout", "monitoring", "restore-to-managed", "restore-to-servers",
                         "restore-drill", "product-image", "servers")
 
 

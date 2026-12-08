@@ -302,7 +302,7 @@ def loki_queries():
 
 def test_dashboards_and_alerts_pass_the_provisioning_check():
     summary = provision.check(provision.load_dashboards(), provision.load_alerts())
-    assert summary == ["3 dashboards", "9 alert rules"]
+    assert summary == ["3 dashboards", "14 alert rules"]
 
 
 @pytest.mark.parametrize("where,expr", list(prom_queries()))
@@ -508,3 +508,14 @@ def test_monitoring_files_use_no_secret_values():
         if path.is_file() and path.suffix in (".alloy", ".json", ".py", "") and "__pycache__" not in path.parts:
             text = path.read_text()
             assert not re.search(r"glc_[A-Za-z0-9+/=]{20,}|glsa_[A-Za-z0-9_]{20,}", text), path
+
+
+def test_alerts_cover_the_servers_own_databases():
+    rules = {r["uid"]: r for g in provision.load_alerts() for r in g["rules"]}
+    for stanza, service in (("main", 'service="postgres"'), ("za", 'service="za-postgres"')):
+        rule = rules[f"tervory-database-backup-missing-{stanza}"]
+        expr = rule["data"][0]["model"]["expr"]
+        assert service in expr and "database-backup" in expr and "[26h]" in expr
+        assert rule["noDataState"] == "Alerting"
+    assert "database-(takeover|fence)" in rules["tervory-database-takeover"]["data"][0]["model"]["expr"]
+    assert "unwrap lag_bytes" in rules["tervory-database-standby-behind"]["data"][0]["model"]["expr"]

@@ -1,8 +1,8 @@
 """ZA on servers a and b (founder, 7 Dec 2026): za.tervory.com moves off Hostinger on server day.
 
 The ZA stack keeps its own region on the new servers: its own Tank (TANK_REGION za), Hermes,
-LiteLLM (config.za.yaml), Zenas room and managed Postgres, Redis and Qdrant, on its own
-networks. Rendered with `docker compose config` (no Docker daemon needed).
+LiteLLM (config.za.yaml), Zenas room and its own Postgres, Redis and Qdrant on the servers
+(founder, 8 Dec 2026: self-host), backed up to ZA's own R2 bucket, on its own networks. Rendered with `docker compose config` (no Docker daemon needed).
 """
 from __future__ import annotations
 
@@ -17,10 +17,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCTION = ROOT / "ops/servers/docker-compose.production.yml"
-ZA = {"za-postgres", "za-agent-roles", "za-hermes", "za-litellm", "za-tank", "agent-zenas-za", "zenas-brain-za"}
-VALUES = {"ZA_MANAGED_POSTGRES_HOSTPORT": "za-db.example:5432", "ZA_POSTGRES_PASSWORD": "p",
-          "ZA_REDIS_URL": "rediss://za-redis.example:6379", "ZA_QDRANT_URL": "https://za-qdrant.example",
-          "ZA_QDRANT_API_KEY": "q", "ZA_AGENT_DB_PASSWORD_ZENAS": "z"}
+ZA = {"za-postgres", "za-redis", "za-qdrant", "za-r2-backup", "za-qdrant-follow", "za-agent-roles", "za-hermes",
+      "za-litellm", "za-tank", "agent-zenas-za", "zenas-brain-za"}
+VALUES = {"ZA_POSTGRES_PASSWORD": "p", "ZA_QDRANT_API_KEY": "q", "ZA_AGENT_DB_PASSWORD_ZENAS": "z",
+          "R2_ACCESS_KEY_ID_ZENAS": "k", "R2_SECRET_ACCESS_KEY_ZENAS": "s"}
 
 
 def _load(name: str, path: Path):
@@ -70,7 +70,9 @@ def test_za_stack_keeps_its_own_region_stores_and_networks(stacks):
         assert s[name]["environment"]["TANK_REGION"] == "za", name
     tank = s["za-tank"]["environment"]
     assert "@za-postgres:5432/" in tank["DATABASE_URL"]
-    assert tank["REDIS_URL"] == "placeholder-za_redis_url" and tank["QDRANT_URL"] == "placeholder-za_qdrant_url"
+    assert tank["REDIS_URL"] == "redis://za-redis:6379/0" and tank["QDRANT_URL"] == "http://qdrant:6333"
+    # ZA's own Qdrant answers as qdrant on ZA's store network only.
+    assert s["za-qdrant"]["networks"]["za-stores"]["aliases"] == ["qdrant"]
     # Compared as items: a bare model-route lookup reads as a Tank bypass to test_tank_one_door.
     assert {"LITELLM_URL": "http://za-litellm:4000"}.items() <= tank.items()
     assert tank["ZENAS_AGENT_URL"] == "http://agent-zenas-za:8000"
@@ -83,8 +85,14 @@ def test_za_stack_keeps_its_own_region_stores_and_networks(stacks):
     assert s["za-litellm"]["command"][:2] == ["--config", "/app/config.za.yaml"]
     assert "@za-postgres:5432/" in s["agent-zenas-za"]["environment"]["DATABASE_URL"]
     assert s["agent-zenas-za"]["environment"]["TANK_URL"] == "http://za-tank:8000"
-    assert s["za-postgres"]["environment"]["PG_RELAY_TARGET"] == "placeholder-za_managed_postgres_hostport"
-    za_nets = {"za", "tervory-gw-zenas-za"}
+    db = s["za-postgres"]
+    assert db["image"] == s["postgres"]["image"] and db["environment"]["DB_STANZA"] == "za"
+    assert db["environment"]["PGBACKREST_REPO1_S3_BUCKET"] == "tervory-zenas-za"
+    assert db["environment"]["PGBACKREST_REPO1_PATH"] == "/servers-db/za"
+    assert db["environment"]["PGBACKREST_REPO1_S3_KEY"] == "placeholder-r2_access_key_id_zenas"
+    assert any(v["source"] == "za_pgdata" for v in db["volumes"])
+    assert "--owner" in s["za-r2-backup"]["command"] and "zenas" in s["za-r2-backup"]["command"]
+    za_nets = {"za", "za-stores", "tervory-gw-zenas-za"}
     for name in ZA:
         assert set(s[name]["networks"]) <= za_nets, name
     assert set(s["agent-zenas-za"]["networks"]) == {"tervory-gw-zenas-za"}
@@ -106,8 +114,8 @@ def test_release_puts_za_on_a_and_b_and_refuses_it_half_configured():
     both = release.profiles_for({**VALUES, "TERVOR_GPU_SERVING_ENABLED": "true"}, release.ALL_ROLES)
     assert both == {"a": ["tervor-gpu", "za"], "b": ["tervor-gpu", "za"], "gpu": ["tervor-gpu"]}
     assert release.profiles_for({"ZA_ON_SERVERS": "false"}, release.ROLES) == {"a": [], "b": []}
-    with pytest.raises(SystemExit, match="ZA_REDIS_URL"):
-        release.profiles_for({k: v for k, v in VALUES.items() if k != "ZA_REDIS_URL"}, release.ROLES)
+    with pytest.raises(SystemExit, match="R2_ACCESS_KEY_ID_ZENAS"):
+        release.profiles_for({k: v for k, v in VALUES.items() if k != "R2_ACCESS_KEY_ID_ZENAS"}, release.ROLES)
     with pytest.raises(SystemExit, match="true or false"):
         release.profiles_for({**VALUES, "ZA_ON_SERVERS": "yes"}, release.ROLES)
 

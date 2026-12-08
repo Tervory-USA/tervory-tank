@@ -71,7 +71,7 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
-      # Push the release and servers-edge images, move the server-a / server-b tags.
+      # Push the release, servers-edge and servers-db images, move the server-a / server-b tags.
       packages: write
     outputs:
       op: ${{ steps.what.outputs.op }}
@@ -169,6 +169,8 @@ jobs:
           SERVER_SETTINGS: ${{ secrets.SERVER_SETTINGS }}
           TANK_READ_TOKEN: ${{ secrets.TANK_READ_TOKEN }}
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          # The database backups' passphrase is derived from it (ops/servers/db/passphrase.py).
+          BACKUP_AGE_KEY: ${{ secrets.BACKUP_AGE_KEY }}
           VARS_JSON: ${{ toJSON(vars) }}
         run: python3 ops/servers/release.py check --plan "$RUNNER_TEMP/release/plan.json"
       - name: Bundle, encrypt each server's settings, sign
@@ -183,6 +185,9 @@ jobs:
           TANK_READ_TOKEN: ${{ secrets.TANK_READ_TOKEN }}
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          # Qdrant follow decrypts the snapshots with it; the database backups' passphrase is
+          # derived from it. Only inside each server's encrypted settings.
+          BACKUP_AGE_KEY: ${{ secrets.BACKUP_AGE_KEY }}
           VARS_JSON: ${{ toJSON(vars) }}
         run: python3 ops/servers/release.py bundle --plan "$RUNNER_TEMP/release/plan.json" --out "$RUNNER_TEMP/release/bundle"
       - name: Publish the release image

@@ -73,6 +73,7 @@ def _load(name: str, path: Path):
 
 
 deploy_images = _load("deploy_images", ROOT / ".github" / "scripts" / "deploy_images.py")
+db_passphrase = _load("servers_db_passphrase", ROOT / "ops" / "servers" / "db" / "passphrase.py")
 
 PRODUCTION = "ops/servers/docker-compose.production.yml"
 # Products moved to their own repos (founder, 25 Nov 2026). Each line names the product repo,
@@ -92,6 +93,8 @@ GPU = "ops/servers/docker-compose.gpu.yml"
 REGISTRY = deploy_images.REGISTRY
 RELEASE_REPO = f"{REGISTRY}/servers-release"
 EDGE_REPO = f"{REGISTRY}/servers-edge"
+# Our own Postgres (ops/servers/db, founder 8 Dec 2026): built in CI with the edge image.
+DB_REPO = f"{REGISTRY}/servers-db"
 CLOUDFLARED_REPO = "docker.io/cloudflare/cloudflared"
 VLLM_REPO = "docker.io/vllm/vllm-openai"
 # Grafana Alloy (monitoring, ships to Grafana Cloud). The version lives in the repository so a
@@ -107,8 +110,10 @@ ZA_PROFILE = "za"
 ZA_SWITCH = "ZA_ON_SERVERS"
 # Without these the ZA Tank has no database, cache or vector store of its own, so a release
 # with ZA on refuses to build rather than start a ZA stack that cannot answer.
-ZA_REQUIRED = ("ZA_MANAGED_POSTGRES_HOSTPORT", "ZA_POSTGRES_PASSWORD", "ZA_REDIS_URL",
-               "ZA_QDRANT_URL", "ZA_QDRANT_API_KEY", "ZA_AGENT_DB_PASSWORD_ZENAS")
+# ZA's Postgres, Redis and Qdrant run on the servers (za-postgres, za-redis, za-qdrant); these are
+# their passwords and the key of ZA's own backup bucket.
+ZA_REQUIRED = ("ZA_POSTGRES_PASSWORD", "ZA_QDRANT_API_KEY", "ZA_AGENT_DB_PASSWORD_ZENAS",
+               "R2_ACCESS_KEY_ID_ZENAS", "R2_SECRET_ACCESS_KEY_ZENAS")
 SHA = deploy_images.SHA
 VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(:?[?-])?")
 RELEASE_PROVIDED = {"RELEASE_SHA", "RELEASE_ID", "SERVER_ROLE", "COMPOSE_PROFILES", "CLOUDFLARE_TUNNEL_TOKEN",
@@ -203,6 +208,8 @@ def needs(root: Path = ROOT, compose: str = PRODUCTION) -> list[Need]:
         var = match[1]
         if var == "IMAGE_SERVERS_EDGE":
             out.append(Need(var, name, "edge", EDGE_REPO))
+        elif var == "IMAGE_SERVERS_DB":
+            out.append(Need(var, name, "edge", DB_REPO))
         elif var == "IMAGE_CLOUDFLARED":
             out.append(Need(var, name, "cloudflared", CLOUDFLARED_REPO))
         elif var == "IMAGE_VLLM":
@@ -482,7 +489,8 @@ def resolve(sha: str, wanted: list[Need], digest: Callable[[str], str], history:
         elif need.kind == "edge":
             found = digest(f"{need.repo}:{sha}")
             if not found:
-                raise deploy_images.MissingImage(f"servers-edge has no image for {sha[:8]} (build-edge runs first)")
+                raise deploy_images.MissingImage(f"{need.repo.rsplit('/', 1)[1]} has no image for {sha[:8]} "
+                                                 "(build-edge runs first)")
             refs[need.var] = f"{need.repo}:{sha}@{found}"
         elif need.kind == "vllm":
             # The official vLLM image, at the release the founder set, pinned here by digest.
@@ -1009,9 +1017,15 @@ def _environment_values(switches: dict[str, bool] | None = None) -> dict[str, st
                  if isinstance(v, (str, int))}
     settings = parse_settings(os.environ.get("SERVER_SETTINGS", ""))
     values = {**variables, **settings}
-    for name in ("RELEASE_SIGNING_KEY", "CLOUDFLARE_API_TOKEN", "TANK_READ_TOKEN"):
+    for name in ("RELEASE_SIGNING_KEY", "CLOUDFLARE_API_TOKEN", "TANK_READ_TOKEN", "BACKUP_AGE_KEY"):
         if os.environ.get(name):
             values[name] = os.environ[name]
+    # The database backups' passphrase comes from BACKUP_AGE_KEY (ops/servers/db/passphrase.py).
+    if values.get("BACKUP_AGE_KEY") and not values.get("DB_BACKUP_PASSPHRASE"):
+        try:
+            values["DB_BACKUP_PASSPHRASE"] = db_passphrase.db_backup_passphrase(values["BACKUP_AGE_KEY"])
+        except ValueError:
+            pass
     if switches is not None:
         refuse_duplicates({"the SERVER_SETTINGS secret": settings, "the repository variables": variables})
         values.update(switch_settings(switches))
@@ -1110,13 +1124,16 @@ def main(argv: Iterable[str] | None = None) -> int:
         Path(args.out).write_text("".join(f"{name}=placeholder\n" for name in sorted(names)))
         return 0
     if args.command == "build-edge":
-        if registry.digest(f"{EDGE_REPO}:{args.sha}"):
-            print("servers-edge image already exists for this commit")
-            return 0
-        subprocess.run(["docker", "buildx", "build", "--push", "--provenance=false", "--platform", "linux/amd64",
-                        "--tag", f"{EDGE_REPO}:{args.sha}", "--label", f"org.opencontainers.image.revision={args.sha}",
-                        "--label", "org.opencontainers.image.source=https://github.com/Tervory-AI/tervory-tank",
-                        str(ROOT / "ops/servers/edge")], check=True)
+        # The edge helpers and our own Postgres image (ops/servers/db), each once per commit.
+        for repo, folder in ((EDGE_REPO, "ops/servers/edge"), (DB_REPO, "ops/servers/db")):
+            name = repo.rsplit("/", 1)[1]
+            if registry.digest(f"{repo}:{args.sha}"):
+                print(f"{name} image already exists for this commit")
+                continue
+            subprocess.run(["docker", "buildx", "build", "--push", "--provenance=false", "--platform", "linux/amd64",
+                            "--tag", f"{repo}:{args.sha}", "--label", f"org.opencontainers.image.revision={args.sha}",
+                            "--label", "org.opencontainers.image.source=https://github.com/Tervory-AI/tervory-tank",
+                            str(ROOT / folder)], check=True)
         return 0
     if args.command == "switches":
         state = load_switches(Path(args.check))

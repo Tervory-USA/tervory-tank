@@ -33,7 +33,8 @@ def _load(name: str, path: Path):
 release = _load("servers_release", ROOT / "ops/servers/release.py")
 
 # Services that may sit on a network with a route out of the server.
-ROUTE_OUT = {"cloudflared", "crawler-egress", "postgres", "tank", "litellm", "hermes", "workspace", "mcp",
+ROUTE_OUT = {"cloudflared", "crawler-egress", "postgres", "za-postgres", "r2-backup", "qdrant-follow",
+             "za-r2-backup", "za-qdrant-follow", "tank", "litellm", "hermes", "workspace", "mcp",
              "Ferry", "searxng", "agent-roles", "radix-egress-proxy", "passive-egress", "figma-egress-proxy",
              "rig-forge-egress",
              # Monitoring: ships to Grafana Cloud (dials out only).
@@ -87,8 +88,10 @@ def test_no_service_builds_and_every_image_comes_from_the_release(rendered, raw)
         if image:
             assert image.startswith("${IMAGE_") and ":?" in image, f"{name}: image must come from the release"
         else:
-            # Only a third-party image pinned by digest in its own file may be inherited.
-            assert "@sha256:" in rendered["services"][name]["image"], f"{name}: inherited image is not digest-pinned"
+            # Only a third-party image pinned by digest in its own file may be inherited (a service of
+            # a profile that is off, za, is not rendered: release.needs refuses it unpinned).
+            if name in rendered["services"]:
+                assert "@sha256:" in rendered["services"][name]["image"], f"{name}: inherited image is not digest-pinned"
 
 
 def test_every_service_has_a_cpu_and_memory_cap(rendered):
@@ -121,9 +124,13 @@ def test_nothing_is_published_or_privileged(rendered):
 
 def test_volumes_are_caches_or_listed_room_files(rendered, raw):
     categories = raw["x-tervory-volumes"]
-    listed = set(categories["cache"]) | set(categories["room-local"])
+    listed = set(categories["cache"]) | set(categories["room-local"]) | set(categories["stores"])
     assert not set(categories["cache"]) & set(categories["room-local"])
-    assert listed == set(rendered.get("volumes") or {}), "every volume is listed once, and only those"
+    assert not set(categories["stores"]) & (set(categories["cache"]) | set(categories["room-local"]))
+    # Volumes only a profile's services use (za) are not in the default rendering.
+    declared = set(raw.get("volumes") or {})
+    assert listed == declared, "every volume is listed once, and only those"
+    assert set(rendered.get("volumes") or {}) <= declared
     bundle = {str(ROOT / rel) for rel in release.bundle_files()}
     for name, service in rendered["services"].items():
         for volume in service.get("volumes") or []:
@@ -203,19 +210,35 @@ def test_each_brain_runs_beside_its_room_behind_its_switch(rendered, raw):
             assert gateway in services and f"tervory-gw-{room}" in services[gateway]["networks"]
 
 
-def test_stores_are_managed_or_paired_by_setting(rendered):
+def test_stores_run_on_the_servers_and_postgres_backs_up_to_r2(rendered):
+    """Founder, 8 Dec 2026: our own Postgres, Redis and Qdrant; no managed database accounts."""
     services = rendered["services"]
-    assert {"redis", "qdrant"}.isdisjoint(services), "no store runs on the servers"
-    assert services["postgres"]["command"] == ["python", "pg_relay.py"]
-    assert services["postgres"]["environment"]["PG_RELAY_TARGET"] == "placeholder-managed_postgres_hostport"
+    db = services["postgres"]
+    assert db["image"] == "placeholder-image_servers_db" and db["user"] == "999:999"
+    env = db["environment"]
+    assert env["DB_STANZA"] == "main" and env["SERVER_ROLE"] == "placeholder-server_role"
+    assert env["PGBACKREST_REPO1_S3_ENDPOINT"] == "placeholder-r2_account_id.r2.cloudflarestorage.com"
+    assert env["PGBACKREST_REPO1_S3_BUCKET"] == "tervory-uploads" and env["PGBACKREST_REPO1_PATH"] == "/servers-db/main"
+    assert env["PGBACKREST_REPO1_CIPHER_PASS"] == "placeholder-db_backup_passphrase"
+    assert any(v["source"] == "pgdata" for v in db["volumes"])
+    assert "db-health" in services["server-health"]["networks"] and "db-health" in db["networks"]
+    for name in ("redis", "qdrant"):
+        assert "@sha256:" in services[name]["image"], name
+        assert set(services[name]["networks"]) == {"stores"}, name
+    assert rendered["networks"]["stores"]["internal"]
     tank = services["tank"]["environment"]
-    assert tank["REDIS_URL"] == "placeholder-redis_url"
-    assert tank["QDRANT_URL"] == "placeholder-qdrant_url"
-    assert services["hermes"]["environment"]["QDRANT_URL"] == "placeholder-qdrant_url"
+    assert tank["REDIS_URL"] == "redis://redis:6379/0" and tank["QDRANT_URL"] == "http://qdrant:6333"
+    assert services["hermes"]["environment"]["QDRANT_URL"] == "http://qdrant:6333"
+    assert "--primary-only" in services["r2-backup"]["command"]
+    assert services["qdrant-follow"]["environment"]["BACKUP_AGE_KEY"] == "placeholder-backup_age_key"
     for name, service in services.items():
         url = (service.get("environment") or {}).get("DATABASE_URL")
         if url:
-            assert "@postgres:5432/" in url and url.endswith("?placeholder-pg_url_options"), f"{name}: {url}"
+            assert "@postgres:5432/" in url and ("?" not in url or url.endswith("?sslmode=disable")), f"{name}: {url}"
+    names = release.setting_names()[0]
+    for gone in ("MANAGED_POSTGRES_HOSTPORT", "PG_URL_OPTIONS", "REDIS_URL", "QDRANT_URL", "TRIGGER_SIGNIN_DB_HOST",
+                 "ZA_MANAGED_POSTGRES_HOSTPORT", "ZA_REDIS_URL", "ZA_QDRANT_URL"):
+        assert gone not in names, f"{gone} is a managed-database setting"
 
 
 def test_tank_health_reports_the_release_and_only_the_tunnel_reaches_in(rendered):
@@ -225,7 +248,7 @@ def test_tank_health_reports_the_release_and_only_the_tunnel_reaches_in(rendered
     edge = {name for name, s in services.items() if "edge" in (s.get("networks") or {})}
     assert edge == {"cloudflared", "workspace", "mcp", "tank", "agent-rig", "server-health"}
     # The load balancers' health sees every backend a public host reaches, and nothing else.
-    assert set(services["server-health"]["networks"]) == {"edge", "signin"}
+    assert set(services["server-health"]["networks"]) == {"edge", "signin", "db-health"}
     assert services["server-health"]["command"] == ["python", "server_health.py"]
 
 
@@ -304,7 +327,7 @@ if timeout 3 bash -c 'exec 3<>/dev/tcp/192.0.2.1/443'; then exit 1; fi"""], chec
         subprocess.run([*compose, "down", "--volumes"], check=True)
 
 
-def test_trigger_signin_on_both_servers_uses_the_managed_relay(rendered):
+def test_trigger_signin_on_both_servers_uses_our_postgres(rendered):
     services = rendered["services"]
     for name in ("trigger-signin-api", "trigger-signin-login"):
         service = services[name]
