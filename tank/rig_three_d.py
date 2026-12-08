@@ -9,7 +9,10 @@ from fastapi.responses import Response
 
 def build_router(tank):
     router = APIRouter()
-    operations = {"capabilities", "dashboard", "submit", "approve", "mounts", "reset", "preview", "runtime", "poll", "page-settings"}
+    operations = {"capabilities", "dashboard", "submit", "approve", "mounts", "reset", "preview", "runtime", "poll", "page-settings",
+                  "studio", "finishes", "set-finishes"}
+    # Studio media: packshots (PNG/JPEG) and the turntable video (MP4).
+    studio_types = {"image/png", "image/jpeg", "video/mp4"}
 
     @router.post("/v1/rig/3d/workspace/{operation}", dependencies=[Depends(tank.require_key)])
     async def call(operation: str, request: Request):
@@ -36,14 +39,44 @@ def build_router(tank):
         if response.status_code >= 400:
             status = response.status_code if response.status_code in {401, 403, 404, 409, 422, 503} else 502
             raise HTTPException(status, "The 3D request could not be completed. Check the details and try again.")
-        if operation in {"preview", "runtime"}:
+        if operation in {"preview", "runtime", "studio"}:
             data = response.content
             media = response.headers.get("content-type", "").split(";")[0]
-            allowed = {"model/gltf-binary"} if operation == "preview" else {"text/javascript", "application/wasm"}
-            if media not in allowed or not data or len(data) > 5_000_000:
+            allowed = ({"model/gltf-binary"} if operation == "preview" else studio_types if operation == "studio"
+                       else {"text/javascript", "application/wasm"})
+            limit = 30_000_000 if operation == "studio" else 5_000_000
+            if media not in allowed or not data or len(data) > limit:
                 raise HTTPException(502, "The product preview is not available.")
             return Response(data, media_type=media, headers={"Cache-Control": "private, no-store",
                                                             "X-Content-Type-Options": "nosniff"})
+        result = tank._rig_response(response, tenant)
+        result.headers["Cache-Control"] = "private, no-store"
+        return result
+
+    @router.post("/v1/rig/3d/workspace-upload/{name}", dependencies=[Depends(tank.require_key)])
+    async def upload(name: str, request: Request):
+        """One capture photo from the Workspace capture page. The room checks the image."""
+        tenant = tank._rig_tenant(request)
+        actor = request.headers.get("x-tervory-user", "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,160}", actor):
+            raise HTTPException(403, "Administrator authorization is required.")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", name) or not name.lower().endswith((".jpg", ".jpeg", ".png")):
+            raise HTTPException(422, "Use a simple file name ending in .jpg or .png.")
+        declared = request.headers.get("content-length", "")
+        if declared and (not declared.isdecimal() or int(declared) > 20_000_000):
+            raise HTTPException(413, "Photos must be at most 20 MB.")
+        data = bytearray()
+        async for chunk in request.stream():
+            data.extend(chunk)
+            if len(data) > 20_000_000:
+                raise HTTPException(413, "Photos must be at most 20 MB.")
+        if not data:
+            raise HTTPException(422, "The photo is empty.")
+        response = await tank._rig_call("POST", "/v1/rig/internal/3d/workspace/upload/" + name,
+                                        [("tenant_id", str(tenant)), ("actor", actor)], bytes(data), timeout=120)
+        if response.status_code >= 400:
+            status = response.status_code if response.status_code in {401, 403, 404, 409, 413, 422, 503} else 502
+            raise HTTPException(status, "The photo could not be saved. Check it and try again.")
         result = tank._rig_response(response, tenant)
         result.headers["Cache-Control"] = "private, no-store"
         return result
