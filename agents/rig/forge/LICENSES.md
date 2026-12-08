@@ -6,7 +6,7 @@ is invoked as a separate executable, never imported or linked into this service.
 
 | Component | Pin | Licence / source |
 | --- | --- | --- |
-| Blender | 4.5.3 LTS | [GPL-3.0-or-later](https://projects.blender.org/blender/blender/src/tag/v4.5.3/COPYING); separate headless program |
+| Blender | 4.5.15 LTS | [GPL-3.0-or-later](https://projects.blender.org/blender/blender/src/tag/v4.5.15/COPYING); separate headless program |
 | glTF Transform CLI | 4.2.1 | [MIT](https://github.com/donmccurdy/glTF-Transform/tree/v4.2.1) |
 | gltfpack / meshoptimizer | 0.25 | [MIT](https://github.com/zeux/meshoptimizer/tree/v0.25) |
 | KTX-Software / toktx | 4.4.2 | [Apache-2.0](https://github.com/KhronosGroup/KTX-Software/tree/v4.4.2); bundled Basis Universal notices retained |
