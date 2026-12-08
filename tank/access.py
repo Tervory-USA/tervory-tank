@@ -806,8 +806,8 @@ async def rig_request(actor: Actor, operation: str, data: dict[str, Any] | None 
         raise HTTPException(503, "Rig's retailer control connection is not configured.")
     try:
         async with httpx.AsyncClient(timeout=90, trust_env=False, event_hooks={"request": [__import__("product_identity").request_hook]}) as client:
-            from rig_rooms import endpoint
-            base = await endpoint(db(), actor) if os.environ.get("RIG_LIFECYCLE_KEY") else "http://agent-rig:8003"
+            from rig_rooms import endpoint, rooms_on
+            base = await endpoint(db(), actor) if rooms_on() else "http://agent-rig:8003"
             response = await client.post(base + "/internal/retailer/" + operation,
                 extensions=__import__("product_identity").product_extensions("rig", base),
                 headers={"x-rig-retailer-key": key}, json={"tenant_id": str(actor.tenant_id), "founder": actor.founder, "data": data or {}})
@@ -1058,8 +1058,8 @@ def require_tiger(request: Request) -> None:
 async def rig_tiger_tenants(request: Request):
     require_tiger(request)
     result = await rig_request(Actor(PLATFORM, "tiger-price-watch", False), "watch-tenants")
-    if os.environ.get("RIG_LIFECYCLE_KEY"):
-        from rig_rooms import catalogue_tenants
+    from rig_rooms import catalogue_tenants, rooms_on
+    if rooms_on():
         result["tenants"] = await catalogue_tenants(db(), result.get("tenants", []))
     return result
 

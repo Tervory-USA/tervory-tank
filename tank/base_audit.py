@@ -154,6 +154,31 @@ class AuditStore:
                 tenant, campaign, seed, actor, len(rows), digest, encoded(records))
         return unpack(saved)
 
+    async def campaigns(self, tenant: uuid.UUID, limit: int = 50) -> list[dict[str, Any]]:
+        """The tenant's newest campaigns with their state progress and saved audits (no records)."""
+        async with tenant_transaction(self.rt.pool(), isolation="repeatable_read", readonly=True) as conn:
+            campaigns = await conn.fetch("""SELECT id,name,created_at,created_by FROM tank.base_campaigns
+                WHERE tenant_id=$1 ORDER BY created_at DESC,id DESC LIMIT $2""", tenant, limit)
+            ids = [row["id"] for row in campaigns]
+            states = await conn.fetch("""SELECT campaign_id,state,status,records_count,finished_at FROM tank.base_campaign_states
+                WHERE tenant_id=$1 AND campaign_id=ANY($2::uuid[]) ORDER BY ordinal""", tenant, ids)
+            audits = await conn.fetch("""SELECT id,campaign_id,seed,population_size,created_at,created_by,reviewed_at,reviewed_by,verdicts
+                FROM tank.base_audits WHERE tenant_id=$1 AND campaign_id=ANY($2::uuid[])
+                ORDER BY created_at DESC,id DESC""", tenant, ids)
+        out = []
+        for campaign in campaigns:
+            own = [row for row in states if row["campaign_id"] == campaign["id"]]
+            done = [row for row in own if row["status"] in {"done", "failed"} and row["finished_at"]]
+            out.append({**dict(campaign),
+                        "states": [{"state": row["state"], "status": row["status"], "records": row["records_count"]} for row in own],
+                        "records": sum(row["records_count"] for row in own),
+                        "finished": bool(own) and len(done) == len(own),
+                        "audits": [{key: row[key] for key in ("id", "seed", "population_size", "created_at",
+                                                              "created_by", "reviewed_at", "reviewed_by")}
+                                   | {"measurement": measure(obj(row["verdicts"]))}
+                                   for row in audits if row["campaign_id"] == campaign["id"]]})
+        return out
+
     async def get(self, tenant: uuid.UUID, campaign: uuid.UUID, audit: uuid.UUID) -> dict[str, Any]:
         async with self.rt.pool().acquire() as conn:
             row = await conn.fetchrow("SELECT * FROM tank.base_audits WHERE tenant_id=$1 AND campaign_id=$2 AND id=$3", tenant, campaign, audit)

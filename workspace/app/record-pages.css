@@ -1,8 +1,8 @@
 /* Approved light record pages: Tiger alert history and Radix findings/reports
    (Figma "16 · Proposed states 2", 751:9, 751:45, 752:45, 752:147, 752:76, 752:179, 752:121, 752:224). */
 .rp {
-  --rp-canvas: #f4f6fa; --rp-surface: #ffffff; --rp-border: #b8bfd0; --rp-text: #001840; --rp-muted: #3d4a66;
-  min-height: 100vh; background: var(--rp-canvas); color: var(--rp-text);
+  --rp-canvas: #f4f6fb; --rp-surface: #ffffff; --rp-border: #e2e7f0; --rp-text: #001840; --rp-muted: #4a5672;
+  min-height: 100%; background: var(--rp-canvas); color: var(--rp-text);
   font-family: var(--font-inter), Inter, sans-serif; font-weight: 400; line-height: normal;
 }
 main:has(.rp) { max-width: none; width: 100%; margin: 0; padding: 0; }
@@ -12,7 +12,7 @@ main:has(.rp) { max-width: none; width: 100%; margin: 0; padding: 0; }
 .rp-header { height: 68px; background: var(--rp-surface); border-bottom: 1px solid var(--rp-border); padding: 21px 40px 0; }
 .rp-header a { display: inline-block; width: 144px; height: 26.4px; }
 .rp-header img { display: block; width: 144px; height: 26.4px; object-fit: contain; }
-.rp-main { max-width: 1160px; margin: 0 auto; padding: 42px 20px 48px; }
+.rp-main { max-width: 1180px; margin: 0 auto; padding: 28px 32px 56px; }
 .rp-product { font-size: 14px; font-weight: 500; line-height: 17px; color: var(--rp-muted); }
 .rp-title { margin-top: 12px; font-size: 36px; font-weight: 600; line-height: 44px; color: var(--rp-text); overflow-wrap: anywhere; }
 .rp-icon { display: block; flex: none; width: 24px; height: 24px; }

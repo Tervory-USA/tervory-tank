@@ -4737,6 +4737,8 @@ CREATE TABLE IF NOT EXISTS tank.tax_rules (
  frequency text NOT NULL, due_day integer CHECK(due_day BETWEEN 1 AND 31), portal text NOT NULL, form_line text NOT NULL,
  source_url text NOT NULL CHECK(source_url LIKE 'https://%'), source_date date NOT NULL
 );
+-- Highest taxable amount per single item (Florida county surtax: first $5,000 of each item, s. 212.054(2)(b), F.S.).
+ALTER TABLE tank.tax_rules ADD COLUMN IF NOT EXISTS item_cap numeric CHECK (item_cap IS NULL OR item_cap > 0);
 -- Public reference data. Catalogue codes map directly, independent of product descriptions.
 INSERT INTO tank.tax_classes(code,name,parent) VALUES
  ('firearm','Firearm',NULL),('firearm_precursor_part','Firearm precursor part',NULL),
