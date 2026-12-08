@@ -138,7 +138,6 @@ def test_takeover_only_after_expiry_plus_skew_and_the_old_primary_fenced_first(w
     b.tick()
     # Server a loses R2 (or dies): it renews no more.
     bucket_down_for_a = True
-    real_put, real_get = bucket.put, bucket.get
 
     def a_cannot_reach(*args, **kwargs):
         raise r2.R2Error("unreachable")

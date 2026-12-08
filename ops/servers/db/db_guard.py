@@ -55,7 +55,7 @@ from pathlib import Path
 from typing import Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from r2 import Bucket, PreconditionFailed, R2Error, from_environment  # noqa: E402
+from r2 import Bucket, PreconditionFailed, R2Error, from_environment
 
 ROLES = ("a", "b")
 LEASE_S = int(os.environ.get("DB_LEASE_S", "300"))
@@ -366,7 +366,7 @@ class Guard:
 
 def serve_health(guard: Guard) -> None:
     class Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:  # noqa: N802
+        def do_GET(self) -> None:
             if self.path == "/live":
                 ok = guard.clock() - guard.alive < max(60, 4 * TICK_S)
             elif self.path == "/role":

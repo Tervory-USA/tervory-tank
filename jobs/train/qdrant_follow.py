@@ -28,9 +28,9 @@ import time
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / 'ops'))
 sys.path.insert(0, str(_ROOT / 'jobs' / 'train'))
-from backup import is_standby, qdrant_configuration  # noqa: E402
-from r2_archive import PLATFORM_TENANT, Storage, restore_archive  # noqa: E402
-import restore_target  # noqa: E402
+from backup import is_standby, qdrant_configuration
+from r2_archive import PLATFORM_TENANT, Storage, restore_archive
+import restore_target
 
 FOLLOW_HOUR_UTC = 4
 CHECK_S = 600

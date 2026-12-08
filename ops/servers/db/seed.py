@@ -37,8 +37,8 @@ from urllib.parse import quote
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
-from passphrase import db_backup_passphrase  # noqa: E402
-from r2 import from_environment  # noqa: E402
+from passphrase import db_backup_passphrase
+from r2 import from_environment
 
 PORTS = {"main": 55432, "za": 55433}
 
