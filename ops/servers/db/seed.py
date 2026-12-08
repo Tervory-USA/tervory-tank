@@ -59,10 +59,10 @@ def parse_settings(text: str) -> dict[str, str]:
 
 def database(stanza: str, settings: dict[str, str]) -> dict[str, str]:
     prefix = "ZA_" if stanza == "za" else ""
-    password = settings.get(f"{prefix}POSTGRES_PASSWORD", "")
-    if not password:
+    owner_pw = settings.get(f"{prefix}POSTGRES_PASSWORD", "")
+    if not owner_pw:
         raise SeedError(f"SERVER_SETTINGS has no {prefix}POSTGRES_PASSWORD")
-    return {"user": settings.get(f"{prefix}POSTGRES_USER") or "tervory", "password": password,
+    return {"user": settings.get(f"{prefix}POSTGRES_USER") or "tervory", "password": owner_pw,
             "db": settings.get(f"{prefix}POSTGRES_DB") or "tervory"}
 
 
@@ -180,17 +180,17 @@ def psql(name: str, db: dict[str, str], statement: str, *, what: str = "a databa
 def seed_identity(name: str, db: dict[str, str], settings: dict[str, str], env: dict[str, str], backup: str,
                   identity_file: Path, port: int) -> bool:
     """The sign-in database: its own database and owner role, as the servers' config names them."""
-    password = settings.get("TRIGGER_SIGNIN_DB_PASSWORD", "")
-    if not password:
+    signin_pw = settings.get("TRIGGER_SIGNIN_DB_PASSWORD", "")
+    if not signin_pw:
         raise SeedError("SERVER_SETTINGS has no TRIGGER_SIGNIN_DB_PASSWORD")
     database = settings.get("TRIGGER_SIGNIN_DATABASE") or "zitadel"
     user = settings.get("TRIGGER_SIGNIN_DB_USER") or "zitadel"
     if not database.isidentifier() or not user.isidentifier():
         raise SeedError("TRIGGER_SIGNIN_DATABASE and TRIGGER_SIGNIN_DB_USER must be plain names")
-    literal = password.replace("'", "''")
+    literal = signin_pw.replace("'", "''")
     psql(name, db, f"create role {user} login password '{literal}'", what="creating the sign-in role")
     psql(name, db, f"create database {database} owner {user}", what="creating the sign-in database")
-    identity_url = f"postgresql://{user}:{quote(password, safe='')}@127.0.0.1:{port}/{database}"
+    identity_url = f"postgresql://{user}:{quote(signin_pw, safe='')}@127.0.0.1:{port}/{database}"
     main_url = f"postgresql://{quote(db['user'], safe='')}:{quote(db['password'], safe='')}@127.0.0.1:{port}/{db['db']}"
     run([sys.executable, str(ROOT / "ops/restore_target.py"), "restore-identity", "--backup", backup,
          "--identity-file", str(identity_file)],

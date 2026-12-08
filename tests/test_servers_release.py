@@ -158,7 +158,7 @@ def test_a_setting_not_used_on_the_servers_gets_a_harmless_value():
     values = all_values()
     values.pop("TRIGGER_SIGNIN_SMTP_PASSWORD")
     text = release.settings_text("a", values, "t" * 60)
-    assert f"TRIGGER_SIGNIN_SMTP_PASSWORD={release.NOT_ON_SERVERS}" in text
+    assert "TRIGGER_SIGNIN_SMTP_PASSWORD=" + release.NOT_ON_SERVERS in text
 
 
 def fake_age(args, input=None, capture_output=True):
