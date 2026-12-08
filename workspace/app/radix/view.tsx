@@ -113,6 +113,16 @@ export function RadixPage({ accountName, settings }: { accountName: string; sett
       {navigation("panel")}
     </dialog>
     <div className="rx-body" ref={body} data-scroll-root>
+      <nav className="product-subnav" aria-label="Radix sections">
+        {sections.map((item) => (
+          <button key={item} type="button" aria-current={section === item ? "page" : undefined} onClick={() => navigate(item)}>
+            {item}
+          </button>
+        ))}
+        <button type="button" onClick={(event) => openPlugins(event.currentTarget)} aria-haspopup="dialog">
+          Plugins
+        </button>
+      </nav>
       <p className="rx-crumb"><a href="/">Workspace</a> / Radix</p>
       <header className="rx-intro">
         <div>

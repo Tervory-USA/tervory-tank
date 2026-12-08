@@ -56,13 +56,16 @@ on:
 permissions:
   contents: read
 
+# Until server day (repository variable SERVERS_LIVE is true) there are no servers, so an
+# automatic deploy after a merge skips at once and takes its own concurrency group: it neither
+# waits for approval nor holds or cancels a run started by hand (release-plan, rebuild-stale).
 concurrency:
-  group: server-release
+  group: ${{ (github.event_name == 'workflow_run' && vars.SERVERS_LIVE != 'true') && format('server-release-idle-{0}', github.run_id) || 'server-release' }}
   cancel-in-progress: false
 
 jobs:
   release:
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (vars.SERVERS_LIVE == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success') }}
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 90

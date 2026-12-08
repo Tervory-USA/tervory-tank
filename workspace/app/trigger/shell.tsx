@@ -134,7 +134,35 @@ export default function TriggerShell({
           </div>
         </nav>
       </aside>
-      <div className="trigger-content">{children}</div>
+      <div className="trigger-content">
+        {path?.startsWith("/trigger") ? (
+          <nav className="trigger-subnav" aria-label={`${title} sections`}>
+            {NAV.map(([group, links]) => (
+              <div className="trigger-subnav-group" key={group}>
+                <span className="trigger-subnav-label">{group}</span>
+                <div className="trigger-subnav-links">
+                  {links.map(([label, href]) =>
+                    href ? (
+                      <Link
+                        key={label}
+                        href={href}
+                        aria-current={path === href ? "page" : undefined}
+                      >
+                        {label}
+                      </Link>
+                    ) : (
+                      <span key={label} aria-disabled="true">
+                        {label}
+                      </span>
+                    ),
+                  )}
+                </div>
+              </div>
+            ))}
+          </nav>
+        ) : null}
+        {children}
+      </div>
     </div>
   );
 }

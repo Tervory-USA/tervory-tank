@@ -403,6 +403,10 @@ def test_workflow_settles_then_builds_only_the_server_engine_matrix() -> None:
     gate = release["jobs"]["release"]["if"]
     assert "github.event.workflow_run.conclusion == 'success'" in gate
     assert "github.event.workflow_run.event == 'push'" in gate
+    # No automatic deploy (and no approval wait) until server day sets SERVERS_LIVE; by hand always runs.
+    assert "vars.SERVERS_LIVE == 'true'" in gate and gate.startswith("${{ github.event_name == 'workflow_dispatch' ||")
+    group = release["concurrency"]["group"]
+    assert "vars.SERVERS_LIVE != 'true'" in group and "server-release-idle-" in group and group.endswith("|| 'server-release' }}")
     assert jobs["settle"]["permissions"] == {"contents": "read", "actions": "write"}
     assert any("deploy_images.py settle" in step.get("run", "") for step in jobs["settle"]["steps"])
     assert jobs["plan"]["needs"] == "settle"

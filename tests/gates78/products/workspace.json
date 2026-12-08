@@ -186,14 +186,14 @@
     "workspace/app/chats/presentation.ts": "c77ed2917bec8e910d68c0c6002499d1a6d79bae",
     "workspace/app/chats/radix-card.tsx": "c386267da41fbba20446c637a48d31a21f134b45",
     "workspace/app/chats/radix-presentation.ts": "fc0ccf09b8651c9a5f8783065d5eeedf9c57c6e6",
-    "workspace/app/chats/window.css": "2bed02893e4fbcc72defbe59e0e0549d3dc72d8b",
+    "workspace/app/chats/window.css": "48c1e7e55396349621960af477cd5943d30a1c8b",
     "workspace/app/chats/window.tsx": "5bda60633fe32f622f5c0590fdfd6e141d70bc67",
     "workspace/app/feedback-buttons.tsx": "028722c4759f0ea93659ee805248b552b8494098",
-    "workspace/app/globals.css": "5a85761e55412c10476a5fa81eb569a8e1b75760",
+    "workspace/app/globals.css": "3394d968a79176ea82aaaba2b3a13b68661a8d84",
     "workspace/app/squad-links.tsx": "fa0df9382a69ad862e3a26feb2c29ecd49be69e4",
     "workspace/app/tasks/page.tsx": "6ac9d5a9d244985aba549827c5b7ee5d85aabdf8",
     "workspace/app/tasks/receipt.tsx": "28f3c6f5e500e0c5e613f1c27125dc35f947b64e",
-    "workspace/app/tasks/tasks.css": "4d9febed1e22b92a77ba1fbd45ec4d61ec87d354",
+    "workspace/app/tasks/tasks.css": "f05d3ae2a2b11ee9fd07fcedb5288d238ea67057",
     "workspace/lib/request.ts": "4f33830c60237b9f9956823c9cf688cd4287d136",
     "workspace/lib/route-input.ts": "d1ffed1d60baf0e674d8510240bed50b6851972c",
     "workspace/lib/workspace-gates.ts": "cca7c5e818f6e69f6ddaa6aac85708831f6ad25e",
@@ -216,9 +216,9 @@
       "proof": "tests/test_task_board_client.py::test_task_board_browser; tests/test_platform_workspace.py::test_board_states_results_and_feedback_are_tenant_bound; tests/acceptance/test_platform.py::test_p17_task_board; tests/acceptance/test_platform.py::test_p18_wrong_with_note; tests/acceptance/test_platform.py::test_p19_recorded_results; tests/gates78/products/test_workspace.py::test_legacy_requirements_and_product_browser_entrypoints_are_retained; tests/test_platform_workspace.py::test_running_task_is_not_completed_by_an_intermediate_receipt"
     },
     "workspace/app/tasks/tasks.css": {
-      "tank_commit": "049b7bb7c0164f69b507add1a601fe384ab3291b",
-      "reason": "Lay out all five real ledger statuses without horizontal overflow and preserve 44px controls, keyboard focus and receipt readability. Match the approved empty-card typography, border, spacing and exact copy at desktop 1440 and mobile 375; CSS changes do not affect tenant or personal-memory authorization.",
-      "proof": "tests/test_task_board_client.py::test_task_board_browser; tests/test_gate4.py::test_saturday_dry_run_and_day_zero; tests/gates78/products/test_workspace.py::test_legacy_requirements_and_product_browser_entrypoints_are_retained"
+      "tank_commit": "c3a72ac5f990ea52a2913ab1fbfe1b32aae038be",
+      "reason": "Workspace sidebar redesign (tervory-workspace #43, Anti, with Settings links #44), merged at 86cb965 and locked here at 7ea3f34: style rules only (colours, borders, radii, the /chats grid inside the unified shell, breakpoints). No markup, script or request change in this file. Prior review: Lay out all five real ledger statuses without horizontal overflow and preserve 44px controls, keyboard focus and receipt readability. Match the approved empty-card typography, border, spacing and exact copy at desktop 1440 and mobile 375; CSS changes do not affect tenant or personal-memory authorization.",
+      "proof": "tests/test_core2_savings_page.mjs; tests/gates78/products/test_workspace.py::test_legacy_requirements_and_product_browser_entrypoints_are_retained"
     },
     "workspace/app/tasks/board.ts": {
       "tank_commit": "049b7bb7c0164f69b507add1a601fe384ab3291b",
@@ -229,6 +229,16 @@
       "tank_commit": "d4b69c4698b7ec40cd2203f740e05d95f0c5322d",
       "reason": "Workspace catch-up into Tank (PR #880): chat writes send a fresh Idempotency-Key and, when a thread is open, X-Workspace-Thread; an attachment finished by the edge recovery queue (workspace-work-recovered event for this thread only) is added to the composer once. Reads, rendering, keyboard and focus code are unchanged.",
       "proof": "tests/test_gate5.py; tests/edge/*.test.mjs; tests/gates78/products/test_workspace.py::test_legacy_requirements_and_product_browser_entrypoints_are_retained"
+    },
+    "workspace/app/chats/window.css": {
+      "tank_commit": "c3a72ac5f990ea52a2913ab1fbfe1b32aae038be",
+      "reason": "Workspace sidebar redesign (tervory-workspace #43, Anti, with Settings links #44), merged at 86cb965 and locked here at 7ea3f34: style rules only (colours, borders, radii, the /chats grid inside the unified shell, breakpoints). No markup, script or request change in this file.",
+      "proof": "tests/test_core2_savings_page.mjs; tests/gates78/products/test_workspace.py::test_legacy_requirements_and_product_browser_entrypoints_are_retained"
+    },
+    "workspace/app/globals.css": {
+      "tank_commit": "c3a72ac5f990ea52a2913ab1fbfe1b32aae038be",
+      "reason": "Workspace sidebar redesign (tervory-workspace #43, Anti, with Settings links #44), merged at 86cb965 and locked here at 7ea3f34: style rules only (colours, borders, radii, the /chats grid inside the unified shell, breakpoints). No markup, script or request change in this file.",
+      "proof": "tests/test_core2_savings_page.mjs; tests/gates78/products/test_workspace.py::test_legacy_requirements_and_product_browser_entrypoints_are_retained"
     }
   }
 }

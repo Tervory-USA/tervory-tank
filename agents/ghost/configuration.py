@@ -7,7 +7,7 @@ import os
 
 FEATURE_SETTINGS = {
     "watch": ("TANK_KEY",),
-    "inventory": ("COOLIFY_TOKEN_GHOST",),
+    "inventory": (),
     "owner_email": ("AUTUMBRA_SMTP_HOST", "AUTUMBRA_SMTP_FROM"),
     "owner_links": ("AUTUMBRA_UNDO_TOKEN_SECRET",),
     "enforce": ("TENANT_ID", "SITE_NAME", "THREAT_PAYLOAD_QUEUE",
