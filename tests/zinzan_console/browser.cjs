@@ -44,7 +44,8 @@ const ANALYTICS = { by: 'video', totals: ZERO, rows: [] };
 
 const metrics = ['Views', 'Dots shown', 'Taps', 'Adds to cart', 'Checkouts', 'Orders', 'First tap to order'];
 const WORDS = {
-  orders1440: ['Orders', 'Orders', 'Dot analytics', 'Dealer no-reply time: 48 hours', 'Change',
+  orders1440: ['Orders', 'Orders', 'Dot analytics', 'Open store console',
+    'Videos, regulated-brand add-ons and dot analytics for your store. Opens in a new tab.', 'Dealer no-reply time: 48 hours', 'Change',
     "Matched our records: the licence number is on our copy of ATF's FFL list.",
     "Confirmed in FFL eZ Check: you checked it in ATF's FFL eZ Check.",
     'Order', 'Buyer', 'Dealer', 'Licence check', 'Transfer', 'Sent',
@@ -52,7 +53,8 @@ const WORDS = {
     '[Order no.]', 'Check state law', '[Buyer name]', '[Dealer name]', 'Confirmed in FFL eZ Check', 'Dealer accepted', '20 Nov 2026',
     '[Order no.]', '[Buyer name]', '[Dealer name]', 'Confirmed in FFL eZ Check', 'Dealer declined', '20 Nov 2026', 'Resend',
     '[Order no.]', '[Buyer name]', '[Dealer name]', 'Not on our records', 'No reply after 48 hours', '20 Nov 2026', 'Resend'],
-  orders375: ['Orders', 'Orders', 'Dot analytics', 'Dealer no-reply time: 48 hours', 'Change',
+  orders375: ['Orders', 'Orders', 'Dot analytics', 'Open store console',
+    'Videos, regulated-brand add-ons and dot analytics for your store. Opens in a new tab.', 'Dealer no-reply time: 48 hours', 'Change',
     "Matched our records: the licence number is on our copy of ATF's FFL list.",
     "Confirmed in FFL eZ Check: you checked it in ATF's FFL eZ Check.",
     '[Order no.]', 'Request sent', '[Buyer name] · [Dealer name]', 'Matched our records', '20 Nov 2026',
