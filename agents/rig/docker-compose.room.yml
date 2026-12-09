@@ -31,8 +31,6 @@ services:
       RIG_WIDGET_PUBLISHABLE_KEY: ${RIG_WIDGET_PUBLISHABLE_KEY:-}
       RIG_FORGE_TRELLIS_ENABLED: 'false'
       R2_BUCKET: tervory-rig
-      # Approved 3D models are fetched from Cloudflare's edge (Workspace /rig-models route).
-      RIG_3D_MODEL_BASE: ${RIG_3D_MODEL_BASE:-https://app.tervory.com/rig-models}
       R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
       R2_ACCESS_KEY_ID_RIG: ${R2_ACCESS_KEY_ID_RIG:-}
       R2_SECRET_ACCESS_KEY_RIG: ${R2_SECRET_ACCESS_KEY_RIG:-}
