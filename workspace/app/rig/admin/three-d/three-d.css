@@ -10,4 +10,9 @@
 .three-admin .three-controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.three-admin canvas{display:block;width:100%;height:320px;background:#F4F6FB;margin-top:16px}
 .three-admin .three-notice{background:#F4F6FB;padding:16px;border-left:3px solid #001840}.three-admin a{color:inherit;text-decoration:underline}
 .three-admin :focus-visible{outline:3px solid #001840;outline-offset:3px}.three-admin li{overflow-wrap:anywhere}
+.three-admin .three-studio ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:16px}
+.three-admin .three-studio li{display:grid;gap:4px}.three-admin .three-studio img{width:100%;height:auto;border:1px solid #B8BFD0;background:white}
+.three-admin .three-capture-plan{display:grid;gap:8px}.three-admin .three-progress{height:12px;background:#F4F6FB;border:1px solid #B8BFD0;border-radius:6px;overflow:hidden}
+.three-admin .three-progress span{display:block;height:100%;background:#001840}.three-admin .three-shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:8px;list-style:none;padding:0}
+.three-admin .three-shots img{width:100%;aspect-ratio:1;object-fit:cover;border:1px solid #B8BFD0}
 @media(max-width:500px){.three-admin{padding:20px 12px 48px}.three-admin section{padding:16px}.three-admin .three-fields{grid-template-columns:1fr}.three-admin canvas{height:280px}}
