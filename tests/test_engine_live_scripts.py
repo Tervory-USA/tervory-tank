@@ -492,7 +492,7 @@ def test_workflows_run_the_proof_after_both_servers_nightly_and_behind_founder_a
     after = flows['server-release']['jobs']['engine-live-proof']
     assert after['needs'] == 'release' and after['uses'] == './.github/workflows/engine-live-proof.yml'
     assert after['with'] == {'trigger': 'deploy', 'commit': '${{ needs.release.outputs.sha }}'}
-    assert after['if'] == "${{ needs.release.outputs.op == 'deploy' && needs.release.outputs.promoted == 'a b' }}"
+    assert after['if'] == "${{ needs.release.outputs.op == 'deploy' && needs.release.outputs.complete == 'true' }}"
     release_job = flows['server-release']['jobs']['release']
     promote = next(s for s in release_job['steps'] if s.get('id') == 'promote')
     # promoted is written only after the loop promoted every server without a failure.

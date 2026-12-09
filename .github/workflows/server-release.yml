@@ -77,6 +77,7 @@ jobs:
       op: ${{ steps.what.outputs.op }}
       sha: ${{ steps.pick.outputs.sha }}
       promoted: ${{ steps.promote.outputs.promoted }}
+      complete: ${{ steps.promote.outputs.complete }}
     env:
       SERVER_DOMAIN: ${{ vars.SERVER_DOMAIN || 'tervory.com' }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -119,6 +120,21 @@ jobs:
           git checkout --quiet "$sha"
           echo "SHA=$sha" >> "$GITHUB_ENV"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Keep only the servers this layout has (ops/servers/layout.json)
+        id: layout
+        if: ${{ env.OP == 'deploy' || env.OP == 'rollback' || env.OP == 'release-plan' }}
+        run: |
+          # The slim "zinzan" layout runs on server a alone: "a b" becomes "a", and b is never waited on.
+          # A commit from before layout.json has the two-server layout.
+          servers="$SERVERS"; all="a b"
+          if [[ -f ops/servers/layout.json ]]; then
+            servers="$(python3 ops/servers/release.py servers --want "$SERVERS")"
+            all="$(python3 ops/servers/release.py servers --want "a b")"
+          fi
+          [[ -n "$servers" ]] || { echo "::error::ops/servers/layout.json has none of: $SERVERS"; exit 1; }
+          echo "SERVERS=$servers" >> "$GITHUB_ENV"
+          echo "all=$all" >> "$GITHUB_OUTPUT"
+          echo "servers: $servers"
       - name: Ask each product built against an older Tank to rebuild (events only)
         if: ${{ env.OP == 'rebuild-stale' }}
         env:
@@ -200,6 +216,7 @@ jobs:
         env:
           DIGEST: ${{ steps.publish.outputs.digest }}
           RELEASE_ID: ${{ steps.bundle.outputs.release_id }}
+          ALL: ${{ steps.layout.outputs.all }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           VARS_JSON: ${{ toJSON(vars) }}
         run: |
@@ -207,6 +224,7 @@ jobs:
             python3 ops/servers/release.py promote --role "$role" --digest "$DIGEST" --sha "$SHA" --release-id "$RELEASE_ID"
           done
           echo "promoted=$SERVERS" >> "$GITHUB_OUTPUT"
+          if [[ "$SERVERS" == "$ALL" ]]; then echo "complete=true" >> "$GITHUB_OUTPUT"; fi
       - name: Roll back one server at a time
         if: ${{ env.OP == 'rollback' }}
         env:
@@ -225,11 +243,11 @@ jobs:
       issues: write
     uses: ./.github/workflows/live-check.yml
 
-  # The engine's live 20-run proof (engine-live-proof.yml), once both servers run the new release.
+  # The engine's live 20-run proof (engine-live-proof.yml), once every server of the layout runs the new release.
   # A failure opens the "Engine live proof failed" incident; a later pass closes it.
   engine-live-proof:
     needs: release
-    if: ${{ needs.release.outputs.op == 'deploy' && needs.release.outputs.promoted == 'a b' }}
+    if: ${{ needs.release.outputs.op == 'deploy' && needs.release.outputs.complete == 'true' }}
     permissions:
       contents: read
       issues: write
@@ -242,7 +260,7 @@ jobs:
 
   payee-audit-proof:
     needs: release
-    if: ${{ needs.release.outputs.op == 'deploy' && needs.release.outputs.promoted == 'a b' && vars.TRIGGER_PAYEE_PROOF_TENANT != '' }}
+    if: ${{ needs.release.outputs.op == 'deploy' && needs.release.outputs.complete == 'true' && vars.TRIGGER_PAYEE_PROOF_TENANT != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     permissions:
@@ -261,7 +279,7 @@ jobs:
 
   bank-transfer-proof:
     needs: release
-    if: ${{ needs.release.outputs.op == 'deploy' && needs.release.outputs.promoted == 'a b' && vars.TRIGGER_BANK_TRANSFER_PROOF_TENANT != '' }}
+    if: ${{ needs.release.outputs.op == 'deploy' && needs.release.outputs.complete == 'true' && vars.TRIGGER_BANK_TRANSFER_PROOF_TENANT != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     permissions:

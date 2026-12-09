@@ -35,6 +35,13 @@ release = _load("release_za", ROOT / "ops/servers/release.py")
 cloudflare_setup = _load("cloudflare_setup_za", ROOT / "ops/servers/cloudflare_setup.py")
 
 
+@pytest.fixture(autouse=True)
+def full_layout(monkeypatch):
+    """These tests are about the two-server layout (ops/servers/layout.json may say otherwise)."""
+    monkeypatch.setattr(release, "load_layout", lambda root=release.ROOT: {"layout": "full", "servers": ("a", "b")})
+    monkeypatch.setattr(cloudflare_setup, "layout_servers", lambda path=None: ("a", "b"))
+
+
 def render(*profiles: str) -> dict:
     names = release.setting_names()[0]
     env = {name: f"placeholder-{name.lower()}" for name in names} | {"ZA_POSTGRES_USER": "tervory",
@@ -110,10 +117,10 @@ def test_za_stack_keeps_its_own_region_stores_and_networks(stacks):
 
 
 def test_release_puts_za_on_a_and_b_and_refuses_it_half_configured():
-    assert release.profiles_for(VALUES, release.ALL_ROLES) == {"a": ["za"], "b": ["za"], "gpu": []}
+    assert release.profiles_for(VALUES, release.ALL_ROLES) == {"a": ["full", "za"], "b": ["full", "za"], "gpu": []}
     both = release.profiles_for({**VALUES, "TERVOR_GPU_SERVING_ENABLED": "true"}, release.ALL_ROLES)
-    assert both == {"a": ["tervor-gpu", "za"], "b": ["tervor-gpu", "za"], "gpu": ["tervor-gpu"]}
-    assert release.profiles_for({"ZA_ON_SERVERS": "false"}, release.ROLES) == {"a": [], "b": []}
+    assert both == {"a": ["tervor-gpu", "full", "za"], "b": ["tervor-gpu", "full", "za"], "gpu": ["tervor-gpu"]}
+    assert release.profiles_for({"ZA_ON_SERVERS": "false"}, release.ROLES) == {"a": ["full"], "b": ["full"]}
     with pytest.raises(SystemExit, match="R2_ACCESS_KEY_ID_ZENAS"):
         release.profiles_for({k: v for k, v in VALUES.items() if k != "R2_ACCESS_KEY_ID_ZENAS"}, release.ROLES)
     with pytest.raises(SystemExit, match="true or false"):

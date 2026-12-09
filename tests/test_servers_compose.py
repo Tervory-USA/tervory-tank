@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -64,8 +65,10 @@ def rendered(tmp_path_factory) -> dict:
     names, _, _ = release.setting_names()
     env = tmp_path_factory.mktemp("settings") / "names.env"
     env.write_text("".join(f"{name}=placeholder-{name.lower()}\n" for name in sorted(names)))
+    # The full two-server layout (profile "full"); the slim zinzan layout is checked on its own below.
     result = subprocess.run(["docker", "compose", "--env-file", str(env), "--file", str(PRODUCTION),
-                             "config", "--format", "json"], capture_output=True, text=True, cwd=PRODUCTION.parent)
+                             "--profile", "full", "config", "--format", "json"],
+                            capture_output=True, text=True, cwd=PRODUCTION.parent)
     assert result.returncode == 0, result.stderr[-2000:]
     return json.loads(result.stdout)
 
@@ -187,8 +190,9 @@ def test_each_brain_runs_beside_its_room_behind_its_switch(rendered, raw):
     for room, (switch, gateway) in BRAINS.items():
         prefix = room.replace("_", "-")
         brain, sandbox = services[f"{prefix}-brain"], services[f"{prefix}-sandbox"]
-        # The brain service runs on every server: no compose profile keeps it out.
-        assert not brain.get("profiles") and not sandbox.get("profiles"), prefix
+        # The brain service runs on every server of the full layout: only the layout's own profile
+        # ("full", off in the slim zinzan layout) can keep it out; Rig's runs in both layouts.
+        assert set(brain.get("profiles") or []) <= {"full"} and set(sandbox.get("profiles") or []) <= {"full"}, prefix
         if switch:
             # Off unless the setting says so: the brain code reads the switch, the layout passes it.
             assert brain["environment"][switch] == f"placeholder-{switch.lower()}", prefix
@@ -375,3 +379,36 @@ def test_skala_brain_reaches_only_tank_and_tank_reads_every_brain_switch(rendere
     for switch in ("MARKET_LAB", "RADIX", "TIGER", "TISAN", "TRIGGER", "ZENAS", "SKALA", "GHOST", "RIG"):
         assert tank[f"{switch}_BRAIN_ENABLED"] == f"placeholder-{switch.lower()}_brain_enabled", switch
     assert tank["TANK_KEY_SKALA"] == "placeholder-tank_key_skala"
+
+
+# The slim zinzan layout (founder, 9 Dec 2026): Zin.Zan and all of Rig on one small server, with
+# Tank, its stores, sign-in, the Workspace and MCP. Everything else carries the profile "full".
+ZINZAN_SERVICES = {
+    "cloudflared", "alloy", "server-health", "crawler-egress", "trigger-signin-api", "trigger-signin-login",
+    "postgres", "redis", "qdrant", "r2-backup", "qdrant-follow", "agent-roles", "hermes", "litellm",
+    "tank", "workspace", "mcp",
+    "agent-rig", "rig-browser", "rig-browser-gateway", "rig-forge", "rig-forge-egress", "rig-brain", "rig-sandbox",
+}
+
+
+def test_zinzan_layout_runs_only_zinzan_and_rig_and_what_they_need(tmp_path):
+    names, _, _ = release.setting_names()
+    env = tmp_path / "names.env"
+    env.write_text("".join(f"{name}=placeholder-{name.lower()}\n" for name in sorted(names)))
+    result = subprocess.run(["docker", "compose", "--env-file", str(env), "--file", str(PRODUCTION),
+                             "config", "--format", "json"], capture_output=True, text=True, cwd=PRODUCTION.parent,
+                            env={k: v for k, v in os.environ.items() if k != "COMPOSE_PROFILES"})
+    assert result.returncode == 0, result.stderr[-2000:]
+    services = json.loads(result.stdout)["services"]
+    assert set(services) == ZINZAN_SERVICES
+    for name, service in services.items():
+        missing = set(service.get("depends_on") or {}) - ZINZAN_SERVICES
+        assert not missing, f"{name} depends on {missing}, which the zinzan layout does not run"
+
+
+def test_every_other_service_is_in_the_full_profile(raw):
+    for name, service in raw["services"].items():
+        if name in ZINZAN_SERVICES:
+            continue
+        profiles = set(service.get("profiles") or [])
+        assert profiles & {"full", "za", "tervor-gpu"}, f"{name} would also run in the zinzan layout"

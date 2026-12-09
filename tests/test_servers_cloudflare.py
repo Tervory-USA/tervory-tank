@@ -21,6 +21,13 @@ def _load(name: str, path: Path):
 
 
 cf_setup = _load("servers_cloudflare", ROOT / "ops/servers/cloudflare_setup.py")
+REAL_LAYOUT_SERVERS = cf_setup.layout_servers
+
+
+@pytest.fixture(autouse=True)
+def full_layout(monkeypatch):
+    """These tests are about the two-server layout (ops/servers/layout.json may say otherwise)."""
+    monkeypatch.setattr(cf_setup, "layout_servers", lambda path=None: ("a", "b"))
 DOMAIN = "tervory.com"
 TOKEN_ID = "00000000-0000-4000-8000-000000000001"
 
@@ -252,3 +259,25 @@ def test_auth_routes_to_the_local_signin_stack(role):
     for path in ("/admin/v1/members/_search", "/internal", "/internal/example",
                  "/ui/console", "/oauth/v2/token", "/debugging"):
         assert first_service(path) == "http://trigger-signin-api:8080"
+
+
+def test_layout_servers_reads_the_layout_file(tmp_path):
+    path = tmp_path / "layout.json"
+    assert REAL_LAYOUT_SERVERS(path) == ("a", "b")
+    path.write_text('{"layout": "zinzan", "servers": ["a"]}')
+    assert REAL_LAYOUT_SERVERS(path) == ("a",)
+    path.write_text('{"layout": "zinzan", "servers": ["c"]}')
+    with pytest.raises(SystemExit):
+        REAL_LAYOUT_SERVERS(path)
+
+
+def test_zinzan_layout_builds_one_tunnel_and_one_pool_with_no_failover(monkeypatch):
+    monkeypatch.setattr(cf_setup, "layout_servers", lambda path=None: ("a",))
+    fake = FakeCloudflare()
+    run(fake)
+    assert [t["name"] for t in fake.items["/accounts/acc/cfd_tunnel"]] == ["tervory-server-a"]
+    pools = fake.items["/accounts/acc/load_balancers/pools"]
+    assert [p["name"] for p in pools] == ["tervory-server-a"]
+    for balancer in fake.items["/zones/zone/load_balancers"]:
+        assert balancer["default_pools"] == [pools[0]["id"]] and balancer["fallback_pool"] == pools[0]["id"]
+    assert [d["name"] for d in fake.items["/zones/zone/dns_records"]] == [f"health-a.{DOMAIN}"]

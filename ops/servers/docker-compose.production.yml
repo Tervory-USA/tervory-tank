@@ -509,6 +509,7 @@ services:
     networks: !override [default, edge]
 
   tiger:
+    profiles: !override [full]
     # Moved to Tervory-AI/tervory-tiger: the image is the one its lock line names (release.py).
     extends: {file: ../../docker-compose.yml, service: tiger}
     x-product: tiger
@@ -522,6 +523,7 @@ services:
     networks: !override [tiger-control, crawl]
 
   market-research:
+    profiles: !override [full]
     extends: {file: ../../docker-compose.yml, service: market-research}
     x-product: market-lab-researcher
     image: ${IMAGE_PRODUCT_MARKET_LAB_RESEARCHER:?release sets the image}
@@ -532,6 +534,7 @@ services:
 
   # Search engines are reached through Ferry (Tor), search's own egress, as on Boston.
   Ferry:
+    profiles: !override [full]
     extends: {file: ../../docker-compose.yml, service: Ferry}
     build: !reset null
     image: ${IMAGE_MAIN_FERRY:?release sets the image}
@@ -539,6 +542,7 @@ services:
     cpus: 0.5
 
   searxng:
+    profiles: !override [full]
     extends: {file: ../../docker-compose.yml, service: searxng}
     build: !reset null
     image: ${IMAGE_MAIN_SEARXNG:?release sets the image}
@@ -548,6 +552,7 @@ services:
 
   # ------------------------------------------------------------------ rooms (agents/*/docker-compose.yml)
   agent-base:
+    profiles: !override [full]
     # Moved to Tervory-AI/tervory-base: the image is the one its lock line names (release.py).
     extends: {file: ../../agents/base/docker-compose.yml, service: agent-base}
     build: !reset null
@@ -561,6 +566,7 @@ services:
       CHASSIS_RLS_ADMIN_ROLE: agent_base_admin
     networks: !override [tervory-gw-base]
   base-brain:
+    profiles: !override [full]
     extends: {file: ../../agents/base/docker-compose.yml, service: base-brain}
     build: !reset null
     x-product: base-brain
@@ -568,18 +574,21 @@ services:
     environment: *crawler-proxy
     networks: !override [tervory-gw-base, base-sandbox]
   base-sandbox:
+    profiles: !override [full]
     extends: {file: ../../agents/base/docker-compose.yml, service: base-sandbox}
     build: !reset null
     x-product: base-sandbox
     image: ${IMAGE_PRODUCT_BASE_SANDBOX:?release sets the image}
     networks: !override [base-sandbox]
   base-browser:
+    profiles: !override [full]
     extends: {file: ../../agents/base/docker-compose.yml, service: base-browser}
     build: !reset null
     x-product: base-browser
     image: ${IMAGE_PRODUCT_BASE_BROWSER:?release sets the image}
     networks: !override [base-browser]
   base-browser-gateway:
+    profiles: !override [full]
     extends: {file: ../../agents/base/docker-compose.yml, service: base-browser-gateway}
     build: !reset null
     x-product: base-browser-gateway
@@ -588,6 +597,7 @@ services:
     networks: !override [tervory-gw-base, base-browser, crawl]
 
   agent-ghost:
+    profiles: !override [full]
     extends: {file: ../../agents/ghost/docker-compose.yml, service: agent-ghost}
     build: !reset null
     x-product: autumbra-room
@@ -595,6 +605,7 @@ services:
     environment: *crawler-proxy
     networks: !override [tervory-gw-ghost]
   ghost-browser:
+    profiles: !override [full]
     extends: {file: ../../agents/ghost/docker-compose.yml, service: ghost-browser}
     build: !reset null
     x-product: autumbra-browser
@@ -604,22 +615,23 @@ services:
   # Brain (founder plan, Gate 3): runs the Autumbra room image with the brain command. Off until GHOST_BRAIN_ENABLED is true; the sandbox and
   # browser are Base's locked images, the same Dockerfiles the product's compose names.
   ghost-brain:
+    profiles: !override [full]
     extends: {file: ../../agents/ghost/docker-compose.yml, service: ghost-brain}
     build: !reset null
-    profiles: !reset []
     x-product: autumbra-room
     image: ${IMAGE_PRODUCT_AUTUMBRA_ROOM:?release sets the image}
     environment: *crawler-proxy
     networks: !override [tervory-gw-ghost, ghost-sandbox]
   ghost-sandbox:
+    profiles: !override [full]
     extends: {file: ../../agents/ghost/docker-compose.yml, service: ghost-sandbox}
     build: !reset null
-    profiles: !reset []
     x-product: base-sandbox
     image: ${IMAGE_PRODUCT_BASE_SANDBOX:?release sets the image}
     networks: !override [ghost-sandbox]
 
   agent-market-lab:
+    profiles: !override [full]
     extends: {file: ../../agents/market_lab/docker-compose.yml, service: agent-market-lab}
     build: !reset null
     x-product: market-lab
@@ -635,9 +647,9 @@ services:
   # Brain (founder plan, Gate 3): runs the Market Lab room image with the brain command. Off until MARKET_LAB_BRAIN_ENABLED is true; the sandbox and
   # browser are Base's locked images, the same Dockerfiles the product's compose names.
   market-lab-brain:
+    profiles: !override [full]
     extends: {file: ../../agents/market_lab/docker-compose.yml, service: market-lab-brain}
     build: !reset null
-    profiles: !reset []
     x-product: market-lab
     image: ${IMAGE_PRODUCT_MARKET_LAB:?release sets the image}
     environment:
@@ -645,23 +657,23 @@ services:
       DATABASE_URL: postgresql://agent_market_lab:${AGENT_DB_PASSWORD_MARKET_LAB}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
     networks: !override [tervory-gw-market_lab, market-lab-sandbox]
   market-lab-sandbox:
+    profiles: !override [full]
     extends: {file: ../../agents/market_lab/docker-compose.yml, service: market-lab-sandbox}
     build: !reset null
-    profiles: !reset []
     x-product: base-sandbox
     image: ${IMAGE_PRODUCT_BASE_SANDBOX:?release sets the image}
     networks: !override [market-lab-sandbox]
   market-lab-browser:
+    profiles: !override [full]
     extends: {file: ../../agents/market_lab/docker-compose.yml, service: market-lab-browser}
     build: !reset null
-    profiles: !reset []
     x-product: base-browser
     image: ${IMAGE_PRODUCT_BASE_BROWSER:?release sets the image}
     networks: !override [market-lab-browser]
   market-lab-browser-gateway:
+    profiles: !override [full]
     extends: {file: ../../agents/market_lab/docker-compose.yml, service: market-lab-browser-gateway}
     build: !reset null
-    profiles: !reset []
     x-product: base-browser-gateway
     image: ${IMAGE_PRODUCT_BASE_BROWSER_GATEWAY:?release sets the image}
     environment: *crawler-proxy
@@ -672,6 +684,7 @@ services:
   # digest ops/servers/products-lock.json records (release.py). The settings, commands and networks
   # still come from Tank's mirror of agents/radix/docker-compose.yml.
   agent-radix:
+    profiles: !override [full]
     extends: {file: ../../agents/radix/docker-compose.yml, service: agent-radix}
     build: !reset null
     x-product: radix
@@ -684,6 +697,7 @@ services:
     networks: !override [tervory-gw-radix, radix-proxy-link]
   # The room dials http://egress-proxy:8080 (baked into the chassis): the alias keeps that name.
   radix-egress-proxy:
+    profiles: !override [full]
     extends: {file: ../../agents/radix/docker-compose.yml, service: egress-proxy}
     build: !reset null
     x-product: radix
@@ -694,6 +708,7 @@ services:
         aliases: [egress-proxy]
       radix-egress: {}
   passive-egress:
+    profiles: !override [full]
     extends: {file: ../../agents/radix/docker-compose.yml, service: passive-egress}
     build: !reset null
     x-product: radix
@@ -704,31 +719,31 @@ services:
   # Brain (founder plan, Gate 3): runs the Radix room image with the brain command. Off until RADIX_BRAIN_ENABLED is true; the sandbox and
   # browser are Base's locked images, the same Dockerfiles the product's compose names.
   radix-brain:
+    profiles: !override [full]
     extends: {file: ../../agents/radix/docker-compose.yml, service: radix-brain}
     build: !reset null
-    profiles: !reset []
     x-product: radix
     image: ${IMAGE_PRODUCT_RADIX:?release sets the image}
     environment: *crawler-proxy
     networks: !override [tervory-gw-radix, radix-sandbox]
   radix-sandbox:
+    profiles: !override [full]
     extends: {file: ../../agents/radix/docker-compose.yml, service: radix-sandbox}
     build: !reset null
-    profiles: !reset []
     x-product: base-sandbox
     image: ${IMAGE_PRODUCT_BASE_SANDBOX:?release sets the image}
     networks: !override [radix-sandbox]
   radix-browser:
+    profiles: !override [full]
     extends: {file: ../../agents/radix/docker-compose.yml, service: radix-browser}
     build: !reset null
-    profiles: !reset []
     x-product: base-browser
     image: ${IMAGE_PRODUCT_BASE_BROWSER:?release sets the image}
     networks: !override [radix-browser]
   radix-browser-gateway:
+    profiles: !override [full]
     extends: {file: ../../agents/radix/docker-compose.yml, service: radix-browser-gateway}
     build: !reset null
-    profiles: !reset []
     x-product: base-browser-gateway
     image: ${IMAGE_PRODUCT_BASE_BROWSER_GATEWAY:?release sets the image}
     environment: *crawler-proxy
@@ -799,6 +814,7 @@ services:
   # only, on its own internal corridor, and asks for the model through room skala. Off until
   # SKALA_BRAIN_ENABLED is true.
   skala-brain:
+    profiles: !override [full]
     x-product: skala-brain
     image: ${IMAGE_PRODUCT_SKALA_BRAIN:?release sets the image}
     restart: unless-stopped
@@ -824,6 +840,7 @@ services:
     networks: [tervory-gw-skala]
 
   agent-tiger:
+    profiles: !override [full]
     extends: {file: ../../agents/tiger/docker-compose.yml, service: agent-tiger}
     build: !reset null
     x-product: tiger-room
@@ -836,12 +853,14 @@ services:
       CHASSIS_RLS_ADMIN_ROLE: agent_tiger_admin
     networks: !override [tervory-gw-tiger, tiger-control]
   tiger-browser:
+    profiles: !override [full]
     extends: {file: ../../agents/tiger/docker-compose.yml, service: tiger-browser}
     build: !reset null
     x-product: base-browser
     image: ${IMAGE_PRODUCT_BASE_BROWSER:?release sets the image}
     networks: !override [tiger-browser]
   tiger-browser-gateway:
+    profiles: !override [full]
     extends: {file: ../../agents/tiger/docker-compose.yml, service: tiger-browser-gateway}
     build: !reset null
     x-product: base-browser-gateway
@@ -851,9 +870,9 @@ services:
   # Brain (founder plan, Gate 3): runs the Tiger room image with the brain command; it uses the room's browser above. Off until TIGER_BRAIN_ENABLED is true; the sandbox and
   # browser are Base's locked images, the same Dockerfiles the product's compose names.
   tiger-brain:
+    profiles: !override [full]
     extends: {file: ../../agents/tiger/docker-compose.yml, service: tiger-brain}
     build: !reset null
-    profiles: !reset []
     x-product: tiger-room
     image: ${IMAGE_PRODUCT_TIGER_ROOM:?release sets the image}
     environment:
@@ -861,9 +880,9 @@ services:
       DATABASE_URL: postgresql://agent_tiger:${AGENT_DB_PASSWORD_TIGER}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
     networks: !override [tervory-gw-tiger, tiger-sandbox]
   tiger-sandbox:
+    profiles: !override [full]
     extends: {file: ../../agents/tiger/docker-compose.yml, service: tiger-sandbox}
     build: !reset null
-    profiles: !reset []
     x-product: base-sandbox
     image: ${IMAGE_PRODUCT_BASE_SANDBOX:?release sets the image}
     networks: !override [tiger-sandbox]
@@ -872,6 +891,7 @@ services:
   # ops/servers/products-lock.json pins by commit and digest, built by that repo's image.yml.
   # The settings still come from Tank's mirror of agents/tisan.
   agent-tisan:
+    profiles: !override [full]
     extends: {file: ../../agents/tisan/docker-compose.yml, service: agent-tisan}
     build: !reset null
     x-product: tisan
@@ -884,6 +904,7 @@ services:
       CHASSIS_RLS_ADMIN_ROLE: agent_tisan_admin
     networks: !override [tervory-gw-tisan, tisan-figma-internal]
   figma-egress-proxy:
+    profiles: !override [full]
     extends: {file: ../../agents/tisan/docker-compose.yml, service: figma-egress-proxy}
     build: !reset null
     x-product: radix
@@ -892,9 +913,9 @@ services:
   # Brain (founder plan, Gate 3): runs the Tisan room image with the brain command. Off until TISAN_BRAIN_ENABLED is true; the sandbox and
   # browser are Base's locked images, the same Dockerfiles the product's compose names.
   tisan-brain:
+    profiles: !override [full]
     extends: {file: ../../agents/tisan/docker-compose.yml, service: tisan-brain}
     build: !reset null
-    profiles: !reset []
     x-product: tisan
     image: ${IMAGE_PRODUCT_TISAN:?release sets the image}
     environment:
@@ -902,23 +923,23 @@ services:
       DATABASE_URL: postgresql://agent_tisan:${AGENT_DB_PASSWORD_TISAN}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
     networks: !override [tervory-gw-tisan, tisan-sandbox]
   tisan-sandbox:
+    profiles: !override [full]
     extends: {file: ../../agents/tisan/docker-compose.yml, service: tisan-sandbox}
     build: !reset null
-    profiles: !reset []
     x-product: base-sandbox
     image: ${IMAGE_PRODUCT_BASE_SANDBOX:?release sets the image}
     networks: !override [tisan-sandbox]
   tisan-browser:
+    profiles: !override [full]
     extends: {file: ../../agents/tisan/docker-compose.yml, service: tisan-browser}
     build: !reset null
-    profiles: !reset []
     x-product: base-browser
     image: ${IMAGE_PRODUCT_BASE_BROWSER:?release sets the image}
     networks: !override [tisan-browser]
   tisan-browser-gateway:
+    profiles: !override [full]
     extends: {file: ../../agents/tisan/docker-compose.yml, service: tisan-browser-gateway}
     build: !reset null
-    profiles: !reset []
     x-product: base-browser-gateway
     image: ${IMAGE_PRODUCT_BASE_BROWSER_GATEWAY:?release sets the image}
     environment: *crawler-proxy
@@ -928,6 +949,7 @@ services:
   # the commit and digest ops/servers/products-lock.json records (release.py); the service is the
   # one agents/trigger/docker-compose.yml declares, with this file's database URL and networks.
   agent-trigger:
+    profiles: !override [full]
     extends: {file: ../../agents/trigger/docker-compose.yml, service: agent-trigger}
     x-product: trigger
     build: !reset null
@@ -940,36 +962,37 @@ services:
       CHASSIS_RLS_ADMIN_ROLE: agent_trigger_admin
     networks: !override [tervory-gw-trigger, trigger-checkers]
   trigger-languagetool:
+    profiles: !override [full]
     extends: {file: ../../agents/trigger/docker-compose.yml, service: trigger-languagetool}
     networks: !override [trigger-checkers]
   # Brain (founder plan, Gate 3): runs the Trigger room image with the brain command. Off until
   # TRIGGER_BRAIN_ENABLED is true; the sandbox, browser and gateway are Base's locked images.
   trigger-brain:
+    profiles: !override [full]
     extends: {file: ../../agents/trigger/docker-compose.yml, service: trigger-brain}
     build: !reset null
-    profiles: !reset []
     x-product: trigger
     image: ${IMAGE_PRODUCT_TRIGGER:?release sets the image}
     environment: *crawler-proxy
     networks: !override [tervory-gw-trigger, trigger-sandbox]
   trigger-sandbox:
+    profiles: !override [full]
     extends: {file: ../../agents/trigger/docker-compose.yml, service: trigger-sandbox}
     build: !reset null
-    profiles: !reset []
     x-product: base-sandbox
     image: ${IMAGE_PRODUCT_BASE_SANDBOX:?release sets the image}
     networks: !override [trigger-sandbox]
   trigger-browser:
+    profiles: !override [full]
     extends: {file: ../../agents/trigger/docker-compose.yml, service: trigger-browser}
     build: !reset null
-    profiles: !reset []
     x-product: base-browser
     image: ${IMAGE_PRODUCT_BASE_BROWSER:?release sets the image}
     networks: !override [trigger-browser]
   trigger-browser-gateway:
+    profiles: !override [full]
     extends: {file: ../../agents/trigger/docker-compose.yml, service: trigger-browser-gateway}
     build: !reset null
-    profiles: !reset []
     x-product: base-browser-gateway
     image: ${IMAGE_PRODUCT_BASE_BROWSER_GATEWAY:?release sets the image}
     environment: *crawler-proxy
@@ -979,6 +1002,7 @@ services:
   # repo builds, at the commit and digest reviewed in ops/servers/products-lock.json. The service
   # is the one agents/zenas/docker-compose.yml declared, with this file's database URL and network.
   agent-zenas:
+    profiles: !override [full]
     image: ${IMAGE_PRODUCT_ZENAS:?release sets the image}
     x-product: zenas
     restart: unless-stopped
@@ -1032,6 +1056,7 @@ services:
   # for every model through Tank (room zenas); it has no sandbox and no route out. Off until
   # ZENAS_BRAIN_ENABLED is true.
   zenas-brain:
+    profiles: !override [full]
     image: ${IMAGE_PRODUCT_ZENAS:?release sets the image}
     x-product: zenas
     command: [uvicorn, "agents.zenas.core.brain_service:app", --host, "0.0.0.0", --port, "8001", --no-access-log]

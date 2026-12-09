@@ -57,10 +57,23 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from pathlib import Path
 from typing import Callable
 
 API = "https://api.cloudflare.com/client/v4"
 ROLES = ("a", "b")
+LAYOUT = Path(__file__).with_name("layout.json")
+
+
+def layout_servers(path: Path = LAYOUT) -> tuple[str, ...]:
+    """The servers in ops/servers/layout.json (release.load_layout checks its shape): only these
+    get a tunnel and a pool. The slim zinzan layout (founder, 9 Dec 2026) is server a alone."""
+    if not path.exists():
+        return ROLES
+    servers = tuple(json.loads(path.read_text()).get("servers") or ())
+    if not servers or any(role not in ROLES for role in servers):
+        raise SystemExit("layout.json: servers must be a subset of a, b")
+    return servers
 WORKSPACE_HOSTS = ("base", "tiger", "market-lab", "tisan", "radix", "skala", "tank", "zenas",
                    "autumbra", "protect", "opli", "window", "mobile")
 RIG_PATHS = r"^/(v1/rig|widget|3d|page|product|v5|storage)(/.*)?$|^/(cn-classic|house|health)$"
@@ -180,13 +193,15 @@ class Plan:
 
     def __init__(self, cf: Cloudflare, account: str, zone: str, domain: str, *, apply: bool,
                  steering: str = "off", gpu: bool = False, balancers: bool = True,
-                 tank_app: str = TANK_ACCESS_APP, tank_token_id: str = "") -> None:
+                 tank_app: str = TANK_ACCESS_APP, tank_token_id: str = "",
+                 servers: tuple[str, ...] | None = None) -> None:
         if steering not in {"off", "random"}:
             raise SystemExit("STEERING must be off (failover) or random")
         self.cf, self.account, self.zone, self.domain, self.apply = cf, account, zone, domain, apply
         self.steering, self.gpu, self.balancers = steering, gpu, balancers
         self.tank_app = tank_app
         self.tank_token_id = tank_token_id
+        self.servers = servers if servers is not None else layout_servers()
         self.changes: list[str] = []
 
     def write(self, label: str, method: str, path: str, body: dict | None = None) -> object:
@@ -278,7 +293,7 @@ class Plan:
 
     def run(self) -> list[str]:
         self.tank_access()
-        tunnels = {role: self.tunnel(role) for role in ROLES}
+        tunnels = {role: self.tunnel(role) for role in self.servers}
         for role, tunnel_id in tunnels.items():
             self.health_dns(role, tunnel_id)
         if not self.balancers:
@@ -298,7 +313,8 @@ class Plan:
                               "enabled": True, "weight": 1}]})
         for host in (*public_hosts(self.domain), f"tank-api.{self.domain}"):
             self.converge(f"load balancer {host}", f"/zones/{self.zone}/load_balancers", "name", host,
-                          {"name": host, "default_pools": [pools["a"], pools["b"]], "fallback_pool": pools["b"],
+                          {"name": host, "default_pools": [pools[role] for role in self.servers],
+                           "fallback_pool": pools[self.servers[-1]],
                            "proxied": True, "steering_policy": self.steering, "session_affinity": "none",
                            "enabled": True})
         self.retire_workspace_balancer()

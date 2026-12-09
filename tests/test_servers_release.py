@@ -32,6 +32,14 @@ updater = _load("servers_updater", ROOT / "ops/servers/updater.py")
 deploy_images = release.deploy_images
 C = [c * 40 for c in "fedcba"]          # history, newest first
 DIGEST = "sha256:" + "d" * 64
+FULL_LAYOUT = {"layout": "full", "servers": ("a", "b")}
+ZINZAN_LAYOUT = {"layout": "zinzan", "servers": ("a",)}
+
+
+@pytest.fixture(autouse=True)
+def full_layout(monkeypatch):
+    """These tests are about the two-server layout; the zinzan layout has its own tests at the end."""
+    monkeypatch.setattr(release, "load_layout", lambda root=release.ROOT: dict(FULL_LAYOUT))
 
 
 def fake_digest(present: set[str]):
@@ -635,7 +643,8 @@ def test_release_plan_op_resolves_and_checks_but_never_publishes_or_promotes():
     runs_in_plan = {name for name, s in by_name.items() if "release-plan" in str(s.get("if", ""))}
     assert runs_in_plan == {"Log in to GHCR", "Build the edge helpers image (CI only, never on a server)",
                             "Resolve every image to a commit tag and digest",
-                            "What a deploy would stop on (names only, no writes)"}
+                            "What a deploy would stop on (names only, no writes)",
+                            "Keep only the servers this layout has (ops/servers/layout.json)"}
     check = by_name["What a deploy would stop on (names only, no writes)"]
     assert "CLOUDFLARE_API_TOKEN" not in check["env"], "the check asks Cloudflare for nothing"
     for name, step in by_name.items():
@@ -1142,3 +1151,88 @@ def test_the_database_backup_passphrase_comes_from_backup_age_key(monkeypatch):
     assert key not in values["DB_BACKUP_PASSPHRASE"] and len(values["DB_BACKUP_PASSPHRASE"]) == 64
     monkeypatch.setenv("BACKUP_AGE_KEY", "not-a-key")
     assert "DB_BACKUP_PASSPHRASE" not in release._environment_values()
+
+
+# ---------------------------------------------------------------- slim zinzan layout (9 Dec 2026)
+
+def test_committed_layout_file_is_valid():
+    data = json.loads((ROOT / release.LAYOUT_FILE).read_text())
+    assert data["layout"] in release.LAYOUTS
+    assert tuple(data["servers"]) in release.LAYOUTS[data["layout"]]
+
+
+def test_layout_file_with_wrong_servers_is_refused(tmp_path, monkeypatch):
+    monkeypatch.undo()
+    (tmp_path / "ops/servers").mkdir(parents=True)
+    (tmp_path / release.LAYOUT_FILE).write_text(json.dumps({"layout": "full", "servers": ["a"]}))
+    with pytest.raises(SystemExit, match="layout.json"):
+        release.load_layout(tmp_path)
+    (tmp_path / release.LAYOUT_FILE).write_text(json.dumps({"layout": "zinzan", "servers": ["b"]}))
+    with pytest.raises(SystemExit, match="layout.json"):
+        release.load_layout(tmp_path)
+    (tmp_path / release.LAYOUT_FILE).write_text(json.dumps({"layout": "zinzan", "servers": ["a"]}))
+    assert release.load_layout(tmp_path) == {"layout": "zinzan", "servers": ("a",)}
+
+
+def test_a_commit_without_a_layout_file_is_the_full_layout(tmp_path, monkeypatch):
+    monkeypatch.undo()
+    assert release.load_layout(tmp_path) == {"layout": "full", "servers": ("a", "b")}
+
+
+def test_full_layout_runs_every_product_and_za_on_both_servers():
+    values = {name: "x" for name in release.ZA_REQUIRED}
+    assert release.profiles_for(values, ("a", "b")) == {"a": ["full", "za"], "b": ["full", "za"]}
+    assert release.profiles_for({**values, "ZA_ON_SERVERS": "false"}, ("a", "b", "gpu")) == {
+        "a": ["full"], "b": ["full"], "gpu": []}
+
+
+def test_zinzan_layout_runs_neither_the_other_products_nor_za(monkeypatch):
+    monkeypatch.setattr(release, "load_layout", lambda root=release.ROOT: dict(ZINZAN_LAYOUT))
+    # ZA's settings are not asked for at all: ZA never runs in the slim layout.
+    assert release.profiles_for({}, ("a",)) == {"a": []}
+    assert release.profiles_for({"TERVOR_GPU_SERVING_ENABLED": "true"}, ("a", "gpu")) == {
+        "a": ["tervor-gpu"], "gpu": ["tervor-gpu"]}
+    assert release.layout_roles({}) == ("a",)
+    assert release.layout_roles({"IMAGE_VLLM": "x"}) == ("a", "gpu")
+
+
+def test_zinzan_layout_refuses_a_brain_switch(monkeypatch):
+    monkeypatch.setattr(release, "load_layout", lambda root=release.ROOT: dict(ZINZAN_LAYOUT))
+    # Rig works beside Zin.Zan, so its brain may run; no other brain does.
+    release.check_layout({"RIG_BRAIN_ENABLED": "true", "TIGER_BRAIN_ENABLED": "false"})
+    with pytest.raises(SystemExit, match="TIGER_BRAIN_ENABLED"):
+        release.check_layout({"TIGER_BRAIN_ENABLED": "true"})
+    monkeypatch.setattr(release, "load_layout", lambda root=release.ROOT: dict(FULL_LAYOUT))
+    release.check_layout({"TIGER_BRAIN_ENABLED": "true"})
+
+
+def test_zinzan_check_asks_only_for_server_a(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(release, "load_layout", lambda root=release.ROOT: dict(ZINZAN_LAYOUT))
+    monkeypatch.setattr(release, "_environment_values", lambda switches: {})
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"sha": C[0], "images": {}}))
+    assert release.main(["check", "--plan", str(plan)]) == 1
+    output = capsys.readouterr().out
+    assert "layout: zinzan on servers a" in output
+    assert "server a: SERVER_A_AGE_RECIPIENT" in output
+    assert "server b:" not in output
+
+
+def test_servers_command_keeps_only_the_layouts_servers(monkeypatch, capsys):
+    monkeypatch.setattr(release, "load_layout", lambda root=release.ROOT: dict(ZINZAN_LAYOUT))
+    for want, have in (("a b", "a"), ("b", ""), ("gpu", "gpu"), ("a", "a")):
+        assert release.main(["servers", "--want", want]) == 0
+        assert capsys.readouterr().out.strip() == have
+    monkeypatch.setattr(release, "load_layout", lambda root=release.ROOT: dict(FULL_LAYOUT))
+    assert release.main(["servers", "--want", "a b"]) == 0
+    assert capsys.readouterr().out.strip() == "a b"
+
+
+def test_workflow_deploys_only_the_layouts_servers():
+    import yaml
+    text = (ROOT / ".github/workflows/server-release.yml").read_text()
+    steps = yaml.safe_load(text)["jobs"]["release"]["steps"]
+    step = next(s for s in steps if s.get("id") == "layout")
+    assert "release.py servers --want" in step["run"] and "layout.json" in step["run"]
+    assert "needs.release.outputs.promoted == 'a b'" not in text
+    assert text.count("needs.release.outputs.complete == 'true'") == 3
