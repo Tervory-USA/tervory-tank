@@ -342,6 +342,24 @@ CREATE INDEX IF NOT EXISTS rig_feed_receipts_tenant_created ON agent_rig.feed_re
 -- RIG-3: source provenance for per-feed pricing. Amounts stay private.
 ALTER TABLE agent_rig.supplier_costs ADD COLUMN IF NOT EXISTS feed_metadata jsonb NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE agent_rig.feed_receipts ADD COLUMN IF NOT EXISTS feed_id text NOT NULL DEFAULT '';
+-- Best price (founder, 9 Dec 2026): every supplier's cost for a product is kept, one row
+-- per provider, site and feed. supplier_costs holds the cheapest landed one, which sets
+-- the shop price. Store-only, like supplier_costs. Repeat-safe backfill from the winners.
+CREATE TABLE IF NOT EXISTS agent_rig.supplier_cost_offers (
+    tenant_id uuid NOT NULL,
+    sku text NOT NULL,
+    provider text NOT NULL,
+    site text NOT NULL,
+    feed_id text NOT NULL DEFAULT '',
+    cost numeric NOT NULL CHECK (cost >= 0),
+    currency text NOT NULL,
+    feed_metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id,sku,provider,site,feed_id)
+);
+INSERT INTO agent_rig.supplier_cost_offers(tenant_id,sku,provider,site,feed_id,cost,currency,feed_metadata,updated_at)
+    SELECT tenant_id,sku,provider,site,coalesce(feed_metadata->>'feed_id',''),cost,currency,feed_metadata - 'feed_id',updated_at
+    FROM agent_rig.supplier_costs ON CONFLICT DO NOTHING;
 
 -- COST-GUARD (#505): pricing inputs a catalogue import put in attributes
 -- (Custom Nation's export_usd) live here, never in agent_rig.products.attributes.
@@ -420,6 +438,14 @@ CREATE TABLE IF NOT EXISTS agent_rig.rig_3d_kiosks (
     id uuid NOT NULL,
     revision bigint NOT NULL DEFAULT 0 CHECK (revision >= 0),
     PRIMARY KEY (tenant_id,id)
+);
+-- Store-defined finishes (for example coating colours) for a product's 3D view.
+CREATE TABLE IF NOT EXISTS agent_rig.rig_3d_finishes (
+    tenant_id uuid NOT NULL,
+    product_id text NOT NULL,
+    finishes jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(finishes) = 'array'),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id, product_id)
 );
 -- End RIG-5.
 

@@ -3,6 +3,7 @@ from pathlib import Path
 from uuid import UUID
 import hmac
 import os
+import re
 
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
@@ -11,7 +12,7 @@ from chassis.tenant_db import activate_tenant
 
 from rigbox.service import RigError
 from .api import engine, Mount
-from .contracts import Job, Review, Strict
+from .contracts import Finishes, Job, NAME, Review, STUDIO_FILES, Strict
 
 router = APIRouter(prefix="/v1/rig/internal/3d/workspace")
 
@@ -30,8 +31,40 @@ class Approval(Item):
     review: Review
 
 
+class Media(Item):
+    name: str
+
+
+class Product(Strict):
+    product_id: str = Field(pattern=NAME)
+
+
 class Runtime(Strict):
     name: str
+
+
+@router.post("/upload/{name}")
+async def upload(name: str, request: Request):
+    """One capture photo from the Workspace capture page (via Tank's proxy)."""
+    expected = os.environ.get("TANK_KEY", "")
+    presented = request.headers.get("x-tank-key", "")
+    if not expected or not presented or not hmac.compare_digest(expected.encode(), presented.encode()):
+        raise RigError("unauthorized", "Room authorization is required.", 401)
+    # Tank's room call carries tenant and administrator as query values.
+    try:
+        tenant = UUID(request.query_params.get("tenant_id", ""))
+    except ValueError:
+        raise RigError("invalid", "The request is not valid.", 422) from None
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,160}", request.query_params.get("actor", "")):
+        raise RigError("unauthorized", "Administrator authorization is required.", 403)
+    from rigbox.rooms import require_owner
+    require_owner(tenant)
+    activate_tenant(tenant)
+    value = engine(request)
+    await value.require(str(tenant))
+    data = await request.body()
+    await value.assets.upload(str(tenant), name, data)
+    return {"saved": True, "name": name, "bytes": len(data)}
 
 
 @router.post("/{operation}")
@@ -80,6 +113,16 @@ async def workspace(operation: str, body: Call, request: Request):
             item = Item.model_validate(body.payload)
             return Response(await value.asset(tenant, item.id, preview=True), media_type="model/gltf-binary",
                             headers={"Cache-Control": "private, no-store"})
+        if operation == "studio":
+            item = Media.model_validate(body.payload)
+            if item.name not in STUDIO_FILES:
+                raise RigError("invalid", "No studio file is available.", 404)
+            data, media = await value.studio(tenant, item.id, item.name)
+            return Response(data, media_type=media, headers={"Cache-Control": "private, no-store"})
+        if operation == "finishes":
+            return await value.finishes(tenant, Product.model_validate(body.payload).product_id)
+        if operation == "set-finishes":
+            return await value.set_finishes(tenant, Finishes.model_validate(body.payload))
         if operation == "runtime":
             name = Runtime.model_validate(body.payload).name
             allowed = {"runtime.js": "text/javascript", "basis/basis_transcoder.js": "text/javascript",

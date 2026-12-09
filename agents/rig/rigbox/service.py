@@ -524,7 +524,9 @@ class Service:
         bundle = await self._bundle(tenant_id, product_id)
         if product_detail(bundle) is None:
             raise RigError("not_found", "No such product.", 404)
-        built = build_setups(bundle)
+        from rigbox.best_value import best_value
+
+        built = best_value(build_setups(bundle), bundle, product_id)
         if (await self._shop(tenant_id)).get("search"):
             from rigbox.guided_search import enrich_setups
 

@@ -13,7 +13,7 @@ from chassis.tenant_db import activate_tenant
 
 from rigbox.api import _admin, _auth, _ok, _tenant
 from rigbox.service import RigError
-from .contracts import Assembly, Job, NAME, Review, Strict
+from .contracts import Assembly, Finishes, Job, NAME, Review, STUDIO_FILES, Strict
 
 router = APIRouter(prefix="/v1/rig")
 
@@ -80,7 +80,10 @@ async def asset(request: Request, job_id: UUID):
     response = _ok(request, {})
     return Response(data, media_type="model/gltf-binary", headers={
         **{k: v for k, v in response.headers.items() if k not in {"content-length", "content-type"}},
-        "Cache-Control": "private, no-store", "Vary": "Origin, X-Rig-Key", "X-Content-Type-Options": "nosniff",
+        # An approved job's bytes never change (immutable job outputs), so the browser may
+        # keep them; revocation is enforced by /3d/assembly, which stops listing the model.
+        "Cache-Control": "private, max-age=31536000, immutable", "Vary": "Origin, X-Rig-Key",
+        "X-Content-Type-Options": "nosniff",
     })
 
 
@@ -169,6 +172,30 @@ async def approve(request: Request, job_id: UUID, body: Review):
     # The stored key hash identifies the authenticated reviewer, never raw key material.
     reviewer = str(row.get("key_hash") or "tenant-admin")
     return _ok(request, await engine(request).approve(_tenant(request), job_id, body, reviewer))
+
+
+@router.get("/admin/3d/studio/{job_id}/{name}")
+async def studio(request: Request, job_id: UUID, name: str):
+    await _admin(request)
+    if name not in STUDIO_FILES:
+        raise RigError("not_found", "No studio file is available.", 404)
+    data, media = await engine(request).studio(_tenant(request), job_id, name)
+    return Response(data, media_type=media, headers={"Cache-Control": "private, no-store",
+        "Content-Disposition": f'attachment; filename="{job_id}-{name}"', "X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/admin/3d/finishes/{product_id}")
+async def finishes(request: Request, product_id: str):
+    await _admin(request)
+    if not re.fullmatch(NAME, product_id):
+        raise RigError("invalid", "No such product.", 422)
+    return _ok(request, await engine(request).finishes(_tenant(request), product_id))
+
+
+@router.put("/admin/3d/finishes")
+async def set_finishes(request: Request, body: Finishes):
+    await _admin(request)
+    return _ok(request, await engine(request).set_finishes(_tenant(request), body))
 
 
 @router.post("/admin/3d/mounts")
