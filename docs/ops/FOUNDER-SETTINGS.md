@@ -897,6 +897,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `SUITE_RESULT` | No | The workflow supplies this input for its job. |
 | `SUITE_SHARD` | No | The workflow supplies this input for its job. |
 | `SUITE_SHARDS` | No | The workflow supplies this input for its job. |
+| `SUITE_TARGETS` | No | The workflow supplies this input for its job. |
 | `SUITE_TEST_TIMEOUT` | No | The workflow supplies this input for its job. |
 | `SUITE_WORKERS` | No | The workflow supplies this input for its job. |
 | `TEST_TARGETS` | No | The workflow supplies this input for its job. |

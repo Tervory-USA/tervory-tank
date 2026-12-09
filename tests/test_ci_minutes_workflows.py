@@ -88,7 +88,8 @@ def _scope_module():
 
 @pytest.mark.parametrize("paths", [[], ["README.md"], ["docs/spec.json", "agents/rig/README.md"]])
 def test_docs_select_no_checks(paths):
-    assert _scope_module().select(paths) == {"run": False, "full": False, "tisan": False, "tests": [], "savings": False}
+    assert _scope_module().select(paths) == {"run": False, "full": False, "tisan": False, "tests": [], "savings": False,
+                                             "lock_only": False}
 
 
 @pytest.mark.parametrize("room", ["base", "tiger", "market_lab", "radix", "rig", "tisan", "zenas"])
@@ -117,7 +118,63 @@ def test_room_changes_keep_safety_without_unrelated_room_tests(room):
 def test_shared_or_unknown_paths_run_everything(path):
     scope = _scope_module().select(["agents/rig/app.py", path])
     scope.pop("savings")
-    assert scope == {"run": True, "full": True, "tisan": True, "tests": ["."]}
+    assert scope == {"run": True, "full": True, "tisan": True, "tests": ["."], "lock_only": False}
+
+
+# --- 9 Dec 2026 (Actions minutes): automatic lock PRs that only move a lock line.
+
+LOCK = "ops/servers/products-lock.json"
+
+
+@pytest.mark.parametrize("paths", [[LOCK], [LOCK, "docs/ops/notes.md"]])
+def test_lock_only_change_runs_lock_and_safety_tests_on_one_shard(paths):
+    scope = _scope_module().select(paths)
+    assert scope["run"] and not scope["full"] and scope["lock_only"]
+    assert not scope["savings"] and not scope["tisan"]
+    for required in ("test_product_lock.py", "test_diff_gate.py", "test_servers_release.py",
+                     "test_servers_updater.py", "test_deploy_images.py", "test_rooms_door.py",
+                     "test_secrets.py", "test_tenant_scoping.py", "test_tank_one_door.py"):
+        assert f"tests/{required}" in scope["tests"], required
+    # Every Python test that reads the lock file is selected.
+    readers = {str(p.relative_to(ROOT)) for p in (ROOT / "tests").rglob("test_*.py")
+               if "products-lock" in p.read_text(encoding="utf-8")}
+    assert readers <= set(scope["tests"]), sorted(readers - set(scope["tests"]))
+
+
+@pytest.mark.parametrize("other", ["tank/skills/x/1.0.0/run.py", "workspace/app/page.tsx", "agents/zenas/app.py",
+                                   ".github/workflows/ci.yml", "ops/servers/release.py"])
+def test_lock_with_a_mirror_or_code_change_is_not_lock_only(other):
+    scope = _scope_module().select([LOCK, other])
+    assert not scope["lock_only"]
+    if not other.startswith("agents/"):
+        assert scope["full"] and scope["tests"] == ["."]
+
+
+def test_tank_job_uses_one_shard_and_the_selection_only_for_lock_only():
+    job = _load(CI)["jobs"]["tank"]
+    assert _load(CI)["jobs"]["changes"]["outputs"]["lock_only"] == "${{ steps.scope.outputs.lock_only }}"
+    shard = job["strategy"]["matrix"]["shard"]
+    step = next(step for step in job["steps"] if step.get("name") == "Full offline test suite")
+    for lock_only, shards, count in (("true", [1], "1"), ("false", list(range(1, 11)), "10")):
+        needs = {"changes": {"outputs": {"lock_only": lock_only, "tests": '["tests/test_product_lock.py"]'}}}
+        assert _eval(shard, needs=needs) == shards
+        assert _eval(step["env"]["SUITE_SHARDS"], needs=needs) == count
+        targets = _eval(step["env"]["SUITE_TARGETS"], needs=needs)
+        assert targets == ('["tests/test_product_lock.py"]' if lock_only == "true" else "")
+
+
+def test_offline_suite_targets_drop_files_run_elsewhere(monkeypatch):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("offline_suite_t", ROOT / ".github/scripts/offline_suite.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setenv("SUITE_TARGETS", "")
+    assert module.selected_targets() == []
+    monkeypatch.setenv("SUITE_TARGETS", '["."]')
+    assert module.selected_targets() == []
+    monkeypatch.setenv("SUITE_TARGETS", json.dumps(["tests/test_product_lock.py", "tests/test_servers_monitoring.py",
+                                                    "tests/ci_security/test_security.py"]))
+    assert module.selected_targets() == ["tests/test_product_lock.py"]
 
 
 @pytest.mark.parametrize(("paths", "expected"), [

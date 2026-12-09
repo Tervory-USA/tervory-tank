@@ -5,6 +5,7 @@ at 21:17:42 UTC, then the tank job printed nothing until its 30-minute timeout c
 at 21:32:44 UTC. These tests run real pytest/xdist subprocesses on tiny fixture suites.
 """
 import importlib.util
+import json
 import os
 import signal
 import subprocess
@@ -190,9 +191,13 @@ def test_shards_cover_every_collected_file_exactly_once_and_stay_balanced():
 def test_ci_runs_ten_shards_and_unsharded_runs_everything(monkeypatch):
     suite = _suite()
     job = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["tank"]
-    assert job["strategy"]["matrix"]["shard"] == list(range(1, 11)) and job["strategy"]["fail-fast"] is False
+    # 9 Dec 2026: lock-only PRs use one shard (tests/test_ci_minutes_workflows.py); every other
+    # pull request keeps ten. The expression's fallback is the full matrix.
+    shard = job["strategy"]["matrix"]["shard"]
+    full = json.loads(shard.split("|| '", 1)[1].split("'", 1)[0])
+    assert full == list(range(1, 11)) and job["strategy"]["fail-fast"] is False
     step = next(s for s in job["steps"] if s.get("name") == "Full offline test suite")
-    assert step["env"]["SUITE_SHARDS"] == len(job["strategy"]["matrix"]["shard"])
+    assert step["env"]["SUITE_SHARDS"].split("|| '", 1)[1].split("'", 1)[0] == str(len(full))
     monkeypatch.delenv("SUITE_SHARDS", raising=False)
     monkeypatch.delenv("SUITE_SHARD", raising=False)
     assert suite.shard_of() == (1, 1)
