@@ -12,7 +12,7 @@ from uuid import UUID
 
 from rigbox.logic import fitting_parts, reprice, rule_matches
 from rigbox.service import RigError
-from .contracts import Assembly, Job, Report, Review
+from .contracts import Assembly, Finishes, Job, Report, Review, STUDIO_TYPES
 from .forge import photo_sources
 
 
@@ -94,6 +94,7 @@ class Engine:
                 await self.store.finish(tenant, job.id, "failed", result.report.model_dump(mode="json"), reason)
             else:
                 await self.assets.put(tenant, job.id, data)
+                await self._keep_studio(tenant, job, result.report)
                 # Price is a real catalogue read after the geometry checks, not
                 # a synthetic client timer or an inferred approval milestone.
                 await self.catalogue.product(tenant, job.product_id)
@@ -106,6 +107,38 @@ class Engine:
                     'outcome': 'delivered', 'cost': costs}])
                 await self.store.finish(tenant, job.id, "draft", result.report.model_dump(mode="json"))
         return self.job_view(await self.store.job(tenant, job.id))
+
+    async def _keep_studio(self, tenant, job, report):
+        """Copy the forge's studio media next to the model. Media are optional:
+        a missing file is dropped from the report, never a reason to fail."""
+        fetch = getattr(self.forge, "studio", None)
+        kept = []
+        for name in report.studio if fetch else []:
+            try:
+                await self.assets.put_media(tenant, job.id, name, await fetch(job, name))
+                kept.append(name)
+            except Exception:
+                continue
+        report.studio = kept
+
+    async def studio(self, tenant, job_id, name):
+        """Packshots and turntable video for a reviewed or draft model (admins only)."""
+        await self.require(tenant)
+        row = await self.store.job(tenant, job_id)
+        if not row or row["status"] not in {"draft", "approved"} or name not in (row["report"] or {}).get("studio", []):
+            fail("No studio file is available.", 404)
+        data = await self.assets.get_media(tenant, job_id, name)
+        return data, STUDIO_TYPES["." + name.rsplit(".", 1)[-1]]
+
+    async def set_finishes(self, tenant, body: Finishes):
+        await self.require(tenant)
+        await self.catalogue.product(tenant, body.product_id)
+        await self.store.set_finishes(tenant, body.product_id, [f.model_dump() for f in body.finishes])
+        return {"saved": True, "product_id": body.product_id, "finishes": len(body.finishes)}
+
+    async def finishes(self, tenant, product_id):
+        await self.require(tenant)
+        return {"product_id": product_id, "finishes": await self.store.finishes(tenant, product_id)}
 
     async def approve(self, tenant, job_id, review: Review, reviewer):
         await self.require(tenant)
@@ -161,8 +194,9 @@ class Engine:
                 "product_id": request.product_id, "photo": photo_url(centre.get("image_url") or ""),
                 "valid_until": int(time.time()) + 300, "options": {}}
         if not model:
-            return {**base, "available": False, "models": []}
+            return {**base, "available": False, "models": [], "finishes": []}
         models = [self.public_model(model, "centre", None)]
+        base["finishes"] = await self.store.finishes(tenant, request.product_id)
         for part in setup["parts"][1:]:
             sku, role = part["product"]["id"], part["role"]
             asset = await self.store.approved(tenant, sku)
