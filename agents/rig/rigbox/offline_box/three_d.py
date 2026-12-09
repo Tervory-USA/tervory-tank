@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from rigbox.three_d.contracts import Report
+from rigbox.three_d.contracts import Finishes, Report
 
 
 class PackError(RuntimeError):
@@ -33,7 +33,12 @@ def _load(path: Path) -> dict[str, Any]:
             report = Report.model_validate(row["report"]).model_dump(mode="json")
             checked.append({"id": str(UUID(str(row["id"]))), "product_id": str(row["product_id"]),
                             "status": "approved", "report": report, "file": file})
-        return {"enabled": pack.get("enabled") is True, "models": checked,
+        finishes = pack.get("finishes", {})
+        if not isinstance(finishes, dict):
+            raise ValueError
+        finishes = {str(product): Finishes.model_validate({"product_id": str(product), "finishes": rows})
+                    .model_dump(mode="json")["finishes"] for product, rows in finishes.items()}
+        return {"enabled": pack.get("enabled") is True, "models": checked, "finishes": finishes,
                 "mounts": [{"part": str(m["part"]), "target": str(m["target"]),
                             "mount_points": {"centre": str(m["centre_anchor"]), "part": str(m["part_anchor"])}}
                            for m in mounts]}
@@ -69,6 +74,10 @@ class LocalThreeD:
         points = {(m["part"], m["target"]): m["mount_points"] for m in self._pack(tenant)["mounts"]}
         return [{"rule": f.get("rule") or {}, "mount_points": points[(part, f.get("fits_sku") or f.get("fits_family"))]}
                 for f in fits if (part, f.get("fits_sku") or f.get("fits_family")) in points]
+
+    async def finishes(self, tenant, product_id):
+        # Finishes are set online; a box pack can carry them per product (optional).
+        return [dict(f) for f in self._pack(tenant).get("finishes", {}).get(str(product_id), [])]
 
     async def kiosk(self, tenant, kiosk_id, reset=False):
         # Remote reset needs a connection: Start again on the terminal still clears locally.
