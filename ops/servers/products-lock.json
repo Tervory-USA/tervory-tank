@@ -195,14 +195,14 @@
     },
     "radix": {
       "repo": "Tervory-AI/tervory-radix",
-      "commit": "52ad53a82bf8a5e7b94591dfcb38d9cb780adedc",
+      "commit": "fa22a565a466c7985a42a67ab6b38510ac8b3e74",
       "image": "ghcr.io/tervory-ai/radix",
-      "digest": "sha256:f07239f482ee44fe76aa233c6cbc287aa9b0fbaa995db46498849df090b71705",
+      "digest": "sha256:e46db4a42ed31eeaa8a28d67679d610436b9efd8262ef2d60ecba8889d9288a5",
       "mirror": {
         "path": "agents/radix",
         "tree": "18986f49c940d49b351a3b98730fed2922e6c7b5"
       },
-      "tank_commit": "e2e209d419babf4e227eebe50dd485e9afb3ac5e",
+      "tank_commit": "3860709bed1d4a15d7c3d505348bc1a798e031aa",
       "tank_paths": "agents/_chassis/chassis agents/_chassis/requirements.txt"
     },
     "autumbra-room": {
