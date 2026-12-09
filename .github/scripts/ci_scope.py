@@ -29,6 +29,17 @@ SAVINGS_PATHS = (
     "tests/test_core2_savings_page.mjs", "tests/client-copy.cjs",
     ".github/workflows/ci.yml", ".github/scripts/ci_scope.py", "unknown-change",
 )
+# A pull request that only moves product lines in the lock (product-image.yml's automatic lock
+# PRs, about half of all CI minutes in the week of 2 Dec 2026) changes no code Tank runs. It runs
+# the safety tests plus every test that reads the lock or the release tooling, on one shard.
+# A lock PR that also replaces a mirror (tank/skills, workspace/, agents/<room>/...) still runs
+# the full suite or its room selection, as before.
+LOCK_FILE = "ops/servers/products-lock.json"
+LOCK_TESTS = (
+    "test_product_lock.py", "test_diff_gate.py", "test_servers_*.py", "test_deploy_images.py",
+    "test_engine_live_scripts.py", "test_rooms_door.py", "test_mirror_builds_pass_tank.py",
+    "test_ci_minutes_workflows.py",
+)
 # Always check secrets, room/client isolation, region boundaries, and schema apply.
 SAFETY = (
     "test_secrets.py", "test_agent_chassis.py", "test_agent_roles.py",
@@ -43,15 +54,19 @@ def select(paths: list[str]) -> dict:
     code = [p for p in paths if not (p.startswith("docs/") or p.endswith(".md"))]
     rooms = set()
     full = False
+    lock = False
     for path in code:
         parts = path.split("/")
-        if len(parts) >= 3 and parts[0] == "agents" and parts[1] in ROOM_TESTS:
+        if path == LOCK_FILE:
+            lock = True
+        elif len(parts) >= 3 and parts[0] == "agents" and parts[1] in ROOM_TESTS:
             rooms.add(parts[1])
         else:
             full = True
     tests = set()
     if code and not full:
-        for pattern in (*SAFETY, *(p for room in sorted(rooms) for p in ROOM_TESTS[room])):
+        lock_patterns = LOCK_TESTS if lock else ()
+        for pattern in (*SAFETY, *lock_patterns, *(p for room in sorted(rooms) for p in ROOM_TESTS[room])):
             tests.update(str(p.relative_to(ROOT)) for p in (ROOT / "tests").glob(pattern))
         # Cross-room tests may have unrelated names. Keep every Python test
         # that references a changed room, using either paths or dotted imports.
@@ -66,7 +81,9 @@ def select(paths: list[str]) -> dict:
             tests.update(str(p.relative_to(ROOT)) for p in (ROOT / "agents" / room).rglob("test_*.py"))
     savings = any(path.startswith(SAVINGS_PATHS) for path in code)
     return {"run": bool(code), "full": full, "tisan": full or "tisan" in rooms,
-            "tests": ["."] if full else sorted(tests), "savings": savings}
+            "tests": ["."] if full else sorted(tests), "savings": savings,
+            # Only the lock (and docs) changed: the tank job runs `tests` on one shard.
+            "lock_only": lock and not full and not rooms}
 
 
 def changed_paths() -> list[str]:

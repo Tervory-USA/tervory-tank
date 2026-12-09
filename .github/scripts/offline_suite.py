@@ -32,6 +32,7 @@ until the 30-minute job timeout cancelled it at 21:32:44 UTC, with no stack):
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import subprocess
@@ -188,6 +189,19 @@ def main_ignores() -> list[str]:
     return [f"--ignore={p}" for p in [*ALONE, *ELSEWHERE, *SIDE_WORKFLOW]]
 
 
+def selected_targets() -> list[str]:
+    """SUITE_TARGETS (ci_scope.py's JSON test list) minus what runs elsewhere; [] = whole suite."""
+    raw = os.environ.get("SUITE_TARGETS", "").strip()
+    targets = json.loads(raw) if raw else []
+    if not targets or "." in targets:
+        return []
+    skipped = [p.rstrip("/") for p in (*ALONE, *ELSEWHERE, *SIDE_WORKFLOW)]
+    kept = [t for t in targets if not any(t == s or t.startswith(s + "/") for s in skipped)]
+    if not kept:
+        raise SystemExit("SUITE_TARGETS selected no test files")
+    return kept
+
+
 def prepare_rig_tools(files: list[str], env: dict[str, str]) -> None:
     """Only the shard owning real R3D conversions needs the pinned CPU toolchain.
 
@@ -214,7 +228,12 @@ def main(extra: list[str]) -> int:
     index, count = shard_of()
     ignores = main_ignores()
     env, failed = clean_env(), []
-    if count == 1:
+    targets = selected_targets()
+    if targets:
+        # A lock-only pull request (ci_scope.py lock_only): just the selected files, one shard.
+        main_args = targets
+        print(f"selected: {len(main_args)} test files", flush=True)
+    elif count == 1:
         main_args = ignores
     else:
         main_args = split_files(collected_files(ignores, env), index, count)

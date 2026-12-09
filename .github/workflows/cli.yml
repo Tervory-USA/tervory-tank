@@ -24,6 +24,32 @@ concurrency:
   group: cli-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  # 9 Dec 2026 (Actions minutes): macOS bills 10x and Windows 2x. Their legs run only npm test in
+  # cli/, which is OPLI's mirror: OPLI's own check.yml runs macOS and Windows on every OPLI pull
+  # request. Here they run only when cli/ itself (or this workflow) changes, or by hand.
+  cli-changed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      native: ${{ steps.diff.outputs.native }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Did cli/ or this workflow change?
+        id: diff
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT_NAME" != pull_request ] || [ -z "$BASE" ]; then echo "native=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if git diff --name-only "$BASE...$HEAD" -- cli .github/workflows/cli.yml | grep -q .; then
+            echo "native=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "native=false" >> "$GITHUB_OUTPUT"
+          fi
   fake-tank:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -138,6 +164,8 @@ jobs:
           test -s "$RUNNER_TEMP/cli-image/install.sh" && test -s "$RUNNER_TEMP/cli-image/latest.json"
 
   macos:
+    needs: cli-changed
+    if: ${{ needs.cli-changed.outputs.native == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
@@ -175,6 +203,8 @@ jobs:
           npm test
         working-directory: cli
   windows:
+    needs: cli-changed
+    if: ${{ needs.cli-changed.outputs.native == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 20
     defaults:
