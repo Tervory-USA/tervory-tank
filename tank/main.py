@@ -5581,6 +5581,8 @@ __import__("idempotency").bind(app)
 app.add_middleware(__import__("idempotency").IdempotencyMiddleware)
 from request_identity import AssertionMiddleware
 app.add_middleware(AssertionMiddleware)
+# PostHog server events and errors (posthog_events.py): off unless POSTHOG_PROJECT_API_KEY is set.
+app.add_middleware(__import__("posthog_events").PosthogEventsMiddleware)
 
 __import__('skala_runtime').install(app, lambda: {
     'DATABASE_URL': DATABASE_URL, 'TANK_API_KEY': TANK_API_KEY,

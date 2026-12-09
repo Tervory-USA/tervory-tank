@@ -545,16 +545,13 @@ def call_adapter(req, caller: str | None, *, budget_run=None, cap=None, book=Non
 async def legal_scope(req) -> bool:
     # Reuse the approved Zenas rules, never introduce a second paid scope call.
     # Ambiguous scope stays with the existing Zenas workflow instead of MoA.
-    import importlib.util
+    # zenas.scope 1.3.0+ ships no rules.py; agent_skills finds Tank's shared rules file.
+    from agent_skills import zenas_scope_rules
     rt = runtime()
     try:
         version = await rt._pick_version('zenas.scope', False)
         package = rt.get_package('zenas.scope', version)
-        spec = importlib.util.spec_from_file_location('moa_zenas_scope', package.path / 'rules.py')
-        if spec is None or spec.loader is None:
-            return False
-        rules = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(rules)
+        rules = zenas_scope_rules(package.path)
         result = rules.classify('\n'.join(m.content for m in req.messages),
                                 'za' if rt.box_region()=='za' else 'us')
         return result.get('in_scope') is True and result.get('criminal') is False

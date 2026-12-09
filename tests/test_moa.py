@@ -273,3 +273,23 @@ async def test_legal_partial_result_keeps_cited_json_and_missing_metadata():
                        legal=True, legal_check=checked)
     assert json.loads(result.content) == json.loads(content)
     assert result.missing == ['data']
+
+
+def test_legal_scope_reads_shared_rules_when_package_has_none(monkeypatch):
+    """zenas.scope 1.3.0+ ships no rules.py; MoA must still classify (it returned False before)."""
+    package = Path(__file__).resolve().parents[1] / "tank/skills/zenas.scope/1.3.0"
+    assert not (package / "rules.py").exists()
+
+    class Runtime:
+        async def _pick_version(self, name, _):
+            return "1.3.0"
+
+        def get_package(self, name, version):
+            return type("Package", (), {"path": package})()
+
+        def box_region(self):
+            return "us-east"
+
+    monkeypatch.setattr(moa, "runtime", lambda: Runtime())
+    request = type("Req", (), {"messages": [type("M", (), {"content": "Review a written supply agreement."})()]})()
+    assert asyncio.run(moa.legal_scope(request)) is True
