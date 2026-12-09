@@ -264,6 +264,8 @@ Postgres, Redis and Qdrant run on servers a and b themselves (founder, 8 Dec 202
 | `WORKSPACE_STATE` | No | Workers Durable Object binding in workspace/wrangler.jsonc; wrangler creates it on deploy. Without it each user's last view and waiting work are not kept. |
 | `WORKSPACE_TENANTS` | No | Workers Durable Object binding in workspace/wrangler.jsonc; wrangler creates it on deploy. Without it waiting work is not paced or replayed per tenant. |
 | `WORKSPACE_UPLOADS` | No | Workers R2 binding in workspace/wrangler.jsonc; workspace-deploy.yml creates the bucket with scripts/edge_provision.mjs. Without it waiting uploads are not kept. |
+| `RIG_MODELS` | No | Workers R2 binding in workspace/wrangler.jsonc to Rig's bucket (tervory-rig), read only under its approved-model prefix. Serves app.tervory.com/rig-models/<sha256>.glb from Cloudflare's edge. Without it Rig's 3D models are served by Rig itself. |
+| `RIG_3D_MODEL_BASE` | No | Defaults to https://app.tervory.com/rig-models in Rig's compose files. Set it empty to serve 3D models from Rig itself. |
 | `WORKSPACE_WORK` | No | Workers Queue binding in workspace/wrangler.jsonc; workspace-deploy.yml creates the queues with scripts/edge_provision.mjs. Without it waiting work is not queued. |
 | `XDG_CONFIG_HOME` | No | scripts/edge_smoke.mjs passes it to wrangler dev; workspace-deploy.yml sets it to the runner's temp folder. Unset, it uses .tmp/config in the checkout. |
 
