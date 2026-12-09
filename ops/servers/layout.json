@@ -1,0 +1,5 @@
+{
+  "layout": "zinzan",
+  "servers": ["a"],
+  "about": "Founder, 9 Dec 2026: Zin.Zan alone on one small server now; the other products, their brains, Tervor and ZA wait. 'zinzan' runs only the services without the profile 'full' in docker-compose.production.yml. To grow: set layout to full and servers to [\"a\", \"b\"]; the big servers restore the database from its R2 backups (ops/servers/db/README.md)."
+}

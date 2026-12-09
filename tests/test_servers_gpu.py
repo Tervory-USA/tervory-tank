@@ -36,6 +36,12 @@ def _load(name: str, path: Path):
 
 
 release = _load("servers_release", ROOT / "ops/servers/release.py")
+
+
+@pytest.fixture(autouse=True)
+def full_layout(monkeypatch):
+    """These tests are about the two-server layout (ops/servers/layout.json may say otherwise)."""
+    monkeypatch.setattr(release, "load_layout", lambda root=release.ROOT: {"layout": "full", "servers": ("a", "b")})
 updater = _load("servers_updater", ROOT / "ops/servers/updater.py")
 node = _load("tervor_vllm", ROOT / "ops/servers/gpu/tervor_vllm.py")
 relay = _load("gpu_relay", ROOT / "ops/servers/edge/gpu_relay.py")
@@ -77,9 +83,9 @@ def test_serving_is_off_unless_the_profile_is_on():
     assert set(off["services"]) == {"cloudflared", "gpu-health"}, "no GPU service runs while serving is off"
     on = render(GPU, "tervor-gpu")
     assert set(SERVING) <= set(on["services"])
-    assert release.profiles_for({"ZA_ON_SERVERS": "false"}, release.ALL_ROLES) == {"a": [], "b": [], "gpu": []}
+    assert release.profiles_for({"ZA_ON_SERVERS": "false"}, release.ALL_ROLES) == {"a": ["full"], "b": ["full"], "gpu": []}
     assert release.profiles_for({"TERVOR_GPU_SERVING_ENABLED": "true", "ZA_ON_SERVERS": "false"}, ("a", "gpu")) == {
-        "a": ["tervor-gpu"], "gpu": ["tervor-gpu"]}
+        "a": ["tervor-gpu", "full"], "gpu": ["tervor-gpu"]}
     production = render(PRODUCTION)
     assert "tervor-gpu" not in production["services"], "the relay on a and b is off as well"
     assert "tervor-gpu" in render(PRODUCTION, "tervor-gpu")["services"]

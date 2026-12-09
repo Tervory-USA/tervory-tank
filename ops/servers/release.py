@@ -18,6 +18,7 @@ Each server's updater (updater.py) pulls the tag server-<role> and applies a sig
                                      the environment's secrets and variables), encryption, signature
                                      a plan also stops, naming them, when a product image was
                                      built against an older Tank than S (check_tank_current)
+  servers  --want "a b"              the asked servers the layout has (layout.json), for the workflow
   rebuild-stale --sha S [--dry-run]  ask each product built against an older Tank to rebuild against
                                      S (a tank-updated repository_dispatch, sent with GH_TOKEN)
   check    --plan P                  what a deploy would stop on (missing settings by name, age
@@ -114,6 +115,20 @@ ZA_SWITCH = "ZA_ON_SERVERS"
 # their passwords and the key of ZA's own backup bucket.
 ZA_REQUIRED = ("ZA_POSTGRES_PASSWORD", "ZA_QDRANT_API_KEY", "ZA_AGENT_DB_PASSWORD_ZENAS",
                "R2_ACCESS_KEY_ID_ZENAS", "R2_SECRET_ACCESS_KEY_ZENAS")
+# Which services and servers a release runs (founder, 9 Dec 2026): "zinzan" is the slim layout
+# for Zin.Zan and Rig side by side, on server a only: Tank and its stores, all of Rig (room,
+# browser, forge, brain and sandbox), sign-in, the Workspace and MCP.
+# Every service marked with the profile "full" in docker-compose.production.yml (the other
+# products, their brains, sandboxes and browsers) and ZA stay off. "full" is the two-server
+# layout. Growing is a one-line change here: the database follows through its R2 backups.
+LAYOUT_FILE = "ops/servers/layout.json"
+FULL_PROFILE = "full"
+LAYOUTS = {"full": (("a", "b"),), "zinzan": (("a",), ("a", "b"))}
+# Brains run only in the full layout; a slim release refuses a switch that would call one.
+# Rig's brain runs in both layouts (Rig works beside Zin.Zan).
+BRAIN_SWITCHES = ("GHOST_BRAIN_ENABLED", "MARKET_LAB_BRAIN_ENABLED",
+                  "RADIX_BRAIN_ENABLED", "TIGER_BRAIN_ENABLED", "TISAN_BRAIN_ENABLED",
+                  "TRIGGER_BRAIN_ENABLED", "ZENAS_BRAIN_ENABLED", "SKALA_BRAIN_ENABLED")
 SHA = deploy_images.SHA
 VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(:?[?-])?")
 RELEASE_PROVIDED = {"RELEASE_SHA", "RELEASE_ID", "SERVER_ROLE", "COMPOSE_PROFILES", "CLOUDFLARE_TUNNEL_TOKEN",
@@ -811,12 +826,43 @@ def za_on(values: dict[str, str]) -> bool:
     return True
 
 
-def profiles_for(values: dict[str, str], roles: Iterable[str]) -> dict[str, list[str]]:
-    """Compose profiles per server: the Tervor GPU services run only when serving is on, and the
-    ZA stack runs on servers a and b while ZA_ON_SERVERS is on."""
+def load_layout(root: Path = ROOT) -> dict:
+    """ops/servers/layout.json: {"layout": "full" | "zinzan", "servers": ["a"] or ["a", "b"]}."""
+    path = root / LAYOUT_FILE
+    data = json.loads(path.read_text()) if path.exists() else {"layout": "full", "servers": list(ROLES)}
+    name, servers = data.get("layout"), tuple(data.get("servers") or ())
+    if name not in LAYOUTS or servers not in LAYOUTS[name]:
+        raise SystemExit(f"layout.json: layout must be one of {sorted(LAYOUTS)} with servers "
+                         f"{' or '.join(str(list(s)) for s in LAYOUTS.get(name, ((),)))}")
+    return {"layout": name, "servers": servers}
+
+
+def layout_roles(plan_images: Iterable[str] = (), root: Path = ROOT) -> tuple[str, ...]:
+    """The servers a release goes to: the layout's, plus the GPU server when its image is planned."""
+    servers = load_layout(root)["servers"]
+    return (*servers, "gpu") if "IMAGE_VLLM" in plan_images else servers
+
+
+def check_layout(values: dict[str, str], root: Path = ROOT) -> None:
+    """A slim layout has no brains: refuse a switch that would send work to one."""
+    if load_layout(root)["layout"] == "full":
+        return
+    on = [name for name in BRAIN_SWITCHES if values.get(name, "").strip() == "true"]
+    if on:
+        raise SystemExit(f"the {load_layout(root)['layout']} layout runs no brains, but these are on: "
+                         f"{', '.join(on)} (turn them off, or set the layout to full)")
+
+
+def profiles_for(values: dict[str, str], roles: Iterable[str], root: Path = ROOT) -> dict[str, list[str]]:
+    """Compose profiles per server: the Tervor GPU services run only when serving is on, the other
+    products run only in the full layout, and the ZA stack runs on servers a and b while
+    ZA_ON_SERVERS is on (never in a slim layout)."""
     on = values.get("TERVOR_GPU_SERVING_ENABLED") == "true"
-    za = za_on(values)
-    return {role: ([GPU_PROFILE] if on else []) + ([ZA_PROFILE] if za and role in ROLES else [])
+    full = load_layout(root)["layout"] == "full"
+    za = full and za_on(values)
+    return {role: ([GPU_PROFILE] if on else [])
+            + ([FULL_PROFILE] if full and role in ROLES else [])
+            + ([ZA_PROFILE] if za and role in ROLES else [])
             for role in roles}
 
 
@@ -1075,7 +1121,13 @@ def main(argv: Iterable[str] | None = None) -> int:
     p.add_argument("--release-id", default="")
     p = sub.add_parser("rollback")
     p.add_argument("--role", choices=ALL_ROLES, required=True)
+    p = sub.add_parser("servers", help="the asked servers that the layout has, in order")
+    p.add_argument("--want", required=True)
     args = parser.parse_args(list(argv) if argv is not None else None)
+    if args.command == "servers":
+        have = (*load_layout()["servers"], "gpu")
+        print(" ".join(role for role in args.want.split() if role in have))
+        return 0
     registry = deploy_images.Registry()
     domain = os.environ.get("SERVER_DOMAIN") or "tervory.com"
     timeout_s = int(os.environ.get("SERVER_WAIT_S") or 1500)
@@ -1143,10 +1195,12 @@ def main(argv: Iterable[str] | None = None) -> int:
         # Server day, before the logins: what a deploy would stop on, by name, with no writes.
         plan = json.loads(Path(args.plan).read_text())
         values = _environment_values(load_switches(Path(args.switches)))
-        roles = ALL_ROLES if "IMAGE_VLLM" in plan["images"] else ROLES
+        roles = layout_roles(plan["images"])
         _, required, used = setting_names()
         signin = sorted(name for name in required & used if name.startswith("TRIGGER_SIGNIN_"))
         print("trigger-signin-api and trigger-signin-login on servers a and b: " + ", ".join(signin))
+        check_layout(values)
+        print(f"layout: {load_layout()['layout']} on servers {' '.join(load_layout()['servers'])}")
         problems = readiness(values, roles)
         for problem in problems:
             print(f"::error::{problem}")
@@ -1168,14 +1222,15 @@ def main(argv: Iterable[str] | None = None) -> int:
         account = os.environ.get("CLOUDFLARE_ACCOUNT_ID") or values.get("CLOUDFLARE_ACCOUNT_ID", "")
         settings = {}
         # The GPU server is in this release only when its image was planned (TERVOR_GPU_SERVER).
-        roles = ALL_ROLES if "IMAGE_VLLM" in plan["images"] else ROLES
+        check_layout(values, root)
+        roles = layout_roles(plan["images"], root)
         for role in roles:
             token = cloudflare_setup.tunnel_token(cf, account, role)
             print(f"::add-mask::{token}")
             settings[role] = settings_text(role, values, token, root, release_id=release_id)
         recipients = {role: values.get(f"SERVER_{role.upper()}_AGE_RECIPIENT", "") for role in roles}
         write_bundle(Path(args.out), plan["sha"], plan["images"], settings, recipients=recipients, root=root,
-                     profiles=profiles_for(values, roles),
+                     profiles=profiles_for(values, roles, root),
                      extra={"release_id": release_id, "engine_switches": switches,
                             "engine_switches_source": "rollout" if args.rollout else "file"})
         sign(Path(args.out), values.get("RELEASE_SIGNING_KEY", ""))
