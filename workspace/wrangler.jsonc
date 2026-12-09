@@ -32,7 +32,8 @@
       "durable_objects": {
         "bindings": [{ "name": "WORKSPACE_STATE", "class_name": "WorkspaceState" }, { "name": "WORKSPACE_TENANTS", "class_name": "TenantQueue" }]
       },
-      "r2_buckets": [{ "binding": "WORKSPACE_UPLOADS", "bucket_name": "workspace-waiting-uploads-staging" }],
+      "r2_buckets": [{ "binding": "WORKSPACE_UPLOADS", "bucket_name": "workspace-waiting-uploads-staging" },
+        { "binding": "RIG_MODELS", "bucket_name": "tervory-rig-staging" }],
       "queues": {
         "producers": [{ "binding": "WORKSPACE_WORK", "queue": "workspace-waiting-work-staging" }],
         "consumers": [{ "queue": "workspace-waiting-work-staging", "max_batch_size": 10, "max_batch_timeout": 1,
@@ -47,7 +48,9 @@
       "durable_objects": {
         "bindings": [{ "name": "WORKSPACE_STATE", "class_name": "WorkspaceState" }, { "name": "WORKSPACE_TENANTS", "class_name": "TenantQueue" }]
       },
-      "r2_buckets": [{ "binding": "WORKSPACE_UPLOADS", "bucket_name": "workspace-waiting-uploads" }],
+      // RIG_MODELS: Rig's own bucket, read only under its approved-model prefix (edge/rig-models.mjs).
+      "r2_buckets": [{ "binding": "WORKSPACE_UPLOADS", "bucket_name": "workspace-waiting-uploads" },
+        { "binding": "RIG_MODELS", "bucket_name": "tervory-rig" }],
       "queues": {
         "producers": [{ "binding": "WORKSPACE_WORK", "queue": "workspace-waiting-work" }],
         "consumers": [{ "queue": "workspace-waiting-work", "max_batch_size": 10, "max_batch_timeout": 1,

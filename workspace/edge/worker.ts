@@ -14,6 +14,7 @@ import { productHostRewritePath } from "../lib/product-hosts";
 import { stageUpload, type StagedBody } from "./upload";
 import { TenantQueue } from "./tenant-queue";
 import { consume } from "./delivery";
+import { serveRigModel } from "./rig-models.mjs";
 
 export { WorkspaceState, TenantQueue };
 
@@ -29,6 +30,8 @@ export type EdgeEnv = TankSettings & {
     createMultipartUpload(key: string): Promise<{ uploadPart(part: number, body: ArrayBuffer): Promise<{ partNumber: number; etag: string }>; complete(parts: { partNumber: number; etag: string }[]): Promise<unknown>; abort(): Promise<void> }>;
   };
   WORKSPACE_WORK: { send(body: { id: string }): Promise<void> };
+  /** Rig's bucket; read only under its shared approved-model prefix (edge/rig-models.mjs). */
+  RIG_MODELS?: { get(key: string): Promise<{ body: ReadableStream<Uint8Array>; size: number } | null> };
   CLIENT_SIGNON_INGRESS_KEY?: string;
   TRIGGER_SIGNIN_WORKSPACE_SECRET?: string;
   TRIGGER_SIGNIN_ORG_TENANTS?: string;
@@ -304,6 +307,9 @@ export function createEdgeHandler(fetchNext: FetchHandler, resolve: typeof reque
     return new Response(body, { status: response.status, headers: resultHeaders });
   };
   return async (request: Request, env: EdgeEnv, ctx: Context) => {
+    // Public, content-addressed Rig models: no sign-in, no Next.js, cached at the edge.
+    const model = await serveRigModel(request, env, ctx).catch(() => new Response(null, { status: 502, headers: { "cache-control": "no-store" } }));
+    if (model) return model;
     const response = await handle(request, env, ctx).catch(() => new Response(null, { status: 500 }));
     const result = new Response(response.body, response);
     for (const [name, value] of Object.entries(securityHeaders)) result.headers.set(name, value);

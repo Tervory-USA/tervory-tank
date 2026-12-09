@@ -389,7 +389,8 @@ export async function baseAuditRequest(tenantId: string, adminUserId: string, pa
 }
 
 // RIG-5: all 3D Workspace traffic, including private previews, stays server-side.
-export type RigThreeDOperation = "capabilities" | "dashboard" | "submit" | "approve" | "mounts" | "reset" | "preview" | "runtime";
+export type RigThreeDOperation = "capabilities" | "dashboard" | "submit" | "approve" | "mounts" | "reset" | "preview" | "runtime"
+  | "studio" | "finishes" | "set-finishes";
 export async function rigThreeDRequest(
   tenantId: string, operation: RigThreeDOperation, payload: Record<string, unknown> = {}, actor = "",
 ): Promise<Response> {
@@ -400,6 +401,18 @@ export async function rigThreeDRequest(
   });
   if (!response.ok) throw new Error("The 3D request could not be completed. Check the details and try again.");
   return response;
+}
+
+/** One capture photo for 3D preparation, saved to the shop's uploads by the Rig room. */
+export async function rigThreeDUpload(tenantId: string, name: string, photo: ArrayBuffer, actor: string): Promise<void> {
+  const url = `${TANK_URL}/v1/rig/3d/workspace-upload/${encodeURIComponent(name)}?tenant_id=${encodeURIComponent(tenantId)}`;
+  const response = await tenantFetch(tenantId, url, {
+    method: "POST", cache: "no-store", redirect: "error",
+    headers: { "content-type": "application/octet-stream", "x-tank-key": TANK_API_KEY, "x-tervory-user": actor },
+    body: photo,
+  });
+  await response.body?.cancel().catch(() => undefined);
+  if (!response.ok) throw new Error("The photo could not be saved. Check it and try again.");
 }
 
 // Founder-only Ghost corridor. Identity is resolved by the server action, never the browser.
