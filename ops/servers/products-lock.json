@@ -135,14 +135,14 @@
     },
     "rig": {
       "repo": "Tervory-AI/tervory-rig",
-      "commit": "366faf0a497b5a56f7f758988f76ce6a98e3c8cc",
+      "commit": "90df6aa51c9c6e3d01207270a0ef58a4e11af49b",
       "image": "ghcr.io/tervory-ai/rig",
-      "digest": "sha256:26c6fbcb9b596939169ed7c8b60e2d678928054cc1cebce33e65da75f6013a67",
+      "digest": "sha256:1e8564e40988a392c2a53140299c6468a80b11dd5092013fbf3a8366d412d6a8",
       "mirror": {
         "path": "agents/rig",
-        "tree": "1d2d134767575daa479ca300546d558e529ceeed"
+        "tree": "2555f68066ce87d248429c2cbbe45fc0917b8036"
       },
-      "tank_commit": "c0dfbe08f66f5e9757c305c587904139d92d52b2",
+      "tank_commit": "09cbd299322d5a9d58cdb5d2cd103bd4e6bdcfd6",
       "tank_paths": "agents/_chassis/chassis agents/_chassis/requirements.txt"
     },
     "market-lab": {

@@ -18,4 +18,7 @@ node scripts/package-widget.mjs "$root/widget"
 npm ci --prefix widget/src/three --no-audit --no-fund
 node widget/src/three/build.mjs --site-only
 three_widget=$(cd -- "$root/../three_d/widget" && pwd)
+# index.html in the 3D widget folder is the hand-written touch terminal page; keep it.
+cp "$three_widget/index.html" "$build_dir/terminal-index.html"
 node widget/src/three/package-widget.mjs "$three_widget"
+cp "$build_dir/terminal-index.html" "$three_widget/index.html"

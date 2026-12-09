@@ -2,6 +2,7 @@
 
 import json
 import re
+from decimal import Decimal
 from uuid import uuid4
 from typing import Any
 
@@ -22,6 +23,37 @@ def templates(value: Any) -> dict[str, dict[str, str]]:
             raise ValueError("Every role needs a product category.")
         result[category.strip()] = {k.strip(): v.strip() for k, v in roles.items()}
     return result
+
+
+def _barcode(value: Any) -> str:
+    value = str(value or "").strip()
+    return value.zfill(14) if value.isdigit() and len(value) in (8, 12, 13, 14) else ""
+
+
+def same_product(rows: list[dict], existing: dict[str, dict], metadata: dict) -> set[str]:
+    """Rows whose barcode (GTIN/UPC/EAN) matches a product already in the catalogue under
+    another SKU are that product, offered by another supplier. Each such row takes the
+    existing SKU, so its price competes for that product instead of adding a duplicate.
+    Rows that this file's families or fits name keep their own SKU."""
+    named = {sku for members in (metadata.get("families") or {}).values() if isinstance(members, list)
+             for sku in members if isinstance(sku, str)}
+    for fit in metadata.get("fits") or []:
+        if isinstance(fit, dict):
+            named.update(str(fit.get(key) or "") for key in ("part_sku", "fits_sku"))
+    owners: dict[str, str] = {}
+    for sku, product in existing.items():
+        code = _barcode(product.get("gtin"))
+        if code:
+            owners.setdefault(code, sku)
+    incoming = {row["sku"] for row in rows}
+    matched = set()
+    for row in rows:
+        owner = owners.get(_barcode(row.get("gtin")))
+        if (owner and owner != row["sku"] and row["sku"] not in existing and row["sku"] not in named
+                and owner not in incoming):
+            row["sku"] = owner
+            matched.add(owner)
+    return matched
 
 
 def map_import(data: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -171,8 +203,34 @@ class Retailer:
         settings = await store.rule(tenant)
         target = (settings or {}).get("shop_currency", "ZAR")
         for row in await store.costs(tenant):
-            amount = await self.amount(store, tenant, row, settings)
+            winner, amount = await self.best_offer(store, tenant, row["sku"], settings, current=row)
+            if winner is not row:
+                await store.save_cost(tenant, winner)
             await store.update_price(tenant, row["sku"], {"price": amount, "currency": target})
+
+    async def best_offer(self, store: Any, tenant: str, sku: str, settings: dict | None,
+                         current: dict | None = None) -> tuple[dict, Any]:
+        """The cheapest landed shop price across every supplier that carries this product
+        (founder, 9 Dec 2026: Rig finds the best price available). Ties go to the earlier
+        provider, site and feed so repeat runs agree. An offer that cannot be priced (no
+        exchange rate yet) is skipped; the current row must price or the caller fails as before."""
+        ranked = []
+        if current is not None:
+            ranked.append((await self.amount(store, tenant, current, settings), current))
+        reader = getattr(store, "supplier_offers", None)
+        for offer in (await reader(tenant, sku) if reader else []):
+            if current is not None and all(offer.get(k, "") == current.get(k, "")
+                                           for k in ("provider", "site", "feed_id")):
+                continue
+            try:
+                ranked.append((await self.amount(store, tenant, offer, settings), offer))
+            except (ValueError, TypeError):
+                continue
+        if not ranked:
+            raise ValueError("No supplier price for this product.")
+        amount, winner = min(ranked, key=lambda item: (Decimal(str(item[0])), item[1].get("provider", ""),
+                                                       item[1].get("site", ""), item[1].get("feed_id", "")))
+        return winner, amount
 
     async def amount(self, store: Any, tenant: str, row: dict, settings: dict | None):
         target = (settings or {}).get("shop_currency", "ZAR")
@@ -260,7 +318,8 @@ class Retailer:
                 suppressed = await store.deleted_skus(tenant) if data.get("refresh") is True else set()
                 removed_families = {row.get("family") for row in mapped["rows"] if row["sku"] in suppressed and row.get("family")}
                 mapped["rows"] = [row for row in mapped["rows"] if row["sku"] not in suppressed]
-                combined = {**existing, **{row["sku"]: row for row in mapped["rows"]}}
+                offer_only = same_product(mapped["rows"], existing, metadata)
+                combined = {**existing, **{row["sku"]: row for row in mapped["rows"] if row["sku"] not in offer_only}}
                 families = metadata.get("families", {})
                 if not isinstance(families, dict) or len(families) > 5000:
                     raise ValueError("Check the feed's families.")
@@ -298,11 +357,20 @@ class Retailer:
                     # Source amounts exist only in the private cost table.
                     cost = {"sku": sku, "cost": row["price"], "currency": row["currency"], "provider": data["provider"], "site": data["site"],
                             "country": country, "price_basis": basis, "feed_id": data.get("feed_id", "")}
-                    amount = await self.amount(store, tenant, cost, settings)
-                    public = {**combined[sku], "price": amount, "currency": target, "attributes": {}}
-                    action = await store.upsert_product(tenant, public)
-                    receipt[action] += 1
-                    await store.save_cost(tenant, cost)
+                    saver = getattr(store, "save_supplier_offer", None)
+                    if saver:
+                        await saver(tenant, cost)
+                    winner, amount = await self.best_offer(store, tenant, sku, settings, current=cost)
+                    if sku in offer_only:
+                        # Another supplier's price for a product already in the catalogue
+                        # (same barcode): only the price can change, never its details.
+                        await store.update_price(tenant, sku, {"price": amount, "currency": target})
+                        receipt["updated"] += 1
+                    else:
+                        public = {**combined[sku], "price": amount, "currency": target, "attributes": {}}
+                        action = await store.upsert_product(tenant, public)
+                        receipt[action] += 1
+                    await store.save_cost(tenant, winner)
                 imported_skus = {row["sku"] for row in mapped["rows"]}
                 for sku, row in combined.items():
                     if sku not in imported_skus and sku in existing and existing[sku].get("family") != row.get("family"):

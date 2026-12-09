@@ -122,6 +122,19 @@ class Store:
               AND (fits_sku=$3 OR (fits_sku='' AND fits_family=$4 AND fits_family<>'')) RETURNING part_sku
         """, UUID(str(tenant)), part, centre, family, json.dumps({"centre": centre_anchor, "part": part_anchor}))
 
+    async def finishes(self, tenant, product_id):
+        value = await self.pool.fetchval(
+            "SELECT finishes FROM agent_rig.rig_3d_finishes WHERE tenant_id=$1 AND product_id=$2",
+            UUID(str(tenant)), product_id)
+        return json.loads(value) if isinstance(value, str) else (value or [])
+
+    async def set_finishes(self, tenant, product_id, finishes):
+        await self.pool.execute("""
+            INSERT INTO agent_rig.rig_3d_finishes (tenant_id, product_id, finishes, updated_at)
+            VALUES ($1,$2,$3::jsonb,now()) ON CONFLICT (tenant_id, product_id)
+            DO UPDATE SET finishes=excluded.finishes, updated_at=now()
+        """, UUID(str(tenant)), product_id, json.dumps(finishes))
+
     async def kiosk(self, tenant, kiosk_id, reset=False):
         if reset:
             return await self.pool.fetchval("""

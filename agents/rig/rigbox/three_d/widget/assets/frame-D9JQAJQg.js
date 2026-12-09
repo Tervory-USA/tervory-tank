@@ -19,6 +19,11 @@ function e(e,t=``){let n=document.createElement(e);return n.textContent=t,n}func
 .rig-3d .swaps select{width:100%;min-height:48px;background:#fff;color:#001840;border:1px solid #8b919a;border-radius:8px;font:14px/24px Inter,Arial,sans-serif;padding:8px}
 .rig-3d.kiosk{min-height:100vh}.rig-3d.kiosk button{min-height:64px;font-size:16px}.rig-3d.kiosk .menu{min-height:44px}.rig-3d.kiosk .rig-3d-viewport{height:320px}
 .rig-3d:fullscreen{overflow:auto;max-width:none;width:100%;height:100%}.rig-3d .terminal-actions{display:flex;flex-direction:column;gap:16px;margin-top:16px}
+.rig-3d .rig-3d-finishes{display:flex;flex-wrap:wrap;gap:8px}.rig-3d .rig-3d-finishes h2{flex-basis:100%;font-size:16px}
+.rig-3d .rig-3d-finish{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 12px}.rig-3d .rig-3d-finish[aria-pressed=true]{background:#001840;color:#fff}
+.rig-3d .rig-3d-finish .swatch{width:20px;height:20px;border-radius:50%;border:1px solid #8b919a;flex:none}
+.rig-3d-ar{position:fixed;inset:auto 0 0 0;display:flex;flex-direction:column;gap:12px;padding:16px;pointer-events:auto}
+.rig-3d-ar-hint{background:rgba(0,24,64,.85);color:#fff;border-radius:8px;padding:12px;font:14px/20px Inter,Arial,sans-serif}
 @media(max-width:700px){.rig-3d-header{padding:16px}.rig-3d-header>strong{font-size:20px}.rig-3d-header nav{width:120px}.rig-3d-body{padding:16px}.rig-3d h1{font-size:28px;line-height:36px}.rig-3d-layout{grid-template-columns:minmax(0,1fr)}.rig-3d-side{padding:16px}}
 @media(prefers-reduced-motion:reduce){.rig-3d *{scroll-behavior:auto!important}}
 `;export{e as n,t};

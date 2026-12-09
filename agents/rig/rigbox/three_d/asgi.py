@@ -81,6 +81,43 @@ class LazyR2:
         except StorageError:
             raise RigError("storage", "The product file could not be read.", 503) from None
 
+    async def studio(self, job, name):
+        from chassis.storage import StorageError
+        try:
+            return await self.backend().storage.studio(job, name)
+        except StorageError:
+            raise RigError("storage", "The studio file could not be read.", 503) from None
+
+    async def put_media(self, *args):
+        from chassis.storage import StorageError
+        try:
+            return await self.backend().put_media(*args)
+        except StorageError:
+            raise RigError("storage", "The studio file could not be saved.", 503) from None
+
+    async def get_media(self, *args):
+        from chassis.storage import StorageError
+        try:
+            return await self.backend().get_media(*args)
+        except StorageError:
+            raise RigError("storage", "The studio file could not be read.", 503) from None
+
+    async def publish(self, sha256, data):
+        from chassis.storage import StorageError
+        try:
+            return await self.backend().publish(sha256, data)
+        except StorageError:
+            raise RigError("storage", "The approved model could not be published.", 503) from None
+
+    async def upload(self, tenant, name, data):
+        from chassis.storage import StorageError
+        try:
+            return await self.backend().storage.upload_photo(tenant, name, data)
+        except PhotoInputError as exc:
+            raise RigError("uploads", str(exc), 422) from None
+        except StorageError:
+            raise RigError("storage", "The photo could not be saved. Try again.", 503) from None
+
 
 app.router.lifespan_context = lifespan
 
