@@ -187,6 +187,12 @@ jobs:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
           # The database backups' passphrase is derived from it (ops/servers/db/passphrase.py).
           BACKUP_AGE_KEY: ${{ secrets.BACKUP_AGE_KEY }}
+          # Individually configured production R2 secrets; legacy values remain supported.
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID_UPLOADS: ${{ secrets.R2_ACCESS_KEY_ID_UPLOADS }}
+          R2_SECRET_ACCESS_KEY_UPLOADS: ${{ secrets.R2_SECRET_ACCESS_KEY_UPLOADS }}
+          R2_ACCESS_KEY_ID_ZENAS: ${{ secrets.R2_ACCESS_KEY_ID_ZENAS }}
+          R2_SECRET_ACCESS_KEY_ZENAS: ${{ secrets.R2_SECRET_ACCESS_KEY_ZENAS }}
           VARS_JSON: ${{ toJSON(vars) }}
         run: python3 ops/servers/release.py check --plan "$RUNNER_TEMP/release/plan.json"
       - name: Bundle, encrypt each server's settings, sign
@@ -204,6 +210,12 @@ jobs:
           # Qdrant follow decrypts the snapshots with it; the database backups' passphrase is
           # derived from it. Only inside each server's encrypted settings.
           BACKUP_AGE_KEY: ${{ secrets.BACKUP_AGE_KEY }}
+          # Individually configured production R2 secrets; legacy values remain supported.
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID_UPLOADS: ${{ secrets.R2_ACCESS_KEY_ID_UPLOADS }}
+          R2_SECRET_ACCESS_KEY_UPLOADS: ${{ secrets.R2_SECRET_ACCESS_KEY_UPLOADS }}
+          R2_ACCESS_KEY_ID_ZENAS: ${{ secrets.R2_ACCESS_KEY_ID_ZENAS }}
+          R2_SECRET_ACCESS_KEY_ZENAS: ${{ secrets.R2_SECRET_ACCESS_KEY_ZENAS }}
           VARS_JSON: ${{ toJSON(vars) }}
         run: python3 ops/servers/release.py bundle --plan "$RUNNER_TEMP/release/plan.json" --out "$RUNNER_TEMP/release/bundle"
       - name: Publish the release image
