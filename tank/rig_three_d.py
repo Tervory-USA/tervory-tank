@@ -10,7 +10,7 @@ from fastapi.responses import Response
 def build_router(tank):
     router = APIRouter()
     operations = {"capabilities", "dashboard", "submit", "approve", "mounts", "reset", "preview", "runtime", "poll", "page-settings",
-                  "studio", "finishes", "set-finishes"}
+                  "studio", "finishes", "set-finishes", "set-info-points"}
     # Studio media: packshots (PNG/JPEG) and the turntable video (MP4).
     studio_types = {"image/png", "image/jpeg", "video/mp4"}
 
