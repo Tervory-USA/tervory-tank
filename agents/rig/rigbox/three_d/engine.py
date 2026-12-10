@@ -4,16 +4,35 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import logging
+import os
+import re
 import struct
 import time
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from rigbox.logic import fitting_parts, reprice, rule_matches
+from rigbox.logic import _tiers, fitting_parts, public_product, reprice, rule_matches
 from rigbox.service import RigError
-from .contracts import Assembly, Job, Report, Review
+from .contracts import Assembly, Finishes, Job, Report, Review, STUDIO_TYPES
 from .forge import photo_sources
+
+
+log = logging.getLogger(__name__)
+
+
+def model_base(environ=None):
+    """Where shoppers' browsers fetch approved models: the Workspace edge on Cloudflare
+    (for example https://app.tervory.com/rig-models). Empty keeps Rig's own route."""
+    value = (os.environ if environ is None else environ).get("RIG_3D_MODEL_BASE", "").strip().rstrip("/")
+    if not value:
+        return ""
+    parts = urlsplit(value)
+    if (parts.scheme != "https" or not parts.hostname or parts.username or parts.password or parts.query
+            or parts.fragment or not re.fullmatch(r"(/[A-Za-z0-9._-]+)*", parts.path)):
+        raise ValueError("RIG_3D_MODEL_BASE must be an https address with no query.")
+    return value
 
 
 def fail(message, status=422):
@@ -24,6 +43,14 @@ class Engine:
     def __init__(self, store, catalogue, forge, assets, *, sample=False):
         self.store, self.catalogue, self.forge, self.assets = store, catalogue, forge, assets
         self.sample = sample
+        try:
+            self.model_base = model_base()
+        except ValueError:
+            log.warning("rig 3d: RIG_3D_MODEL_BASE is not a valid https address; using Rig's own route")
+            self.model_base = ""
+        # Digests already copied to the cloud prefix by this process. Objects are
+        # content-addressed and immutable, so a remembered digest never goes stale.
+        self.published: set[str] = set()
         from rigbox.savings import measured
         for name in ('submit', 'approve', 'mount_points', 'assembly'):
             setattr(self, name, measured(catalogue, 'rig.3d.' + name, getattr(self, name)))
@@ -66,6 +93,7 @@ class Engine:
     @staticmethod
     def job_view(row):
         return {"id": str(row["id"]), "product_id": row["product_id"], "status": row["status"],
+                **({"info_points": row.get("info_points", [])} if row["status"] == "approved" else {}),
                 "report": row.get("report"), "reason": row.get("reason"), "progress": row.get('progress', [])}
 
     async def poll(self, tenant, job_id):
@@ -94,6 +122,7 @@ class Engine:
                 await self.store.finish(tenant, job.id, "failed", result.report.model_dump(mode="json"), reason)
             else:
                 await self.assets.put(tenant, job.id, data)
+                await self._keep_studio(tenant, job, result.report)
                 # Price is a real catalogue read after the geometry checks, not
                 # a synthetic client timer or an inferred approval milestone.
                 await self.catalogue.product(tenant, job.product_id)
@@ -107,6 +136,38 @@ class Engine:
                 await self.store.finish(tenant, job.id, "draft", result.report.model_dump(mode="json"))
         return self.job_view(await self.store.job(tenant, job.id))
 
+    async def _keep_studio(self, tenant, job, report):
+        """Copy the forge's studio media next to the model. Media are optional:
+        a missing file is dropped from the report, never a reason to fail."""
+        fetch = getattr(self.forge, "studio", None)
+        kept = []
+        for name in report.studio if fetch else []:
+            try:
+                await self.assets.put_media(tenant, job.id, name, await fetch(job, name))
+                kept.append(name)
+            except Exception:
+                continue
+        report.studio = kept
+
+    async def studio(self, tenant, job_id, name):
+        """Packshots and turntable video for a reviewed or draft model (admins only)."""
+        await self.require(tenant)
+        row = await self.store.job(tenant, job_id)
+        if not row or row["status"] not in {"draft", "approved"} or name not in (row["report"] or {}).get("studio", []):
+            fail("No studio file is available.", 404)
+        data = await self.assets.get_media(tenant, job_id, name)
+        return data, STUDIO_TYPES["." + name.rsplit(".", 1)[-1]]
+
+    async def set_finishes(self, tenant, body: Finishes):
+        await self.require(tenant)
+        await self.catalogue.product(tenant, body.product_id)
+        await self.store.set_finishes(tenant, body.product_id, [f.model_dump() for f in body.finishes])
+        return {"saved": True, "product_id": body.product_id, "finishes": len(body.finishes)}
+
+    async def finishes(self, tenant, product_id):
+        await self.require(tenant)
+        return {"product_id": product_id, "finishes": await self.store.finishes(tenant, product_id)}
+
     async def approve(self, tenant, job_id, review: Review, reviewer):
         await self.require(tenant)
         row = await self.store.job(tenant, job_id)
@@ -119,7 +180,31 @@ class Engine:
             fail(reason, 409)
         if not await self.store.approve(tenant, job_id, review.model_dump(), reviewer):
             fail("This model has already been reviewed.", 409)
+        await self._publish(tenant, {"id": job_id, "report": row["report"]})
         return {"approved": True, "id": str(job_id)}
+
+    async def _publish(self, tenant, row):
+        """Copy one approved model to the cloud cache prefix. Never blocks a view:
+        a failed copy leaves that model on Rig's own route and is retried next time."""
+        if not self.model_base:
+            return False
+        digest = row["report"]["sha256"]
+        if digest in self.published:
+            return True
+        publish = getattr(self.assets, "publish", None)
+        if publish is None:
+            return False
+        try:
+            data = await self.assets.get(tenant, row["id"])
+            if hashlib.sha256(data).hexdigest() != digest:
+                return False
+            await publish(digest, data)
+        except (RigError, OSError, RuntimeError, ValueError):
+            # Storage outage: the key-gated route still serves this model.
+            log.warning("rig 3d: model %s was not published to the cloud cache", digest[:12])
+            return False
+        self.published.add(digest)
+        return True
 
     async def mount_points(self, tenant, part, centre, centre_anchor, part_anchor):
         await self.require(tenant)
@@ -141,45 +226,77 @@ class Engine:
         centre = next((p for p in products if (p.get("sku") or p.get("id")) == request.product_id), None)
         if not centre:
             fail("No such product.", 404)
-        setups = build_setups(bundle)["setups"]
-        setup = next((s for s in setups if s["tier"] == request.tier), None)
+        from rigbox.best_value import add_chain, best_value, chain_options, keep_chain
+        bundle_setups = best_value(build_setups(bundle), bundle, request.product_id)["setups"]
+        setup = next((s for s in bundle_setups if s["tier"] == request.tier), None)
         if setup is None:
             fail("Choose a setup returned by this shop.")
         setup = copy.deepcopy(setup)
-        permitted = {p["sku"]: p for p, _ in fitting_parts(centre, products, bundle["fits"])}
+        fits = bundle["fits"]
+        permitted = {p["sku"]: p for p, _ in fitting_parts(centre, products, fits)}
         roles = {p["role"]: p for p in setup["parts"][1:]}
         if not set(request.choices) <= roles.keys():
             fail("That setup has no such part.")
+        # Parts on the centre product first; then the chain is rebuilt on what was
+        # chosen, so a sight never stays on rings that are no longer in the build.
         for role, sku in request.choices.items():
+            if roles[role].get("mounts_on"):
+                continue
             part = permitted.get(sku)
             if not part or part["category"] != roles[role]["product"]["category"]:
                 fail("That part has no approved fit.")
-            roles[role]["product"] = {"id": sku}
-        setup = reprice(setup, products)
+            roles[role]["product"] = {**public_product(part)}
+        setup["parts"] = [p for p in setup["parts"] if not p.get("mounts_on")]
+        tier_roles = {str(t.get("tier") or "complete"): t.get("roles") for t in _tiers(centre, bundle.get("templates"))}
+        add_chain(setup, centre, products, fits, tier_roles.get(str(setup.get("tier") or "complete")))
+        chained = {p["role"]: p for p in setup["parts"] if p.get("mounts_on")}
+        for role, sku in request.choices.items():
+            if not roles[role].get("mounts_on"):
+                continue
+            if role not in chained:
+                fail("That part has no approved fit.")
+            choices = {o["id"]: o for o in chain_options(setup, role, products, fits) or []}
+            if sku != chained[role]["product"]["id"] and sku not in choices:
+                fail("That part has no approved fit.")
+            if sku in choices:
+                chained[role]["product"] = choices[sku]
+        setup = keep_chain(reprice(setup, products), setup)
         model = await self.store.approved(tenant, request.product_id)
         base = {"sample": self.sample, "setup": setup, "total": setup["total"],
                 "product_id": request.product_id, "photo": photo_url(centre.get("image_url") or ""),
                 "valid_until": int(time.time()) + 300, "options": {}}
         if not model:
-            return {**base, "available": False, "models": []}
-        models = [self.public_model(model, "centre", None)]
+            return {**base, "available": False, "models": [], "finishes": []}
+        models = [await self._public(tenant, model, "centre", None)]
+        base["finishes"] = await self.store.finishes(tenant, request.product_id)
+        by_sku = {(p.get("sku") or p.get("id")): p for p in products}
+        placed = {request.product_id: ("centre", centre, model)}
         for part in setup["parts"][1:]:
             sku, role = part["product"]["id"], part["role"]
+            parent_role, parent, parent_model = placed.get(part.get("mounts_on") or request.product_id, (None, None, None))
             asset = await self.store.approved(tenant, sku)
-            mount = await self._mount(tenant, sku, centre, model, asset)
+            mount = await self._mount(tenant, sku, parent, parent_model, asset) if parent else None
             # A missing/unreviewed part model uses photos for the whole setup;
             # never silently display a misleading incomplete assembly.
             if not mount:
                 return {**base, "available": False, "models": []}
-            models.append(self.public_model(asset, role, mount))
+            if parent_role != "centre":
+                mount["on"] = parent_role
+            models.append(await self._public(tenant, asset, role, mount))
+            placed[sku] = (role, by_sku.get(sku, {"sku": sku}), asset)
+            if part.get("mounts_on"):
+                candidates = {o["id"]: o for o in chain_options(setup, role, products, fits) or []}
+            else:
+                candidates = {other: {"id": other, "name": row["name"]} for other, row in permitted.items()
+                              if row["category"] == part["product"]["category"]}
             options = []
-            for other, row in permitted.items():
-                if row["category"] != part["product"]["category"]:
-                    continue
+            for other, row in candidates.items():
                 other_asset = await self.store.approved(tenant, other)
-                if await self._mount(tenant, other, centre, model, other_asset):
+                if await self._mount(tenant, other, parent, parent_model, other_asset):
                     options.append({"id": other, "name": row["name"]})
             base["options"][role] = options
+        if len(models) == 1:
+            models[0]["info_points"] = model["info_points"]
         return {**base, "available": True, "models": models}
 
     async def _mount(self, tenant, sku, centre, model, asset):
@@ -197,6 +314,14 @@ class Engine:
                         "parent_anchor": model["report"]["anchors"][parent],
                         "part_anchor": asset["report"]["anchors"][child]}
         return None
+
+    async def _public(self, tenant, row, role, mount):
+        model = self.public_model(row, role, mount)
+        if await self._publish(tenant, row):
+            # Served from Cloudflare's edge and the browser cache: the base product is
+            # downloaded once, and a swap only fetches the part that changed.
+            model["url"] = f"{self.model_base}/{model['sha256']}.glb"
+        return model
 
     @staticmethod
     def public_model(row, role, mount):

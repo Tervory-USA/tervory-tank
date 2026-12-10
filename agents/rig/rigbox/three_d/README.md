@@ -81,6 +81,26 @@ through the key-gated route. A CDN may front this route only if it forwards
 `X-Rig-Key` and respects `private, no-store`; there are no secret-bearing URLs
 or public draft paths. The kiosk keeps short-lived approved models locally.
 
+## Studio media, finishes, room view and capture uploads
+
+- **Studio media.** When a draft arrives, the forge's `studio-*` files are copied
+  next to the model. Administrators download them from
+  `GET /admin/3d/studio/{job_id}/{name}` (private, no-store, attachment) or the
+  Workspace page; they are product images for the store's own listings.
+- **Finishes.** `PUT /admin/3d/finishes` stores up to 24 colour and finish choices
+  per product (`agent_rig.rig_3d_finishes`, tenant-scoped, RLS). The shopper view
+  receives them with the assembly and shows them as chips; a finish recolours
+  the centre product's materials (all, or the named ones) and "Original" restores them.
+- **See it in your room.** The viewer offers AR only where the device supports it:
+  iPhone and iPad get an AR Quick Look file exported in the browser from the
+  approved model (three.js `USDZExporter`); Android Chrome uses WebXR with floor
+  detection, tap to place at real size. Kiosks never show the button. Nothing
+  extra is stored or served.
+- **Capture uploads.** `POST /v1/rig/internal/3d/workspace/upload/{name}` (room key,
+  `tenant_id`, `actor`; owner and entitlement checked) stores one JPEG or PNG of at
+  most 20 MB in the tenant's `uploads`. Workspace's capture page uses it through
+  Tank's `/v1/rig/3d/workspace-upload/{name}`. See `docs/rig/CAPTURE-KIT.md`.
+
 ## Cloud sample and checks
 
 Use an isolated Postgres database, Python 3.12 with Tank's requirements, and

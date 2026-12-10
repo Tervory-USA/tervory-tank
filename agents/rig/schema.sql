@@ -342,6 +342,51 @@ CREATE INDEX IF NOT EXISTS rig_feed_receipts_tenant_created ON agent_rig.feed_re
 -- RIG-3: source provenance for per-feed pricing. Amounts stay private.
 ALTER TABLE agent_rig.supplier_costs ADD COLUMN IF NOT EXISTS feed_metadata jsonb NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE agent_rig.feed_receipts ADD COLUMN IF NOT EXISTS feed_id text NOT NULL DEFAULT '';
+-- Best price (founder, 9 Dec 2026): every supplier's cost for a product is kept, one row
+-- per provider, site and feed. supplier_costs holds the cheapest landed one, which sets
+-- the shop price. Store-only, like supplier_costs. Repeat-safe backfill from the winners.
+CREATE TABLE IF NOT EXISTS agent_rig.supplier_cost_offers (
+    tenant_id uuid NOT NULL,
+    sku text NOT NULL,
+    provider text NOT NULL,
+    site text NOT NULL,
+    feed_id text NOT NULL DEFAULT '',
+    cost numeric NOT NULL CHECK (cost >= 0),
+    currency text NOT NULL,
+    feed_metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id,sku,provider,site,feed_id)
+);
+INSERT INTO agent_rig.supplier_cost_offers(tenant_id,sku,provider,site,feed_id,cost,currency,feed_metadata,updated_at)
+    SELECT tenant_id,sku,provider,site,coalesce(feed_metadata->>'feed_id',''),cost,currency,feed_metadata - 'feed_id',updated_at
+    FROM agent_rig.supplier_costs ON CONFLICT DO NOTHING;
+
+-- Provisioned by the operator, outside the feed importer. Imported display text
+-- cannot enroll a tenant, connection or product.
+CREATE TABLE IF NOT EXISTS agent_rig.observation_feeds (
+    tenant_id uuid NOT NULL,
+    provider text NOT NULL CHECK (provider IN ('catalogue','shopify','woocommerce','google')),
+    site text NOT NULL,
+    feed_id text NOT NULL CHECK (feed_id <> ''),
+    full_feed boolean NOT NULL DEFAULT false,
+    PRIMARY KEY (tenant_id, provider, site, feed_id)
+);
+CREATE TABLE IF NOT EXISTS agent_rig.observation_items (
+    tenant_id uuid NOT NULL, sku text NOT NULL,
+    gtin text NOT NULL CHECK (gtin ~ '^[0-9]{14}$' AND gtin <> '00000000000000'),
+    kind text NOT NULL CHECK (kind IN ('birdwatching_spotting_scope', 'observation_tripod')),
+    name text NOT NULL, brand text NOT NULL, category text NOT NULL,
+    PRIMARY KEY (tenant_id, sku),
+    UNIQUE (tenant_id, gtin)
+);
+CREATE TABLE IF NOT EXISTS agent_rig.observation_feed_items (
+    tenant_id uuid NOT NULL, provider text NOT NULL, site text NOT NULL, feed_id text NOT NULL,
+    sku text NOT NULL, withdrawn boolean NOT NULL DEFAULT false, available boolean NOT NULL DEFAULT true,
+    PRIMARY KEY (tenant_id, provider, site, feed_id, sku),
+    FOREIGN KEY (tenant_id, provider, site, feed_id)
+        REFERENCES agent_rig.observation_feeds(tenant_id, provider, site, feed_id),
+    FOREIGN KEY (tenant_id, sku) REFERENCES agent_rig.observation_items(tenant_id, sku)
+);
 
 -- COST-GUARD (#505): pricing inputs a catalogue import put in attributes
 -- (Custom Nation's export_usd) live here, never in agent_rig.products.attributes.
@@ -420,6 +465,17 @@ CREATE TABLE IF NOT EXISTS agent_rig.rig_3d_kiosks (
     id uuid NOT NULL,
     revision bigint NOT NULL DEFAULT 0 CHECK (revision >= 0),
     PRIMARY KEY (tenant_id,id)
+);
+ALTER TABLE agent_rig.rig_3d_jobs ADD COLUMN IF NOT EXISTS info_points jsonb NOT NULL DEFAULT '[]'::jsonb
+    CHECK (jsonb_typeof(info_points) = 'array');
+
+-- Store-defined finishes (for example coating colours) for a product's 3D view.
+CREATE TABLE IF NOT EXISTS agent_rig.rig_3d_finishes (
+    tenant_id uuid NOT NULL,
+    product_id text NOT NULL,
+    finishes jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(finishes) = 'array'),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id, product_id)
 );
 -- End RIG-5.
 

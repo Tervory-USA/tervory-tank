@@ -9,12 +9,43 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 MAX_BYTES = 5_000_000
+# Studio media the forge renders for each checked model (see forge/pipeline.py).
+STUDIO_FILES = tuple(name + suffix for name in ("front", "three-quarter", "side", "top")
+                     for suffix in (".png", ".jpg")) + ("turntable.mp4",)
+STUDIO_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".mp4": "video/mp4"}
+STUDIO_MAX_BYTES = 30_000_000
 MAX_TRIANGLES = 100_000
 NAME = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
 
 
 class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class InfoPoint(Strict):
+    position_mm: tuple[float, float, float]
+    title: str = Field(min_length=1, max_length=80)
+    text: str = Field(min_length=1, max_length=500)
+
+    @field_validator("position_mm")
+    @classmethod
+    def bounded(cls, value):
+        if any(abs(n) > 100_000 for n in value):
+            raise ValueError("Point is outside the supported dimensions")
+        return value
+
+    @field_validator("title", "text")
+    @classmethod
+    def nonempty(cls, value):
+        if not value.strip():
+            raise ValueError("Enter a title and description")
+        return value.strip()
+
+
+class ModelPoints(Strict):
+    id: UUID
+    previous_info_points: list[InfoPoint] = Field(max_length=32)
+    info_points: list[InfoPoint] = Field(max_length=32)
 
 
 class Anchor(Strict):
@@ -86,6 +117,16 @@ class Report(Strict):
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     anchors: dict[str, Anchor]
     receipt_ids: list[UUID] = Field(min_length=1)
+    # Packshots and turntable video. Optional: reports saved before studio
+    # renders existed, or a render that failed, simply list none.
+    studio: list[str] = Field(default_factory=list, max_length=len(STUDIO_FILES))
+
+    @field_validator("studio")
+    @classmethod
+    def known_media(cls, value):
+        if len(set(value)) != len(value) or not set(value) <= set(STUDIO_FILES):
+            raise ValueError("Unknown studio file")
+        return value
 
     @field_validator("anchors")
     @classmethod
@@ -133,6 +174,46 @@ class Result(Strict):
     progress: list[Progress] = Field(default_factory=list)
     # An opaque code from a fixed vocabulary, never an upstream error message.
     failure: Literal["conversion", "budget", "timeout", "validation", "unavailable"] | None = None
+
+
+HEX = r"^#[0-9a-fA-F]{6}$"
+
+
+class Finish(Strict):
+    """A store-defined surface finish shown as a choice in the 3D view."""
+    id: str = Field(pattern=NAME)
+    name: str = Field(min_length=1, max_length=60)
+    color: str = Field(pattern=HEX)
+    metalness: float = Field(ge=0, le=1)
+    roughness: float = Field(ge=0, le=1)
+    # Material names in the approved model this finish recolours; empty = all.
+    materials: list[str] = Field(default_factory=list, max_length=16)
+
+    @field_validator("name")
+    @classmethod
+    def plain(cls, value):
+        value = value.strip()
+        if not value or any(ord(c) < 32 for c in value):
+            raise ValueError("Use a plain finish name")
+        return value
+
+    @field_validator("materials")
+    @classmethod
+    def material_names(cls, value):
+        if any(not 0 < len(n) <= 64 or any(ord(c) < 32 for c in n) for n in value):
+            raise ValueError("Use the material names from the model")
+        return value
+
+
+class Finishes(Strict):
+    product_id: str = Field(pattern=NAME)
+    finishes: list[Finish] = Field(default_factory=list, max_length=24)
+
+    @model_validator(mode="after")
+    def unique(self):
+        if len({f.id for f in self.finishes}) != len(self.finishes):
+            raise ValueError("Give each finish its own id")
+        return self
 
 
 class Review(Strict):

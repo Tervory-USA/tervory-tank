@@ -7,6 +7,9 @@ function e(e,t=``){let n=document.createElement(e);return n.textContent=t,n}func
 .rig-3d-header .menu{width:44px;min-height:44px;height:44px;padding:0;border:0;font:24px/1 Inter,Arial,sans-serif}
 .rig-3d-body{display:flex;flex-direction:column;gap:24px;padding:48px}.rig-3d-layout{display:grid;grid-template-columns:minmax(0,1fr) 360px;align-items:start;gap:24px}
 .rig-3d-visual{display:flex;flex-direction:column;gap:16px;min-width:0}.rig-3d-viewport{height:300px;background:#fff;border:1px solid #d5d0c3;border-radius:8px;overflow:hidden;position:relative}
+.rig-info-layer{position:absolute;inset:0;pointer-events:none}
+.rig-3d .rig-info-pin{position:absolute;pointer-events:auto;transform:translate(-50%,-50%);min-height:32px;min-width:32px;padding:0;border-radius:50%;background:#242722;color:#fff;border:2px solid #fff}
+.rig-info-detail{position:absolute;bottom:8px;left:8px;max-width:calc(100% - 16px);max-height:36%;overflow:auto;overflow-wrap:anywhere;padding:6px 10px;color:#242722;background:#fff;border:1px solid #d5d0c3;border-radius:6px}
 .rig-3d canvas{display:block;width:100%;height:100%;touch-action:none}.rig-3d-placeholder{padding:24px;display:flex;flex-direction:column;gap:16px;height:100%;overflow:auto}.rig-3d-placeholder>p{font-size:20px;font-weight:600}
 .rig-3d-placeholder img{max-width:100%;object-fit:contain;min-height:0}.rig-3d .skeleton{background:#e8e4da;min-height:48px}.rig-3d-spacer{height:24px}
 .rig-3d .controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 8px}.rig-3d button{font:600 14px/24px Inter,Arial,sans-serif;color:#001840;background:#fff;border:1px solid #001840;border-radius:8px;min-width:0;min-height:48px;padding:11px 16px;cursor:pointer}
@@ -19,6 +22,11 @@ function e(e,t=``){let n=document.createElement(e);return n.textContent=t,n}func
 .rig-3d .swaps select{width:100%;min-height:48px;background:#fff;color:#001840;border:1px solid #8b919a;border-radius:8px;font:14px/24px Inter,Arial,sans-serif;padding:8px}
 .rig-3d.kiosk{min-height:100vh}.rig-3d.kiosk button{min-height:64px;font-size:16px}.rig-3d.kiosk .menu{min-height:44px}.rig-3d.kiosk .rig-3d-viewport{height:320px}
 .rig-3d:fullscreen{overflow:auto;max-width:none;width:100%;height:100%}.rig-3d .terminal-actions{display:flex;flex-direction:column;gap:16px;margin-top:16px}
+.rig-3d .rig-3d-finishes{display:flex;flex-wrap:wrap;gap:8px}.rig-3d .rig-3d-finishes h2{flex-basis:100%;font-size:16px}
+.rig-3d .rig-3d-finish{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 12px}.rig-3d .rig-3d-finish[aria-pressed=true]{background:#001840;color:#fff}
+.rig-3d .rig-3d-finish .swatch{width:20px;height:20px;border-radius:50%;border:1px solid #8b919a;flex:none}
+.rig-3d-ar{position:fixed;inset:auto 0 0 0;display:flex;flex-direction:column;gap:12px;padding:16px;pointer-events:auto}
+.rig-3d-ar-hint{background:rgba(0,24,64,.85);color:#fff;border-radius:8px;padding:12px;font:14px/20px Inter,Arial,sans-serif}
 @media(max-width:700px){.rig-3d-header{padding:16px}.rig-3d-header>strong{font-size:20px}.rig-3d-header nav{width:120px}.rig-3d-body{padding:16px}.rig-3d h1{font-size:28px;line-height:36px}.rig-3d-layout{grid-template-columns:minmax(0,1fr)}.rig-3d-side{padding:16px}}
 @media(prefers-reduced-motion:reduce){.rig-3d *{scroll-behavior:auto!important}}
 `;export{e as n,t};

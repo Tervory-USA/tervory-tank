@@ -100,6 +100,20 @@ class RetailerMemoryStore:
         self._retailer_state()
         self.private_costs[(str(tenant_id), row["sku"])] = dict(row)
 
+    async def supplier_offers(self, tenant_id: str, sku: str | None = None) -> list[dict[str, Any]]:
+        """Every supplier's private cost for a product (one row per provider, site and feed)."""
+        self._retailer_state()
+        offers = getattr(self, "private_offers", {})
+        return [dict(row) for (tenant, item, *_), row in offers.items()
+                if tenant == str(tenant_id) and (sku is None or item == sku)]
+
+    async def save_supplier_offer(self, tenant_id: str, row: dict[str, Any]) -> None:
+        self._retailer_state()
+        if not hasattr(self, "private_offers"):
+            self.private_offers = {}
+        key = (str(tenant_id), row["sku"], row["provider"], row["site"], row.get("feed_id", ""))
+        self.private_offers[key] = dict(row)
+
     async def is_feed_product(self, tenant_id: str, sku: str) -> bool:
         self._retailer_state()
         tenant = str(tenant_id)
@@ -153,6 +167,7 @@ class RetailerPgStore:
                 c.cost::text AS cost,c.currency AS cost_currency
                 FROM agent_rig.products p LEFT JOIN agent_rig.supplier_costs c
                     ON c.tenant_id=p.tenant_id AND c.sku=p.sku
+                    AND NOT (c.feed_metadata @> '{"observation_unavailable":true}'::jsonb)
                 WHERE p.tenant_id=$1 AND p.sku=$2 AND NOT EXISTS (
                     SELECT 1 FROM agent_rig.deleted_products d WHERE d.tenant_id=p.tenant_id AND d.sku=p.sku)
                 """, UUID(str(tenant_id)), sku)
@@ -213,7 +228,8 @@ class RetailerPgStore:
 
     async def costs(self, tenant_id: str) -> list[dict[str, Any]]:
         async with self.pool.acquire() as conn:
-            rows = await conn.fetch("SELECT sku,cost,currency,provider,site,feed_metadata FROM agent_rig.supplier_costs WHERE tenant_id=$1", UUID(str(tenant_id)))
+            rows = await conn.fetch("""SELECT sku,cost,currency,provider,site,feed_metadata FROM agent_rig.supplier_costs
+                WHERE tenant_id=$1 AND NOT (feed_metadata @> '{"observation_unavailable":true}'::jsonb)""", UUID(str(tenant_id)))
         result = []
         for row in rows:
             values = dict(row)
@@ -230,6 +246,28 @@ class RetailerPgStore:
                 feed_metadata=EXCLUDED.feed_metadata,updated_at=now()""",
                 UUID(str(tenant_id)), row["sku"], Decimal(str(row["cost"])), row["currency"], row["provider"], row["site"],
                 json.dumps({key: row[key] for key in ("feed_id", "country", "price_basis") if key in row}))
+
+    async def supplier_offers(self, tenant_id: str, sku: str | None = None) -> list[dict[str, Any]]:
+        async with self.pool.acquire() as conn:
+            rows = await conn.fetch("""SELECT sku,cost,currency,provider,site,feed_id,feed_metadata
+                FROM agent_rig.supplier_cost_offers WHERE tenant_id=$1 AND ($2::text IS NULL OR sku=$2)
+                ORDER BY sku,provider,site,feed_id""", UUID(str(tenant_id)), sku)
+        result = []
+        for row in rows:
+            values = dict(row)
+            metadata = values.pop("feed_metadata")
+            result.append({**values, **(json.loads(metadata) if isinstance(metadata, str) else metadata)})
+        return result
+
+    async def save_supplier_offer(self, tenant_id: str, row: dict[str, Any]) -> None:
+        from decimal import Decimal
+        async with self.pool.acquire() as conn:
+            await conn.execute("""INSERT INTO agent_rig.supplier_cost_offers(tenant_id,sku,provider,site,feed_id,cost,currency,feed_metadata)
+                VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb) ON CONFLICT(tenant_id,sku,provider,site,feed_id) DO UPDATE SET
+                cost=EXCLUDED.cost,currency=EXCLUDED.currency,feed_metadata=EXCLUDED.feed_metadata,updated_at=now()""",
+                UUID(str(tenant_id)), row["sku"], row["provider"], row["site"], row.get("feed_id", ""),
+                Decimal(str(row["cost"])), row["currency"],
+                json.dumps({key: row[key] for key in ("country", "price_basis") if key in row}))
 
     async def is_feed_product(self, tenant_id: str, sku: str) -> bool:
         async with self.pool.acquire() as conn:

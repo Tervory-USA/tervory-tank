@@ -132,7 +132,8 @@ async def retailer_operation(operation: str, request: Request) -> JSONResponse:
             from rigbox.exchange import mutate
             result = await mutate(service, tenant, data)
         elif operation == "import":
-            result = await retailer.import_file(tenant, data)
+            # Tank sets refresh only after fetching the tenant's stored connection.
+            result = await retailer.import_file(tenant, data, connected_refresh=data.get("refresh") is True)
         elif operation == "delete-products":
             result = await retailer.delete_products(tenant, data)
         elif operation == "price-rule":
