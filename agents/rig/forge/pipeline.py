@@ -98,6 +98,36 @@ async def run(source: Path, work: Path, *, unit_mm: float, dimensions_mm: tuple[
     await stage("validate", lambda: command(["node", str(HERE / "glb.mjs"), "validate", str(final),
                                              str(work / "validation.json")], work))
     report["checks"]["gltf_validator"] = True
+    report["studio"] = await studio_media(blended, work, receipt)
     report["status"] = "draft"
     (work / "report.json").write_text(json.dumps(report, indent=2))
     return report
+
+
+# Studio media: packshots and a turntable video rendered by Blender from the
+# checked model. They help the reviewer judge the look and give the store
+# ready-made product images. They never block a model that passed its checks.
+STUDIO_FILES = tuple(name + suffix for name in ("front", "three-quarter", "side", "top")
+                     for suffix in (".png", ".jpg")) + ("turntable.mp4",)
+# RIG_FORGE_STUDIO=off skips studio media (the product check sets it; production renders them).
+STUDIO_SETTINGS = {"enabled": os.environ.get("RIG_FORGE_STUDIO", "on") != "off",
+                   "size": 2048, "frames": 36, "samples": 12, "timeout": 1500}
+
+
+async def studio_media(model: Path, work: Path, receipt: Receipt) -> list[str]:
+    folder = work / "studio"
+    settings = STUDIO_SETTINGS
+    if not settings["enabled"]:
+        return []
+    try:
+        await command(["blender", "-b", "--disable-autoexec", "-t", "2", "-P", str(HERE / "studio.py"), "--",
+                       str(model), str(folder), str(settings["size"]), str(settings["frames"]),
+                       str(settings["samples"])], work, timeout=settings["timeout"])
+        made = [name for name in STUDIO_FILES if (folder / name).is_file() and (folder / name).stat().st_size > 0]
+        if not made:
+            raise StageFailed("No studio media.")
+    except Exception:
+        await receipt("studio", "failed")
+        return []
+    await receipt("studio", "delivered")
+    return made

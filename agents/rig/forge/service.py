@@ -163,6 +163,8 @@ async def perform(body: Job, work: Path, store: Storage):
                                budget=Budget(body.max_triangles, body.max_bytes), receipt=receipt)
             state["stage"] = "upload"
             await asyncio.to_thread(store.upload, "drafts/model.glb", work / "draft.glb")
+            for name in report.get("studio", []):
+                await asyncio.to_thread(store.upload, "drafts/studio-" + name, work / "studio" / name)
             await asyncio.to_thread(store.upload, "drafts/report.json", work / "report.json")
             await receipt("upload", "delivered")
             state.update(status="draft", report=report, asset_key=store.key("drafts/model.glb"))

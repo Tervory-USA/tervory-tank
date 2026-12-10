@@ -142,6 +142,8 @@ class QuoteService(Service):
         body["items"] = ([part["product"] for part in payload["setup"]["parts"]]
                          if payload.get("kind") == "setup" else [payload["product"]]
                          if payload.get("kind") == "product" else [])
+        if payload.get("kind") == "setup" and payload.get("sections"):
+            body["sections"] = payload["sections"]
         return body
 
     async def locate_accept(self, tenant_id: str, body: dict[str, Any]) -> dict[str, Any]:

@@ -9,7 +9,7 @@ def decoded(row):
     if row is None:
         return None
     result = dict(row)
-    for key in ("request", "report", "review", "mount_points", "progress"):
+    for key in ("request", "report", "review", "mount_points", "progress", "info_points"):
         if isinstance(result.get(key), str):
             result[key] = json.loads(result[key])
     return result
@@ -92,7 +92,7 @@ class Store:
 
     async def jobs(self, tenant):
         return [decoded(r) for r in await self.pool.fetch("""
-            SELECT id, product_id, status, report, reason, progress FROM agent_rig.rig_3d_jobs
+            SELECT id, product_id, status, report, reason, progress, info_points FROM agent_rig.rig_3d_jobs
             WHERE tenant_id=$1 ORDER BY created_at DESC, id DESC LIMIT 100
         """, UUID(str(tenant)))]
 
@@ -121,6 +121,29 @@ class Store:
             WHERE tenant_id=$1 AND part_sku=$2 AND approved=true
               AND (fits_sku=$3 OR (fits_sku='' AND fits_family=$4 AND fits_family<>'')) RETURNING part_sku
         """, UUID(str(tenant)), part, centre, family, json.dumps({"centre": centre_anchor, "part": part_anchor}))
+
+    async def save_info_points(self, tenant, changes):
+        points = changes.model_dump(mode="json")
+        # Compare the version the editor opened. A retried successful save is idempotent.
+        return await self.pool.fetchval("""
+            UPDATE agent_rig.rig_3d_jobs SET info_points=$3::jsonb
+            WHERE tenant_id=$1 AND id=$2 AND status='approved'
+            AND (info_points=$4::jsonb OR info_points=$3::jsonb) RETURNING id
+        """, UUID(str(tenant)), changes.id, json.dumps(points["info_points"]),
+            json.dumps(points["previous_info_points"]))
+
+    async def finishes(self, tenant, product_id):
+        value = await self.pool.fetchval(
+            "SELECT finishes FROM agent_rig.rig_3d_finishes WHERE tenant_id=$1 AND product_id=$2",
+            UUID(str(tenant)), product_id)
+        return json.loads(value) if isinstance(value, str) else (value or [])
+
+    async def set_finishes(self, tenant, product_id, finishes):
+        await self.pool.execute("""
+            INSERT INTO agent_rig.rig_3d_finishes (tenant_id, product_id, finishes, updated_at)
+            VALUES ($1,$2,$3::jsonb,now()) ON CONFLICT (tenant_id, product_id)
+            DO UPDATE SET finishes=excluded.finishes, updated_at=now()
+        """, UUID(str(tenant)), product_id, json.dumps(finishes))
 
     async def kiosk(self, tenant, kiosk_id, reset=False):
         if reset:
