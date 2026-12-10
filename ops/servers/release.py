@@ -1066,6 +1066,16 @@ def _environment_values(switches: dict[str, bool] | None = None) -> dict[str, st
     for name in ("RELEASE_SIGNING_KEY", "CLOUDFLARE_API_TOKEN", "TANK_READ_TOKEN", "BACKUP_AGE_KEY"):
         if os.environ.get(name):
             values[name] = os.environ[name]
+    # Use explicitly wired R2 secrets only when no existing setting supplies the value.
+    for name in (
+        "R2_ACCOUNT_ID",
+        "R2_ACCESS_KEY_ID_UPLOADS",
+        "R2_SECRET_ACCESS_KEY_UPLOADS",
+        "R2_ACCESS_KEY_ID_ZENAS",
+        "R2_SECRET_ACCESS_KEY_ZENAS",
+    ):
+        if not values.get(name) and os.environ.get(name):
+            values[name] = os.environ[name]
     # The database backups' passphrase comes from BACKUP_AGE_KEY (ops/servers/db/passphrase.py).
     if values.get("BACKUP_AGE_KEY") and not values.get("DB_BACKUP_PASSPHRASE"):
         try:
