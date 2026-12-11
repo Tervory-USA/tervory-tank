@@ -324,6 +324,8 @@ def provision_cloudflare(cf, cloudflare_setup, env: dict[str, str], run: Run) ->
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=["check", "plan", "apply"])
+    parser.add_argument("--grafana-only", action="store_true",
+                        help="skip Cloudflare Load Balancing health notification (single-server no-LB layouts)")
     args = parser.parse_args(argv)
     if args.command == "check":
         print("monitoring files are valid: " + ", ".join(check(load_dashboards(), load_alerts())))
@@ -331,10 +333,12 @@ def main(argv: list[str] | None = None) -> int:
     env = dict(os.environ)
     run = Run(apply=args.command == "apply")
     provision_grafana(Grafana(env.get("GRAFANA_CLOUD_STACK_URL", ""), env.get("GRAFANA_CLOUD_TOKEN", "")), env, run)
-    cloudflare_setup = _load_cloudflare()
-    provision_cloudflare(cloudflare_setup.Cloudflare(env.get("CLOUDFLARE_API_TOKEN", "")), cloudflare_setup, env, run)
+    if not args.grafana_only:
+        cloudflare_setup = _load_cloudflare()
+        provision_cloudflare(cloudflare_setup.Cloudflare(env.get("CLOUDFLARE_API_TOKEN", "")), cloudflare_setup, env, run)
     verb = "changed" if run.apply else "would change"
-    print("\n".join(f"{verb}: {c}" for c in run.changes) if run.changes else "Grafana Cloud and Cloudflare already match.")
+    unchanged = "Grafana Cloud already matches." if args.grafana_only else "Grafana Cloud and Cloudflare already match."
+    print("\n".join(f"{verb}: {c}" for c in run.changes) if run.changes else unchanged)
     return 0
 
 

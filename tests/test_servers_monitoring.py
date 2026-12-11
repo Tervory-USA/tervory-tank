@@ -519,3 +519,25 @@ def test_alerts_cover_the_servers_own_databases():
         assert rule["noDataState"] == "Alerting"
     assert "database-(takeover|fence)" in rules["tervory-database-takeover"]["data"][0]["model"]["expr"]
     assert "unwrap lag_bytes" in rules["tervory-database-standby-behind"]["data"][0]["model"]["expr"]
+
+
+def test_grafana_only_skips_cloudflare_lb_pools(monkeypatch, capsys):
+    grafana = FakeGrafana()
+    real_grafana = provision.Grafana
+    grafana_only_env = {k: v for k, v in ENV.items() if not k.startswith("CLOUDFLARE_")}
+    monkeypatch.setattr(provision, "Grafana", lambda url, token: real_grafana(url, token, opener=grafana))
+    monkeypatch.setattr(provision, "_load_cloudflare", lambda: (_ for _ in ()).throw(AssertionError("Cloudflare must not be loaded")))
+    for k in list(provision.os.environ):
+        if k.startswith(("GRAFANA_", "ALERT_", "CLOUDFLARE_")):
+            monkeypatch.delenv(k, raising=False)
+    for k, v in grafana_only_env.items():
+        monkeypatch.setenv(k, v)
+
+    assert provision.main(["plan", "--grafana-only"]) == 0
+    assert grafana.writes == []
+    assert "would change:" in capsys.readouterr().out
+
+    assert provision.main(["apply", "--grafana-only"]) == 0
+    assert set(grafana.dashboards) == {"tervory-overview", "tervory-logs", "tervory-costs"}
+    assert "changed:" in capsys.readouterr().out
+
