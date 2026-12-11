@@ -138,6 +138,14 @@ def check(dashboards: dict[str, dict], groups: list[dict]) -> list[str]:
                 raise ConfigError(f"alert {uid}: 'for' must look like 3m")
             if rule["labels"].get("team") != "founder" or not rule["annotations"].get("summary"):
                 raise ConfigError(f"alert {uid}: needs team=founder and a summary")
+            # Grafana v12 AlertRule.SetDashboardAndPanelFromAnnotations requires a pair.
+            annotations = rule["annotations"]
+            dashboard, panel = annotations.get("__dashboardUid__", ""), annotations.get("__panelId__", "")
+            if bool(dashboard) != bool(panel):
+                raise ConfigError(f"alert {uid}: both annotations __dashboardUid__ and __panelId__ must be specified")
+            if dashboard and (not isinstance(panel, str) or not re.fullmatch(r"[+-]?[0-9]+", panel)
+                              or not -(2**63) <= int(panel) < 2**63):
+                raise ConfigError(f"alert {uid}: __panelId__ must be a valid integer Panel ID")
     missing = REQUIRED_ALERTS - seen
     if missing:
         raise ConfigError("alerts missing: " + ", ".join(sorted(missing)))
@@ -208,6 +216,20 @@ def with_datasources(groups: list[dict], prom: str, logs: str) -> list[dict]:
 
 def same(have: dict | None, want: dict, keys: tuple[str, ...]) -> bool:
     return have is not None and all(have.get(k) == want.get(k) for k in keys)
+
+
+def with_query_defaults(rule: dict) -> dict:
+    """Compare only known omitted defaults from Grafana v12 AlertQuery.InitDefaults.
+
+    Keep explicit values and every unknown field, so custom query changes still fail ownership.
+    https://github.com/grafana/grafana/blob/v12.0.0/pkg/services/ngalert/models/alert_query.go
+    """
+    result = copy.deepcopy(rule)
+    for query in result["data"]:
+        query.setdefault("queryType", "")
+        query["model"].setdefault("intervalMs", 1000)
+        query["model"].setdefault("maxDataPoints", 43200)
+    return result
 
 
 class Run:
@@ -346,7 +368,8 @@ def provision_grafana_email(g: Grafana, env: dict[str, str], run: Run) -> None:
                                                 "notification_settings", "keep_firing_for", "keepFiringFor", "record",
                                                 "missingSeriesEvalsToResolve"}
             if have is None or existing.get("folderUID") != FOLDER_UID or existing.get("ruleGroup") != group["title"] \
-                    or not same(existing, rule, tuple(rule)) or routing not in (None, EMAIL_NOTIFICATION) \
+                    or not same(with_query_defaults(existing), with_query_defaults(rule), tuple(rule)) \
+                    or routing not in (None, EMAIL_NOTIFICATION) \
                     or extra or existing.get("record") or existing.get("missingSeriesEvalsToResolve") \
                     or existing.get("keep_firing_for") not in (None, "0s", 0) \
                     or existing.get("keepFiringFor") not in (None, "0s", 0):
