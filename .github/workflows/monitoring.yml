@@ -30,6 +30,10 @@ on:
         type: choice
         options: [check, plan, apply]
         default: check
+      grafana_only:
+        description: "Skip Cloudflare Load Balancing health notification (single-server no-LB layouts)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -79,6 +83,7 @@ jobs:
       - name: Grafana Cloud and Cloudflare
         env:
           OP: ${{ inputs.op }}
+          GRAFANA_ONLY: ${{ inputs.grafana_only }}
           GRAFANA_CLOUD_STACK_URL: ${{ vars.GRAFANA_CLOUD_STACK_URL }}
           GRAFANA_CLOUD_TOKEN: ${{ secrets.GRAFANA_CLOUD_TOKEN }}
           ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
@@ -87,4 +92,9 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_ALERT_WEBHOOK_URL: ${{ secrets.CLOUDFLARE_ALERT_WEBHOOK_URL }}
-        run: python3 ops/servers/monitoring/provision.py "$OP"
+        run: |
+          if [ "$GRAFANA_ONLY" = "true" ]; then
+            python3 ops/servers/monitoring/provision.py "$OP" --grafana-only
+          else
+            python3 ops/servers/monitoring/provision.py "$OP"
+          fi
