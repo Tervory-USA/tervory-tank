@@ -238,7 +238,7 @@ Postgres, Redis and Qdrant run on servers a and b themselves (founder, 8 Dec 202
 | Name | Secret | When unset |
 | --- | --- | --- |
 | `ALERT_EMAIL` | No | monitoring variable: alert email addresses, separated by ";". Provisioning stops and names it. |
-| `ALERT_ONCALL_URL` | Yes | monitoring secret: the Grafana IRM integration URL (push to the founder's phone). Provisioning stops and names it. |
+| `ALERT_ONCALL_URL` | Yes | monitoring secret: the Grafana IRM integration URL (push to the founder's phone). Required by default; unused with both `grafana_only=true` and `email_only=true` ([email-only mode](../../ops/servers/monitoring/README.md)). |
 | `ALERT_WEBHOOK_URL` | Yes | Optional monitoring secret: another channel that takes Grafana's webhook. Left out of the contact point. |
 | `CLOUDFLARE_ALERT_WEBHOOK_URL` | Yes | Optional monitoring secret: Grafana IRM webhook URL for Cloudflare's load balancer health alerts. Those alerts then go by email only. |
 | `GRAFANA_CLOUD_ALLOY_TOKEN` | Yes | In SERVER_SETTINGS: Grafana Cloud access policy token with metrics:write and logs:write. The release lists it as missing and stops. |

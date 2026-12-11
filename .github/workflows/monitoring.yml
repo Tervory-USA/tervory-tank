@@ -34,6 +34,10 @@ on:
         description: "Skip Cloudflare Load Balancing health notification (single-server no-LB layouts)"
         type: boolean
         default: false
+      email_only:
+        description: "Dedicated email alerts for managed server rules only; requires grafana_only"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -84,6 +88,7 @@ jobs:
         env:
           OP: ${{ inputs.op }}
           GRAFANA_ONLY: ${{ inputs.grafana_only }}
+          EMAIL_ONLY: ${{ inputs.email_only }}
           GRAFANA_CLOUD_STACK_URL: ${{ vars.GRAFANA_CLOUD_STACK_URL }}
           GRAFANA_CLOUD_TOKEN: ${{ secrets.GRAFANA_CLOUD_TOKEN }}
           ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
@@ -93,6 +98,14 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_ALERT_WEBHOOK_URL: ${{ secrets.CLOUDFLARE_ALERT_WEBHOOK_URL }}
         run: |
+          if [ "$EMAIL_ONLY" = "true" ]; then
+            if [ "$GRAFANA_ONLY" != "true" ]; then
+              echo "::error::email_only requires grafana_only"
+              exit 1
+            fi
+            python3 ops/servers/monitoring/provision.py "$OP" --grafana-only --email-only
+            exit 0
+          fi
           if [ "$GRAFANA_ONLY" = "true" ]; then
             python3 ops/servers/monitoring/provision.py "$OP" --grafana-only
           else
