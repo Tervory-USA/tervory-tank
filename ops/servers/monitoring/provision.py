@@ -29,6 +29,8 @@ What it sends:
   provision.py check   validate the files here (no network; CI runs this)
   provision.py plan    read Grafana Cloud and Cloudflare, print what would change, write nothing
   provision.py apply   make the changes
+  provision.py plan --grafana-only --email-only
+                      email for these rules only; never write the notification policy tree
 """
 from __future__ import annotations
 
@@ -49,6 +51,10 @@ HERE = Path(__file__).resolve().parent
 FOLDER_UID = "tervory-servers"
 FOLDER_TITLE = "Tervory servers"
 CONTACT_POINT = "Tervory founder"
+EMAIL_CONTACT = "Tervory server alerts email"
+EMAIL_UID = "tervory-servers-email-v1"
+EMAIL_NOTIFICATION = {"receiver": EMAIL_CONTACT, "group_by": ["alertname", "server"],
+                      "group_wait": "30s", "group_interval": "5m", "repeat_interval": "4h"}
 DASHBOARDS = ("overview", "logs", "costs")
 CF_POLICY = "tervory-servers load balancing health"
 CF_WEBHOOK = "tervory-founder"
@@ -266,6 +272,96 @@ def provision_grafana(g: Grafana, env: dict[str, str], run: Run) -> None:
             run.change(f"set alert rules {group['title']} ({len(group['rules'])})", lambda p=path, b=body: g.call("PUT", p, b))
 
 
+def provision_grafana_email(g: Grafana, env: dict[str, str], run: Run) -> None:
+    """Opt-in v1 per-rule routing, with a read-only preflight before any writes.
+
+    Contract: Grafana v12.0.0 ProvisionedAlertRule.notification_settings, not a policy PUT:
+    https://github.com/grafana/grafana/blob/v12.0.0/pkg/services/ngalert/api/tooling/definitions/provisioning_alert_rules.go
+    Existing contacts are never updated. Only exact source-owned rule groups may be adopted;
+    unfamiliar rules/routing stop the operation rather than replacing someone else's policy.
+    """
+    emails = [e.strip() for e in env.get("ALERT_EMAIL", "").split(";") if e.strip()]
+    if not emails or not all(re.fullmatch(r"[^@\s;]+@[^@\s;]+\.[a-z]{2,}", e, re.I) for e in emails):
+        raise ConfigError("ALERT_EMAIL must be one or more addresses separated by ;")
+    contact = {"uid": EMAIL_UID, "name": EMAIL_CONTACT, "type": "email",
+               "settings": {"addresses": ";".join(emails), "singleEmail": True}, "disableResolveMessage": False}
+    dashboards, groups = load_dashboards(), load_alerts()
+    check(dashboards, groups)
+    health = g.call("GET", "/api/health")
+    version = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:[-+].*)?", str((health or {}).get("version", "")))
+    if not version or int(version[1]) < 12:
+        raise ConfigError("email-only requires a known Grafana 12+ v1 per-rule notification API")
+    sources = g.call("GET", "/api/datasources") or []
+    groups = with_datasources(groups, pick_datasource(sources, "prometheus", "-prom"),
+                              pick_datasource(sources, "loki", "-logs"))
+    contacts = g.call("GET", "/api/v1/provisioning/contact-points")
+    if not isinstance(contacts, list) or not all(isinstance(cp, dict) for cp in contacts):
+        raise ConfigError("cannot verify email contact ownership")
+    matches = [cp for cp in contacts if cp.get("uid") == EMAIL_UID or cp.get("name") == EMAIL_CONTACT]
+    if matches and (len(matches) != 1 or not same(matches[0], contact, tuple(contact))):
+        raise ConfigError("dedicated email contact conflicts with an existing contact; nothing changed")
+
+    # Gather every proposed write first. Unknown ownership fails before even folder/dashboard writes.
+    changes: list[tuple[str, Callable[[], object]]] = []
+    folder = g.call("GET", f"/api/folders/{FOLDER_UID}", missing_ok=True)
+    if folder is not None and (folder.get("uid") != FOLDER_UID or folder.get("title") != FOLDER_TITLE):
+        raise ConfigError("cannot verify monitoring folder ownership")
+    if folder is None:
+        changes.append((f"create folder {FOLDER_TITLE}",
+                        lambda: g.call("POST", "/api/folders", {"uid": FOLDER_UID, "title": FOLDER_TITLE})))
+    for board in dashboards.values():
+        have = g.call("GET", f"/api/dashboards/uid/{board['uid']}", missing_ok=True)
+        if have is not None:
+            current = {k: v for k, v in have.get("dashboard", {}).items() if k not in ("id", "version")}
+            if current != board or have.get("meta", {}).get("folderUid") != FOLDER_UID:
+                raise ConfigError("existing monitoring dashboard differs; nothing changed")
+        else:
+            body = {"dashboard": {**copy.deepcopy(board), "id": None}, "folderUid": FOLDER_UID, "overwrite": False}
+            changes.append((f"create dashboard {board['title']}", lambda b=body: g.call("POST", "/api/dashboards/db", b)))
+    if not matches:
+        changes.append((f"create contact point {EMAIL_CONTACT} (email)",
+                        lambda: g.call("POST", "/api/v1/provisioning/contact-points", contact)))
+    for group in groups:
+        path = f"/api/v1/provisioning/folder/{FOLDER_UID}/rule-groups/{urllib.parse.quote(group['title'])}"
+        have = g.call("GET", path, missing_ok=True)
+        wanted = {r["uid"]: r for r in group["rules"]}
+        if have is not None:
+            rules = have.get("rules")
+            if not isinstance(rules, list) or not all(isinstance(r, dict) for r in rules) \
+                    or have.get("folderUid") != FOLDER_UID or have.get("title") != group["title"] \
+                    or have.get("interval") != group["interval"] \
+                    or len(rules) != len(wanted) or {r.get("uid") for r in rules} != set(wanted):
+                raise ConfigError("cannot verify alert group ownership; nothing changed")
+        unchanged = have is not None
+        for uid, rule in wanted.items():
+            # Detect a UID already owned by another folder/group even if this group is absent.
+            existing = g.call("GET", f"/api/v1/provisioning/alert-rules/{uid}", missing_ok=True)
+            if existing is None:
+                if have is not None:
+                    raise ConfigError("alert group changed during preflight; nothing changed")
+                unchanged = False
+                continue
+            routing = existing.get("notification_settings")
+            extra = set(existing) - set(rule) - {"id", "orgID", "updated", "provenance", "folderUID", "ruleGroup",
+                                                "notification_settings", "keep_firing_for", "keepFiringFor", "record",
+                                                "missingSeriesEvalsToResolve"}
+            if have is None or existing.get("folderUID") != FOLDER_UID or existing.get("ruleGroup") != group["title"] \
+                    or not same(existing, rule, tuple(rule)) or routing not in (None, EMAIL_NOTIFICATION) \
+                    or extra or existing.get("record") or existing.get("missingSeriesEvalsToResolve") \
+                    or existing.get("keep_firing_for") not in (None, "0s", 0) \
+                    or existing.get("keepFiringFor") not in (None, "0s", 0):
+                raise ConfigError(f"cannot verify alert routing ownership for {uid}; nothing changed")
+            if routing != EMAIL_NOTIFICATION:
+                unchanged = False
+        if not unchanged:
+            body = {**group, "rules": [{**r, "folderUID": FOLDER_UID, "ruleGroup": group["title"],
+                                       "notification_settings": dict(EMAIL_NOTIFICATION)} for r in group["rules"]]}
+            changes.append((f"set email receiver on managed alert rules {group['title']} ({len(group['rules'])})",
+                            lambda p=path, b=body: g.call("PUT", p, b)))
+    for label, action in changes:
+        run.change(label, action)
+
+
 # ---------------------------------------------------------------- Cloudflare
 
 def _load_cloudflare():
@@ -326,13 +422,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("command", choices=["check", "plan", "apply"])
     parser.add_argument("--grafana-only", action="store_true",
                         help="skip Cloudflare Load Balancing health notification (single-server no-LB layouts)")
+    parser.add_argument("--email-only", action="store_true",
+                        help="dedicated email receiver on managed rules only; requires --grafana-only")
     args = parser.parse_args(argv)
+    if args.email_only and not args.grafana_only:
+        parser.error("--email-only requires --grafana-only")
     if args.command == "check":
         print("monitoring files are valid: " + ", ".join(check(load_dashboards(), load_alerts())))
         return 0
     env = dict(os.environ)
     run = Run(apply=args.command == "apply")
-    provision_grafana(Grafana(env.get("GRAFANA_CLOUD_STACK_URL", ""), env.get("GRAFANA_CLOUD_TOKEN", "")), env, run)
+    provisioner = provision_grafana_email if args.email_only else provision_grafana
+    provisioner(Grafana(env.get("GRAFANA_CLOUD_STACK_URL", ""), env.get("GRAFANA_CLOUD_TOKEN", "")), env, run)
     if not args.grafana_only:
         cloudflare_setup = _load_cloudflare()
         provision_cloudflare(cloudflare_setup.Cloudflare(env.get("CLOUDFLARE_API_TOKEN", "")), cloudflare_setup, env, run)

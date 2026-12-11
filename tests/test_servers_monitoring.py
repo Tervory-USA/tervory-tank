@@ -13,9 +13,11 @@
 from __future__ import annotations
 
 import importlib.util
+import copy
 import io
 import json
 import re
+import subprocess
 import sys
 import urllib.error
 from pathlib import Path
@@ -371,6 +373,8 @@ class FakeGrafana:
         self.folders, self.dashboards, self.contacts, self.groups = {}, {}, {}, {}
         self.policy = {"receiver": "grafana-default-email"}
         self.writes: list[tuple[str, str, dict]] = []
+        self.reads: list[str] = []
+        self.version = "12.0.0"
 
     def __call__(self, request, timeout=30):
         assert request.full_url.startswith("https://tervory.grafana.net/")
@@ -379,6 +383,8 @@ class FakeGrafana:
         body = json.loads(request.data) if request.data else None
         if method != "GET":
             self.writes.append((method, path, body))
+        else:
+            self.reads.append(path)
 
         def answer(obj):
             return FakeResponse(json.dumps(obj).encode())
@@ -386,6 +392,8 @@ class FakeGrafana:
         def missing():
             raise urllib.error.HTTPError(request.full_url, 404, "not found", {}, io.BytesIO(b"{}"))
 
+        if path == "/api/health":
+            return answer({"version": self.version})
         if path == "/api/datasources":
             return answer([{"uid": "loki-uid", "type": "loki", "name": "grafanacloud-tervory-logs"},
                            {"uid": "prom-uid", "type": "prometheus", "name": "grafanacloud-tervory-prom"},
@@ -415,6 +423,14 @@ class FakeGrafana:
             if method == "PUT":
                 self.policy = body
             return answer(self.policy)
+        if path.startswith("/api/v1/provisioning/alert-rules/"):
+            assert method == "GET"
+            uid = path.rsplit("/", 1)[1]
+            for group in self.groups.values():
+                for rule in group["rules"]:
+                    if rule.get("uid") == uid:
+                        return answer(rule)
+            return missing()
         if path.startswith("/api/v1/provisioning/folder/"):
             name = path.rsplit("/", 1)[1]
             if method == "PUT":
@@ -540,4 +556,191 @@ def test_grafana_only_skips_cloudflare_lb_pools(monkeypatch, capsys):
     assert provision.main(["apply", "--grafana-only"]) == 0
     assert set(grafana.dashboards) == {"tervory-overview", "tervory-logs", "tervory-costs"}
     assert "changed:" in capsys.readouterr().out
+
+
+EMAIL_ENV = {key: ENV[key] for key in ("GRAFANA_CLOUD_STACK_URL", "GRAFANA_CLOUD_TOKEN", "ALERT_EMAIL")}
+
+
+def run_email(grafana, *, apply=True, env=None):
+    run = provision.Run(apply=apply)
+    provision.provision_grafana_email(provision.Grafana(EMAIL_ENV["GRAFANA_CLOUD_STACK_URL"],
+        EMAIL_ENV["GRAFANA_CLOUD_TOKEN"], opener=grafana), EMAIL_ENV if env is None else env, run)
+    return run.changes
+
+
+def unrelated_notifications(grafana):
+    grafana.policy = {"receiver": "existing-default", "group_by": ["team"], "group_wait": "2m",
+        "routes": [{"receiver": "existing-child", "object_matchers": [["team", "=", "operations"]],
+                    "continue": True, "routes": [{"receiver": "nested", "matchers": ["severity=critical"]}]}]}
+    grafana.contacts["existing-default"] = {"uid": "existing-default", "name": "existing-default",
+        "type": "email", "settings": {"addresses": "unrelated@example.com"}, "disableResolveMessage": True}
+
+
+def test_email_only_needs_no_oncall_and_preserves_root_routes_and_contacts(capsys):
+    grafana = FakeGrafana()
+    unrelated_notifications(grafana)
+    unrelated_group = {"folderUid": "other-team", "title": "other-team", "interval": 120,
+                       "rules": [{"uid": "unrelated-alert", "notification_settings": {"receiver": "other-team"}}]}
+    grafana.groups["other-team"] = copy.deepcopy(unrelated_group)
+    policy, contacts = copy.deepcopy(grafana.policy), copy.deepcopy(grafana.contacts)
+    changes = run_email(grafana)
+    assert changes
+    assert grafana.policy == policy
+    assert {k: grafana.contacts[k] for k in contacts} == contacts
+    assert set(grafana.contacts) == {*contacts, provision.EMAIL_UID}
+    assert grafana.groups["other-team"] == unrelated_group
+    assert grafana.contacts[provision.EMAIL_UID]["type"] == "email"
+    rules = grafana.groups["tervory-servers"]["rules"]
+    assert {r["uid"] for r in rules} == {r["uid"] for g in provision.load_alerts() for r in g["rules"]}
+    assert all(r["notification_settings"] == provision.EMAIL_NOTIFICATION for r in rules)
+    assert not any("policies" in p for p in grafana.reads)
+    assert not any("policies" in p or method == "DELETE" for method, p, _ in grafana.writes)
+    assert not any(method == "PUT" and "contact-points" in p for method, p, _ in grafana.writes)
+    grafana.writes.clear()
+    assert run_email(grafana) == []
+    assert grafana.writes == []
+    assert EMAIL_ENV["ALERT_EMAIL"] not in "\n".join(changes) + capsys.readouterr().out
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_email_plan_is_read_only_even_with_existing_notification_tree(existing):
+    grafana = FakeGrafana()
+    if existing:
+        run_once(grafana, FakeCloudflare())
+    unrelated_notifications(grafana)
+    grafana.writes.clear()
+    before = copy.deepcopy((grafana.policy, grafana.contacts, grafana.groups, grafana.folders, grafana.dashboards))
+    assert run_email(grafana, apply=False)
+    assert grafana.writes == []
+    assert (grafana.policy, grafana.contacts, grafana.groups, grafana.folders, grafana.dashboards) == before
+
+
+def test_email_adopts_only_exact_source_rules_preserving_legacy_contacts_and_policy():
+    grafana = FakeGrafana()
+    run_once(grafana, FakeCloudflare())
+    unrelated_notifications(grafana)
+    before = copy.deepcopy((grafana.policy, grafana.contacts))
+    grafana.writes.clear()
+    run_email(grafana)
+    assert grafana.policy == before[0]
+    assert {k: grafana.contacts[k] for k in before[1]} == before[1]
+    assert [p for method, p, _ in grafana.writes if method == "PUT"] == [
+        "/api/v1/provisioning/folder/tervory-servers/rule-groups/tervory-servers"]
+
+
+@pytest.mark.parametrize("conflict", ["name", "uid", "address", "extra-integration"])
+@pytest.mark.parametrize("apply", [False, True])
+def test_email_contact_collision_fails_before_any_write(conflict, apply):
+    grafana = FakeGrafana()
+    run_email(grafana)
+    cp = grafana.contacts[provision.EMAIL_UID]
+    if conflict == "name":
+        cp["name"] = "belongs-to-someone-else"
+    elif conflict == "uid":
+        cp["uid"] = "belongs-to-someone-else"
+    elif conflict == "address":
+        cp["settings"]["addresses"] = "other@example.com"
+    else:
+        grafana.contacts["extra"] = {**copy.deepcopy(cp), "uid": "extra", "type": "webhook"}
+    grafana.writes.clear()
+    with pytest.raises(provision.ConfigError, match="contact conflicts"):
+        run_email(grafana, apply=apply)
+    assert grafana.writes == []
+
+
+@pytest.mark.parametrize("conflict", ["routing", "spec", "extra-rule", "interval", "folder", "foreign-uid", "extra-field"])
+@pytest.mark.parametrize("apply", [False, True])
+def test_email_unknown_rule_or_routing_ownership_fails_before_any_write(conflict, apply):
+    grafana = FakeGrafana()
+    run_once(grafana, FakeCloudflare())
+    group = grafana.groups["tervory-servers"]
+    rule = group["rules"][0]
+    if conflict == "routing":
+        rule["notification_settings"] = {"receiver": "other-team"}
+    elif conflict == "spec":
+        rule["labels"]["team"] = "other-team"
+    elif conflict == "extra-rule":
+        group["rules"].append({**copy.deepcopy(rule), "uid": "foreign-alert"})
+    elif conflict == "interval":
+        group["interval"] = 300
+    elif conflict == "folder":
+        rule["folderUID"] = "other-folder"
+    elif conflict == "foreign-uid":
+        grafana.groups["other-group"] = grafana.groups.pop("tervory-servers")
+    else:
+        rule["unknown_setting"] = "preserve-me"
+    grafana.writes.clear()
+    with pytest.raises(provision.ConfigError, match="cannot verify"):
+        run_email(grafana, apply=apply)
+    assert grafana.writes == []
+
+
+@pytest.mark.parametrize("version", ["11.6.0", "unknown", ""])
+def test_email_requires_known_per_rule_api_before_writes(version):
+    grafana = FakeGrafana()
+    grafana.version = version
+    with pytest.raises(provision.ConfigError, match="Grafana 12"):
+        run_email(grafana)
+    assert grafana.writes == []
+
+
+def test_email_validates_address_before_provider_calls():
+    grafana = FakeGrafana()
+    with pytest.raises(provision.ConfigError, match="ALERT_EMAIL"):
+        run_email(grafana, env={**EMAIL_ENV, "ALERT_EMAIL": ""})
+    assert grafana.writes == [] and grafana.reads == []
+
+
+@pytest.mark.parametrize("command", ["plan", "apply"])
+def test_email_cli_never_loads_cloudflare_or_irm(monkeypatch, capsys, command):
+    grafana = FakeGrafana()
+    unrelated_notifications(grafana)
+    real = provision.Grafana
+    monkeypatch.setattr(provision.os, "environ", dict(EMAIL_ENV))
+    monkeypatch.setattr(provision, "Grafana", lambda url, token: real(url, token, opener=grafana))
+    monkeypatch.setattr(provision, "_load_cloudflare", lambda: pytest.fail("Cloudflare must not load"))
+    monkeypatch.setattr(provision, "contact_integrations", lambda env: pytest.fail("legacy IRM path must not run"))
+    assert provision.main([command, "--grafana-only", "--email-only"]) == 0
+    assert ("would change:" if command == "plan" else "changed:") in capsys.readouterr().out
+    if command == "plan":
+        assert grafana.writes == []
+
+
+def test_email_cli_rejects_missing_no_lb_flag_before_provider(monkeypatch):
+    monkeypatch.setattr(provision, "Grafana", lambda *a: pytest.fail("must reject before provider"))
+    with pytest.raises(SystemExit) as exc:
+        provision.main(["apply", "--email-only"])
+    assert exc.value.code == 2
+
+
+def test_email_workflow_is_explicit_opt_in_and_preserves_defaults():
+    import yaml
+    workflow = yaml.safe_load((ROOT / ".github/workflows/monitoring.yml").read_text())
+    inputs = workflow[True]["workflow_dispatch"]["inputs"]
+    assert inputs["email_only"]["default"] is False and inputs["grafana_only"]["default"] is False
+    step = workflow["jobs"]["provision"]["steps"][-1]
+    assert step["env"]["EMAIL_ONLY"] == "${{ inputs.email_only }}"
+    assert '--grafana-only --email-only' in step["run"]
+
+
+@pytest.mark.parametrize("email_only,grafana_only,flags", [
+    ("false", "false", []), ("false", "true", ["--grafana-only"]),
+    ("true", "true", ["--grafana-only", "--email-only"]), ("true", "false", None),
+])
+def test_workflow_shell_selects_only_requested_mode(tmp_path, email_only, grafana_only, flags):
+    import yaml
+    workflow = yaml.safe_load((ROOT / ".github/workflows/monitoring.yml").read_text())
+    script = workflow["jobs"]["provision"]["steps"][-1]["run"]
+    recorder = tmp_path / "python3"
+    recorder.write_text('#!/bin/bash\nprintf "%s\\n" "$@" > "$CALLS"\n')
+    recorder.chmod(0o755)
+    calls = tmp_path / "calls"
+    result = subprocess.run(["/bin/bash", "-e", "-c", script], text=True, capture_output=True,
+                            env={"PATH": str(tmp_path), "OP": "plan", "EMAIL_ONLY": email_only,
+                                 "GRAFANA_ONLY": grafana_only, "CALLS": str(calls)}, check=False)
+    if flags is None:
+        assert result.returncode == 1 and not calls.exists()
+    else:
+        assert result.returncode == 0, result.stderr
+        assert calls.read_text().splitlines() == ["ops/servers/monitoring/provision.py", "plan", *flags]
 
