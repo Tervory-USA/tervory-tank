@@ -3,6 +3,7 @@
 
   render_user_data.py --out user-data-a.sh [--role a|b|gpu] [--admin-ips "1.2.3.4/32"]
       [--admin-ssh-keys "ssh-ed25519 ..."] [--release-public-key "ssh-ed25519 ..."] [--ghcr-user NAME]
+      [--hold-updater]  Explicit fresh-server-a staging; later activation is separate.
 
 Every value is a public setting (no secret goes into user-data). Values left out stay empty in
 the file, to be filled in before pasting; the script refuses to run with any of them empty.
@@ -22,8 +23,15 @@ FIELDS = {"role": "SERVER_ROLE", "admin_ssh_keys": "ADMIN_SSH_KEYS", "admin_ips"
           "release_public_key": "RELEASE_SIGNING_PUBLIC_KEY", "ghcr_user": "GHCR_PULL_USER"}
 
 
-def render(values: dict[str, str]) -> str:
+def render(values: dict[str, str], *, hold_updater: bool = False) -> str:
     text = (HERE / "bootstrap.sh").read_text()
+    if hold_updater:
+        if values.get("SERVER_ROLE") != "a":
+            raise SystemExit("--hold-updater requires --role a")
+        marker = 'UPDATER_START_MODE="${UPDATER_START_MODE:-automatic}"'
+        if marker not in text:
+            raise SystemExit("bootstrap.sh has no updater start mode marker")
+        text = text.replace(marker, "UPDATER_START_MODE=held")
     if MARKER not in text:
         raise SystemExit("bootstrap.sh has no updater marker")
     encoded = base64.b64encode((HERE / "updater.py").read_bytes()).decode()
@@ -47,11 +55,12 @@ def render(values: dict[str, str]) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", required=True)
+    parser.add_argument("--hold-updater", action="store_true", help="prepare fresh server a without starting the release updater")
     for field in FIELDS:
         parser.add_argument("--" + field.replace("_", "-"), default="")
     args = parser.parse_args()
     out = Path(args.out)
-    out.write_text(render({FIELDS[f]: getattr(args, f) for f in FIELDS}))
+    out.write_text(render({FIELDS[f]: getattr(args, f) for f in FIELDS}, hold_updater=args.hold_updater))
     out.chmod(0o755)
     print(f"wrote {out}")
     return 0

@@ -24,6 +24,9 @@
 #   RELEASE_SIGNING_PUBLIC_KEY    the public half of the release key (ssh-ed25519 ...)
 #   GHCR_PULL_USER                the GitHub user that owns the GHCR read token
 #   SWAP_GB                       swap size (default 8)
+#   UPDATER_START_MODE            automatic (default), or held on a fresh server a only
+# Held mode prepares the same host platform, but never enables/starts the release timer.
+# It refuses active/enabled updaters and existing releases; it never stops or disables one.
 # The two secrets this server holds are added after the run, never in user-data:
 #   sudo tervory-settings ghcr     paste GHCR_PULL_TOKEN (read:packages); it is never echoed
 #   the age key                   made here, on the server; only its public half is printed
@@ -36,6 +39,7 @@ ADMIN_IPS="${ADMIN_IPS:-}"
 RELEASE_SIGNING_PUBLIC_KEY="${RELEASE_SIGNING_PUBLIC_KEY:-}"
 GHCR_PULL_USER="${GHCR_PULL_USER:-}"
 SWAP_GB="${SWAP_GB:-8}"
+UPDATER_START_MODE="${UPDATER_START_MODE:-automatic}"
 # ----------------------------------------------------------------- pinned versions
 DOCKER_VERSION="5:29.9.3-1~ubuntu.24.04~noble"
 COMPOSE_VERSION="5.7.1-1~ubuntu.24.04~noble"
@@ -94,6 +98,52 @@ check_settings() {
   for ip in "${ips[@]}"; do
     [[ "$ip" =~ ^[0-9a-fA-F:.]+(/[0-9]{1,3})?$ ]] || die "ADMIN_IPS has something that is not an address: $ip"
   done
+}
+
+check_updater_hold() {
+  local marker="$ETC/updater-held" unit load active enabled installed=false
+  case "$UPDATER_START_MODE" in
+    automatic)
+      [ ! -e "$marker" ] && [ ! -L "$marker" ] || die "updater is held; use the separately approved activation procedure"
+      return 0 ;;
+    held) [ "$SERVER_ROLE" = a ] || die "held bootstrap is for fresh server a only" ;;
+    *) die "UPDATER_START_MODE must be automatic or held" ;;
+  esac
+  # Query before writing anything. Unknown/failed systemd observations fail closed.
+  for unit in tervory-updater.timer tervory-updater.service; do
+    load="$(systemctl show "$unit" --property=LoadState --value)" || die "cannot inspect $unit LoadState"
+    active="$(systemctl show "$unit" --property=ActiveState --value)" || die "cannot inspect $unit ActiveState"
+    enabled="$(systemctl show "$unit" --property=UnitFileState --value)" || die "cannot inspect $unit UnitFileState"
+    case "$load" in loaded|not-found) ;; *) die "$unit has an unexpected LoadState; nothing changed" ;; esac
+    [ "$load" != loaded ] || installed=true
+    [ "$active" = inactive ] || die "$unit is not inactive; nothing changed"
+    case "$enabled" in disabled|static|'') ;; *) die "$unit is enabled or has an unexpected UnitFileState; nothing changed" ;; esac
+  done
+  for unit in /var/lib/tervory/state.json /var/lib/tervory/releases /var/lib/tervory/rooms; do
+    [ ! -e "$unit" ] && [ ! -L "$unit" ] || die "release state exists; held bootstrap is not a production stop operation"
+  done
+  if [ -e "$marker" ] || [ -L "$marker" ]; then
+    [ -f "$marker" ] && [ ! -L "$marker" ] || die "invalid updater hold marker"
+    [ "$(cat "$marker")" = server-a-bootstrap-hold-v1 ] || die "unrecognized updater hold marker"
+    if [ -e "$ETC/server.env" ]; then
+      grep -qx 'SERVER_ROLE=a' "$ETC/server.env" || die "held installation has a different server role"
+    fi
+  else
+    # A first held run must not adopt an already installed updater, even an inactive one.
+    [ "$installed" = false ] || die "existing updater unit; held bootstrap requires a fresh server"
+    for unit in "$ETC/server.env" /usr/local/bin/tervory-updater \
+      /etc/systemd/system/tervory-updater.service /etc/systemd/system/tervory-updater.timer; do
+      [ ! -e "$unit" ] && [ ! -L "$unit" ] || die "existing updater installation; held bootstrap requires a fresh server"
+    done
+  fi
+}
+
+prepare_updater_hold() {
+  [ "$UPDATER_START_MODE" = held ] || return 0
+  install -d -m 0755 "$ETC"
+  printf 'server-a-bootstrap-hold-v1\n' | write_if_changed "$ETC/updater-held" 0644 || true
+  [ -f "$ETC/updater-held" ] && [ ! -L "$ETC/updater-held" ] \
+    && [ "$(cat "$ETC/updater-held")" = server-a-bootstrap-hold-v1 ] || die "could not persist updater hold"
 }
 
 install_packages() {
@@ -324,6 +374,10 @@ tervory_files() {
   printf '%s' "$TERVORY_UPDATER_B64" | base64 -d | write_if_changed "/usr/local/lib/tervory/updater.py" 0755 || true
   write_if_changed "/usr/local/bin/tervory-updater" 0755 <<'EOF' || true
 #!/bin/sh
+if [ -e /etc/tervory/updater-held ] || [ -L /etc/tervory/updater-held ]; then
+  echo 'Tervory updater is held; separate activation approval is required.' >&2
+  exit 78
+fi
 exec /usr/bin/python3 -I /usr/local/lib/tervory/updater.py "$@"
 EOF
   write_if_changed "/usr/local/bin/tervory-settings" 0755 <<'EOF' || true
@@ -369,7 +423,11 @@ Persistent=true
 WantedBy=timers.target
 EOF
   [ "$changed" -eq 1 ] && systemctl daemon-reload
-  systemctl enable --now tervory-updater.timer >/dev/null
+  if [ "$UPDATER_START_MODE" = automatic ]; then
+    systemctl enable --now tervory-updater.timer >/dev/null
+  else
+    say "release updater installed and held; timer was not enabled or started"
+  fi
 }
 
 metrics_writer() {
@@ -407,12 +465,20 @@ EOF
 summary() {
   local recipient
   recipient="$(grep -o 'age1[0-9a-z]*' "$ETC/age.key" | head -n1)"
-  say "done. Server ${SERVER_ROLE} is ready for its first release."
+  if [ "$UPDATER_START_MODE" = held ]; then
+    say "done. Server ${SERVER_ROLE} platform prepared; application release updater remains held."
+  else
+    say "done. Server ${SERVER_ROLE} is ready for its first release."
+  fi
   if [ "$SERVER_ROLE" = gpu ] && ! nvidia-smi >/dev/null 2>&1; then
     say "The NVIDIA driver loads after one reboot: sudo reboot, then nvidia-smi shows the GPU."
   fi
   say "Add this as the GitHub variable SERVER_${SERVER_ROLE^^}_AGE_RECIPIENT (a public key):"
   printf '%s\n' "$recipient"
+  if [ "$UPDATER_START_MODE" = held ]; then
+    say "Keep the hold in place until the separately approved activation procedure."
+    return 0
+  fi
   if [ ! -s /root/.docker/config.json ] || ! grep -q ghcr.io /root/.docker/config.json; then
     say "Then run: sudo tervory-settings ghcr   (paste the GHCR read token when asked)"
   fi
@@ -420,6 +486,8 @@ summary() {
 
 main() {
   check_settings
+  check_updater_hold
+  prepare_updater_hold
   install_packages
   security_updates
   admin_user
