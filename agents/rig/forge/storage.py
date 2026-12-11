@@ -9,6 +9,9 @@ import boto3
 from botocore.config import Config
 
 
+CONTENT_TYPES = {".glb": "model/gltf-binary", ".png": "image/png", ".jpg": "image/jpeg", ".mp4": "video/mp4"}
+
+
 class Storage:
     def __init__(self, tenant: str, job: str, client=None):
         self.prefix = f"forge/{tenant}/{job}/"
@@ -69,5 +72,5 @@ class Storage:
     def upload(self, name: str, source: Path):
         with source.open("rb") as body:
             self.client.put_object(Bucket="tervory-rig", Key=self.key(name), Body=body,
-                ContentType="model/gltf-binary" if source.suffix == ".glb" else "application/json",
+                ContentType=CONTENT_TYPES.get(source.suffix, "application/json"),
                 Metadata={"approval": "draft"})

@@ -33,6 +33,21 @@ TEST_PAGE_CSP = (
 )
 
 
+def page_csp(environ=None) -> str:
+    """The test page CSP, plus the cloud origin approved 3D models are fetched from
+    (RIG_3D_MODEL_BASE) when one is set. Nothing else is added."""
+    from urllib.parse import urlsplit
+    from rigbox.three_d.engine import model_base
+    try:
+        base = model_base(environ)
+    except ValueError:
+        base = ""
+    if not base:
+        return TEST_PAGE_CSP
+    parts = urlsplit(base)
+    return TEST_PAGE_CSP + f" {parts.scheme}://{parts.netloc}"
+
+
 def root() -> Path:
     return Path(os.environ.get("RIG_WIDGET_DIR", str(Path(__file__).parent / "widget"))).resolve()
 
@@ -117,5 +132,5 @@ def mount(application: FastAPI) -> None:
 <script src="/widget/assets/{file}"></script></body></html>''', headers={
             "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
             "X-Robots-Tag": "noindex, nofollow",
-            "Content-Security-Policy": TEST_PAGE_CSP,
+            "Content-Security-Policy": page_csp(),
         })

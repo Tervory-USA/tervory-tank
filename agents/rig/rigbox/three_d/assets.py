@@ -5,6 +5,7 @@ draft bucket or a signed URL. The browser caches approved bytes in its own
 short-lived, tenant-partitioned kiosk cache instead.
 """
 import hashlib
+import re
 import hmac
 import asyncio
 from datetime import datetime, timezone
@@ -128,20 +129,71 @@ class ForgeFiles(Storage):
             raise StorageError("The product file exceeds its size limit")
         return data
 
+    async def upload_photo(self, tenant, name, data):
+        """Save one capture photo to the shop's uploads, where jobs read inputs."""
+        if self.region != "us-east":
+            raise StorageError("This conversion is available on the US box only")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", name) or name.rsplit(".", 1)[-1].lower() not in {"jpg", "jpeg", "png"}:
+            raise PhotoInputError("Use a simple file name ending in .jpg or .png")
+        if not isinstance(data, bytes) or not 0 < len(data) <= PHOTO_MAX_BYTES:
+            raise PhotoInputError("Photos must be at most 20 MB each")
+        png = data.startswith(b"\x89PNG\r\n\x1a\n")
+        if not (png or data.startswith(b"\xff\xd8\xff")) or png != name.lower().endswith(".png"):
+            raise PhotoInputError("Upload a JPEG or PNG photo")
+        return await self.put(str(tenant), "uploads", name, data)
+
+    async def studio(self, job, name):
+        from .contracts import STUDIO_FILES, STUDIO_MAX_BYTES
+        if name not in STUDIO_FILES:
+            raise StorageError("Unknown studio file")
+        data = await self._request("GET", self.prefix(job) + "drafts/studio-" + name)
+        if len(data) > STUDIO_MAX_BYTES:
+            raise StorageError("The studio file exceeds its size limit")
+        return data
+
 
 def asset_name(job_id):
     return f"rig-3d/{UUID(str(job_id))}.glb"
+
+
+def media_name(job_id, name):
+    from .contracts import STUDIO_FILES
+    if name not in STUDIO_FILES:
+        raise ValueError("Unknown studio file")
+    return f"rig-3d/{UUID(str(job_id))}-studio-{name}"
+
+
+PLATFORM_TENANT = "00000000-0000-0000-0000-000000000001"
+
+
+def published_name(sha256):
+    """Approved models are content-addressed: one object per exact set of bytes."""
+    if not isinstance(sha256, str) or len(sha256) != 64 or any(c not in "0123456789abcdef" for c in sha256):
+        raise ValueError("Unknown model digest")
+    return f"rig-3d/models/{sha256}.glb"
 
 
 class R2Assets:
     def __init__(self, storage: Storage):
         self.storage = storage
 
+    async def publish(self, sha256, data):
+        """Copy an approved model to the shared, content-addressed prefix that the
+        Workspace edge serves from Cloudflare's cache (app.tervory.com/rig-models/).
+        Same digest, same bytes: a repeat write changes nothing."""
+        return await self.storage.put(PLATFORM_TENANT, "work", published_name(sha256), data)
+
     async def put(self, tenant, job_id, data):
         return await self.storage.put(str(tenant), "work", asset_name(job_id), data)
 
     async def get(self, tenant, job_id):
         return await self.storage.get(str(tenant), "work", asset_name(job_id))
+
+    async def put_media(self, tenant, job_id, name, data):
+        return await self.storage.put(str(tenant), "work", media_name(job_id, name), data)
+
+    async def get_media(self, tenant, job_id, name):
+        return await self.storage.get(str(tenant), "work", media_name(job_id, name))
 
 
 class LocalAssets:
@@ -165,3 +217,20 @@ class LocalAssets:
 
     async def get(self, tenant, job_id):
         return self.path(tenant, job_id).read_bytes()
+
+    def media_path(self, tenant, job_id, name):
+        return self.root / str(UUID(str(tenant))) / media_name(job_id, name)
+
+    async def put_media(self, tenant, job_id, name, data):
+        path = self.media_path(tenant, job_id, name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+    async def get_media(self, tenant, job_id, name):
+        return self.media_path(tenant, job_id, name).read_bytes()
+
+    async def publish(self, sha256, data):
+        path = self.root / "published" / published_name(sha256)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return str(path)

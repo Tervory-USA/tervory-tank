@@ -466,6 +466,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `RIG_3D_PRICE_ID` | No | The paid Rig 3D add-on is unavailable. |
 | `RIG_ADMIN_KEY` | Yes | Operations that require this credential cannot authenticate. |
 | `RIG_BRAIN_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
+| `RIG_FORGE_STUDIO` | No | Defaults to on; empty also keeps studio media enabled. Only `off` skips it. |
 | `RIG_FORGE_TRELLIS_ENABLED` | No | The corresponding worker, memory or model feature stays off. |
 | `RIG_LOCATE_HOLD_SECRET` | Yes | Locate refuses to confirm a hold. |
 | `RIG_LOCATE_ORDER_MODE` | No | Locate records no supplier order. |

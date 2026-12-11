@@ -64,6 +64,18 @@ with `approval=draft` metadata. Report fields include triangle/byte counts,
 dimensions and each check's result/reason. Failures remain inspectable through
 the job status, including a failing model-check report.
 
+### Studio photos and turntable video
+
+After the validator passes, `studio.py` runs in the same Blender (Cycles, CPU,
+Standard view transform) on the checked model: four packshots (front,
+three-quarter, side, top) as transparent PNG and white-background JPEG, plus a
+36-frame, 12 fps H.264 `turntable.mp4` on white. Settings live in
+`pipeline.STUDIO_SETTINGS` (2048 px, 12 samples with denoising, 1500 s limit).
+Files are uploaded as `drafts/studio-<name>` before `report.json`, and the
+report lists them under `studio`. Studio media are a bonus: a render failure
+sends a `studio` receipt of `failed`, leaves `studio` empty and never blocks the
+model. Nothing is shown to shoppers until RIG-5 approval.
+
 ## GPU configuration, built now and enabled last
 
 Coolify settings `HF_JOBS_TOKEN` and `HF_JOBS_NAMESPACE` remain empty until the
