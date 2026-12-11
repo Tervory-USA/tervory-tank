@@ -104,7 +104,9 @@ check_updater_hold() {
   local marker="$ETC/updater-held" unit load active enabled installed=false
   case "$UPDATER_START_MODE" in
     automatic)
-      [ ! -e "$marker" ] && [ ! -L "$marker" ] || die "updater is held; use the separately approved activation procedure"
+      if [ -e "$marker" ] || [ -L "$marker" ]; then
+        die "updater is held; use the separately approved activation procedure"
+      fi
       return 0 ;;
     held) [ "$SERVER_ROLE" = a ] || die "held bootstrap is for fresh server a only" ;;
     *) die "UPDATER_START_MODE must be automatic or held" ;;
@@ -120,10 +122,14 @@ check_updater_hold() {
     case "$enabled" in disabled|static|'') ;; *) die "$unit is enabled or has an unexpected UnitFileState; nothing changed" ;; esac
   done
   for unit in /var/lib/tervory/state.json /var/lib/tervory/releases /var/lib/tervory/rooms; do
-    [ ! -e "$unit" ] && [ ! -L "$unit" ] || die "release state exists; held bootstrap is not a production stop operation"
+    if [ -e "$unit" ] || [ -L "$unit" ]; then
+      die "release state exists; held bootstrap is not a production stop operation"
+    fi
   done
   if [ -e "$marker" ] || [ -L "$marker" ]; then
-    [ -f "$marker" ] && [ ! -L "$marker" ] || die "invalid updater hold marker"
+    if [ ! -f "$marker" ] || [ -L "$marker" ]; then
+      die "invalid updater hold marker"
+    fi
     [ "$(cat "$marker")" = server-a-bootstrap-hold-v1 ] || die "unrecognized updater hold marker"
     if [ -e "$ETC/server.env" ]; then
       grep -qx 'SERVER_ROLE=a' "$ETC/server.env" || die "held installation has a different server role"
@@ -133,7 +139,9 @@ check_updater_hold() {
     [ "$installed" = false ] || die "existing updater unit; held bootstrap requires a fresh server"
     for unit in "$ETC/server.env" /usr/local/bin/tervory-updater \
       /etc/systemd/system/tervory-updater.service /etc/systemd/system/tervory-updater.timer; do
-      [ ! -e "$unit" ] && [ ! -L "$unit" ] || die "existing updater installation; held bootstrap requires a fresh server"
+      if [ -e "$unit" ] || [ -L "$unit" ]; then
+        die "existing updater installation; held bootstrap requires a fresh server"
+      fi
     done
   fi
 }
@@ -142,8 +150,10 @@ prepare_updater_hold() {
   [ "$UPDATER_START_MODE" = held ] || return 0
   install -d -m 0755 "$ETC"
   printf 'server-a-bootstrap-hold-v1\n' | write_if_changed "$ETC/updater-held" 0644 || true
-  [ -f "$ETC/updater-held" ] && [ ! -L "$ETC/updater-held" ] \
-    && [ "$(cat "$ETC/updater-held")" = server-a-bootstrap-hold-v1 ] || die "could not persist updater hold"
+  if [ ! -f "$ETC/updater-held" ] || [ -L "$ETC/updater-held" ] \
+    || [ "$(cat "$ETC/updater-held")" != server-a-bootstrap-hold-v1 ]; then
+    die "could not persist updater hold"
+  fi
 }
 
 install_packages() {
