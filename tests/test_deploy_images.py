@@ -415,7 +415,7 @@ def test_workflow_settles_then_builds_only_the_server_engine_matrix() -> None:
     assert jobs["build"]["strategy"]["matrix"]["include"] == "${{ fromJSON(needs.plan.outputs.images) }}"
     assert jobs["build"]["strategy"]["fail-fast"] is False
     assert jobs["build"]["permissions"] == {"contents": "read", "packages": "write"}
-    assert "deploy_images.py build" in jobs["build"]["steps"][-1]["run"]
+    assert "deploy_images.py build --server --compose" in jobs["build"]["steps"][-1]["run"]
     assert "event=push" in json.dumps(jobs["settle"]["steps"])
     for forbidden in ("deploy_changed.py", "COOLIFY_", "DEPLOY_RECORD", "live-check.yml"):
         assert forbidden not in json.dumps(jobs)
@@ -506,3 +506,60 @@ def test_registry_only_returns_empty_for_missing_manifests(monkeypatch):
 def test_build_entry_point_refuses_the_moved_base_brain():
     with pytest.raises(SystemExit, match="Product images use the owner lock"):
         di.main(["build", "--compose", "agents/base/docker-compose.yml", "--service", "base-brain", "--sha", B])
+
+
+@pytest.mark.parametrize("repository, server_registry", [
+    ("Tervory-USA/tervory-tank", "ghcr.io/tervory-usa/tervory-tank"),
+    (None, "ghcr.io/tervory-ai/tervory-tank"),
+    ("someone/other-repo", "ghcr.io/tervory-ai/tervory-tank"),
+])
+def test_server_build_namespace_does_not_change_legacy_consumers(monkeypatch, repository, server_registry):
+    if repository is None:
+        monkeypatch.delenv("GITHUB_REPOSITORY", raising=False)
+    else:
+        monkeypatch.setenv("GITHUB_REPOSITORY", repository)
+    name = "deploy_images_server_contract"
+    module_spec = importlib.util.spec_from_file_location(name, SCRIPTS / "deploy_images.py")
+    module = importlib.util.module_from_spec(module_spec)
+    monkeypatch.setitem(sys.modules, name, module)
+    module_spec.loader.exec_module(module)
+    legacy = "ghcr.io/tervory-ai/tervory-tank/main-tank"
+    engine = server_registry + "/main-tank"
+    spec = module.BuildSpec("docker-compose.yml", "tank", "tank", "tank/Dockerfile")
+    assert module.REGISTRY == "ghcr.io/tervory-ai/tervory-tank"
+    assert spec.repo == module.image_repo("docker-compose.yml", "tank") == legacy
+    default = module.build_command(spec, B)
+    assert default[default.index("--tag") + 1] == legacy + ":" + B
+    assert "org.opencontainers.image.source=https://github.com/Tervory-AI/tervory-tank" in default
+    command = module.build_command(spec, B, server=True)
+    assert command[command.index("--tag") + 1] == engine + ":" + B
+    source = "Tervory-USA/tervory-tank" if repository == "Tervory-USA/tervory-tank" else "Tervory-AI/tervory-tank"
+    assert f"org.opencontainers.image.source=https://github.com/{source}" in command
+    assert command[command.index("--cache-from") + 1] == f"type=registry,ref={engine}:buildcache"
+    assert command[command.index("--cache-to") + 1] == f"type=registry,ref={engine}:buildcache,mode=max"
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(module, "built_services", lambda *args, **kwargs: [spec])
+    monkeypatch.setattr(module.subprocess, "run", run)
+    assert module.main(["build", "--compose", "docker-compose.yml", "--service", "tank", "--sha", B]) == 0
+    assert calls == [default]
+    assert module.main(["build", "--server", "--compose", "docker-compose.yml", "--service", "tank", "--sha", B]) == 0
+    assert calls == [default, command]
+
+
+def test_default_build_command_preserves_a_specs_exact_repository():
+    class FixedRepository(di.BuildSpec):
+        @property
+        def repo(self):
+            return "ghcr.io/tervory-ai/tervory-tank/custom-fixture"
+
+    spec = FixedRepository("docker-compose.yml", "tank", "tank", "tank/Dockerfile")
+    command = di.build_command(spec, B)
+    assert command[command.index("--tag") + 1] == spec.repo + ":" + B
+    assert command[command.index("--cache-from") + 1] == f"type=registry,ref={spec.repo}:buildcache"
+    assert command[command.index("--cache-to") + 1] == f"type=registry,ref={spec.repo}:buildcache,mode=max"
+    assert "org.opencontainers.image.source=https://github.com/Tervory-AI/tervory-tank" in command

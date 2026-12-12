@@ -1240,11 +1240,11 @@ def test_workflow_deploys_only_the_layouts_servers():
 
 def test_server_settings_extra_fallback_and_switch_refusal(monkeypatch):
     monkeypatch.setenv("VARS_JSON", "{}")
-    monkeypatch.setenv("SERVER_SETTINGS", "POSTGRES_PASSWORD=from-primary\n")
-    monkeypatch.setenv("SERVER_SETTINGS_EXTRA", "POSTGRES_PASSWORD=from-extra\nQDRANT_API_KEY=from-extra-qdrant\n")
+    monkeypatch.setenv("SERVER_SETTINGS", "POSTGRES_PASSWORD=dummy-primary\n")
+    monkeypatch.setenv("SERVER_SETTINGS_EXTRA", "POSTGRES_PASSWORD=dummy-extra\nQDRANT_API_KEY=dummy-extra-qdrant\n")
     values = release._environment_values(through("LEDGER"))
-    assert values["POSTGRES_PASSWORD"] == "from-primary"
-    assert values["QDRANT_API_KEY"] == "from-extra-qdrant"
+    assert values["POSTGRES_PASSWORD"] == "dummy-primary"
+    assert values["QDRANT_API_KEY"] == "dummy-extra-qdrant"
     monkeypatch.setenv("SERVER_SETTINGS_EXTRA", "ENGINE_C1_ENABLED=1\n")
     with pytest.raises(release.SwitchError, match="SERVER_SETTINGS_EXTRA secret: ENGINE_C1_ENABLED"):
         release._environment_values(release.load_switches(SWITCH_FILE))

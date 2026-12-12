@@ -51,7 +51,7 @@ COMPOSE_FILES = {"a": COMPOSE_FILE, "b": COMPOSE_FILE, "gpu": "files/ops/servers
 SIGNER = "tervory-release"
 NAMESPACE = "tervory-release"
 IMAGE_RULES = (
-    re.compile(r"ghcr\.io/tervory-ai/tervory-tank/[a-z0-9][a-z0-9-]*:[0-9a-f]{40}@sha256:[0-9a-f]{64}"),
+    re.compile(r"ghcr\.io/tervory-(?:ai|usa)/tervory-tank/[a-z0-9][a-z0-9-]*:[0-9a-f]{40}@sha256:[0-9a-f]{64}"),
     # A product moved to its own repo (release.py, ops/servers/products-lock.json).
     re.compile(r"ghcr\.io/tervory-ai/(?!tervory-tank:)[a-z0-9][a-z0-9-]*:[0-9a-f]{40}@sha256:[0-9a-f]{64}"),
     re.compile(r"docker\.io/cloudflare/cloudflared:[0-9][0-9.]*@sha256:[0-9a-f]{64}"),
@@ -170,8 +170,8 @@ class Updater:
     def __init__(self, paths: Paths, runner: Runner, *, role: str, release_repo: str, wait_s: int = WAIT_S) -> None:
         if not ROLE.fullmatch(role):
             raise ReleaseError("SERVER_ROLE must be a, b or gpu")
-        if not re.fullmatch(r"ghcr\.io/tervory-ai/tervory-tank/servers-release", release_repo):
-            raise ReleaseError("RELEASE_REPO must be ghcr.io/tervory-ai/tervory-tank/servers-release")
+        if not re.fullmatch(r"ghcr\.io/tervory-(?:ai|usa)/tervory-tank/servers-release", release_repo):
+            raise ReleaseError("RELEASE_REPO must be ghcr.io/tervory-ai/tervory-tank/servers-release or ghcr.io/tervory-usa/tervory-tank/servers-release")
         self.paths, self.runner, self.role, self.repo, self.wait_s = paths, runner, role, release_repo, wait_s
         self.compose_file = COMPOSE_FILES[role]
 
