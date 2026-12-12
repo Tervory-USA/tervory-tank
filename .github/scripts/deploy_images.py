@@ -46,7 +46,8 @@ from pathlib import Path, PurePosixPath
 from typing import Callable, Iterable
 
 ROOT = Path(__file__).resolve().parents[2]
-REGISTRY = "ghcr.io/tervory-ai/tervory-tank"
+REPO_SLUG = (os.environ.get("GITHUB_REPOSITORY") or "Tervory-AI/tervory-tank").strip()
+REGISTRY = f"ghcr.io/{REPO_SLUG.lower()}"
 LIVE, PREVIOUS = "live", "previous"
 SHA = re.compile(r"[0-9a-f]{40}")
 RECORD_NAME = "deploy-record"
@@ -573,7 +574,7 @@ def build_command(spec: BuildSpec, sha: str) -> list[str]:
     command = ["docker", "buildx", "build", "--push", "--provenance=false", "--platform", "linux/amd64",
                "--tag", f"{spec.repo}:{sha}",
                "--label", f"org.opencontainers.image.revision={sha}",
-               "--label", "org.opencontainers.image.source=https://github.com/Tervory-AI/tervory-tank",
+               "--label", f"org.opencontainers.image.source=https://github.com/{REPO_SLUG}",
                "--cache-from", f"type=registry,ref={spec.repo}:buildcache",
                "--cache-to", f"type=registry,ref={spec.repo}:buildcache,mode=max",
                "--file", spec.dockerfile]

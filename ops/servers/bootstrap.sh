@@ -53,7 +53,7 @@ NVIDIA_DRIVER_VERSION="580.126.09-0ubuntu0.24.04.2"
 NVIDIA_TOOLKIT_VERSION="1.19.1-1"
 # NVIDIA's container toolkit repository key (nvidia.github.io/libnvidia-container/gpgkey).
 NVIDIA_SIGNER_FINGERPRINT="C95B321B61E88C1809C4F759DDCAE044F796ECB0"
-RELEASE_REPO="ghcr.io/tervory-ai/tervory-tank/servers-release"
+RELEASE_REPO="${RELEASE_REPO:-ghcr.io/tervory-ai/tervory-tank/servers-release}"
 # The updater, embedded by render_user_data.py (base64 of ops/servers/updater.py).
 TERVORY_UPDATER_B64="${TERVORY_UPDATER_B64:-__UPDATER_PY_BASE64__}"
 # The metrics writer, embedded the same way (base64 of ops/servers/monitoring/host_metrics.py).

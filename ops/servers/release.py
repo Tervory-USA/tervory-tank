@@ -1197,7 +1197,7 @@ def main(argv: Iterable[str] | None = None) -> int:
                 continue
             subprocess.run(["docker", "buildx", "build", "--push", "--provenance=false", "--platform", "linux/amd64",
                             "--tag", f"{repo}:{args.sha}", "--label", f"org.opencontainers.image.revision={args.sha}",
-                            "--label", "org.opencontainers.image.source=https://github.com/Tervory-AI/tervory-tank",
+                            "--label", f"org.opencontainers.image.source=https://github.com/{deploy_images.REPO_SLUG}",
                             str(ROOT / folder)], check=True)
         return 0
     if args.command == "switches":
