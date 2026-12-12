@@ -1079,7 +1079,11 @@ def _environment_values(switches: dict[str, bool] | None = None) -> dict[str, st
                  if isinstance(v, (str, int))}
     extra = parse_settings(os.environ.get("SERVER_SETTINGS_EXTRA", ""))
     settings = parse_settings(os.environ.get("SERVER_SETTINGS", ""))
-    values = {**variables, **extra, **settings}
+    values = {
+        **variables,
+        **{k: v for k, v in extra.items() if v},
+        **{k: v for k, v in settings.items() if v},
+    }
     for name in ("RELEASE_SIGNING_KEY", "CLOUDFLARE_API_TOKEN", "TANK_READ_TOKEN", "BACKUP_AGE_KEY"):
         if os.environ.get(name):
             values[name] = os.environ[name]
