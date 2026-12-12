@@ -77,7 +77,8 @@ def test_the_site_cannot_choose_source_tenant_or_extra_fields(client):
     assert client.calls == []
 
 
-@pytest.mark.parametrize("key", [None, "", "wrong", KEY + "x"])
+@pytest.mark.parametrize("key", [None, "", "wrong", KEY + "x"],
+                         ids=["missing", "empty", "wrong", "altered-valid-key"])
 def test_wrong_or_missing_key_is_refused_before_any_crm_call(client, key):
     assert post(client, QUOTE, key=key).status_code == 401
     assert client.calls == []

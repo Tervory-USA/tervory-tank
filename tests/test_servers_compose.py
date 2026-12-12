@@ -276,6 +276,9 @@ def test_release_image_settings_match_the_registry_names(monkeypatch, repository
         monkeypatch.setitem(sys.modules, name, sys.modules.get(name))
     registry_release = _load("servers_release_registry_contract", ROOT / "ops/servers/release.py")
     assert registry_release.REGISTRY == expected_registry
+    assert registry_release.EDGE_REPO == expected_registry + "/servers-edge"
+    assert registry_release.DB_REPO == expected_registry + "/servers-db"
+    assert registry_release.RELEASE_REPO == expected_registry + "/servers-release"
     wanted = registry_release.needs()
     assert {n.var for n in wanted} >= {"IMAGE_MAIN_TANK", "IMAGE_MAIN_LITELLM", "IMAGE_MAIN_HERMES",
                                        "IMAGE_PRODUCT_BASE_BROWSER", "IMAGE_CLOUDFLARED", "IMAGE_SERVERS_EDGE"}

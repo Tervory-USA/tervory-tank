@@ -110,4 +110,4 @@ jobs:
         run: |
           printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           docker buildx create --use --driver docker-container --name tervory-ci
-          python3 .github/scripts/deploy_images.py build --compose "$COMPOSE" --service "$SERVICE" --sha "$AFTER"
+          python3 .github/scripts/deploy_images.py build --server --compose "$COMPOSE" --service "$SERVICE" --sha "$AFTER"

@@ -25,7 +25,7 @@ Commands (no Coolify call in any of them):
   deploy_images.py dry-run --from A --to B      what a deploy of B after A would build and deploy
   deploy_images.py history --runs runs.json     deploys per day before, and with the new rules
   deploy_images.py plan --out plan.json         (CI) the build list for this run
-  deploy_images.py build --compose C --service S --sha X   (CI) build and push one image
+  deploy_images.py build --compose C --service S --sha X [--server]   (CI) build and push one image
   deploy_images.py settle                        (CI) wait, deploy, or cancel this run
   deploy_images.py sync-compose                  add the missing image: lines to compose files
 """
@@ -47,7 +47,12 @@ from typing import Callable, Iterable
 
 ROOT = Path(__file__).resolve().parents[2]
 REPO_SLUG = (os.environ.get("GITHUB_REPOSITORY") or "Tervory-AI/tervory-tank").strip()
-REGISTRY = f"ghcr.io/{REPO_SLUG.lower()}"
+# Legacy Compose planning and generated :live references retain their existing registry.
+REGISTRY = "ghcr.io/tervory-ai/tervory-tank"
+# Only the verified canonical Tank repository selects the transferred server namespace.
+SERVER_REPO_SLUG = ("Tervory-USA/tervory-tank"
+                    if REPO_SLUG.lower() == "tervory-usa/tervory-tank" else "Tervory-AI/tervory-tank")
+SERVER_REGISTRY = f"ghcr.io/{SERVER_REPO_SLUG.lower()}"
 LIVE, PREVIOUS = "live", "previous"
 SHA = re.compile(r"[0-9a-f]{40}")
 RECORD_NAME = "deploy-record"
@@ -118,8 +123,9 @@ def compose_key(compose: str) -> str:
     return base + (f"-{match[1]}" if match[1] else "")
 
 
-def image_repo(compose: str, service: str) -> str:
-    return f"{REGISTRY}/{compose_key(compose)}-{service.lower()}"
+def image_repo(compose: str, service: str, *, server: bool = False) -> str:
+    registry = SERVER_REGISTRY if server else REGISTRY
+    return f"{registry}/{compose_key(compose)}-{service.lower()}"
 
 
 def compose_owns(compose: str, path: str) -> bool:
@@ -570,13 +576,15 @@ def latest_record(repo: str, token: str, out_dir: Path) -> dict:
 
 # ---------------------------------------------------------------- build one image
 
-def build_command(spec: BuildSpec, sha: str) -> list[str]:
+def build_command(spec: BuildSpec, sha: str, *, server: bool = False) -> list[str]:
+    repo = image_repo(spec.compose, spec.service, server=True) if server else spec.repo
+    source_repo = SERVER_REPO_SLUG if server else "Tervory-AI/tervory-tank"
     command = ["docker", "buildx", "build", "--push", "--provenance=false", "--platform", "linux/amd64",
-               "--tag", f"{spec.repo}:{sha}",
+               "--tag", f"{repo}:{sha}",
                "--label", f"org.opencontainers.image.revision={sha}",
-               "--label", f"org.opencontainers.image.source=https://github.com/{REPO_SLUG}",
-               "--cache-from", f"type=registry,ref={spec.repo}:buildcache",
-               "--cache-to", f"type=registry,ref={spec.repo}:buildcache,mode=max",
+               "--label", f"org.opencontainers.image.source=https://github.com/{source_repo}",
+               "--cache-from", f"type=registry,ref={repo}:buildcache",
+               "--cache-to", f"type=registry,ref={repo}:buildcache,mode=max",
                "--file", spec.dockerfile]
     for name, value in sorted(spec.args.items()):
         command += ["--build-arg", f"{name}={value}"]
@@ -649,6 +657,7 @@ def main(argv: list[str] | None = None) -> int:
     bd.add_argument("--compose", required=True)
     bd.add_argument("--service", required=True)
     bd.add_argument("--sha", required=True)
+    bd.add_argument("--server", action="store_true", help="use the server release registry and source identity")
     sub.add_parser("settle")
     sub.add_parser("sync-compose")
     args = parser.parse_args(argv)
@@ -702,7 +711,7 @@ def main(argv: list[str] | None = None) -> int:
         specs = [s for s in built_services(args.compose, sha=args.sha) if s.service == args.service]
         if len(specs) != 1:
             raise SystemExit(f"{args.compose} has no built service {args.service}")
-        command = build_command(specs[0], args.sha)
+        command = build_command(specs[0], args.sha, server=args.server)
         print(" ".join(command))
         return subprocess.run(command, cwd=ROOT).returncode
     if args.command == "settle":

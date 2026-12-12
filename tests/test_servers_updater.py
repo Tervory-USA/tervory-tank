@@ -510,3 +510,24 @@ def test_an_enforce_room_takes_its_clients_site_and_token_and_nothing_else(rooms
     assert not any("evil" in r[2] or "SETTING_FOR_A}" in r[2] for r in fake.reports), "values are never echoed"
     fake.orders = [{**order(19, "create"), "settings": given}]
     assert up.check() == 1, "a Rig room takes no client settings"
+
+
+@pytest.mark.parametrize("repository, allowed", [
+    ("ghcr.io/tervory-ai/tervory-tank/main-tank", True),
+    ("ghcr.io/tervory-usa/tervory-tank/main-tank", True),
+    ("ghcr.io/tervory-ai/zinzan", True),
+    ("ghcr.io/tervory-usa/zinzan", False),
+    ("ghcr.io/someone/tervory-tank/main-tank", False),
+])
+def test_signed_release_keeps_product_registry_boundary(tmp_path, signer, host, repository, allowed):
+    key, _ = signer
+    fake, up, paths = host
+    services = json.loads(json.dumps(BASE_SERVICES))
+    services["tank"]["image"] = repository + ":" + "1" * 40 + "@sha256:" + "1" * 64
+    fake.publish(make_release(tmp_path, key, 1, services), "1")
+    assert up.check() == (0 if allowed else 1)
+    if allowed:
+        assert state(paths)["status"] == "applied"
+    else:
+        assert fake.ups == []
+        assert "digest-pinned" in state(paths)["detail"]
