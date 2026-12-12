@@ -35,6 +35,21 @@ concurrent edits during apply: the legacy API has no transaction spanning these
 objects. A partial apply can be previewed again and retried when ownership checks
 still pass.
 
+The server rules are standalone alerts. They have no panel mapping; the old blanket
+`__dashboardUid__` annotation was incomplete. Grafana requires both that annotation
+and `__panelId__`, so the dangling dashboard link is removed without inventing panel
+IDs. Local validation rejects incomplete pairs before provider calls. Comparison
+accepts only Grafana's known omitted query defaults (`queryType=""`,
+`intervalMs=1000`, `maxDataPoints=43200`); explicit differences and unknown query
+fields still fail ownership checks.
+
+If an earlier apply created the folder, dashboards and email contact before Grafana
+rejected the rule group, retain those objects. After this fix is reviewed and merged,
+run the email-only plan again. For that exact partial state it should propose only
+the managed 14-rule group. A separately approved apply can finish it; a following
+plan should report no changes. Any additional change or ownership error needs
+inspection before applying. No policy reset or contact deletion is required.
+
 This option changes notification delivery, not alert definitions or deployed
 services. The existing 14 rules still include Server B and ZA database checks;
 their presence is not evidence those services are deployed or healthy. A real

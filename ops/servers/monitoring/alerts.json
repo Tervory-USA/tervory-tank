@@ -77,8 +77,7 @@
         },
         "annotations": {
           "summary": "Server a has sent nothing for 3 minutes",
-          "description": "No numbers from server a (Alloy or tervory-metrics) for 3 minutes: the server, its network or Docker is down. Cloudflare moves traffic to the other server while its health check fails. Check the Hetzner console.",
-          "__dashboardUid__": "tervory-overview"
+          "description": "No numbers from server a (Alloy or tervory-metrics) for 3 minutes: the server, its network or Docker is down. Cloudflare moves traffic to the other server while its health check fails. Check the Hetzner console."
         }
       },
       {
@@ -154,8 +153,7 @@
         },
         "annotations": {
           "summary": "Server b has sent nothing for 3 minutes",
-          "description": "No numbers from server b (Alloy or tervory-metrics) for 3 minutes: the server, its network or Docker is down. Cloudflare moves traffic to the other server while its health check fails. Check the Hetzner console.",
-          "__dashboardUid__": "tervory-overview"
+          "description": "No numbers from server b (Alloy or tervory-metrics) for 3 minutes: the server, its network or Docker is down. Cloudflare moves traffic to the other server while its health check fails. Check the Hetzner console."
         }
       },
       {
@@ -231,8 +229,7 @@
         },
         "annotations": {
           "summary": "{{ $labels.service }} on server {{ $labels.server }} has been unhealthy for 3 minutes",
-          "description": "Its Docker health check fails, or it is restarting or stopped. Logs: the Tervory servers: logs dashboard, service {{ $labels.service }}.",
-          "__dashboardUid__": "tervory-overview"
+          "description": "Its Docker health check fails, or it is restarting or stopped. Logs: the Tervory servers: logs dashboard, service {{ $labels.service }}."
         }
       },
       {
@@ -308,8 +305,7 @@
         },
         "annotations": {
           "summary": "Docker on server {{ $labels.server }} has not answered for 3 minutes",
-          "description": "tervory-metrics cannot list the containers, so service health on this server is unknown.",
-          "__dashboardUid__": "tervory-overview"
+          "description": "tervory-metrics cannot list the containers, so service health on this server is unknown."
         }
       },
       {
@@ -385,8 +381,7 @@
         },
         "annotations": {
           "summary": "Disk {{ $labels.mount }} on server {{ $labels.server }} is over 80% full",
-          "description": "At 100% Docker and the journal stop writing. Old images are pruned on every release; look at the Costs and limits dashboard.",
-          "__dashboardUid__": "tervory-overview"
+          "description": "At 100% Docker and the journal stop writing. Old images are pruned on every release; look at the Costs and limits dashboard."
         }
       },
       {
@@ -462,8 +457,7 @@
         },
         "annotations": {
           "summary": "Server {{ $labels.server }} has used over 90% of its memory for 5 minutes",
-          "description": "The kernel will start killing containers. The Costs and limits dashboard shows which service grew.",
-          "__dashboardUid__": "tervory-overview"
+          "description": "The kernel will start killing containers. The Costs and limits dashboard shows which service grew."
         }
       },
       {
@@ -527,8 +521,7 @@
         },
         "annotations": {
           "summary": "More than 5% of requests on server {{ $labels.server }} are failing (5xx)",
-          "description": "At least 10 server errors in 5 minutes from Tank and LiteLLM, and more than 5% of their requests. The Overview's Requests row and the logs show which paths.",
-          "__dashboardUid__": "tervory-overview"
+          "description": "At least 10 server errors in 5 minutes from Tank and LiteLLM, and more than 5% of their requests. The Overview's Requests row and the logs show which paths."
         }
       },
       {
@@ -604,8 +597,7 @@
         },
         "annotations": {
           "summary": "Server {{ $labels.server }} rolled back to its previous release",
-          "description": "A service of the new release did not become healthy and the updater put the previous release back (or a rollback was run by hand). The failed release is not retried. Logs: service tervory-updater.",
-          "__dashboardUid__": "tervory-overview"
+          "description": "A service of the new release did not become healthy and the updater put the previous release back (or a rollback was run by hand). The failed release is not retried. Logs: service tervory-updater."
         }
       },
       {
@@ -680,8 +672,7 @@
         },
         "annotations": {
           "summary": "No successful database backup has been logged in 26 hours",
-          "description": "The nightly backup (jobs/train/backup.py, service r2-backup) logs one line per finished database archive. None arrived in 26 hours.",
-          "__dashboardUid__": "tervory-overview"
+          "description": "The nightly backup (jobs/train/backup.py, service r2-backup) logs one line per finished database archive. None arrived in 26 hours."
         }
       },
       {
@@ -756,8 +747,7 @@
         },
         "annotations": {
           "summary": "The servers' own database has not finished a full backup to R2 in 26 hours",
-          "description": "The database on the primary server (service postgres) takes a full pgBackRest backup into R2 every night at 02:00 UTC and logs one line when it finishes. None arrived in 26 hours. Changes are still copied to R2 every minute; this is about the nightly full copy.",
-          "__dashboardUid__": "tervory-overview"
+          "description": "The database on the primary server (service postgres) takes a full pgBackRest backup into R2 every night at 02:00 UTC and logs one line when it finishes. None arrived in 26 hours. Changes are still copied to R2 every minute; this is about the nightly full copy."
         }
       },
       {
@@ -832,8 +822,7 @@
         },
         "annotations": {
           "summary": "The ZA database has not finished a full backup to R2 in 26 hours",
-          "description": "Same as the main database, for ZA (service za-postgres, bucket tervory-zenas-za).",
-          "__dashboardUid__": "tervory-overview"
+          "description": "Same as the main database, for ZA (service za-postgres, bucket tervory-zenas-za)."
         }
       },
       {
@@ -908,8 +897,7 @@
         },
         "annotations": {
           "summary": "The database moved to the other server, or a server stopped writing",
-          "description": "The primary could not renew its lease in R2 (server down or cut off), so it stopped taking writes and the other server took over after about 6 minutes. Apps keep working against the new primary. Nothing to do unless it repeats; the old primary rejoins as standby by itself.",
-          "__dashboardUid__": "tervory-overview"
+          "description": "The primary could not renew its lease in R2 (server down or cut off), so it stopped taking writes and the other server took over after about 6 minutes. Apps keep working against the new primary. Nothing to do unless it repeats; the old primary rejoins as standby by itself."
         }
       },
       {
@@ -984,8 +972,7 @@
         },
         "annotations": {
           "summary": "The standby has fallen more than 1 GB behind the primary for 15 minutes",
-          "description": "The standby replays changes from R2. If it stays behind, a takeover would take longer to catch up. Usually R2 access or disk speed on the standby.",
-          "__dashboardUid__": "tervory-overview"
+          "description": "The standby replays changes from R2. If it stays behind, a takeover would take longer to catch up. Usually R2 access or disk speed on the standby."
         }
       },
       {
@@ -1060,8 +1047,7 @@
         },
         "annotations": {
           "summary": "The database guard or the Qdrant refill reported repeated failures in the last hour",
-          "description": "Lines with \"ok\": false from the database guard (lease, backup) or \"failed\" from qdrant-follow. Read the lines in Logs for the reason.",
-          "__dashboardUid__": "tervory-overview"
+          "description": "Lines with \"ok\": false from the database guard (lease, backup) or \"failed\" from qdrant-follow. Read the lines in Logs for the reason."
         }
       }
     ]

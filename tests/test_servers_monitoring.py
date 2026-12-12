@@ -369,8 +369,9 @@ class FakeResponse(io.BytesIO):
 class FakeGrafana:
     """Just enough of Grafana Cloud's HTTP API, kept in memory."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, normalize_rules=False) -> None:
         self.folders, self.dashboards, self.contacts, self.groups = {}, {}, {}, {}
+        self.normalize_rules = normalize_rules
         self.policy = {"receiver": "grafana-default-email"}
         self.writes: list[tuple[str, str, dict]] = []
         self.reads: list[str] = []
@@ -434,7 +435,28 @@ class FakeGrafana:
         if path.startswith("/api/v1/provisioning/folder/"):
             name = path.rsplit("/", 1)[1]
             if method == "PUT":
+                # Independent provider contract, pinned to Grafana v12.0.0
+                # models.AlertRule.SetDashboardAndPanelFromAnnotations.
+                for rule in body["rules"]:
+                    annotations = rule.get("annotations", {})
+                    dashboard = annotations.get("__dashboardUid__", "")
+                    panel = annotations.get("__panelId__", "")
+                    if bool(dashboard) != bool(panel):
+                        message = "invalid alert rule: both annotations __dashboardUid__ and __panelId__ must be specified"
+                        raise urllib.error.HTTPError(request.full_url, 400, "Bad Request", {},
+                                                     io.BytesIO(json.dumps({"message": message}).encode()))
+                    if dashboard:
+                        assert isinstance(panel, str) and re.fullmatch(r"[+-]?[0-9]+", panel)
+                        assert -(2**63) <= int(panel) < 2**63
                 self.groups[name] = {**body, "rules": [{**r, "id": 1, "updated": "now"} for r in body["rules"]]}
+                if self.normalize_rules:
+                    # Observed from the isolated Grafana 12.0.0 API; do not use the provisioner's helper.
+                    for rule in self.groups[name]["rules"]:
+                        rule["keep_firing_for"] = "0s"
+                        for query in rule["data"]:
+                            query.setdefault("queryType", "")
+                            query["model"].setdefault("intervalMs", 1000)
+                            query["model"].setdefault("maxDataPoints", 43200)
                 return answer(body)
             return answer(self.groups[name]) if name in self.groups else missing()
         raise AssertionError(f"unexpected Grafana call {method} {path}")
@@ -744,3 +766,73 @@ def test_workflow_shell_selects_only_requested_mode(tmp_path, email_only, grafan
         assert result.returncode == 0, result.stderr
         assert calls.read_text().splitlines() == ["ops/servers/monitoring/provision.py", "plan", *flags]
 
+
+
+@pytest.mark.parametrize("annotations", [
+    {"__dashboardUid__": "tervory-overview"}, {"__panelId__": "2"},
+    {"__dashboardUid__": "tervory-overview", "__panelId__": "two"},
+    {"__dashboardUid__": "tervory-overview", "__panelId__": str(2**63)},
+])
+def test_annotation_contract_fails_locally_before_any_provider_call(monkeypatch, annotations):
+    groups = provision.load_alerts()
+    groups[0]["rules"][0]["annotations"].update(annotations)
+    monkeypatch.setattr(provision, "load_alerts", lambda: groups)
+    grafana = FakeGrafana()
+    with pytest.raises(provision.ConfigError, match="__panelId__"):
+        run_email(grafana)
+    assert grafana.reads == [] and grafana.writes == []
+
+
+def test_rule_annotations_are_unlinked_and_complete_pairs_remain_valid():
+    groups = provision.load_alerts()
+    assert all(not any(k in r["annotations"] for k in ("__dashboardUid__", "__panelId__"))
+               for g in groups for r in g["rules"])
+    # A real panel exists; future explicit mappings remain supported.
+    groups[0]["rules"][0]["annotations"].update({"__dashboardUid__": "tervory-overview", "__panelId__": "2"})
+    provision.check(provision.load_dashboards(), groups)
+
+
+def test_partial_apply_resume_preserves_objects_and_normalized_rules_are_idempotent():
+    grafana = FakeGrafana(normalize_rules=True)
+    unrelated_notifications(grafana)
+    run_email(grafana)
+    # State left by Grafana's atomic rule-group rejection after the five earlier creations.
+    grafana.groups.clear()
+    group = provision.with_datasources(provision.load_alerts(), "prom-uid", "loki-uid")[0]
+    for rule in group["rules"]:
+        rule["annotations"]["__dashboardUid__"] = "tervory-overview"
+    client = provision.Grafana(EMAIL_ENV["GRAFANA_CLOUD_STACK_URL"], EMAIL_ENV["GRAFANA_CLOUD_TOKEN"], opener=grafana)
+    path = "/api/v1/provisioning/folder/tervory-servers/rule-groups/tervory-servers"
+    with pytest.raises(SystemExit, match="HTTP 400.*both annotations"):
+        client.call("PUT", path, group)
+    assert grafana.groups == {}
+    before = copy.deepcopy((grafana.folders, grafana.dashboards, grafana.contacts, grafana.policy))
+    grafana.writes.clear()
+    assert len(run_email(grafana, apply=False)) == 1
+    assert grafana.writes == []
+    assert len(run_email(grafana)) == 1
+    assert [(m, p) for m, p, _ in grafana.writes] == [("PUT", path)]
+    assert (grafana.folders, grafana.dashboards, grafana.contacts, grafana.policy) == before
+    grafana.writes.clear()
+    assert run_email(grafana, apply=False) == []
+    assert run_email(grafana) == []
+    assert grafana.writes == []
+
+
+@pytest.mark.parametrize("field,value", [
+    ("intervalMs", 2000), ("maxDataPoints", 123), ("unknown", "custom"),
+    ("queryType", "custom"), ("expression", "different"),
+])
+@pytest.mark.parametrize("apply", [False, True])
+def test_query_normalization_still_rejects_custom_changes(field, value, apply):
+    grafana = FakeGrafana(normalize_rules=True)
+    run_email(grafana)
+    query = grafana.groups["tervory-servers"]["rules"][0]["data"][1]
+    if field == "queryType":
+        query[field] = value
+    else:
+        query["model"][field] = value
+    grafana.writes.clear()
+    with pytest.raises(provision.ConfigError, match="cannot verify alert routing ownership"):
+        run_email(grafana, apply=apply)
+    assert grafana.writes == []
