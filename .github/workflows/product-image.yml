@@ -5,14 +5,14 @@
 #
 #   jobs:
 #     image:
-#       uses: Tervory-AI/tervory-tank/.github/workflows/product-image.yml@<tank commit sha>
+#       uses: Tervory-USA/tervory-tank/.github/workflows/product-image.yml@<tank commit sha>
 #       with: { product: skala, mirror: tank/skills, tank_ref: "${{ github.event.client_payload.tank_ref }}" }
 #       secrets: { TANK_READ_TOKEN: "${{ secrets.TANK_READ_TOKEN }}", TANK_LOCK_PR_TOKEN: "${{ secrets.TANK_LOCK_PR_TOKEN }}" }
 #       permissions: { contents: read, packages: write }
 #
 # The contract (identical in every product repo):
 # - Where Tank comes from: no product repo holds a copy of Tank. Its source is supplied at run
-#   time as a git checkout of Tervory-AI/tervory-tank in TANK_SOURCE_DIR (TANK_SOURCE_REPO is set
+#   time as a git checkout of Tervory-USA/tervory-tank in TANK_SOURCE_DIR (TANK_SOURCE_REPO is set
 #   to the same value). The Tank commit in use is `git -C "$TANK_SOURCE_DIR" rev-parse HEAD`.
 # - Which commit: the tip of Tank's main when the job starts. The one exception is the input
 #   tank_ref, a 40-character commit, set only when Tank asks a product to rebuild. No product
@@ -43,7 +43,7 @@
 #
 # TANK_READ_TOKEN reads Tank source. TANK_LOCK_PR_TOKEN publishes lock PRs: a product repo's GITHUB_TOKEN cannot push a branch or
 # open a pull request in another repo. It needs contents and pull requests (write) on
-# Tervory-AI/tervory-tank only (a GitHub App installation token or a fine-grained token).
+# Tervory-USA/tervory-tank only (a GitHub App installation token or a fine-grained token).
 name: product-image
 
 on:
@@ -84,12 +84,12 @@ concurrency:
 
 jobs:
   read-proof:
-    if: github.event_name == 'pull_request' && github.repository == 'Tervory-AI/tervory-tank'
+    if: github.event_name == 'pull_request' && github.repository == 'Tervory-USA/tervory-tank'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          repository: Tervory-AI/tervory-tank
+          repository: Tervory-USA/tervory-tank
           ref: ${{ github.event.pull_request.base.sha }}
           token: ${{ secrets.TANK_READ_TOKEN }}
           persist-credentials: false
@@ -141,7 +141,7 @@ jobs:
             # never in the URL, the arguments or the log.
             sha=$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader \
                   GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TANK_READ_TOKEN" | base64 -w0)" \
-                  git ls-remote https://github.com/Tervory-AI/tervory-tank refs/heads/main | cut -f1)
+                  git ls-remote https://github.com/Tervory-USA/tervory-tank refs/heads/main | cut -f1)
           fi
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no 40-character Tank commit was found"; exit 1; }
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
@@ -149,7 +149,7 @@ jobs:
       - name: Check out Tank with the organisation read token
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          repository: Tervory-AI/tervory-tank
+          repository: Tervory-USA/tervory-tank
           ref: ${{ steps.tank-source.outputs.sha }}
           token: ${{ secrets.TANK_READ_TOKEN }}
           path: .tank-source-checkout
@@ -199,7 +199,7 @@ jobs:
       - name: Check out Tank at the chosen commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          repository: Tervory-AI/tervory-tank
+          repository: Tervory-USA/tervory-tank
           ref: ${{ needs.check.outputs.tank_sha }}
           token: ${{ secrets.TANK_READ_TOKEN }}
           path: .tank-source-checkout
@@ -280,7 +280,7 @@ jobs:
       - name: Tank main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          repository: Tervory-AI/tervory-tank
+          repository: Tervory-USA/tervory-tank
           ref: main
           path: tank
           token: ${{ secrets.TANK_LOCK_PR_TOKEN }}
@@ -321,5 +321,5 @@ jobs:
             echo
             echo "Nothing deploys until this is merged; release.py refuses any other digest."
           } > "$RUNNER_TEMP/body.md"
-          gh pr create --repo Tervory-AI/tervory-tank --base main --head "$branch" \
+          gh pr create --repo Tervory-USA/tervory-tank --base main --head "$branch" \
             --title "Lock $PRODUCT at $short" --body-file "$RUNNER_TEMP/body.md"

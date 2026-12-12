@@ -38,6 +38,16 @@ SHA = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 
 
+def lock_repo(repo: str) -> str:
+    """Recognize verified transfers while retaining the current lock source identities."""
+    # GitHub repository IDs: Rig 1417191876; Zin.Zan 1470896317.
+    # Registry names and other repository identities are not inferred from these aliases.
+    return {
+        "Tervory-USA/tervory-rig": "Tervory-AI/tervory-rig",
+        "Tervory-USA/tervory-zinzan": "Tervory-AI/tervory-zinzan",
+    }.get(repo, repo)
+
+
 def git(*args: str, cwd: Path) -> str:
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True).stdout.strip()
 
@@ -48,7 +58,8 @@ def moved_mirror(root: Path, product: str, repo: str) -> str:
     paths = set()
     for line in (moved.read_text().splitlines() if moved.exists() else []):
         parts = line.split("#", 1)[0].split()
-        if len(parts) == 4 and parts[3] == "mirror" and parts[0] == product and parts[1] == repo:
+        if (len(parts) == 4 and parts[3] == "mirror" and parts[0] == product
+                and lock_repo(parts[1]) == lock_repo(repo)):
             paths.add(parts[2].rstrip("/"))
     if len(paths) > 1:
         raise SystemExit(f"{MOVED} names more than one mirror for {product}: {', '.join(sorted(paths))}")
@@ -95,6 +106,7 @@ def bump(root: Path, product: str, repo: str, commit: str, digest: str, *,
          tank_commit: str | None = None, tank_paths: str | None = None) -> dict:
     if not re.fullmatch(r"[a-z][a-z0-9-]*", product):
         raise SystemExit(f"bad product name {product!r}")
+    repo = lock_repo(repo)
     if not re.fullmatch(r"Tervory-AI/tervory-[a-z0-9-]+", repo):
         raise SystemExit(f"{repo} is not a Tervory-AI product repo")
     if not SHA.fullmatch(commit) or not DIGEST.fullmatch(digest):
@@ -109,7 +121,7 @@ def bump(root: Path, product: str, repo: str, commit: str, digest: str, *,
     data = json.loads(path.read_text())
     products = data.setdefault("products", {})
     entry = dict(products.get(product) or {})
-    if entry.get("repo") not in (None, repo):
+    if entry.get("repo") is not None and lock_repo(entry["repo"]) != repo:
         raise SystemExit(f"{product} belongs to {entry['repo']}, not {repo}")
     entry.update({"repo": repo, "commit": commit, "image": f"ghcr.io/tervory-ai/{product}", "digest": digest})
     locked = str((entry.get("mirror") or {}).get("path") or "").rstrip("/")
