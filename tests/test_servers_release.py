@@ -1099,7 +1099,7 @@ def test_product_image_workflow_supplies_tank_and_records_it():
     order = [choose["run"].index(mark) for mark in ('-n "$TANK_REF"', '-f "$legacy/SOURCE"', "git ls-remote")]
     assert order == sorted(order), "tank_ref, then a repo not converted yet, then the tip of main"
     assert "TANK_READ_TOKEN@" not in choose["run"] and "echo \"$TANK_READ_TOKEN" not in choose["run"]
-    assert "https://github.com/Tervory-AI/tervory-tank refs/heads/main" in choose["run"]
+    assert "https://github.com/Tervory-USA/tervory-tank refs/heads/main" in choose["run"]
     build = next(s for s in image["steps"] if s.get("id") == "push")["run"]
     for needed in ('tank_paths.py" "$DOCKERFILE"', '--build-context "tank=$tank_src"',
                    '--label "org.tervory.tank.commit=$TANK_SHA"', '--label "org.tervory.tank.paths=$paths"'):
