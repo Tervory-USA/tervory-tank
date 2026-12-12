@@ -153,3 +153,14 @@ def test_product_workflow_uses_canonical_source_without_opening_publish_gate():
     assert all(step["token"] == "${{ secrets.TANK_READ_TOKEN }}" for step in checkouts[:-1])
     assert "gh pr create --repo Tervory-USA/tervory-tank" in text
     assert "image=\"ghcr.io/tervory-ai/$PRODUCT\"" in text
+
+
+def test_autumbra_room_alias_keeps_legacy_lock_and_image(tmp_path, monkeypatch):
+    root = tmp_path / "tank"
+    entry = {**_entry("autumbra-room"), "repo": "Tervory-AI/tervory-autumbra"}
+    _repo(root, {lock.LOCK: json.dumps({"schema": 1, "products": {"autumbra-room": entry}})})
+    monkeypatch.setattr(lock, "ROOT", root)
+    assert lock.main(["bump", "--product", "autumbra-room",
+                      "--repo", "Tervory-USA/tervory-autumbra",
+                      "--commit", COMMIT, "--digest", DIGEST]) == 0
+    assert release.load_lock(root)["autumbra-room"] == entry

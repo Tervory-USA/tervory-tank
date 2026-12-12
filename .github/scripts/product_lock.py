@@ -40,11 +40,12 @@ DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 
 def lock_repo(repo: str) -> str:
     """Recognize verified transfers while retaining the current lock source identities."""
-    # GitHub repository IDs: Rig 1417191876; Zin.Zan 1470896317.
+    # GitHub repository IDs: Rig 1417191876; Zin.Zan 1470896317; Autumbra 1432977392.
     # Registry names and other repository identities are not inferred from these aliases.
     return {
         "Tervory-USA/tervory-rig": "Tervory-AI/tervory-rig",
         "Tervory-USA/tervory-zinzan": "Tervory-AI/tervory-zinzan",
+        "Tervory-USA/tervory-autumbra": "Tervory-AI/tervory-autumbra",
     }.get(repo, repo)
 
 
