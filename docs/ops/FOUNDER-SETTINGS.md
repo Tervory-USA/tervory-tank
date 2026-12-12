@@ -214,6 +214,7 @@ Postgres, Redis and Qdrant run on servers a and b themselves (founder, 8 Dec 202
 | `CLOUDFLARE_ZONE_ID` | No | server-release variable. The Cloudflare step stops and names it. |
 | `RELEASE_SIGNING_KEY` | Yes | server-release secret (ssh ed25519 private key). The release stops before publishing. |
 | `SERVER_SETTINGS` | Yes | server-release secret: every app setting, one NAME=value per line. The release lists each missing required name and stops. |
+| `SERVER_SETTINGS_EXTRA` | Yes | Optional server-release fallback secret, one NAME=value per line. Unset contributes no settings. Overrides repository variables; SERVER_SETTINGS takes precedence. Named release secrets retain their existing precedence. Engine switches are refused here, as in SERVER_SETTINGS. |
 | `SERVER_A_AGE_RECIPIENT` | No | server-release variable: server a's age public key, printed at the end of its bootstrap. The release stops before encrypting anything and names it. |
 | `SERVER_B_AGE_RECIPIENT` | No | server-release variable: server b's age public key, printed at the end of its bootstrap. The release stops before encrypting anything and names it. |
 | `SERVER_GPU_AGE_RECIPIENT` | No | server-release variable: the GPU server's age public key, printed at the end of its bootstrap. With TERVOR_GPU_SERVER true, the release stops and names it. |

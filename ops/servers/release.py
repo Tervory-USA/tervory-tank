@@ -91,7 +91,7 @@ TANK_PATHS_LABEL = "org.tervory.tank.paths"
 TANK_UPDATED_EVENT = "tank-updated"
 CURRENT, STALE = "CURRENT", "STALE"
 GPU = "ops/servers/docker-compose.gpu.yml"
-REGISTRY = deploy_images.REGISTRY
+REGISTRY = deploy_images.SERVER_REGISTRY
 RELEASE_REPO = f"{REGISTRY}/servers-release"
 EDGE_REPO = f"{REGISTRY}/servers-edge"
 # Our own Postgres (ops/servers/db, founder 8 Dec 2026): built in CI with the edge image.
@@ -248,7 +248,7 @@ def needs(root: Path = ROOT, compose: str = PRODUCTION) -> list[Need]:
                 raise ValueError(f"{name}: say which compose file builds its image (extends or x-image-from)")
             compose = str(PurePosixPath(os.path.normpath(str(base / ext["file"]))))
             source = ext["service"]
-            repo = deploy_images.image_repo(compose, source)
+            repo = deploy_images.image_repo(compose, source, server=True)
             expected = "IMAGE_" + re.sub(r"[^A-Z0-9]", "_", repo.rsplit("/", 1)[1].upper())
             if var != expected:
                 raise ValueError(f"{name}: image setting {var} should be {expected} ({repo})")
@@ -1197,7 +1197,7 @@ def main(argv: Iterable[str] | None = None) -> int:
                 continue
             subprocess.run(["docker", "buildx", "build", "--push", "--provenance=false", "--platform", "linux/amd64",
                             "--tag", f"{repo}:{args.sha}", "--label", f"org.opencontainers.image.revision={args.sha}",
-                            "--label", "org.opencontainers.image.source=https://github.com/Tervory-AI/tervory-tank",
+                            "--label", f"org.opencontainers.image.source=https://github.com/{deploy_images.SERVER_REPO_SLUG}",
                             str(ROOT / folder)], check=True)
         return 0
     if args.command == "switches":

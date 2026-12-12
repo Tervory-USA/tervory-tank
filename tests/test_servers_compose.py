@@ -262,8 +262,24 @@ def test_room_names_the_rooms_dial_still_resolve(rendered):
     assert radix_proxy["interface_name"] == "radix-link"
 
 
-def test_release_image_settings_match_the_registry_names():
-    wanted = release.needs()
+@pytest.mark.parametrize("repository, expected_registry", [
+    ("Tervory-USA/tervory-tank", "ghcr.io/tervory-usa/tervory-tank"),
+    (None, "ghcr.io/tervory-ai/tervory-tank"),
+])
+def test_release_image_settings_match_the_registry_names(monkeypatch, repository, expected_registry):
+    if repository is None:
+        monkeypatch.delenv("GITHUB_REPOSITORY", raising=False)
+    else:
+        monkeypatch.setenv("GITHUB_REPOSITORY", repository)
+    # Registry constants are set at import time; restore cached modules after each case.
+    for name in ("servers_release_registry_contract", "deploy_images", "servers_db_passphrase"):
+        monkeypatch.setitem(sys.modules, name, sys.modules.get(name))
+    registry_release = _load("servers_release_registry_contract", ROOT / "ops/servers/release.py")
+    assert registry_release.REGISTRY == expected_registry
+    assert registry_release.EDGE_REPO == expected_registry + "/servers-edge"
+    assert registry_release.DB_REPO == expected_registry + "/servers-db"
+    assert registry_release.RELEASE_REPO == expected_registry + "/servers-release"
+    wanted = registry_release.needs()
     assert {n.var for n in wanted} >= {"IMAGE_MAIN_TANK", "IMAGE_MAIN_LITELLM", "IMAGE_MAIN_HERMES",
                                        "IMAGE_PRODUCT_BASE_BROWSER", "IMAGE_CLOUDFLARED", "IMAGE_SERVERS_EDGE"}
     base_images = {need.service: need for need in wanted if need.service in
@@ -274,9 +290,13 @@ def test_release_image_settings_match_the_registry_names():
     room = [need for need in wanted if need.service == "agent-base"]
     assert [(n.kind, n.source, n.repo, n.var) for n in room] == [
         ("product", "base", "ghcr.io/tervory-ai/base", "IMAGE_PRODUCT_BASE")]
+    apps = [need for need in wanted if need.kind == "app"]
+    assert apps, "the app-prefix contract must exercise at least one Tank image"
+    for need in apps:
+        assert need.repo.startswith(expected_registry + "/")
     for need in wanted:
-        if need.kind == "app":
-            assert need.repo.startswith("ghcr.io/tervory-ai/tervory-tank/")
+        if need.kind == "product":
+            assert need.repo == "ghcr.io/tervory-ai/" + need.source
 
 
 def test_bundle_ships_every_file_the_compose_reads():
