@@ -639,14 +639,29 @@ def stale_message(stale: list[str]) -> str:
             "merge the lock pull requests it produces, then run this again.")
 
 
+def active_layout_products(root: Path = ROOT) -> set[str] | None:
+    """Product names active in the current layout, or None for the full layout (every product)."""
+    if load_layout(root)["layout"] == "full":
+        return None
+    data = load_yaml((root / PRODUCTION).read_text())
+    return {
+        str(service["x-product"])
+        for service in data["services"].values()
+        if service.get("x-product") and FULL_PROFILE not in (service.get("profiles") or ())
+    }
+
+
 def require_tank_current(sha: str, root: Path, lock: dict[str, dict], digest: Callable[[str], str],
-                         labels: Callable[[str], dict[str, str]]) -> None:
-    """A plan (and so every deploy) lists each product's Tank and stops when one is behind."""
+                         labels: Callable[[str], dict[str, str]], *,
+                         active: set[str] | None = None) -> None:
+    """A plan (and so every deploy) lists each product's Tank and stops when an active one is behind."""
     states = tank_status(sha, lock, digest, labels=labels,
                          diff=lambda commit, release, paths: git_diff(commit, release, paths, root))
     for name, state in states.items():
-        print(f"{name:40} tank {str(lock[name].get('tank_commit') or '-')[:12]:12} {state}", flush=True)
-    stale = sorted(name for name, state in states.items() if state == STALE)
+        note = " (inactive in layout)" if active is not None and name not in active else ""
+        print(f"{name:40} tank {str(lock[name].get('tank_commit') or '-')[:12]:12} {state}{note}", flush=True)
+    stale = sorted(name for name, state in states.items()
+                   if state == STALE and (active is None or name in active))
     if stale:
         raise deploy_images.MissingImage(stale_message(stale))
 
@@ -695,9 +710,9 @@ def rebuild_stale(sha: str, lock: dict[str, dict], *, token: str, dry_run: bool 
 
 
 def verify_products(sha: str, root: Path, lock: dict[str, dict], registry: deploy_images.Registry, *,
-                    tank: bool = False) -> dict[str, str]:
+                    tank: bool = False, active: set[str] | None = None) -> dict[str, str]:
     """Check every published lock entry, including products only used as mirrors. With tank=True
-    (a plan) also stop when a product image was built against an older Tank than sha."""
+    (a plan) also stop when an active product image was built against an older Tank than sha."""
     if not lock:
         raise deploy_images.MissingImage(f"{LOCK} contains no products")
     errors = []
@@ -714,11 +729,12 @@ def verify_products(sha: str, root: Path, lock: dict[str, dict], registry: deplo
     if errors:
         raise deploy_images.MissingImage("\n".join(errors))
     if tank:
-        require_tank_current(sha, root, lock, digest, registry.image_labels)
+        require_tank_current(sha, root, lock, digest, registry.image_labels, active=active)
     return refs
 
 
-def read_product_images(sha: str, root: Path, lock: dict[str, dict], *, tank: bool = False) -> dict[str, str]:
+def read_product_images(sha: str, root: Path, lock: dict[str, dict], *,
+                        tank: bool = False, active: set[str] | None = None) -> dict[str, str]:
     """Use the organisation pull identity only while inspecting reviewed product references."""
     # Other Docker, git and Buildx subprocesses in this CLI must not inherit the PAT.
     token = os.environ.pop("GHCR_PULL_TOKEN", "")
@@ -739,7 +755,7 @@ def read_product_images(sha: str, root: Path, lock: dict[str, dict], *, tank: bo
                                 "--password-stdin"], input=token, capture_output=True, text=True)
         if login.returncode:
             raise SystemExit("GHCR login failed for GHCR_PULL_TOKEN. Check the pull identity and read:packages scope.")
-        return verify_products(sha, root, lock, deploy_images.Registry(config), tank=tank)
+        return verify_products(sha, root, lock, deploy_images.Registry(config), tank=tank, active=active)
 
 
 def cloudflared_version(root: Path = ROOT) -> str:
@@ -1168,7 +1184,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     if args.command == "plan":
         root = Path(args.root).resolve()
         lock = load_lock(root)
-        product_refs = read_product_images(args.sha, root, lock, tank=True)
+        product_refs = read_product_images(args.sha, root, lock, tank=True, active=active_layout_products(root))
         wanted = needs(root)
         if os.environ.get("TERVOR_GPU_SERVER") == "true":
             have = {n.var for n in wanted}
