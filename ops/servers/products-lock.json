@@ -247,10 +247,10 @@
     },
     "zinzan": {
       "repo": "Tervory-AI/tervory-zinzan",
-      "commit": "2fd75c266f7454c6c0fa3e1808b87b7a814500d1",
-      "image": "ghcr.io/tervory-usa/zinzan",
-      "digest": "sha256:2f226b5e2ddf1cbe35b6a1fc10cbd5672f6ba0b92e7cdf81c4b514749560e529",
-      "tank_commit": "4b274150a3b2d986a8811f9264015dd2a1622053",
+      "commit": "d294b9583b2e2d8942049f397ccb505248de8868",
+      "image": "ghcr.io/tervory-ai/zinzan",
+      "digest": "sha256:731e87aad98e09b54dbd2278e903f5b7fdbb7d9924b450c7eba291e182db3f21",
+      "tank_commit": "3372ae56b889d55ad8f2452107de45785775547c",
       "tank_paths": "agents/_chassis/chassis agents/rig/app.py agents/rig/english-20k.txt.gz agents/rig/gold_sources.py agents/rig/rig_actor_context.py agents/rig/rig_brain_client.py agents/rig/rig_memory.py agents/rig/rig_memory_api.py agents/rig/rigbox agents/rig/schema.sql agents/rig/shopping.txt"
     }
   }
