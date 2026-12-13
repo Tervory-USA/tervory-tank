@@ -34,6 +34,10 @@ Configure room-specific entries only for the rooms you launch. Configure the sig
 | `ZINZAN_LIVE_GPU_FLAVOR` | No | Live GPU tracking is off: Tank answers the live routes exactly as for an unknown path. Set it to a Hugging Face Jobs GPU flavour name such as t4-small or l4x1. |
 | `ZINZAN_LIVE_GPU_HARD_CAP_MICROS` | No | Live GPU tracking cannot quote or start. It is the account-wide UTC daily maximum in micro-USD across every store's live shows, with no default value. |
 | `ZINZAN_CONSOLE_ORIGIN` | No | The Zin.Zan console link uses https://zinzan.tervory.com. Set it only to point the link at another Zin.Zan edge, such as staging. The link is signed with `TANK_KEY_RIG`, which must equal the edge's `TANK_KEY`. |
+| `ZINZAN_PRIVATE_ACCOUNT_BRIDGE` | No | Default off. Enables `/v1/access/zinzan/viewer-attestation` to mint short-lived signed viewer assertions for the Zin.Zan Worker. |
+| `ZINZAN_PRIVATE_MUX` | No | Default off. Enables `/v1/agents/zinzan/private-playback` to sign short-lived private Mux HLS playback leases for the authenticated Zin.Zan Worker. |
+| `ZINZAN_MUX_SIGNING_KEY_ID` | No | Mux signing key ID used when `ZINZAN_PRIVATE_MUX` is enabled. |
+| `ZINZAN_MUX_SIGNING_PRIVATE_KEY` | Yes | Base64-encoded Mux signing private key used when `ZINZAN_PRIVATE_MUX` is enabled. |
 
 ### Autumbra
 
