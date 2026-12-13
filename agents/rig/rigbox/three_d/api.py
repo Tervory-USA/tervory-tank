@@ -6,7 +6,7 @@ import os
 import re
 from uuid import UUID
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, HTTPException
 from fastapi.responses import Response
 from pydantic import Field, model_validator
 from chassis.tenant_db import activate_tenant
@@ -140,6 +140,8 @@ async def entitlement(request: Request, body: Entitlement):
 @router.post("/admin/3d/jobs", status_code=202)
 async def create_job(request: Request, body: Job):
     await _admin(request)
+    if body.capture_provenance is not None:
+        raise HTTPException(422, "Capture provenance is supplied only by the private handoff consumer.")
     response = _ok(request, await engine(request).submit(_tenant(request), body))
     response.status_code = 202
     return response

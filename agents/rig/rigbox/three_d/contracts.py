@@ -78,6 +78,16 @@ class Anchor(Strict):
         return value
 
 
+class CaptureProvenance(Strict):
+    format: Literal["rig-capture-result/1"] = "rig-capture-result/1"
+    capture_id: UUID
+    handoff_version: int = Field(ge=1)
+    source_revision: int = Field(ge=64)
+    manifest_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    # Selected by a server-only adapter, never by an upload or browser request.
+    evidence_kind: Literal["deterministic-fixture", "local-cpu", "brain-photogrammetry"]
+
+
 class Job(Strict):
     contract: Literal["rig-forge/1"] = "rig-forge/1"
     id: UUID
@@ -92,9 +102,24 @@ class Job(Strict):
     max_triangles: int = Field(default=MAX_TRIANGLES, ge=12, le=MAX_TRIANGLES)
     cost_cap_usd: float = Field(ge=0, le=100)
     timeout_seconds: int = Field(default=900, ge=60, le=3600)
+    capture_provenance: CaptureProvenance | None = None
+    capture_binding: dict | None = None
 
     @model_validator(mode="after")
     def valid_source(self):
+        if self.capture_binding is not None:
+            from forge.capture_binding import validate_capture
+            validate_capture(self.capture_binding, [n.rsplit('/', 1)[-1] for n in self.inputs])
+            provenance = self.capture_provenance
+            if (not provenance or provenance.evidence_kind != 'brain-photogrammetry'
+                    or str(provenance.capture_id) != self.capture_binding['capture_id']
+                    or provenance.handoff_version != self.capture_binding['handoff_version']
+                    or provenance.source_revision != self.capture_binding['source_revision']
+                    or provenance.manifest_sha256 != self.capture_binding['manifest_sha256']
+                    or not self.anchors or self.cost_cap_usd <= 0):
+                raise ValueError('Capture measurements and execution binding are required')
+        elif self.capture_provenance and self.capture_provenance.evidence_kind == 'brain-photogrammetry':
+            raise ValueError('Capture execution binding is required')
         prefix = f"{self.tenant_id}/uploads/"
         suffixes = {"jpg", "jpeg", "png"}
         if self.source == "scan" and not 50 <= len(self.inputs) <= 70:

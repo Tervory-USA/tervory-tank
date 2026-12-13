@@ -32,8 +32,9 @@ class Forge(Protocol):
 
 class BrainForge:
     """RIG-5F draft ab2400e: brain start/poll plus tenant/job-scoped R2 files."""
-    def __init__(self, client: httpx.AsyncClient, key: str, files=None):
+    def __init__(self, client: httpx.AsyncClient, key: str, files=None, *, capture_enabled=False):
         self.client, self.key, self.files = client, key, files
+        self.capture_enabled = capture_enabled is True
 
     @bounded(30, lambda: RigError("forge_unavailable", "The product service is not connected.", 503))
     async def _call(self, method: str, job: Job):
@@ -61,7 +62,14 @@ class BrainForge:
             raise RigError("source_unavailable", "Preparation from a few photos is not available yet.", 422)
         if job.cost_cap_usd <= 0:
             raise RigError("budget", "Photo preparation needs a positive cost limit.", 422)
-        await self.files.stage(job)
+        if job.capture_binding is not None:
+            if not self.capture_enabled:
+                raise RigError('capture_disabled', 'Capture reconstruction is not enabled.', 503)
+            from forge.capture_binding import validate_request
+            validate_request(wire_job(job))
+            await self.files.verify_capture(job)
+        else:
+            await self.files.stage(job)
         return await self._result(await self._call("POST", job), job)
 
     async def poll(self, job: Job) -> Result:
@@ -123,12 +131,15 @@ class BrainForge:
 
 def wire_job(job: Job):
     """Exact fields of RIG-5F's Job; product/anchor metadata stays in RIG-5."""
-    return {"tenant_id": str(job.tenant_id), "job_id": str(job.id), "home_region": "us-east",
+    value = {"tenant_id": str(job.tenant_id), "job_id": str(job.id), "home_region": "us-east",
             "method": {"ai": "trellis2", "scan": "photogrammetry"}[job.source],
             "inputs": [name.rsplit("/", 1)[1] for name in job.inputs], "unit_mm": 1.0,
             "dimensions_mm": list(job.dimensions_mm), "max_triangles": job.max_triangles,
             "max_bytes": job.max_bytes, "timeout_seconds": job.timeout_seconds,
             "cost_cap_usd": format(job.cost_cap_usd, ".6f").rstrip("0").rstrip(".")}
+    if job.capture_binding is not None:
+        value["capture_binding"] = job.capture_binding
+    return value
 
 
 def add_anchors(data: bytes, job: Job) -> bytes:
