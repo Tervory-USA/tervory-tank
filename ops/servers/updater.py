@@ -267,7 +267,7 @@ class Updater:
             visiting.discard(name)
             done.append(name)
 
-        for name in sorted(services):
+        for name in sorted(services, key=lambda n: (not Updater.oneshot(services[n]), n)):
             visit(name)
         return done
 
@@ -296,7 +296,6 @@ class Updater:
             old = self.services(old_release, old_env)
         self.compose(release, env, "pull", "--quiet")
         changed = [n for n in self.order(new) if old.get(n) != new[n] or not self.running(n, new[n])]
-        changed.sort(key=lambda n: not self.oneshot(new[n]))  # one-shot jobs first, order kept otherwise
         moved: list[str] = []
         for name in changed:
             log(f"release {manifest['sha'][:12]}: {name}")

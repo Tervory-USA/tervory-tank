@@ -156,10 +156,10 @@ def test_first_release_starts_everything_in_dependency_order_one_at_a_time(tmp_p
     fake.publish(make_release(tmp_path, key, 1, BASE_SERVICES), "1")
     assert up.check() == 0
     names = [name for _, name in fake.ups]
-    assert names[0] == "agent-roles", "one-shot jobs run first"
-    order = names[1:]
-    assert order.index("postgres") < order.index("tank") and order.index("litellm") < order.index("tank")
-    assert order.index("tank") < order.index("workspace")
+    assert names.index("postgres") < names.index("agent-roles"), "one-shot jobs wait for their dependencies"
+    assert names.index("agent-roles") < names.index("tank"), "one-shot jobs run before downstream services"
+    assert names.index("postgres") < names.index("tank") and names.index("litellm") < names.index("tank")
+    assert names.index("tank") < names.index("workspace")
     waits = [c for c in fake.calls if c[:2] == ["docker", "compose"] and "up" in c and "--no-deps" in c]
     assert all("--wait" in c for c in waits), "every service waits for healthy before the next"
     pulls = [i for i, c in enumerate(fake.calls) if c[:2] == ["docker", "compose"] and "pull" in c]

@@ -1249,3 +1249,13 @@ def test_server_settings_extra_fallback_and_switch_refusal(monkeypatch):
     with pytest.raises(release.SwitchError, match="SERVER_SETTINGS_EXTRA secret: ENGINE_C1_ENABLED"):
         release._environment_values(release.load_switches(SWITCH_FILE))
 
+
+def test_empty_server_settings_entries_do_not_clobber_variables_or_extra(monkeypatch):
+    monkeypatch.setenv("VARS_JSON", '{"RIG_TRUSTED_PROXY_CIDRS": "172.16.0.0/12"}')
+    monkeypatch.setenv("SERVER_SETTINGS_EXTRA", "RIG_TRUSTED_PROXY_CIDRS=\nQDRANT_API_KEY=dummy-extra-qdrant\n")
+    monkeypatch.setenv("SERVER_SETTINGS", "RIG_TRUSTED_PROXY_CIDRS=\nQDRANT_API_KEY=\n")
+    values = release._environment_values(through("LEDGER"))
+    assert values["RIG_TRUSTED_PROXY_CIDRS"] == "172.16.0.0/12"
+    assert values["QDRANT_API_KEY"] == "dummy-extra-qdrant"
+
+
