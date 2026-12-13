@@ -10,6 +10,7 @@ from fastapi import HTTPException
 
 import identity_oidc as oidc
 import trigger_signin_config as registry
+import verified_oidc_context
 
 
 class TriggerSigninMiddleware:
@@ -19,6 +20,7 @@ class TriggerSigninMiddleware:
     async def __call__(self, scope, receive, send):
         if scope['type'] != 'http':
             return await self.serve(scope, receive, send)
+        native_context = verified_oidc_context.current.set(None)
         issuer_context = registry._issuer.set('')
         proof_context = registry.proof.set({name: value for name, value in Headers(scope=scope).items()
                                             if name in {'authorization', 'x-trigger-signin-token', 'x-trigger-signin-org', 'x-mobile-session'}})
@@ -27,6 +29,7 @@ class TriggerSigninMiddleware:
         finally:
             registry._issuer.reset(issuer_context)
             registry.proof.reset(proof_context)
+            verified_oidc_context.current.reset(native_context)
 
     async def serve(self, scope, receive, send):
         from types import SimpleNamespace
@@ -149,8 +152,11 @@ class TriggerSigninMiddleware:
         sanitized = [(name, value) for name, value in scope['headers'] if name.lower() != b'x-tervory-role']
         sanitized.append((b'x-tervory-role', b'org:admin' if administrator else role.encode()))
         scope['headers'] = sanitized
+        native_context = verified_oidc_context.current.set(
+            verified_oidc_context.from_verified_claims(claims, org, tenant, subject))
         issuer_context = registry._issuer.set(claims['iss'])
         try:
             return await self.serve(scope, receive, send)
         finally:
             registry._issuer.reset(issuer_context)
+            verified_oidc_context.current.reset(native_context)

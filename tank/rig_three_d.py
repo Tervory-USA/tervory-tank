@@ -56,6 +56,9 @@ def build_router(tank):
     @router.post("/v1/rig/3d/workspace-upload/{name}", dependencies=[Depends(tank.require_key)])
     async def upload(name: str, request: Request):
         """One capture photo from the Workspace capture page. The room checks the image."""
+        signed = getattr(request.state, "tank_signed_actor", None)
+        if signed is not None and signed.role not in {"org:admin", "founder"}:
+            raise HTTPException(403, "Administrator authorization is required.")
         tenant = tank._rig_tenant(request)
         actor = request.headers.get("x-tervory-user", "")
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,160}", actor):

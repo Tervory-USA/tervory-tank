@@ -3620,6 +3620,27 @@ DO $$ BEGIN
     END IF;
 END $$;
 
+-- BEGIN rig private capture
+CREATE TABLE IF NOT EXISTS tank.rig_capture_sets (
+ tenant_id uuid NOT NULL, id uuid NOT NULL, product_id text NOT NULL,
+ revision integer NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(tenant_id,id)
+);
+CREATE TABLE IF NOT EXISTS tank.rig_capture_photos (
+ tenant_id uuid NOT NULL, capture_id uuid NOT NULL, upload_id uuid NOT NULL,
+ slot integer NOT NULL CHECK(slot BETWEEN 0 AND 63), revision integer NOT NULL,
+ sha256 text NOT NULL, data bytea NOT NULL, width integer NOT NULL, height integer NOT NULL,
+ warning text NOT NULL, media text NOT NULL, PRIMARY KEY(tenant_id,capture_id,upload_id),
+ UNIQUE(tenant_id,capture_id,revision), FOREIGN KEY(tenant_id,capture_id) REFERENCES tank.rig_capture_sets(tenant_id,id)
+);
+CREATE TABLE IF NOT EXISTS tank.rig_capture_handoffs (
+ tenant_id uuid NOT NULL, capture_id uuid NOT NULL, version integer NOT NULL,
+ source_revision integer NOT NULL, sha256 text NOT NULL, manifest jsonb NOT NULL,
+ PRIMARY KEY(tenant_id,capture_id,version), UNIQUE(tenant_id,capture_id,sha256),
+ FOREIGN KEY(tenant_id,capture_id) REFERENCES tank.rig_capture_sets(tenant_id,id)
+);
+-- END rig private capture
+
 -- END rig
 -- BEGIN tisan (new blocks for tisan go here)
 DO $$ BEGIN
