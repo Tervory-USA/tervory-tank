@@ -138,6 +138,11 @@ services:
     depends_on: !override {postgres: {condition: service_healthy}}
     environment: !override {}
     command: [start, --config, /run/signin/runtime.yaml, --masterkeyFile, /run/signin/masterkey]
+    healthcheck: !override
+      test: [CMD, /app/zitadel, ready, --config, /run/signin/runtime.yaml]
+      interval: 10s
+      timeout: 5s
+      retries: 30
     configs:
       - {source: signin-runtime, target: /run/signin/runtime.yaml}
       - {source: signin-masterkey, target: /run/signin/masterkey}
