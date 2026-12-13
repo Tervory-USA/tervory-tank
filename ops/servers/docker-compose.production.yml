@@ -284,8 +284,7 @@ services:
     build: !reset null
     image: ${IMAGE_MAIN_R2_BACKUP:?release sets the image}
     command: [python, jobs/train/qdrant_follow.py, --owner, uploads]
-    tmpfs: ["/tmp:size=8g,mode=1777"]
-    volumes: !reset []
+    # Uses inherited r2_backup_spool:/tmp (disk-backed); tmpfs counts against the 512m mem_limit.
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-tervory}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tervory}
       QDRANT_URL: http://qdrant:6333
@@ -1178,8 +1177,8 @@ services:
     image: ${IMAGE_MAIN_R2_BACKUP:?release sets the image}
     profiles: [za]
     command: [python, jobs/train/qdrant_follow.py, --owner, zenas]
-    tmpfs: ["/tmp:size=4g,mode=1777"]
-    volumes: !reset []
+    volumes: !override
+      - za_r2_backup_spool:/tmp
     environment: !override
       TANK_REGION: za
       AGENT_NAME: zenas
