@@ -2,6 +2,7 @@
 FROM nvidia/cuda:12.5.1-runtime-ubuntu24.04@sha256:447c60da64e4e18860b640289274ec0103816aa56d410041b162d48e85fb1058
 WORKDIR /opt/forge
 COPY gpu /opt/forge/gpu
+COPY capture_binding.py /opt/forge/gpu/capture_binding.py
 ENV PATH="/opt/forge/venv/bin:$PATH"
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv ca-certificates \
       libgl1 libglib2.0-0t64 libx11-6 libxrender1 libxi6 libsm6 libice6 libgomp1 libfontconfig1 libgssapi-krb5-2 \

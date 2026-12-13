@@ -29,6 +29,7 @@ class Item(Strict):
 
 class Approval(Item):
     review: Review
+    model_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
 class Media(Item):
@@ -103,7 +104,7 @@ async def workspace(operation: str, body: Call, request: Request):
             return await value.poll(tenant, item.id)
         if operation == "approve":
             item = Approval.model_validate(body.payload)
-            return await value.approve(tenant, item.id, item.review, body.actor)
+            return await value.approve(tenant, item.id, item.review, body.actor, item.model_sha256)
         if operation == "mounts":
             return await value.mount_points(tenant, **Mount.model_validate(body.payload).model_dump())
         if operation == "reset":

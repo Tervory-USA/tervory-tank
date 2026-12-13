@@ -85,7 +85,7 @@ class ForgeFiles(Storage):
             raise PhotoInputError("Each file must contain a JPEG or PNG matching its extension")
         return size, digest.hexdigest()
 
-    async def stage(self, job):
+    async def stage(self, job, *, read_capture=None):
         from .contracts import Job
         job = Job.model_validate(job.model_dump())
         prefix = self.prefix(job)
@@ -99,8 +99,24 @@ class ForgeFiles(Storage):
                     local = Path(directory) / str(index)
                     key = self._prefix(str(job.tenant_id), "uploads", public=False) + name
                     with local.open("wb") as output:
-                        size, digest = await self._read_photo(key, name.rsplit(".", 1)[-1].lower(),
-                                                             JOB_INPUT_MAX_BYTES - total, output)
+                        if read_capture is None:
+                            size, digest = await self._read_photo(key, name.rsplit(".", 1)[-1].lower(),
+                                                                 JOB_INPUT_MAX_BYTES - total, output)
+                        else:
+                            if job.capture_binding is None:
+                                raise PhotoInputError('A reviewed capture binding is required')
+                            data = await read_capture(index)
+                            if not isinstance(data, bytes) or not 0 < len(data) <= PHOTO_MAX_BYTES:
+                                raise PhotoInputError('Invalid capture photo size')
+                            png = data.startswith(b'\x89PNG\r\n\x1a\n')
+                            if not (png or data.startswith(b'\xff\xd8\xff')) or png != name.endswith('.png'):
+                                raise PhotoInputError('Capture encoding does not match the reviewed name')
+                            output.write(data)
+                            size, digest = len(data), hashlib.sha256(data).hexdigest()
+                    if job.capture_binding is not None:
+                        expected = job.capture_binding['photos'][index]
+                        if (name, size, digest) != (expected['name'], expected['size_bytes'], expected['sha256']):
+                            raise PhotoInputError('The uploaded photo differs from the reviewed capture')
                     total += size
                     photos.append((name, local, size, digest))
                 for name, local, size, digest in photos:
@@ -122,6 +138,17 @@ class ForgeFiles(Storage):
                             raise StorageError("Input files could not be prepared")
         except (httpx.HTTPError, OSError):
             raise StorageError("Input storage is unavailable") from None
+
+    async def verify_capture(self, job):
+        """Read immutable staged objects again immediately before Brain submission."""
+        if job.capture_binding is None:
+            raise PhotoInputError('A reviewed capture binding is required')
+        prefix = self.prefix(job)
+        for photo in job.capture_binding['photos']:
+            actual = await self._read_photo(prefix + 'inputs/' + photo['name'],
+                                           photo['name'].rsplit('.', 1)[-1], PHOTO_MAX_BYTES)
+            if actual != (photo['size_bytes'], photo['sha256']):
+                raise PhotoInputError('Staged capture integrity mismatch')
 
     async def draft(self, job):
         data = await self._request("GET", self.prefix(job) + "drafts/model.glb")

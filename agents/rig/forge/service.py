@@ -41,9 +41,12 @@ class Job(BaseModel):
     max_bytes: int = Field(default=8_000_000, ge=1024, le=8_000_000)
     timeout_seconds: int = Field(default=600, ge=60, le=3600)
     cost_cap_usd: str = Field(default="0", pattern=r"^\d{1,3}(?:\.\d{1,6})?$")
+    capture_binding: dict | None = None
 
     @model_validator(mode="after")
     def inputs_fit_method(self):
+        from .capture_binding import validate_request
+        validate_request(self.model_dump(mode='json'))
         storage = Storage(str(self.tenant_id), str(self.job_id), client=object())
         for name in self.inputs:
             storage.key("inputs/" + name)
@@ -143,7 +146,7 @@ async def perform(body: Job, work: Path, store: Storage):
         save(work / "state.json", state)
         try:
             if body.method in {"photogrammetry", "trellis2"}:
-                transfers = await asyncio.to_thread(store.transfers, body.model_dump(mode="json"))
+                transfers = await asyncio.to_thread(store.transfers, body.model_dump(mode="json", exclude_none=True))
                 await receipt("intake", "delivered")
                 progress('gpu_submit', 'running')
                 await GPU().run(body.scope(), body.method, transfers=transfers,
@@ -256,12 +259,12 @@ async def submit(body: Job):
     identity = (body.tenant_id, body.job_id)
     submitted = work / "request.json"
     if submitted.exists():
-        if json.loads(submitted.read_text()) != body.model_dump(mode="json"):
+        if json.loads(submitted.read_text()) != body.model_dump(mode="json", exclude_none=True):
             raise HTTPException(409, "Job id has different inputs.")
         return await poll(body.job_id, body.tenant_id)
     if len(tasks) >= 8:
         raise HTTPException(429, "Forge is busy.")
-    save(submitted, body.model_dump(mode="json"))
+    save(submitted, body.model_dump(mode="json", exclude_none=True))
     tasks[identity] = asyncio.create_task(perform(body, work, store))
     tasks[identity].add_done_callback(lambda task: tasks.pop(identity, None))
     return JSONResponse({**body.scope(), "status": "queued"}, status_code=202)

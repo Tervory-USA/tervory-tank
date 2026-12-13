@@ -49,6 +49,10 @@ class GPU:
                 or authorization.get("job_id") != scope["job_id"]
                 or not re.fullmatch(r"[a-z0-9][a-z0-9./_-]+@sha256:[a-f0-9]{64}", authorization.get("image", ""))):
             raise GPUError("Tank returned an invalid GPU authorization.")
+        capture = transfers.get('manifest', {}).get('capture_binding')
+        if capture is not None:
+            from .capture_binding import verify_grant
+            verify_grant(capture, authorization, scope, timeout)
         await relay("claim", scope)  # Once only. A lost submission response is not retried.
         provider_id, outcome = "unknown", "unverified"
         deadline = self.clock() + authorization["timeout_seconds"]

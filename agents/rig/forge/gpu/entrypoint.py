@@ -1,4 +1,5 @@
 """HF controller: short-lived object capabilities only, never R2/HF credentials."""
+import hashlib
 import json
 import math
 import os
@@ -17,6 +18,9 @@ import requests
 def validate_manifest(body, tenant, job, method):
     if body.get("tenant_id") != tenant or body.get("job_id") != job or body.get("method") != method:
         raise ValueError("Manifest scope mismatch")
+    if body.get('capture_binding') is not None:
+        from capture_binding import validate_request
+        validate_request(body)
     names = body["inputs"]
     low, high = (50, 150) if method == "photogrammetry" else (1, 4)
     if not low <= len(names) <= high or len(set(names)) != len(names):
@@ -82,6 +86,11 @@ def main(method):
         photos.mkdir()
         for name in body["inputs"]:
             download(transfers["get"][name], photos / name, 20_000_000)
+            if body.get('capture_binding') is not None:
+                expected = next(p for p in body['capture_binding']['photos'] if p['name'] == name)
+                data = (photos / name).read_bytes()
+                if len(data) != expected['size_bytes'] or hashlib.sha256(data).hexdigest() != expected['sha256']:
+                    raise ValueError('Capture photo changed before reconstruction')
         safe = {name: os.environ[name] for name in ("PATH", "LD_LIBRARY_PATH", "CUDA_HOME") if name in os.environ}
         safe.update(HOME=directory, TMPDIR=directory, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
                     HF_HUB_DISABLE_TELEMETRY="1", PYTHONPATH="/opt/trellis2", OMP_NUM_THREADS="4",
