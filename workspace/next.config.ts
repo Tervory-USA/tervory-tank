@@ -1,5 +1,7 @@
 import type { NextConfig } from "next";
 
+import { modelPreviewPolicy } from "./edge/model-preview-policy";
+
 import securityHeaders from "./edge/security-headers.json";
 
 const nextConfig: NextConfig = {
@@ -14,6 +16,9 @@ const nextConfig: NextConfig = {
       source: "/:path*",
       // Next emits inline hydration data and the dashboard uses inline styles.
       headers: Object.entries(securityHeaders).map(([key, value]) => ({ key, value })),
+    }, {
+      source: "/rig/admin/three-d",
+      headers: [{ key: "Content-Security-Policy", value: modelPreviewPolicy }],
     }, {
       source: "/sw.js",
       headers: [{ key: "Cache-Control", value: "no-cache, no-store" }, { key: "Service-Worker-Allowed", value: "/" }, { key: "X-Content-Type-Options", value: "nosniff" }],
