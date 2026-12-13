@@ -955,7 +955,7 @@ def wait_for(role: str, sha: str, *, probe: Callable[[], Health], timeout_s: int
     deadline, streak = clock() + timeout_s, 0
     while clock() < deadline:
         health = probe()
-        same = health.ok and health.sha == sha and (not release or health.release == release)
+        same = health.ok and (health.release == release if release else health.sha == sha)
         streak = streak + 1 if same else 0
         if streak >= settle_checks:
             return True
