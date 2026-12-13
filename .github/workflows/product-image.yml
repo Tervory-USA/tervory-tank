@@ -189,6 +189,7 @@ jobs:
       packages: write
     outputs:
       digest: ${{ steps.push.outputs.digest }}
+      image: ${{ steps.push.outputs.image }}
       tree: ${{ steps.push.outputs.tree }}
       tank_commit: ${{ steps.push.outputs.tank_commit }}
       tank_paths: ${{ steps.push.outputs.tank_paths }}
@@ -211,7 +212,7 @@ jobs:
         run: |
           test "$(git -C .tank-source-checkout rev-parse HEAD)" = "$TANK_SHA"
           mv .tank-source-checkout "$RUNNER_TEMP/tank-src"
-      - name: Build and push ghcr.io/tervory-ai/${{ inputs.product }}:<commit>
+      - name: Build and push product image
         id: push
         env:
           PRODUCT: ${{ inputs.product }}
@@ -224,7 +225,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$PRODUCT" =~ ^[a-z][a-z0-9-]*$ ]] || { echo "bad product name"; exit 1; }
-          image="ghcr.io/tervory-ai/$PRODUCT"
+          owner_lc=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          image="ghcr.io/$owner_lc/$PRODUCT"
           labels=(--label "org.opencontainers.image.revision=$GITHUB_SHA"
                   --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY")
           tree=""
@@ -260,6 +262,7 @@ jobs:
           digest=$(docker buildx imagetools inspect "$image:$GITHUB_SHA" | awk '/^Digest:/ {print $2; exit}')
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "pushed, but no digest was found"; exit 1; }
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
           echo "tank_commit=$TANK_SHA" >> "$GITHUB_OUTPUT"
           echo "tank_paths=$paths" >> "$GITHUB_OUTPUT"
@@ -290,6 +293,7 @@ jobs:
           PRODUCT: ${{ inputs.product }}
           MIRROR: ${{ inputs.mirror }}
           DIGEST: ${{ needs.image.outputs.digest }}
+          IMAGE: ${{ needs.image.outputs.image }}
           TREE: ${{ needs.image.outputs.tree }}
           TANK_COMMIT: ${{ needs.image.outputs.tank_commit }}
           TANK_PATHS: ${{ needs.image.outputs.tank_paths }}
@@ -300,18 +304,18 @@ jobs:
           # Each build can resolve a different Tank commit and image digest, even on a rerun.
           branch="lock/$PRODUCT-$short-run-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           args=(bump --product "$PRODUCT" --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --digest "$DIGEST"
-                --tank-commit "$TANK_COMMIT" --tank-paths "$TANK_PATHS")
+                --image "$IMAGE" --tank-commit "$TANK_COMMIT" --tank-paths "$TANK_PATHS")
           if [ -n "$MIRROR" ]; then args+=(--source ../product --tree "$TREE"); fi
           python3 .github/scripts/product_lock.py "${args[@]}"
           if git diff --cached --quiet; then echo "Tank already locks $PRODUCT at $short"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -q -m "Lock $PRODUCT at $short" -m "Built by $GITHUB_REPOSITORY run $GITHUB_RUN_ID: ghcr.io/tervory-ai/$PRODUCT:$GITHUB_SHA@$DIGEST"
+          git commit -q -m "Lock $PRODUCT at $short" -m "Built by $GITHUB_REPOSITORY run $GITHUB_RUN_ID: $IMAGE:$GITHUB_SHA@$DIGEST"
           git push -q origin "HEAD:refs/heads/$branch"
           {
             echo "Moves **$PRODUCT** in \`ops/servers/products-lock.json\` to $GITHUB_REPOSITORY@$GITHUB_SHA."
             echo
-            echo "- Image: \`ghcr.io/tervory-ai/$PRODUCT:$GITHUB_SHA@$DIGEST\` (built after the product check passed)"
+            echo "- Image: \`$IMAGE:$GITHUB_SHA@$DIGEST\` (built after the product check passed)"
             if [ -n "$MIRROR" ]; then
               echo "- Mirror: \`$MIRROR\` replaced by the product's tree \`$TREE\` at that commit"
             fi

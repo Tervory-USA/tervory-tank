@@ -81,7 +81,7 @@ PRODUCTION = "ops/servers/docker-compose.production.yml"
 # the commit its image was built from, the image repo ghcr.io/tervory-ai/<product> and the
 # digest; every change to a line is a reviewed pull request (product-image.yml opens it).
 LOCK = "ops/servers/products-lock.json"
-PRODUCT_IMAGE = re.compile(r"ghcr\.io/tervory-ai/[a-z0-9][a-z0-9-]*")
+PRODUCT_IMAGE = re.compile(r"ghcr\.io/tervory-(?:ai|usa)/[a-z0-9][a-z0-9-]*")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 MIRROR_TREE_LABEL = "org.tervory.mirror.tree"
 # One Tank (founder, 28 Nov 2026): no product repo holds a copy of Tank. A product image is built
@@ -188,8 +188,8 @@ def load_lock(root: Path = ROOT) -> dict[str, dict]:
             raise ValueError(f"{LOCK}: bad product name {name!r}")
         if not re.fullmatch(r"Tervory-AI/tervory-[a-z0-9-]+", str(entry.get("repo", ""))):
             raise ValueError(f"{LOCK}: {name} must name its Tervory-AI repo")
-        if entry.get("image") != f"ghcr.io/tervory-ai/{name}":
-            raise ValueError(f"{LOCK}: {name} image must be ghcr.io/tervory-ai/{name}")
+        if entry.get("image") not in (f"ghcr.io/tervory-ai/{name}", f"ghcr.io/tervory-usa/{name}"):
+            raise ValueError(f"{LOCK}: {name} image must be ghcr.io/tervory-ai/{name} or ghcr.io/tervory-usa/{name}")
         commit, digest = entry.get("commit"), entry.get("digest")
         if (commit is None) != (digest is None):
             raise ValueError(f"{LOCK}: {name} needs both a commit and a digest, or neither (not built yet)")
@@ -217,7 +217,8 @@ def needs(root: Path = ROOT, compose: str = PRODUCTION) -> list[Need]:
                 source = load_yaml((root / base / ext["file"]).read_text())["services"][ext["service"]]
                 inherited = str(source.get("image", ""))
             if (not re.fullmatch(r"[^@$]+@sha256:[0-9a-f]{64}", inherited)
-                    or inherited.startswith("ghcr.io/tervory-ai/") or service.get("x-product")):
+                    or inherited.startswith(("ghcr.io/tervory-ai/", "ghcr.io/tervory-usa/"))
+                    or service.get("x-product")):
                 raise ValueError(f"{name}: expected a release image setting or an inherited upstream digest")
             continue
         var = match[1]

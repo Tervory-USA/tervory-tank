@@ -152,7 +152,7 @@ def test_product_workflow_uses_canonical_source_without_opening_publish_gate():
     assert checkouts[-1]["token"] == "${{ secrets.TANK_LOCK_PR_TOKEN }}"
     assert all(step["token"] == "${{ secrets.TANK_READ_TOKEN }}" for step in checkouts[:-1])
     assert "gh pr create --repo Tervory-USA/tervory-tank" in text
-    assert "image=\"ghcr.io/tervory-ai/$PRODUCT\"" in text
+    assert 'image="ghcr.io/$owner_lc/$PRODUCT"' in text
 
 
 def test_autumbra_room_alias_keeps_legacy_lock_and_image(tmp_path, monkeypatch):
@@ -164,3 +164,16 @@ def test_autumbra_room_alias_keeps_legacy_lock_and_image(tmp_path, monkeypatch):
                       "--repo", "Tervory-USA/tervory-autumbra",
                       "--commit", COMMIT, "--digest", DIGEST]) == 0
     assert release.load_lock(root)["autumbra-room"] == entry
+
+
+def test_workspace_usa_alias_and_usa_registry_image(tmp_path, monkeypatch):
+    root = tmp_path / "tank"
+    original = _entry("workspace")
+    _repo(root, {lock.LOCK: json.dumps({"schema": 1, "products": {"workspace": original}})})
+    monkeypatch.setattr(lock, "ROOT", root)
+    assert lock.main(["bump", "--product", "workspace",
+                      "--repo", "Tervory-USA/tervory-workspace",
+                      "--image", "ghcr.io/tervory-usa/workspace",
+                      "--commit", COMMIT, "--digest", DIGEST]) == 0
+    expected = {**original, "image": "ghcr.io/tervory-usa/workspace"}
+    assert release.load_lock(root)["workspace"] == expected
