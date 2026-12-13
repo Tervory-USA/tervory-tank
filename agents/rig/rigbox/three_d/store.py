@@ -123,14 +123,15 @@ class Store:
         """, UUID(str(tenant)), part, centre, family, json.dumps({"centre": centre_anchor, "part": part_anchor}))
 
     async def save_info_points(self, tenant, changes):
-        points = changes.model_dump(mode="json")
+        points = changes.model_dump(mode="json", exclude_none=True)
         # Compare the version the editor opened. A retried successful save is idempotent.
         return await self.pool.fetchval("""
             UPDATE agent_rig.rig_3d_jobs SET info_points=$3::jsonb
             WHERE tenant_id=$1 AND id=$2 AND status='approved'
+            AND ($5::text IS NULL OR report->>'sha256'=$5)
             AND (info_points=$4::jsonb OR info_points=$3::jsonb) RETURNING id
         """, UUID(str(tenant)), changes.id, json.dumps(points["info_points"]),
-            json.dumps(points["previous_info_points"]))
+            json.dumps(points["previous_info_points"]), changes.model_sha256)
 
     async def finishes(self, tenant, product_id):
         value = await self.pool.fetchval(

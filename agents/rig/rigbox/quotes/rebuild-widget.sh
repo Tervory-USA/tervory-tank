@@ -7,7 +7,7 @@ build_dir=$(mktemp -d)
 trap 'rm -rf -- "$build_dir"' EXIT
 git init "$build_dir/source"
 cd "$build_dir/source"
-git fetch --depth 1 https://github.com/Tervory-AI/tervory-rig.git f382f8da90944a3176c1bd43cfc77f14e78c6a0f
+git fetch --depth 1 https://github.com/Tervory-USA/tervory-rig.git f382f8da90944a3176c1bd43cfc77f14e78c6a0f
 git checkout --detach FETCH_HEAD
 git apply --unidiff-zero "$repo_root/docs/rig/widget-source.patch"
 git apply "$repo_root/docs/rig/widget-info-points.patch"
