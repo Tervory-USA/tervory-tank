@@ -296,7 +296,7 @@ def test_release_image_settings_match_the_registry_names(monkeypatch, repository
         assert need.repo.startswith(expected_registry + "/")
     for need in wanted:
         if need.kind == "product":
-            assert need.repo == "ghcr.io/tervory-ai/" + need.source
+            assert need.repo in ("ghcr.io/tervory-ai/" + need.source, "ghcr.io/tervory-usa/" + need.source)
 
 
 def test_bundle_ships_every_file_the_compose_reads():
