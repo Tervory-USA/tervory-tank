@@ -72,6 +72,8 @@ class Engine:
         await self.require(tenant)
         if UUID(str(tenant)) != job.tenant_id:
             fail("This request belongs to another shop.", 403)
+        if job.capture_provenance and getattr(self, "capture_evidence_kind", None) != job.capture_provenance.evidence_kind:
+            fail("Use the private capture handoff consumer.", 409)
         await self.catalogue.product(tenant, job.product_id)
         previous = await self.store.job(tenant, job.id)
         if previous and Job.model_validate(previous["request"]) != job:
@@ -94,6 +96,7 @@ class Engine:
     def job_view(row):
         return {"id": str(row["id"]), "product_id": row["product_id"], "status": row["status"],
                 **({"info_points": row.get("info_points", [])} if row["status"] == "approved" else {}),
+                "capture_provenance": row.get("capture_provenance") or (row.get("request") or {}).get("capture_provenance"),
                 "report": row.get("report"), "reason": row.get("reason"), "progress": row.get('progress', [])}
 
     async def poll(self, tenant, job_id):
@@ -104,6 +107,10 @@ class Engine:
         if row["status"] not in {"queued", "running"}:
             return self.job_view(row)
         job = Job.model_validate(row["request"])
+        if job.capture_provenance and getattr(self, "capture_evidence_kind", None) != job.capture_provenance.evidence_kind:
+            # Ordinary dashboards remain readable without dispatching this job
+            # to a different (possibly paid) forge. Only its consumer advances it.
+            return self.job_view(row)
         result = await self.forge.poll(job)
         if result.id != job.id or result.tenant_id != job.tenant_id:
             fail("The model service returned the wrong job.", 502)
@@ -168,11 +175,13 @@ class Engine:
         await self.require(tenant)
         return {"product_id": product_id, "finishes": await self.store.finishes(tenant, product_id)}
 
-    async def approve(self, tenant, job_id, review: Review, reviewer):
+    async def approve(self, tenant, job_id, review: Review, reviewer, model_sha256=None):
         await self.require(tenant)
         row = await self.store.job(tenant, job_id)
         if not row or row["status"] != "draft":
             fail("Only a checked draft can be approved.", 409)
+        if (row["request"].get("capture_provenance") and not model_sha256) or (model_sha256 and model_sha256 != row["report"]["sha256"]):
+            fail("Review this exact model version before approving.", 409)
         report = Report.model_validate(row["report"])
         reason = report.rejection(Job.model_validate(row["request"]))
         reason = reason or check_artifact(await self.assets.get(tenant, job_id), report)

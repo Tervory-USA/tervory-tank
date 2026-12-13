@@ -9,7 +9,7 @@ def decoded(row):
     if row is None:
         return None
     result = dict(row)
-    for key in ("request", "report", "review", "mount_points", "progress", "info_points"):
+    for key in ("request", "report", "review", "mount_points", "progress", "info_points", "capture_provenance"):
         if isinstance(result.get(key), str):
             result[key] = json.loads(result[key])
     return result
@@ -92,7 +92,7 @@ class Store:
 
     async def jobs(self, tenant):
         return [decoded(r) for r in await self.pool.fetch("""
-            SELECT id, product_id, status, report, reason, progress, info_points FROM agent_rig.rig_3d_jobs
+            SELECT id, product_id, status, request->'capture_provenance' AS capture_provenance, report, reason, progress, info_points FROM agent_rig.rig_3d_jobs
             WHERE tenant_id=$1 ORDER BY created_at DESC, id DESC LIMIT 100
         """, UUID(str(tenant)))]
 
