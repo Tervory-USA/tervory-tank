@@ -4,7 +4,6 @@ Publication/media authority remains the Worker's D1 lookup; a browser never
 chooses a playback ID or receives this provider token. No provider API call.
 """
 import os
-import re
 import time
 from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request, Response
