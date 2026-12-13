@@ -211,7 +211,30 @@ POLICY = {"receiver": CONTACT_POINT, "group_by": ["alertname", "server"], "group
 
 def with_datasources(groups: list[dict], prom: str, logs: str) -> list[dict]:
     text = json.dumps(groups).replace('"${PROM}"', json.dumps(prom)).replace('"${LOGS}"', json.dumps(logs))
-    return json.loads(text)
+    return for_layout(json.loads(text))
+
+
+def for_layout(groups: list[dict], layout_path: Path | None = None) -> list[dict]:
+    """Pause alerts for servers/regions absent from ops/servers/layout.json (e.g. slim Server A)."""
+    path = layout_path or (HERE.parent / "layout.json")
+    if not path.exists():
+        return groups
+    data = json.loads(path.read_text())
+    servers = set(data.get("servers") or ("a", "b"))
+    layout = data.get("layout", "full")
+    paused = set()
+    if "b" not in servers:
+        paused.add("tervory-server-down-b")
+    if layout != "full":
+        paused.add("tervory-database-backup-missing-za")
+    if not paused:
+        return groups
+    out = copy.deepcopy(groups)
+    for group in out:
+        for rule in group.get("rules", []):
+            if rule.get("uid") in paused:
+                rule["isPaused"] = True
+    return out
 
 
 def same(have: dict | None, want: dict, keys: tuple[str, ...]) -> bool:
@@ -367,14 +390,15 @@ def provision_grafana_email(g: Grafana, env: dict[str, str], run: Run) -> None:
             extra = set(existing) - set(rule) - {"id", "orgID", "updated", "provenance", "folderUID", "ruleGroup",
                                                 "notification_settings", "keep_firing_for", "keepFiringFor", "record",
                                                 "missingSeriesEvalsToResolve"}
+            ownership_keys = tuple(k for k in rule if k != "isPaused")
             if have is None or existing.get("folderUID") != FOLDER_UID or existing.get("ruleGroup") != group["title"] \
-                    or not same(with_query_defaults(existing), with_query_defaults(rule), tuple(rule)) \
+                    or not same(with_query_defaults(existing), with_query_defaults(rule), ownership_keys) \
                     or routing not in (None, EMAIL_NOTIFICATION) \
                     or extra or existing.get("record") or existing.get("missingSeriesEvalsToResolve") \
                     or existing.get("keep_firing_for") not in (None, "0s", 0) \
                     or existing.get("keepFiringFor") not in (None, "0s", 0):
                 raise ConfigError(f"cannot verify alert routing ownership for {uid}; nothing changed")
-            if routing != EMAIL_NOTIFICATION:
+            if routing != EMAIL_NOTIFICATION or existing.get("isPaused") != rule.get("isPaused"):
                 unchanged = False
         if not unchanged:
             body = {**group, "rules": [{**r, "folderUID": FOLDER_UID, "ruleGroup": group["title"],
