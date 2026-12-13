@@ -20,7 +20,7 @@ COPY ops/trigger-signin/requirements-backup.lock /tmp/requirements.lock
 RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client age \
     && pip install --no-cache-dir --require-hashes -r /tmp/requirements.lock \
     && rm -rf /var/lib/apt/lists/* && useradd --create-home --uid 1000 backup-worker
-COPY --chown=backup-worker:backup-worker agents/_chassis/chassis/__init__.py agents/_chassis/chassis/storage.py /app/agents/_chassis/chassis/
+COPY --chown=backup-worker:backup-worker agents/_chassis/chassis/__init__.py agents/_chassis/chassis/public_urls.py agents/_chassis/chassis/storage.py /app/agents/_chassis/chassis/
 COPY --chown=backup-worker:backup-worker jobs/train/backup.py jobs/train/r2_archive.py /app/jobs/train/
 USER backup-worker
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
