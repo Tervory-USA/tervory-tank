@@ -422,6 +422,9 @@ def test_promote_waits_for_the_exact_release_not_just_the_commit():
     answers = iter([release.Health(True, C[0], "1" * 16)] + [release.Health(True, C[0], "2" * 16)] * 3)
     assert release.promote("a", NEW, C[0], FakeRegistry({LIVE_A: OLD}), probe=lambda: next(answers), timeout_s=600,
                            sleep=Clock().sleep, clock=Clock(), release="2" * 16)
+    # A compose-only release reuses Tank's previously built image SHA (C[0]) under a new bundle commit (C[1]) and release id.
+    assert release.wait_for("a", C[1], probe=lambda: release.Health(True, C[0], "3" * 16),
+                            timeout_s=300, sleep=Clock().sleep, clock=Clock(), release="3" * 16)
 
 
 def test_rollback_waits_for_the_previous_release_id():
