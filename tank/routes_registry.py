@@ -77,6 +77,7 @@ ROUTES = (
     ('late', 'ffl_transfers', 'router', None, True),
     ('late', 'rig_forge_routes', 'build_router', ('tank',), True),
     ('late', 'rig_three_d', 'build_router', ('tank',), True),
+    ('late', 'rig_capture_intake', 'build_router', ('tank',), True),
     ('late', 'rig_savings', 'build_router', ('tank',), True),
     ('late', 'rig_brain_routing', 'build_router', ('tank',), True),
     ('late', 'rig_user_routes', 'build_router', ('tank',), True),

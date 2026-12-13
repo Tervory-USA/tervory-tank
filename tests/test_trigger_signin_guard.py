@@ -216,3 +216,61 @@ async def test_founder_note_requires_matching_native_registry_subject(boundary, 
         bearer = signed("founder")
         bearer["authorization"] = "Bearer " + bearer.pop("x-tank-key")
         assert (await client.get("/", headers=bearer)).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_native_provenance_retained_only_in_verified_request(boundary):
+    from verified_oidc_context import current, VerifiedOIDCPrincipal
+    app, provider, _, headers = boundary
+    observed = []
+
+    async def inspect(scope, receive, send):
+        observed.append(current.get())
+        await JSONResponse({})(scope, receive, send)
+
+    app.app = inspect
+    token = provider.token(**{oidc.ROLES_CLAIM: {'member': {ORG: 'fixture'}}})
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://offline') as client:
+        assert (await client.get('/', headers={**headers, 'x-trigger-signin-token': token})).status_code == 200
+        assert current.get() is None
+        assert (await client.get('/')).status_code == 200
+    principal, unsigned = observed
+    assert isinstance(principal, VerifiedOIDCPrincipal)
+    assert (principal.issuer, principal.subject, principal.organisation_id, str(principal.tenant_id)) == (provider.issuer, SUB, ORG, TENANT)
+    assert principal.upstream_audiences == (WEB_CLIENT,) and principal.member is True
+    assert principal.credential_expires_at > __import__('time').time()
+    assert unsigned is None and current.get() is None
+
+
+@pytest.mark.asyncio
+async def test_native_provenance_resets_after_handler_exception(boundary):
+    from verified_oidc_context import current
+    app, provider, _, headers = boundary
+
+    async def fail(scope, receive, send):
+        assert current.get() is not None
+        raise RuntimeError('synthetic handler interruption')
+
+    app.app = fail
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://offline') as client:
+        with pytest.raises(RuntimeError, match='synthetic handler interruption'):
+            await client.get('/', headers={**headers, 'x-trigger-signin-token': provider.token()})
+    assert current.get() is None
+
+
+@pytest.mark.asyncio
+async def test_implicit_organisation_does_not_invent_private_provenance(boundary):
+    from verified_oidc_context import current
+    app, provider, _, headers = boundary
+    observed = []
+
+    async def inspect(scope, receive, send):
+        observed.append(current.get())
+        await JSONResponse({})(scope, receive, send)
+
+    app.app = inspect
+    token = provider.token(**{oidc.ORG_CLAIM: None, oidc.ROLES_CLAIM: {'member': {ORG: 'fixture'}}})
+    supplied = {key: value for key, value in headers.items() if key != 'x-trigger-signin-org'}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://offline') as client:
+        assert (await client.get('/', headers={**supplied, 'x-trigger-signin-token': token})).status_code == 200
+    assert observed == [None] and current.get() is None
