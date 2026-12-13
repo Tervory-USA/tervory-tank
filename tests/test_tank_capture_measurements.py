@@ -7,8 +7,10 @@ import httpx
 import pytest
 from fastapi import FastAPI,HTTPException
 
-from test_rig_capture_brain_caller import candidate,digest
-from rigbox.three_d.capture_consumer import CaptureMeasurements,Handoff
+pytest_plugins = ('test_tank_capture_brain_caller',)
+
+from test_tank_capture_brain_caller import digest
+from rigbox.three_d.capture_consumer import CaptureMeasurements, Handoff
 from verified_oidc_context import current
 import rig_capture_intake as intake
 

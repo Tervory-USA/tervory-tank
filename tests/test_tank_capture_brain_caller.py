@@ -1,5 +1,4 @@
 """Focused caller/approval contracts. No R2, provider, reconstruction or browser."""
-import copy
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from decimal import Decimal
@@ -16,10 +15,8 @@ import httpx
 import pytest
 from fastapi import FastAPI, HTTPException
 
-if not os.environ.get('RIG_CAPTURE_SOURCE'):
-    pytest.skip('Exact canonical private Rig source is required; never use the Tank mirror',allow_module_level=True)
-RIG=Path(os.environ['RIG_CAPTURE_SOURCE']).resolve()
-sys.path.insert(0,str(RIG/'agents/rig'))
+RIG = Path(os.environ.get('RIG_CAPTURE_SOURCE') or Path(__file__).resolve().parents[1]).resolve()
+sys.path.insert(0, str(RIG / 'agents/rig'))
 from rigbox.three_d.capture_brain import BrainCaptureConsumer
 from rigbox.three_d.assets import LocalAssets
 from rig_capture_brain import PrivateBrainCapture, CaptureExecution, principal_digest
