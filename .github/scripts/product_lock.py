@@ -46,6 +46,7 @@ def lock_repo(repo: str) -> str:
         "Tervory-USA/tervory-rig": "Tervory-AI/tervory-rig",
         "Tervory-USA/tervory-zinzan": "Tervory-AI/tervory-zinzan",
         "Tervory-USA/tervory-autumbra": "Tervory-AI/tervory-autumbra",
+        "Tervory-USA/tervory-workspace": "Tervory-AI/tervory-workspace",
     }.get(repo, repo)
 
 
@@ -103,7 +104,7 @@ def tank_paths_value(paths: str) -> str:
 
 
 def bump(root: Path, product: str, repo: str, commit: str, digest: str, *,
-         source: Path | None = None, tree: str = "",
+         source: Path | None = None, tree: str = "", image: str | None = None,
          tank_commit: str | None = None, tank_paths: str | None = None) -> dict:
     if not re.fullmatch(r"[a-z][a-z0-9-]*", product):
         raise SystemExit(f"bad product name {product!r}")
@@ -112,6 +113,9 @@ def bump(root: Path, product: str, repo: str, commit: str, digest: str, *,
         raise SystemExit(f"{repo} is not a Tervory-AI product repo")
     if not SHA.fullmatch(commit) or not DIGEST.fullmatch(digest):
         raise SystemExit("commit must be a full sha and digest sha256:<64 hex>")
+    resolved_image = image or f"ghcr.io/tervory-ai/{product}"
+    if resolved_image not in (f"ghcr.io/tervory-ai/{product}", f"ghcr.io/tervory-usa/{product}"):
+        raise SystemExit(f"{resolved_image} is not a valid image for {product}")
     if (tank_commit is None) != (tank_paths is None):
         raise SystemExit("pass --tank-commit and --tank-paths together")
     if tank_commit is not None and not SHA.fullmatch(tank_commit):
@@ -124,7 +128,7 @@ def bump(root: Path, product: str, repo: str, commit: str, digest: str, *,
     entry = dict(products.get(product) or {})
     if entry.get("repo") is not None and lock_repo(entry["repo"]) != repo:
         raise SystemExit(f"{product} belongs to {entry['repo']}, not {repo}")
-    entry.update({"repo": repo, "commit": commit, "image": f"ghcr.io/tervory-ai/{product}", "digest": digest})
+    entry.update({"repo": repo, "commit": commit, "image": resolved_image, "digest": digest})
     locked = str((entry.get("mirror") or {}).get("path") or "").rstrip("/")
     declared = moved_mirror(root, product, repo)
     if locked and declared and locked != declared:
@@ -154,6 +158,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--repo", required=True)
     p.add_argument("--commit", required=True)
     p.add_argument("--digest", required=True)
+    p.add_argument("--image", default=None)
     p.add_argument("--source")
     p.add_argument("--tree", default="")
     p.add_argument("--tank-commit", default=None)
@@ -161,6 +166,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     entry = bump(ROOT, args.product, args.repo, args.commit, args.digest,
                  source=Path(args.source).resolve() if args.source else None, tree=args.tree,
+                 image=args.image,
                  tank_commit=args.tank_commit, tank_paths=args.tank_paths)
     print(json.dumps({args.product: entry}, indent=2))
     return 0

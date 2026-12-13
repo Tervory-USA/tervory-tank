@@ -516,7 +516,8 @@ def test_an_enforce_room_takes_its_clients_site_and_token_and_nothing_else(rooms
     ("ghcr.io/tervory-ai/tervory-tank/main-tank", True),
     ("ghcr.io/tervory-usa/tervory-tank/main-tank", True),
     ("ghcr.io/tervory-ai/zinzan", True),
-    ("ghcr.io/tervory-usa/zinzan", False),
+    ("ghcr.io/tervory-usa/zinzan", True),
+    ("ghcr.io/someone/zinzan", False),
     ("ghcr.io/someone/tervory-tank/main-tank", False),
 ])
 def test_signed_release_keeps_product_registry_boundary(tmp_path, signer, host, repository, allowed):
