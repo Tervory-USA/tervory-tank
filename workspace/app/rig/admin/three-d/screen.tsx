@@ -6,6 +6,7 @@ import { PACKSHOTS, STUDIO_LABELS } from "./studio";
 export type ProductJob = {
   id: string; product_id: string; status: string; reason: string | null;
   info_points?: InfoPoint[];
+  capture_provenance?: {format:"rig-capture-result/1";capture_id:string;handoff_version:number;source_revision:number;manifest_sha256:string;evidence_kind:"deterministic-fixture"|"local-cpu"|"brain-photogrammetry"} | null;
   report: { sha256?: string; dimensions_mm: number[]; anchors: Record<string, { position_mm: number[]; quaternion: number[] }>; studio?: string[] } | null;
 };
 type Props = {
@@ -72,14 +73,21 @@ export function ThreeDAdminScreen({ jobs, enabled, fewPhotos = false, error, not
         </form>
       </section>
       <section><h2>Products to review</h2>
-        {!drafts.length ? <div><b>0</b><p>No products are waiting for approval.</p><p><a href="#prepare-product">Prepare product view</a></p></div> : drafts.map(job => <article key={job.id}>
+        {!drafts.length ? <div><b>0</b><p>No products are waiting for approval.</p><p><a href="#prepare-product">Prepare product view</a></p></div> : drafts.map(job => <article key={job.id} id={"model-"+job.id}>
           <h3>{job.product_id}</h3>
+          {job.capture_provenance&&<section aria-label="Capture provenance"><h4>Capture provenance</h4>
+            <p>{job.capture_provenance.evidence_kind==='deterministic-fixture'?'Deterministic fixture — real reconstruction is unverified.':job.capture_provenance.evidence_kind==='brain-photogrammetry'?'Forge photogrammetry result — model review required.':'Local CPU preparation result.'}</p>
+            <p>Capture <code>{job.capture_provenance.capture_id}</code>, handoff version {job.capture_provenance.handoff_version}, photo revision {job.capture_provenance.source_revision}.</p>
+            <p>Handoff SHA-256: <code>{job.capture_provenance.manifest_sha256}</code></p>
+            <a href={'/rig/admin/three-d/capture?capture='+job.capture_provenance.capture_id}>Open source capture</a>
+          </section>}
           <p>Dimensions: {job.report?.dimensions_mm.join(" × ")} mm</p>
           <p>Attachment points: {Object.keys(job.report?.anchors ?? {}).join(", ")}</p>
           <ProductPreview id={job.id} anchors={job.report?.anchors ?? {}} />
           <StudioMedia job={job} />
           <form action={action}>
             <input type="hidden" name="operation" value="approve" /><input type="hidden" name="id" value={job.id} />
+            {job.capture_provenance && <input type="hidden" name="model_sha256" value={job.report?.sha256 ?? ""} />}
             <label className="three-check"><input type="checkbox" name="scale" required />I checked the real dimensions.</label>
             <label className="three-check"><input type="checkbox" name="appearance" required />I checked the appearance from every side.</label>
             <label className="three-check"><input type="checkbox" name="attachment_points" required />I checked the attachment points.</label>

@@ -32,7 +32,7 @@ export async function changeThreeD(form: FormData) {
         cost_cap_usd: Number(text("limit")), timeout_seconds: 900,
       };
     } else if (operation === "approve") {
-      payload = { id: text("id"), review: {
+      payload = { id: text("id"), ...(text("model_sha256") ? {model_sha256:text("model_sha256")} : {}), review: {
         scale: form.get("scale") === "on", appearance: form.get("appearance") === "on",
         attachment_points: form.get("attachment_points") === "on",
       } };

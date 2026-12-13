@@ -27,7 +27,7 @@ export function where(index: number) {
 }
 
 /** Shrink to at most 3000 px on the long side and measure light and sharpness. */
-async function prepare(file: File): Promise<{ blob: Blob; warning: string }> {
+export async function prepare(file: File): Promise<{ blob: Blob; warning: string }> {
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, LONGEST / Math.max(bitmap.width, bitmap.height));
   const width = Math.round(bitmap.width * scale), height = Math.round(bitmap.height * scale);
@@ -101,7 +101,7 @@ export function CaptureFlow({ jobId, action }: Props) {
     <section>
       <h2>Before you start</h2>
       <ul>
-        <li><strong>Safety first.</strong> For a firearm: unload it, remove the magazine, check the chamber twice, and keep it pointed in a safe direction. Never photograph a loaded firearm.</li>
+        <li><strong>Prepare the product.</strong> Use ordinary studio equipment, such as a camera bag or light panel. Disconnect power and secure loose cables before photographing it.</li>
         <li><strong>Turntable.</strong> Any turntable or lazy susan with marks every 15 degrees (24 marks). Put the product in the middle.</li>
         <li><strong>Light.</strong> Two soft, even lamps (LED panels with diffusers), one each side, the same height as the product. Switch off ceiling lights and keep out of direct sunlight.</li>
         <li><strong>Shiny or black metal.</strong> Put polarising film on the lamps and a polarising filter on the camera, then turn the camera filter until reflections disappear. For very shiny parts, a temporary matte scanning spray helps; it wipes or fades away afterwards.</li>

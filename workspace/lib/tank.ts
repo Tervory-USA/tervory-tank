@@ -1891,3 +1891,11 @@ export async function radixReceipts(identity: {tenantId: string; userId: string}
     return response.json();
   });
 }
+
+/** Fixed, authenticated private capture operations; no caller-selected origin or principal. */
+export async function rigCaptureRequest(tenant:string,actor:string,path:string,method:"GET"|"POST",body?:BodyInit,photo?:{sha:string;revision:string}):Promise<Response>{
+  const uuid='[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
+  if(!new RegExp(`^(?:sets|${uuid}(?:/photos/(?:[0-9]{1,2}/${uuid}|${uuid})|/handoff(?:/[0-9]{1,6}(?:/prepare)?)?)?)$`).test(path))throw new Error('Invalid capture operation');
+  return tenantFetch(tenant,`${TANK_URL}/v1/rig/3d/private-captures${path==='sets'?'':'/'+path}`,{method,cache:'no-store',redirect:'error',
+    headers:{'x-tank-key':TANK_API_KEY,'x-tervory-user':actor,'content-type':photo?'application/octet-stream':'application/json',...(photo?{'x-capture-sha256':photo.sha,'x-capture-revision':photo.revision}:{})},...(body?{body}:{})});
+}
