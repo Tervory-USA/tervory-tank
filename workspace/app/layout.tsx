@@ -10,6 +10,7 @@ import { mobileIdentity } from "@/lib/mobile";
 import { MobileAccount } from "./mobile/account";
 import { workspaceSetupMessage } from "@/lib/workspace-setup";
 import { edgeContext } from "../edge/runtime";
+import { WorkspaceAnalytics } from "./posthog";
 
 // Setup and identity are request state, including when settings are absent at build time.
 export const dynamic = "force-dynamic";
@@ -56,6 +57,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <InstallShell />
         {mobile && <MobileAccount name={mobile.orgName} />}
         <TriggerSigninProvider edgeWaiting={!!edgeContext()}>
+          <WorkspaceAnalytics apiKey={process.env["POSTHOG_PROJECT_API_KEY"]} host={process.env["POSTHOG_HOST"]} />
           <Shell founder={access.founder} reviewer={access.reviewer} admin={access.admin === true} readAccess={readAccess}>{children}</Shell>
         </TriggerSigninProvider>
       </body>

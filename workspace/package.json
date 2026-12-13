@@ -13,8 +13,9 @@
   },
   "dependencies": {
     "@aws-crypto/sha256-js": "5.2.0",
-    "next-auth": "4.24.15",
     "next": "15.5.29",
+    "next-auth": "4.24.15",
+    "posthog-js": "1.454.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "stripe": "23.0.1"
