@@ -941,7 +941,8 @@ def health_url(role: str, domain: str) -> str:
 
 def fetch_health(url: str) -> Health:
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/json"}),
+        headers = {"Accept": "application/json", "User-Agent": "tervory-release/1.0"}
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers),
                                     timeout=10) as response:
             data = json.loads(response.read(4096))
         return Health(bool(data.get("ok")), str(data.get("sha", "")), str(data.get("release") or ""))
