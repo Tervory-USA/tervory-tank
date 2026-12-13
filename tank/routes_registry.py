@@ -107,6 +107,8 @@ ROUTES = (
     # Zin.Zan console (Figma page 20, frame E): Dot analytics, tenant-scoped.
     ('early', 'zinzan_edge', 'build_router', ('tank',), True),
     ('early', 'zinzan_console', 'build_router', ('tank',), True),
+    ('early', 'zinzan_viewer_bridge', 'build_router', (), True),
+    ('early', 'zinzan_private_playback', 'build_router', ('tank',), True),
     ('late', 'request_identity', 'build_router', (), True),
 )
 
