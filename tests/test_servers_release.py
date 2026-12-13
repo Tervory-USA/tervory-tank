@@ -1257,5 +1257,6 @@ def test_empty_server_settings_entries_do_not_clobber_variables_or_extra(monkeyp
     values = release._environment_values(through("LEDGER"))
     assert values["RIG_TRUSTED_PROXY_CIDRS"] == "172.16.0.0/12"
     assert values["QDRANT_API_KEY"] == "dummy-extra-qdrant"
+    assert "RIG_TRUSTED_PROXY_CIDRS" not in release.RELEASE_PROVIDED
 
 
