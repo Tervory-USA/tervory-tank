@@ -12996,6 +12996,20 @@
         "name": "shopify_claim"
       },
       {
+        "path": "/v1/access/zinzan/viewer-attestation",
+        "methods": [
+          "POST"
+        ],
+        "name": "create"
+      },
+      {
+        "path": "/v1/agents/zinzan/private-playback",
+        "methods": [
+          "POST"
+        ],
+        "name": "create"
+      },
+      {
         "path": "/v1/training/graduation",
         "methods": [
           "GET"
