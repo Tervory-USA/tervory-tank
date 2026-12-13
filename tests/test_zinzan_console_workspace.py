@@ -27,8 +27,12 @@ def test_the_console_reads_only_through_tank():
     assert tank.startswith('import "server-only";')
     assert 'from "@/lib/tank"' in tank and "accessRequest" in tank
     for name, text in sources.items():
-        assert "fetch(" not in text, name
         assert "TANK_API_KEY" not in text and "LITELLM" not in text, name
+        if name == "viewer-bridge.ts":
+            assert text.startswith('import "server-only";')
+            assert 'from "@/lib/tank"' in text and "accessRequest" in text
+            continue
+        assert "fetch(" not in text, name
         if name != "tank.ts":
             assert '@/lib/tank' not in text, name
     for view in ("views.tsx", "no-reply.tsx", "model.ts"):
