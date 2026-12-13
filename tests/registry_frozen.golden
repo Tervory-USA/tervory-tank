@@ -15019,55 +15019,6 @@
         "name": "upload"
       },
       {
-        "path": "/v1/rig/3d/private-captures",
-        "methods": [
-          "GET"
-        ],
-        "name": "listing"
-      },
-      {
-        "path": "/v1/rig/3d/private-captures/{capture}",
-        "methods": [
-          "POST"
-        ],
-        "name": "create"
-      },
-      {
-        "path": "/v1/rig/3d/private-captures/{capture}",
-        "methods": [
-          "GET"
-        ],
-        "name": "get"
-      },
-      {
-        "path": "/v1/rig/3d/private-captures/{capture}/photos/{slot}/{upload}",
-        "methods": [
-          "POST"
-        ],
-        "name": "upload"
-      },
-      {
-        "path": "/v1/rig/3d/private-captures/{capture}/photos/{upload}",
-        "methods": [
-          "GET"
-        ],
-        "name": "preview"
-      },
-      {
-        "path": "/v1/rig/3d/private-captures/{capture}/handoff",
-        "methods": [
-          "POST"
-        ],
-        "name": "handoff"
-      },
-      {
-        "path": "/v1/rig/3d/private-captures/{capture}/handoff/{version}",
-        "methods": [
-          "GET"
-        ],
-        "name": "saved_handoff"
-      },
-      {
         "path": "/v1/agents/rig/savings/query",
         "methods": [
           "POST"

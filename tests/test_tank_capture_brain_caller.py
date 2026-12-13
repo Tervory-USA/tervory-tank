@@ -4,7 +4,6 @@ from dataclasses import replace
 from decimal import Decimal
 import hashlib
 import json
-import os
 from pathlib import Path
 import sys
 import time
@@ -13,9 +12,10 @@ from uuid import uuid4
 
 import httpx
 import pytest
+import pytest_asyncio
 from fastapi import FastAPI, HTTPException
 
-RIG = Path(os.environ.get('RIG_CAPTURE_SOURCE') or Path(__file__).resolve().parents[1]).resolve()
+RIG = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RIG / 'agents/rig'))
 from rigbox.three_d.capture_brain import BrainCaptureConsumer
 from rigbox.three_d.assets import LocalAssets
@@ -27,7 +27,7 @@ import rig_capture_intake as intake
 def digest(value):return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(',',':')).encode()).hexdigest()
 
 
-@pytest.fixture
+@pytest_asyncio.fixture
 async def candidate():
     tenant,capture=uuid4(),uuid4()
     principal=VerifiedOIDCPrincipal('https://issuer.invalid','synthetic-editor','studio-org',tenant,
