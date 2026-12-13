@@ -10675,7 +10675,7 @@ function Wc(e, t, n, r) {
 	u.className = "rig-info-detail", u.setAttribute("role", "status"), u.hidden = !0, s.append(l, u);
 	let d = -1, f = r.map((e, t) => {
 		let n = c.createElement("button");
-		return n.type = "button", n.className = "rig-info-pin", n.textContent = String(t + 1), n.setAttribute("aria-label", t + 1 + ". " + e.title), n.setAttribute("aria-expanded", "false"), n.addEventListener("click", () => {
+		return n.type = "button", e.id && (n.dataset.pointId = e.id), n.className = "rig-info-pin", n.textContent = String(t + 1), n.setAttribute("aria-label", t + 1 + ". " + e.title), n.setAttribute("aria-expanded", "false"), n.addEventListener("click", () => {
 			d = d === t ? -1 : t, f.forEach((e, t) => e.button.setAttribute("aria-expanded", String(t === d))), u.hidden = d < 0;
 			let n = c.createElement("strong");
 			n.textContent = e.title;
@@ -13974,65 +13974,68 @@ async function Bd(e, t, n, r, i = []) {
 	} catch (e) {
 		throw u.dispose(), p.dispose(), a.dispose(), e;
 	}
-	let g = Wc(e, l, m.length === 1 && !t[0].mount ? m[0].object : null, t[0]?.info_points), _ = () => {
-		a.render(s, l), g.update();
-	}, v = .16, y = r ? [] : m.filter((e) => e.role !== "centre" && i.includes(e.role));
-	y.forEach((e, t) => {
+	let g = m.length === 1 && !t[0].mount ? m[0].object : null, _ = Wc(e, l, g, t[0]?.info_points), v = () => {
+		a.render(s, l), _.update();
+	}, y = .16, b = r ? [] : m.filter((e) => e.role !== "centre" && i.includes(e.role));
+	b.forEach((e, t) => {
 		e.arrive = {
 			start: t * 380 * .6,
 			done: !1
-		}, e.object.position.copy(e.origin).addScaledVector(e.direction, v), e.object.visible = !1;
+		}, e.object.position.copy(e.origin).addScaledVector(e.direction, y), e.object.visible = !1;
 	});
-	let b = 0, x = 0, S = (e) => {
-		if (!y.length) return !1;
-		b ||= e;
+	let x = 0, S = 0, C = (e) => {
+		if (!b.length) return !1;
+		x ||= e;
 		let t = !1;
-		for (let n of y) {
+		for (let n of b) {
 			if (n.arrive.done) continue;
-			let r = Math.min(Math.max((e - b - n.arrive.start) / 380, 0), 1);
+			let r = Math.min(Math.max((e - x - n.arrive.start) / 380, 0), 1);
 			r > 0 && (n.object.visible = !0);
 			let i = 1 - (1 - r) ** 3;
-			n.object.position.copy(n.origin).addScaledVector(n.direction, v * (1 - i) + x), r >= 1 ? n.arrive.done = !0 : t = !0;
+			n.object.position.copy(n.origin).addScaledVector(n.direction, y * (1 - i) + S), r >= 1 ? n.arrive.done = !0 : t = !0;
 		}
 		return t;
-	}, C = () => {
+	}, w = () => {
 		let { width: t, height: n } = e.getBoundingClientRect();
-		t && n && (a.setSize(t, n, !1), l.aspect = t / n, l.updateProjectionMatrix(), _());
-	}, w = new globalThis.ResizeObserver(C);
-	w.observe(e), u.addEventListener("change", _), C();
-	let T = !1, E = !1, D = 0, O = 0, k = (e) => {
-		if (E) return;
-		let t = S(e);
-		if (T && !r) l.position.applyAxisAngle(new J(0, 1, 0), Math.min((e - D) / 1e3, .05) * .18), u.update(), _();
-		else if (t || y.some((e) => e.arrive.done && !e.arrive.shown)) {
-			for (let e of y) e.arrive.done && (e.arrive.shown = !0);
-			_();
+		t && n && (a.setSize(t, n, !1), l.aspect = t / n, l.updateProjectionMatrix(), v());
+	}, T = new globalThis.ResizeObserver(w);
+	T.observe(e), u.addEventListener("change", v), w();
+	let E = !1, D = !1, O = 0, k = 0, A = (e) => {
+		if (D) return;
+		let t = C(e);
+		if (E && !r) l.position.applyAxisAngle(new J(0, 1, 0), Math.min((e - O) / 1e3, .05) * .18), u.update(), v();
+		else if (t || b.some((e) => e.arrive.done && !e.arrive.shown)) {
+			for (let e of b) e.arrive.done && (e.arrive.shown = !0);
+			v();
 		}
-		D = e, O = globalThis.requestAnimationFrame(k);
+		O = e, k = globalThis.requestAnimationFrame(A);
 	};
-	O = globalThis.requestAnimationFrame(k);
-	let A = /* @__PURE__ */ new Map(), j = () => {
+	k = globalThis.requestAnimationFrame(A);
+	let j = /* @__PURE__ */ new Map(), M = () => {
 		let e = [];
 		for (let t of m) t.role === "centre" && t.object.traverse((t) => {
 			for (let n of Array.isArray(t.material) ? t.material : [t.material]) n?.isMeshStandardMaterial && !e.includes(n) && e.push(n);
 		});
 		return e;
-	}, M = (e) => {
-		for (let t of j()) {
-			A.has(t) || A.set(t, {
+	}, N = (e) => {
+		for (let t of M()) {
+			j.has(t) || j.set(t, {
 				color: t.color.clone(),
 				metalness: t.metalness,
 				roughness: t.roughness,
 				map: t.map
 			});
-			let n = A.get(t);
+			let n = j.get(t);
 			e && (!e.materials?.length || e.materials.includes(t.name)) ? (t.color.set(e.color), t.metalness = e.metalness, t.roughness = e.roughness, t.map = null) : (t.color.copy(n.color), t.metalness = n.metalness, t.roughness = n.roughness, t.map = n.map), t.needsUpdate = !0;
 		}
-		_();
-	}, N = null;
+		v();
+	}, P = null;
 	return {
-		pickPoint: g.pickPoint,
-		finish: M,
+		pickPoint: (...e) => _.pickPoint(...e),
+		setInfoPoints(t) {
+			_.dispose(), _ = Wc(e, l, g, t), v();
+		},
+		finish: N,
 		usdz: async () => {
 			for (let e of m) e.object.position.copy(e.origin);
 			s.updateMatrixWorld(!0);
@@ -14040,7 +14043,7 @@ async function Bd(e, t, n, r, i = []) {
 				let e = await new _d().parse(s, { quickLookCompatible: !0 });
 				return new globalThis.Blob([e], { type: "model/vnd.usdz+zip" });
 			} finally {
-				_();
+				v();
 			}
 		},
 		arPlace: async (e, t) => {
@@ -14050,7 +14053,7 @@ async function Bd(e, t, n, r, i = []) {
 			e && Object.assign(r, {
 				optionalFeatures: ["dom-overlay"],
 				domOverlay: { root: e }
-			}), N = await n.requestSession("immersive-ar", r);
+			}), P = await n.requestSession("immersive-ar", r);
 			let i = new Do();
 			for (let e of m) e.nested || i.attach(e.object);
 			i.visible = !1, s.add(i);
@@ -14061,39 +14064,39 @@ async function Bd(e, t, n, r, i = []) {
 				position: l.position.clone(),
 				quaternion: l.quaternion.clone()
 			};
-			a.setClearColor(o, 0), a.xr.enabled = !0, a.xr.setReferenceSpaceType("local-floor"), await a.xr.setSession(N);
-			let f = await N.requestReferenceSpace("viewer"), p = await N.requestHitTestSource({ space: f });
-			N.addEventListener("select", () => {
+			a.setClearColor(o, 0), a.xr.enabled = !0, a.xr.setReferenceSpaceType("local-floor"), await a.xr.setSession(P);
+			let f = await P.requestReferenceSpace("viewer"), p = await P.requestHitTestSource({ space: f });
+			P.addEventListener("select", () => {
 				c.visible && (i.position.setFromMatrixPosition(c.matrix), i.visible = !0);
 			}), a.setAnimationLoop((e, t) => {
 				let n = a.xr.getReferenceSpace(), r = t && n ? t.getHitTestResults(p) : [];
 				c.visible = r.length > 0 && !i.visible, r.length && c.matrix.fromArray(r[0].getPose(n).transform.matrix), a.render(s, l);
-			}), N.addEventListener("end", () => {
-				p.cancel(), a.setAnimationLoop(null), a.xr.enabled = !1, N = null;
+			}), P.addEventListener("end", () => {
+				p.cancel(), a.setAnimationLoop(null), a.xr.enabled = !1, P = null;
 				for (let e of m) e.nested || s.attach(e.object);
-				s.remove(i, c), c.geometry.dispose(), c.material.dispose(), a.setClearColor(o, d.clear), l.position.copy(d.position), l.quaternion.copy(d.quaternion), u.update(), C(), t?.();
+				s.remove(i, c), c.geometry.dispose(), c.material.dispose(), a.setClearColor(o, d.clear), l.position.copy(d.position), l.quaternion.copy(d.quaternion), u.update(), w(), t?.();
 			}, { once: !0 });
 		},
 		arEnd() {
-			N?.end();
+			P?.end();
 		},
 		explode(e) {
-			x = e ? .12 : 0;
-			for (let e of m) e.object.position.copy(e.origin).addScaledVector(e.direction, x), e.object.visible = !0, e.arrive && (e.arrive.done = !0);
-			_();
+			S = e ? .12 : 0;
+			for (let e of m) e.object.position.copy(e.origin).addScaledVector(e.direction, S), e.object.visible = !0, e.arrive && (e.arrive.done = !0);
+			v();
 		},
 		building() {
-			return y.some((e) => !e.arrive.done);
+			return b.some((e) => !e.arrive.done);
 		},
 		rotate(e) {
-			l.position.applyAxisAngle(new J(0, 1, 0), e), u.update(), _();
+			l.position.applyAxisAngle(new J(0, 1, 0), e), u.update(), v();
 		},
 		zoom(e) {
 			let t = Ie.clamp(l.position.length() * e, .2, 2);
-			l.position.setLength(t), u.update(), _();
+			l.position.setLength(t), u.update(), v();
 		},
 		attract(e) {
-			T = e;
+			E = e;
 		},
 		reduced(e) {
 			r = e;
@@ -14105,7 +14108,7 @@ async function Bd(e, t, n, r, i = []) {
 			}));
 		},
 		dispose(e = !0) {
-			g.dispose(), E = !0, N?.end(), globalThis.cancelAnimationFrame(O), w.disconnect(), u.dispose(), s.traverse((e) => {
+			_.dispose(), D = !0, P?.end(), globalThis.cancelAnimationFrame(k), T.disconnect(), u.dispose(), s.traverse((e) => {
 				e.geometry?.dispose();
 				for (let t of Array.isArray(e.material) ? e.material : [e.material]) if (t) {
 					for (let e of Object.values(t)) e?.isTexture && e.dispose();

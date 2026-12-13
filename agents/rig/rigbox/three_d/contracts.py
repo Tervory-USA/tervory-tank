@@ -23,6 +23,8 @@ class Strict(BaseModel):
 
 
 class InfoPoint(Strict):
+    # Optional only for points written by the original editor. New editors assign UUIDs.
+    id: str | None = Field(default=None, pattern=r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
     position_mm: tuple[float, float, float]
     title: str = Field(min_length=1, max_length=80)
     text: str = Field(min_length=1, max_length=500)
@@ -44,8 +46,17 @@ class InfoPoint(Strict):
 
 class ModelPoints(Strict):
     id: UUID
+    model_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     previous_info_points: list[InfoPoint] = Field(max_length=32)
     info_points: list[InfoPoint] = Field(max_length=32)
+
+    @field_validator("previous_info_points", "info_points")
+    @classmethod
+    def unique_ids(cls, points):
+        ids = [point.id for point in points if point.id is not None]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Point identifiers must be unique")
+        return points
 
 
 class Anchor(Strict):

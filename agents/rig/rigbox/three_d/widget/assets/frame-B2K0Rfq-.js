@@ -8,7 +8,7 @@ function e(e,t=``){let n=document.createElement(e);return n.textContent=t,n}func
 .rig-3d-body{display:flex;flex-direction:column;gap:24px;padding:48px}.rig-3d-layout{display:grid;grid-template-columns:minmax(0,1fr) 360px;align-items:start;gap:24px}
 .rig-3d-visual{display:flex;flex-direction:column;gap:16px;min-width:0}.rig-3d-viewport{height:300px;background:#fff;border:1px solid #d5d0c3;border-radius:8px;overflow:hidden;position:relative}
 .rig-info-layer{position:absolute;inset:0;pointer-events:none}
-.rig-3d .rig-info-pin{position:absolute;pointer-events:auto;transform:translate(-50%,-50%);min-height:32px;min-width:32px;padding:0;border-radius:50%;background:#242722;color:#fff;border:2px solid #fff}
+.rig-3d .rig-info-pin{position:absolute;pointer-events:auto;transform:translate(-50%,-50%);min-height:44px;min-width:44px;padding:0;border-radius:50%;background:#242722;color:#fff;border:2px solid #fff}
 .rig-info-detail{position:absolute;bottom:8px;left:8px;max-width:calc(100% - 16px);max-height:36%;overflow:auto;overflow-wrap:anywhere;padding:6px 10px;color:#242722;background:#fff;border:1px solid #d5d0c3;border-radius:6px}
 .rig-3d canvas{display:block;width:100%;height:100%;touch-action:none}.rig-3d-placeholder{padding:24px;display:flex;flex-direction:column;gap:16px;height:100%;overflow:auto}.rig-3d-placeholder>p{font-size:20px;font-weight:600}
 .rig-3d-placeholder img{max-width:100%;object-fit:contain;min-height:0}.rig-3d .skeleton{background:#e8e4da;min-height:48px}.rig-3d-spacer{height:24px}

@@ -102,6 +102,8 @@ async def refresh_observations(retailer, store, tenant, data, rows, settings, co
             *key, list(vetted))
         if unbound:
             raise ValueError("Existing supplier offers need operator review")
+        if not rows:
+            raise ValueError("Empty observation snapshot quarantined")
         seen = set()
         for row in rows:
             sku = row["sku"]
