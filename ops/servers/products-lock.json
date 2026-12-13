@@ -248,7 +248,7 @@
     "zinzan": {
       "repo": "Tervory-AI/tervory-zinzan",
       "commit": "84222e3b2f38b85712be650f5ef639cfc8329f17",
-      "image": "ghcr.io/tervory-ai/zinzan",
+      "image": "ghcr.io/tervory-usa/zinzan",
       "digest": "sha256:22a1cbc866dfc79721fe18ecf80119146087e2305ee93534f2d72e33db3c8c61",
       "tank_commit": "8b0f977a3a3016ea6399804f805487f255e0b18f",
       "tank_paths": "agents/_chassis/chassis agents/rig/app.py agents/rig/english-20k.txt.gz agents/rig/gold_sources.py agents/rig/rig_actor_context.py agents/rig/rig_brain_client.py agents/rig/rig_memory.py agents/rig/rig_memory_api.py agents/rig/rigbox agents/rig/schema.sql agents/rig/shopping.txt"
