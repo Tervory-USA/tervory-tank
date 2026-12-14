@@ -84,6 +84,10 @@ class Api(Configure):
 
     def request(self, method, path, **kwargs):
         response = self.client.request(method, path, **kwargs)
+        if response.status_code == 405 and method == "PUT" and path == "/admin/v1/policies/lockout":
+            # The pinned sign-in (v4.20) no longer takes this v1 call; its default lockout stays.
+            print("lockout policy left at the sign-in's default (v1 update not offered)", flush=True)
+            return {}
         if not response.is_success:
             raise SystemExit(f"{method} {path.split('?')[0]} refused: HTTP {response.status_code}")
         if not response.content:
