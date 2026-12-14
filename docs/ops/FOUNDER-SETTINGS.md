@@ -381,6 +381,7 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `DEEPSEEK_API_KEY` | Yes | This provider or regional model route cannot authenticate. Other configured routes remain available. |
 | `GEMINI_API_KEY` | Yes | This provider or regional model route cannot authenticate. Other configured routes remain available. |
 | `HF_INFERENCE_TOKEN` | Yes | This provider or regional model route cannot authenticate. Other configured routes remain available. |
+| `MESHY_API_KEY` | No | Rig 3D can't make AI drafts from product photos; capture and photogrammetry still work. GitHub production secret of its own (Settings > Environments > production), reaches rig-forge only. |
 | `MINIMAX_API_KEY` | Yes | This provider or regional model route cannot authenticate. Other configured routes remain available. |
 | `MISTRAL_API_KEY` | Yes | This provider or regional model route cannot authenticate. Other configured routes remain available. |
 | `MOONSHOT_API_KEY` | Yes | This provider or regional model route cannot authenticate. Other configured routes remain available. |

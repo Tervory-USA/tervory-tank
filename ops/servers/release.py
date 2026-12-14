@@ -1095,7 +1095,7 @@ def _environment_values(switches: dict[str, bool] | None = None) -> dict[str, st
             values[name] = os.environ[name]
     # Provider keys kept as their own production secrets win over the line in SERVER_SETTINGS,
     # so one key can be replaced without rewriting the whole SERVER_SETTINGS value.
-    for name in ("HF_INFERENCE_TOKEN",):
+    for name in ("HF_INFERENCE_TOKEN", "MESHY_API_KEY"):
         if os.environ.get(name):
             values[name] = os.environ[name]
     # Use explicitly wired R2 (and Zin.Zan Mux signing) secrets only when no existing setting supplies the value.
