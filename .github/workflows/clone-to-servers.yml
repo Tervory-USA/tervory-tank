@@ -14,11 +14,11 @@ on:
         default: '2026-11-09'
         type: string
       mode:
-        description: 'check (nothing written) or seed (first backup into the new path)'
+        description: 'check (nothing written), seed (first backup into the new path), keys (which backups BACKUP_AGE_KEY opens)'
         required: true
         default: check
         type: choice
-        options: [check, seed]
+        options: [check, seed, keys]
       repo_path:
         description: 'New pgBackRest path in R2'
         required: true
@@ -87,6 +87,7 @@ jobs:
           R2_SECRET_ACCESS_KEY_ZENAS: ${{ secrets.R2_SECRET_ACCESS_KEY_ZENAS }}
         run: |
           set -euo pipefail
+          if [ "$MODE" = keys ]; then python ops/servers/db/key_check.py "$RUNNER_TEMP/backup-age-key"; exit 0; fi
           case "$REPO_PATH" in /servers-db/main|/servers-db/za|*..*) echo "pick a new path" >&2; exit 1;; /servers-db/*) ;; *) exit 1;; esac
           SIGNIN_IMAGE=$(grep -m1 -o 'ghcr.io/zitadel/zitadel:[^ ]*' ops/trigger-signin/docker-compose.yml)
           extra=()
