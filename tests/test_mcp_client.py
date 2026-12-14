@@ -502,15 +502,17 @@ async def test_catalogue_uses_one_deadline_for_all_stale_connections(runtime, mo
 async def test_vault_save_survives_unfinished_discovery(runtime, server, monkeypatch, limit):
     from vault_routes import build_router
     if limit == 'deadline':
-        server.delay = 0.2
+        # The server answers far later than the deadline, so a loaded CI worker's
+        # scheduling delay cannot be mistaken for the save waiting on discovery.
+        server.delay = 1.0
         monkeypatch.setattr(connections, 'DISCOVERY_TIMEOUT', 0.03)
     else:
         server.page_bytes = 1_100_000  # Each page fits; their combined bytes do not.
     app = FastAPI()
     app.include_router(build_router(SimpleNamespace(TANK_API_KEY='placeholder-service-key', pool=lambda: runtime.store,
                                                   box_region=lambda: 'us-east')))
-    before = time.monotonic()
     async with server.original_client(transport=httpx.ASGITransport(app=app), base_url='http://tank.internal') as client:
+        before = time.monotonic()
         response = await client.post('/v1/vaults/lab.vault/connections',
             headers={'x-tank-key': 'placeholder-service-key', 'x-tervory-user': 'client', 'x-tervory-squad': 'market_lab',
                      'x-tervory-tenant': str(OWNER)},
@@ -519,7 +521,7 @@ async def test_vault_save_survives_unfinished_discovery(runtime, server, monkeyp
     assert runtime.store.row['metadata']['status'] == 'saved'
     assert runtime.store.row['mcp_discovered_at'] is None and runtime.store.row['mcp_tools'] == []
     if limit == 'deadline':
-        assert time.monotonic() - before < 0.15
+        assert time.monotonic() - before < 0.5
     else:
         assert sum(body['method'] == 'tools/list' for _, body in server.calls) == 2
 
