@@ -20,6 +20,8 @@ ISSUER = 'https://auth.tervory.com'
 ISSUERS = dict.fromkeys(('us-east', 'za'), ISSUER)
 PLATFORM = uuid.UUID('00000000-0000-0000-0000-000000000001')
 _records: dict[str, dict] = {}
+# Why start-up discovery found nothing (names and status codes only), shown by GET /config.
+_discovery = ''
 _expires = 0.0
 _lock = asyncio.Lock()
 _issuer: ContextVar[str] = ContextVar('trigger_signin_issuer', default='')
@@ -142,12 +144,19 @@ async def refresh(*, force: bool = False):
         with tenant_scope(PLATFORM, administrative=True):
             async with db().acquire() as conn:
                 rows = await conn.fetch('SELECT region,issuer,client_id,workspace_client_id,project_id FROM tank.trigger_signin_config')
+                global _discovery
+                if not rows and not provision_bearer():
+                    _discovery = 'no provision key'
                 if not rows and provision_bearer():
                     try:
                         found = await discover()
-                    except (httpx.HTTPError, ValueError, KeyError, TypeError):
-                        found = None
-                        logging.getLogger(__name__).warning('Trigger sign-in resources not found yet; will retry')
+                        _discovery = '' if found else 'project, apps or founder not found'
+                    except httpx.HTTPStatusError as error:
+                        found, _discovery = None, f'{error.request.method} {error.request.url.path} answered {error.response.status_code}'
+                    except Exception as error:  # noqa: BLE001 - reported by class name only, retried in 30 s
+                        found, _discovery = None, type(error).__name__
+                    if _discovery:
+                        logging.getLogger(__name__).warning('Trigger sign-in discovery: %s', _discovery)
                     if found:
                         await save_discovered(conn, found)
                         rows = await conn.fetch('SELECT region,issuer,client_id,workspace_client_id,project_id FROM tank.trigger_signin_config')
@@ -244,6 +253,8 @@ async def read_config(request: Request, response: Response):
         raise HTTPException(404, 'not found')
     await refresh()
     response.headers['Cache-Control'] = 'private, no-store'
+    if not _records and _discovery:
+        return {'regions': _records, 'discovery': _discovery}
     return {'regions': _records}
 
 
