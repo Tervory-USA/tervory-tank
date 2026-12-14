@@ -88,7 +88,10 @@ def server_settings() -> dict[str, str]:
 
 
 def signin_config(token: str) -> dict:
-    regions = request("GET", CONFIG_URL, {"x-trigger-signin-config": token}).get("regions") or {}
+    reply = request("GET", CONFIG_URL, {"x-trigger-signin-config": token})
+    regions = reply.get("regions") or {}
+    if reply.get("discovery"):
+        print(f"Tank's sign-in discovery: {reply['discovery']}")
     print(f"Sign-in config regions: {', '.join(sorted(regions)) or 'none'}")
     record = regions.get("us-east")
     if record:
