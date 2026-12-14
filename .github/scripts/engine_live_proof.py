@@ -49,6 +49,8 @@ def fetch(key: str, *, credential_header: str = "X-Tank-Key", headers: dict[str,
     def call(method: str, path: str, body: dict | None) -> tuple[int, object]:
         data = None if body is None else json.dumps(body).encode()
         request = urllib.request.Request(base + path, data=data, method=method, headers={
+            # Cloudflare's browser check refuses urllib's default agent (HTTP 403, as in #1574).
+            "User-Agent": "tervory-engine-live-proof/1.0",
             **(headers or {}), credential_header: key, "Accept": "application/json",
             **({"Content-Type": "application/json"} if data is not None else {})})
         try:

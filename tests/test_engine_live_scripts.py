@@ -528,3 +528,24 @@ def test_engine_status_reports_the_step_reached_from_tanks_own_settings(monkeypa
     monkeypatch.setenv('ENGINE_ROUTER_ENABLED', 'true')
     assert engine_admin.switches() == {'on': ['LEDGER', 'STATUS_NUMBERS', 'C1', 'ROUTER'], 'reached': 'ROUTER',
                                        'in_order': False}
+
+
+def test_proof_fetch_sends_its_own_user_agent(monkeypatch):
+    # Cloudflare refused urllib's default agent with HTTP 403 (server-release run 49174932691).
+    seen = {}
+
+    class Response:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self, limit): return b'{"ok": true}'
+
+    class Opener:
+        def open(self, request, timeout):
+            seen.update(request.headers)
+            return Response()
+
+    monkeypatch.setattr(proof.urllib.request, 'build_opener', lambda handler: Opener())
+    status, body = proof.fetch('k')('GET', '/health', None)
+    assert (status, body) == (200, {'ok': True})
+    assert seen['User-agent'].startswith('tervory-engine-live-proof/')
