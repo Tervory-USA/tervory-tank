@@ -59,6 +59,9 @@ jobs:
     runs-on: ubuntu-latest
     # Up to 40 minutes waiting out a proof already running, then 40 for this one.
     timeout-minutes: 90
+    # SERVER_SETTINGS (production) holds the TANK_API_KEY the servers run with; a repository
+    # TANK_API_KEY secret can drift from it, and Tank answers 404 to any other key.
+    environment: production
     # No concurrency group: Tank runs one proof at a time, and a job that finds one running
     # waits for it and then starts its own, so a post-deploy proof always proves the new deploy.
     permissions:
@@ -71,6 +74,8 @@ jobs:
       - name: Run the live proof on the deployed engine
         env:
           TANK_API_KEY: ${{ secrets.TANK_API_KEY }}
+          SERVER_SETTINGS: ${{ secrets.SERVER_SETTINGS }}
+          SERVER_SETTINGS_EXTRA: ${{ secrets.SERVER_SETTINGS_EXTRA }}
           GITHUB_TOKEN: ${{ github.token }}
           TRIGGER: ${{ inputs.trigger || (github.event_name == 'schedule' && 'nightly' || 'manual') }}
           COMMIT: ${{ inputs.commit }}
