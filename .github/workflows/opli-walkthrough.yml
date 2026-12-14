@@ -53,17 +53,17 @@ jobs:
           EMAIL: ${{ inputs.email }}
           SERVER_SETTINGS: ${{ secrets.SERVER_SETTINGS }}
           SERVER_SETTINGS_EXTRA: ${{ secrets.SERVER_SETTINGS_EXTRA }}
-          OPLI_GITHUB_TOKEN: ${{ github.token }}
-          OPLI_REPO: ${{ github.repository }}
+          RUN_TOKEN: ${{ github.token }}
         run: |
           case "$EMAIL" in *@tervory.com) ;; *) echo "Only @tervory.com test tenants."; exit 1;; esac
           python ops/trigger-signin/remote_setup.py walkpasswords > "$RUNNER_TEMP/setup.out"
           grep '^::add-mask::' "$RUNNER_TEMP/setup.out" || true
           tail -n 1 "$RUNNER_TEMP/setup.out" > "$RUNNER_TEMP/passwords.json"
           rm "$RUNNER_TEMP/setup.out"
-          WALKTHROUGH_PASSWORDS="$(cat "$RUNNER_TEMP/passwords.json")" OPLI_EMAIL="$EMAIL" \
-            node ops/opli_walkthrough.mjs --output "$RUNNER_TEMP/opli"
-          rm -f "$RUNNER_TEMP/passwords.json"
+          umask 077; printf '%s' "$RUN_TOKEN" > "$RUNNER_TEMP/run-token"
+          WALKTHROUGH_PASSWORDS="$(cat "$RUNNER_TEMP/passwords.json")" \
+            node ops/opli_walkthrough.mjs --output "$RUNNER_TEMP/opli" --email "$EMAIL" --repo "$GITHUB_REPOSITORY" --token-file "$RUNNER_TEMP/run-token"
+          rm -f "$RUNNER_TEMP/passwords.json" "$RUNNER_TEMP/run-token"
       - name: Push the recording to opli-walkthrough-output
         if: always() && github.event_name == 'workflow_dispatch'
         env:

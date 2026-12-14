@@ -10,15 +10,17 @@ import {createRequire} from 'node:module';
 import {parseArgs} from 'node:util';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const {values} = parseArgs({options: {output: {type: 'string', default: 'opli-walkthrough'}}});
+// Inputs are arguments (no new setting names): --email, --repo, --token-file (the run's own token).
+const {values} = parseArgs({options: {output: {type: 'string', default: 'opli-walkthrough'}, email: {type: 'string', default: 'hello@tervory.com'},
+  repo: {type: 'string', default: ''}, 'token-file': {type: 'string', default: ''}}});
 const out = path.resolve(values.output);
 await fs.mkdir(out, {recursive: true});
 const APP = 'https://app.tervory.com';
-const email = (process.env.OPLI_EMAIL || 'hello@tervory.com').toLowerCase();
+const email = values.email.toLowerCase();
 const password = JSON.parse(process.env.WALKTHROUGH_PASSWORDS || '{}')[email];
-const token = process.env.OPLI_GITHUB_TOKEN || '';
-const repo = process.env.OPLI_REPO || '';
-const ask = process.env.OPLI_ASK || 'Create a new file docs/opli-web-check.md with one line: "OPLI web window check, 14 Dec 2026." Check first that it does not exist. Make only that edit.';
+const token = values['token-file'] ? (await fs.readFile(values['token-file'], 'utf8')).trim() : '';
+const repo = values.repo;
+const ask = 'Create a new file docs/opli-web-check.md with one line: "OPLI web window check, 14 Dec 2026." Check first that it does not exist. Make only that edit.';
 if (!password || !token || !repo) { console.log('Missing the test password, token or repository.'); process.exit(2); }
 const require = createRequire(path.join(root, 'workspace/package.json'));
 const {chromium} = require(process.env.LIVE_CHECK_PLAYWRIGHT_PATH || 'playwright');
