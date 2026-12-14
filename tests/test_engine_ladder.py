@@ -144,3 +144,34 @@ async def test_the_task_model_itself_has_no_step_up(monkeypatch):
     result = await engine.select(SimpleNamespace(list_models=roster), None, {'model': 'sol'})
     assert result['model'] == 'sol' and result['fallbacks'] == []
 
+
+
+@pytest.mark.asyncio
+async def test_a_rung_whose_provider_refuses_is_skipped(monkeypatch):
+    from fastapi import HTTPException
+    async def cases(*args):
+        return [{'input': 'fixture'}]
+    async def roster():
+        return [{'name': name} for name in ('llama-small', 'qwen-small', 'sol')]
+    async def evaluate(rt, req, policy, model, *args):
+        if model == 'llama-small':
+            raise HTTPException(502, {'ledger_id': 'x', 'upstream': {'error': {'code': '402'}}})
+        return 1
+    monkeypatch.setattr(engine, 'cases', cases)
+    monkeypatch.setattr(engine, 'evaluate', evaluate)
+    monkeypatch.setattr(engine, 'order', lambda policy: ['llama-small', 'qwen-small', 'sol'])
+    result = await engine.select(SimpleNamespace(list_models=roster), None, {'model': 'sol'})
+    assert result['model'] == 'qwen-small' and result['fallbacks'] == ['sol']
+    assert result['_engine']['attempts'][0] == {'model': 'llama-small', 'agreement': None, 'unavailable': 'provider refused'}
+
+    async def broken(rt, req, policy, model, *args):
+        raise HTTPException(502, {'ledger_id': 'x'})
+    monkeypatch.setattr(engine, 'evaluate', broken)
+    with pytest.raises(HTTPException):
+        # The task's own model refusing is never skipped.
+        await engine.select(SimpleNamespace(list_models=roster), None, {'model': 'sol'})
+    async def other(rt, req, policy, model, *args):
+        raise HTTPException(503, 'not a provider refusal')
+    monkeypatch.setattr(engine, 'evaluate', other)
+    with pytest.raises(HTTPException):
+        await engine.select(SimpleNamespace(list_models=roster), None, {'model': 'sol'})
