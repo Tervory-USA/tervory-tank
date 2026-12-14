@@ -151,7 +151,11 @@ async def select(rt, req, policy, caller=None) -> dict:
                     # cache only where the task explicitly permits caching.
                     'semantic_cache': policy.get('cache_scope') in {'tenant', 'platform', 'region'} and req.task_type != 'command.turn' if req else False,
                     'escalation_model': next((m for m in order(policy) if not graduate.is_skill(m) and m in names), None) if graduate.is_skill(model) else None,
-                    'fallbacks': [], '_engine': {'revision': revision, 'attempts': attempts, 'ladder': order(policy),
+                    # A cheaper rung that cannot answer (provider rate limit, outage) steps up to
+                    # the task's own configured model, never to another unevaluated seat.
+                    'fallbacks': [top] if (top := policy.get('escalation_model') if graduate.is_skill(policy['model'])
+                                           else policy['model']) and top != model and top in names else [],
+                    '_engine': {'revision': revision, 'attempts': attempts, 'ladder': order(policy),
                     'free': model in LOCAL or graduate.is_skill(model), 'local_status': engine_runtime.local_status(),
                     'baseline_model': policy.get('escalation_model') if graduate.is_skill(policy['model']) else policy['model']}}
             if hasattr(rt, 'pool'):
