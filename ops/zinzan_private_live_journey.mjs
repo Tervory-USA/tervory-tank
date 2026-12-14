@@ -97,8 +97,17 @@ async function watch(browser, link, touch) {
   const offOrigin = [];
   page.on('request', r => { const u = new URL(r.url()); if (/^https?:$/.test(u.protocol) && u.origin !== N && u.hostname !== 'auth.tervory.com') offOrigin.push(u.origin); });
   const redeemed = page.waitForResponse(r => new URL(r.url()).pathname === '/v1/zinzan/private-viewer/account-session' && r.request().method() === 'POST');
+  const seen = [];
+  page.on('response', r => { const u = new URL(r.url()); if (u.origin === N) seen.push(r.request().method() + ' ' + u.pathname + ' ' + r.status()); });
+  page.on('console', m => { if (m.type() === 'error') seen.push('console: ' + m.text().slice(0, 200)); });
   await page.goto(link.url);
-  assert.equal((await redeemed).status(), 200, 'account redemption');
+  const answer = await redeemed.catch(async error => {
+    // Paths and statuses only: the grant sits in the URL hash, which is never logged.
+    const shown = await page.evaluate(() => document.body?.innerText?.slice(0, 300)).catch(() => '');
+    throw new Error(`no account redemption; page ${new URL(page.url()).pathname} shows ${JSON.stringify(shown)}; ` +
+      `responses ${JSON.stringify(seen.slice(0, 30))} (${error.message.split('\n')[0]})`);
+  });
+  assert.equal(answer.status(), 200, 'account redemption');
   const replay = await context.request.post(N + '/v1/zinzan/private-viewer/account-session', {data: {grant: link.grant}, headers: {Origin: N}});
   assert.equal(replay.status(), 401, 'grant replay');
   const video = page.locator('video').first();
