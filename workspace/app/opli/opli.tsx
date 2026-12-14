@@ -442,6 +442,7 @@ export function OpliWindow({ account }: { account: string }) {
           <input type="password" autoComplete="off" placeholder="github_pat_…" value={tokenInput} onChange={e => setTokenInput(e.target.value)} />
           <button className="opli-primary" onClick={saveToken} disabled={!tokenInput}>Save</button>
         </div>
+        {state.items.filter(i => i.kind === "error").slice(-1).map((i, k) => <p key={k} className="opli-error" role="alert">{(i as { text: string }).text}</p>)}
         <p className="opli-small">Signed in to {account}. Model turns run through Tank and appear in your ledger.</p>
       </section>}
 
@@ -451,6 +452,7 @@ export function OpliWindow({ account }: { account: string }) {
           {state.repo && <button onClick={() => setPicking(false)}>Close</button>}
         </div>
         {!repos && <p className="opli-small"><button onClick={listRepos}>Load my repositories</button></p>}
+        {!state.repo && state.items.filter(i => i.kind === "error").slice(-1).map((i, k) => <p key={k} className="opli-error" role="alert">{(i as { text: string }).text}</p>)}
         {/^[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+$/.test(repoFilter.trim()) && !filtered.some(r => r.full_name.toLowerCase() === repoFilter.trim().toLowerCase()) &&
           <p><button onClick={() => openRepo(repoFilter.trim())} disabled={!!busy}>Open {repoFilter.trim()}</button></p>}
         <ul>{filtered.slice(0, 60).map(r => <li key={r.full_name}><button onClick={() => openRepo(r.full_name)} disabled={!!busy}>

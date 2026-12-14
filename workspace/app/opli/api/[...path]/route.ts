@@ -28,7 +28,8 @@ const GITHUB: Record<string, RegExp> = {
   PATCH: new RegExp(`^${repo}/git/refs/heads/${ref}$`),
 };
 const QUERY = new Set(["recursive", "per_page", "page", "sort", "q", "head", "state", "affiliation", "type"]);
-const TOKEN = /^(?:github_pat_[A-Za-z0-9_]{20,255}|gh[pousr]_[A-Za-z0-9]{20,255})$/;
+// Fine-grained, classic, OAuth and app tokens. Newer app installation tokens are longer and may carry other printable characters.
+const TOKEN = /^(?:github_pat_[A-Za-z0-9_]{20,255}|gh[pousr]_[!-~]{20,1000})$/;
 const LIMIT = 2_000_000;
 
 async function bounded(request: Request): Promise<Uint8Array | null> {
