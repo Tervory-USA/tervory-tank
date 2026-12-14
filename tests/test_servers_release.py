@@ -1173,6 +1173,15 @@ def test_hf_inference_token_secret_wins_over_server_settings(monkeypatch):
     assert flow.count("HF_INFERENCE_TOKEN: ${{ secrets.HF_INFERENCE_TOKEN }}") == 2
 
 
+def test_meshy_key_secret_reaches_the_rig_forge(monkeypatch):
+    """Rig 3D AI drafts (14 Dec): MESHY_API_KEY is its own production secret and wins too."""
+    monkeypatch.setenv("SERVER_SETTINGS", "OPENAI_API_KEY=dummy-openai\n")
+    monkeypatch.setenv("MESHY_API_KEY", "dummy-meshy")
+    assert release._environment_values()["MESHY_API_KEY"] == "dummy-meshy"
+    flow = (ROOT / ".github/workflows/server-release.yml").read_text()
+    assert flow.count("MESHY_API_KEY: ${{ secrets.MESHY_API_KEY }}") == 2
+
+
 # ---------------------------------------------------------------- slim zinzan layout (9 Dec 2026)
 
 def test_committed_layout_file_is_valid():
