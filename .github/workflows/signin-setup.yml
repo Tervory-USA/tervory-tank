@@ -11,7 +11,7 @@ on:
         required: true
         default: check
         type: choice
-        options: [pubkey, check, apply, reset, signup]
+        options: [pubkey, check, apply, reset, signup, tenants]
       signup_people:
         description: 'signup: "First Last email;..." signed up through app.tervory.com/sign-up'
         required: false

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import os
 import shutil
 import sys
@@ -181,7 +182,7 @@ def brand_assets(work: Path) -> Path:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["pubkey", "check", "apply", "reset", "signup"])
+    parser.add_argument("mode", choices=["pubkey", "check", "apply", "reset", "signup", "tenants"])
     args = parser.parse_args(argv)
     values = settings()
     if args.mode == "signup":
@@ -230,6 +231,17 @@ def main(argv=None) -> int:
             else:
                 print("email sender not configured: missing " + ", ".join(n for n in smtp_names if not values.get(n)))
             print(json.dumps({"after": state(api, email)}, indent=1), flush=True)
+        if args.mode == "tenants":
+            found = api.request("POST", "/v2/organizations/_search", json={"query": {"limit": 100}}).get("result", [])
+            for org in found:
+                match = re.fullmatch(r"Tervory tenant ([0-9a-f-]{36}) ([0-9]+)", org.get("name", ""))
+                if not match:
+                    continue
+                users = api.request("POST", "/management/v1/users/_search", json={"query": {"limit": 5}},
+                                    headers={"x-zitadel-orgid": org["id"]}).get("result", [])
+                people = [(u.get("id"), u.get("human", {}).get("email", {}).get("email", ""),
+                           u.get("state")) for u in users]
+                print(json.dumps({"tenant": match.group(1), "org": org["id"], "users": people}), flush=True)
         if args.mode == "reset":
             if not user:
                 raise SystemExit("admin user not found")
