@@ -659,6 +659,16 @@ services:
       ZINZAN_MUX_SIGNING_PRIVATE_KEY: ${ZINZAN_MUX_SIGNING_PRIVATE_KEY:-}
       POSTHOG_PROJECT_API_KEY: ${POSTHOG_PROJECT_API_KEY:-}
       POSTHOG_HOST: ${POSTHOG_HOST:-}
+      # Engine live proof (tank/engine_live.py): two tenants that only the proof writes to. The
+      # defaults are Server A's two walkthrough test tenants (signed up 14 Dec through app.tervory.com).
+      LIVE_PROOF_TENANT: ${LIVE_PROOF_TENANT:-631274c7-987f-4551-ab90-554325d04332}
+      LIVE_PROOF_OTHER_TENANT: ${LIVE_PROOF_OTHER_TENANT:-3e8b54ea-d548-4a68-9d1a-0695b6dd7514}
+      LIVE_PROOF_MODEL: ${LIVE_PROOF_MODEL:-luna}
+      LIVE_PROOF_CANDIDATE: ${LIVE_PROOF_CANDIDATE:-}
+      LIVE_PROOF_DAILY_CAP_USD: ${LIVE_PROOF_DAILY_CAP_USD:-}
+      SIDE_BY_SIDE_FRONTIER_MODELS: ${SIDE_BY_SIDE_FRONTIER_MODELS:-}
+      SIDE_BY_SIDE_DAILY_CAP_USD: ${SIDE_BY_SIDE_DAILY_CAP_USD:-}
+      SIDE_BY_SIDE_CASES_PER_PRODUCT: ${SIDE_BY_SIDE_CASES_PER_PRODUCT:-}
     volumes:
       - tank_trace_outbox:/var/lib/tank-traces
     depends_on:

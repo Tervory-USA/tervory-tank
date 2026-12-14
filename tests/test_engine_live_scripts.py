@@ -566,3 +566,16 @@ def test_proof_uses_the_key_the_servers_run_with(capsys):
     assert job['environment'] == 'production'
     step = next(s for s in job['steps'] if s.get('name') == 'Run the live proof on the deployed engine')
     assert step['env']['SERVER_SETTINGS'] == '${{ secrets.SERVER_SETTINGS }}'
+
+
+def test_tank_receives_every_live_proof_setting():
+    # Tank only sees what compose names (release 14 Dec: 503 "LIVE_PROOF_TENANT is not set").
+    import yaml
+    env = yaml.safe_load((ROOT / 'docker-compose.yml').read_text())['services']['tank']['environment']
+    sys.path.insert(0, str(ROOT / 'tank'))
+    import engine_live
+    for name in (engine_live.PROOF_TENANT, engine_live.OTHER_TENANT, engine_live.PROOF_MODEL, engine_live.PROOF_CANDIDATE,
+                 engine_live.PROOF_CAP, engine_live.FRONTIER_MODELS, engine_live.SIDE_CAP, engine_live.SIDE_CASES):
+        assert env[name].startswith('${' + name + ':-'), name
+    tenants = [env[n].split(':-')[1].rstrip('}') for n in (engine_live.PROOF_TENANT, engine_live.OTHER_TENANT)]
+    assert len(set(tenants)) == 2 and all(re.fullmatch(r'[0-9a-f-]{36}', t) for t in tenants)
