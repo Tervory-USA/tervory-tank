@@ -1,0 +1,13 @@
+{
+  "steps": [
+    "Sign-in name sent",
+    "Sign-in password sent",
+    "Signed in: true at app.tervory.com/opli",
+    "Page: /opli HTTP ok",
+    "Token typed: 377 characters",
+    "GitHub connected",
+    "Opened Tervory-USA/tervory-tank",
+    "Error: Tank could not complete this turn.",
+    "Session spend shown: $0.0000"
+  ]
+}
