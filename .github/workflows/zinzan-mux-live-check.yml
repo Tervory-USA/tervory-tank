@@ -36,7 +36,7 @@ jobs:
           ZINZAN_MUX_SIGNING_KEY_ID: xy5xqi7EkzsLZYq42jZxiwiiTnXLzRSuqLAQ74YjVJA
           ZINZAN_MUX_SIGNING_PRIVATE_KEY: ${{ secrets.ZINZAN_MUX_SIGNING_PRIVATE_KEY }}
           PLAYBACK_ID: ${{ inputs.playback_id }}
-        run: python .github/scripts/zinzan_mux_live_sign.py
+        run: python .github/scripts/zinzan_mux_live_sign.py "$PLAYBACK_ID" "$GITHUB_ENV"
       - name: Live Mux answers (signed 200, tampered 403, unsigned 403)
         env:
           PLAYBACK_ID: ${{ inputs.playback_id }}
@@ -52,4 +52,4 @@ jobs:
           cd .github/scripts/zinzan-mux-phones
           npm ci --ignore-scripts --no-audit --no-fund
           node_modules/.bin/playwright install --with-deps chromium webkit
-          node play.cjs
+          node play.cjs "$MANIFEST"

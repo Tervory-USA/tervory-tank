@@ -2,7 +2,7 @@
 const path = require('node:path');
 const { chromium, webkit, devices } = require(path.join(process.cwd(), 'node_modules/playwright'));
 const hls = require('node:fs').readFileSync(path.join(process.cwd(), 'node_modules/hls.js/dist/hls.min.js'), 'utf8');
-const manifest = process.env.MANIFEST;
+const manifest = process.argv[2];
 (async () => {
   const results = [];
   for (const [engine, name] of [[chromium, 'Pixel 7'], [webkit, 'iPhone 15']]) {

@@ -6,13 +6,13 @@ import time
 sys.path.insert(0, "tank")
 moot_mux = __import__("moot_mux")
 
-playback = os.environ["PLAYBACK_ID"]
+playback, env_file = sys.argv[1], sys.argv[2]
 token = moot_mux.mint_playback_jwt(playback, ttl_s=60, now=int(time.time()), environ={
     "MOOT_MUX_SIGNING_KEY_ID": os.environ.get("ZINZAN_MUX_SIGNING_KEY_ID", ""),
     "MOOT_MUX_SIGNING_PRIVATE_KEY": os.environ.get("ZINZAN_MUX_SIGNING_PRIVATE_KEY", ""),
 })
 url = moot_mux.signed_playback_url(playback, token)
 print("::add-mask::" + token)
-with open(os.environ["GITHUB_ENV"], "a") as env:
+with open(env_file, "a") as env:
     env.write("MANIFEST=" + url + "\n")
 print("Signed a 60-second lease for", playback, "with key", os.environ["ZINZAN_MUX_SIGNING_KEY_ID"][:8] + "...")
