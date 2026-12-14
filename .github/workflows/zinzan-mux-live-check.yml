@@ -75,6 +75,8 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           node_modules/.bin/playwright install webkit
       - name: Sign a 60-second lease and play it on emulated iPhone 15
+        # macOS has no coreutils timeout; play.cjs stops itself (30 s metadata wait, browser always closed).
+        timeout-minutes: 3
         working-directory: .github/scripts/zinzan-mux-phones
         env:
           ZINZAN_MUX_SIGNING_KEY_ID: xy5xqi7EkzsLZYq42jZxiwiiTnXLzRSuqLAQ74YjVJA
@@ -82,4 +84,4 @@ jobs:
           PLAYBACK_ID: ${{ inputs.playback_id }}
         run: |
           [[ "$PLAYBACK_ID" =~ ^[A-Za-z0-9]{10,80}$ ]]
-          timeout 150 node play.cjs --sign "$PLAYBACK_ID" "iPhone 15"
+          node play.cjs --sign "$PLAYBACK_ID" "iPhone 15"
