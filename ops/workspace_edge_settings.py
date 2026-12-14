@@ -16,19 +16,26 @@ here once, only when the Worker has none, so existing sessions survive a re-run.
 """
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
+import re
 import secrets
 import sys
 import urllib.error
 import urllib.request
-from pathlib import Path
 
-_spec = importlib.util.spec_from_file_location("release", Path(__file__).resolve().parent / "servers" / "release.py")
-_release = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_release)
-parse_settings = _release.parse_settings
+
+
+def parse_settings(text: str) -> dict[str, str]:
+    """SERVER_SETTINGS: one NAME=value per line (ops/servers/release.py parse_settings)."""
+    values: dict[str, str] = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            name, _, value = line.partition("=")
+            if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name.strip()):
+                values[name.strip()] = value.strip()
+    return values
 
 WORKER = "tervory-workspace-edge"
 ISSUER = "https://auth.tervory.com"
