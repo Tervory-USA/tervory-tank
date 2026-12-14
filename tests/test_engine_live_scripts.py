@@ -573,6 +573,12 @@ def test_proof_uses_the_key_the_servers_run_with(capsys):
     assert step['env']['SERVER_SETTINGS'] == '${{ secrets.SERVER_SETTINGS }}'
 
 
+def test_proof_names_the_provider_keys_the_servers_get():
+    env = {'SERVER_SETTINGS': 'OPENAI_API_KEY=\nANTHROPIC_API_KEY=dummy-a\n', 'SERVER_SETTINGS_EXTRA': 'XAI_API_KEY=dummy-x'}
+    assert proof.provider_keys(env) == ['ANTHROPIC_API_KEY', 'XAI_API_KEY']
+    assert proof.provider_keys({}) == []
+
+
 def test_tank_receives_every_live_proof_setting():
     # Tank only sees what compose names (release 14 Dec: 503 "LIVE_PROOF_TENANT is not set").
     import yaml

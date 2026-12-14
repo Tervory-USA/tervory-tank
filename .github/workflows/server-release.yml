@@ -198,6 +198,12 @@ jobs:
           ZINZAN_MUX_SIGNING_PRIVATE_KEY: ${{ secrets.ZINZAN_MUX_SIGNING_PRIVATE_KEY }}
           # Hugging Face inference key, its own production secret; wins over SERVER_SETTINGS.
           HF_INFERENCE_TOKEN: ${{ secrets.HF_INFERENCE_TOKEN }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          MOONSHOT_API_KEY: ${{ secrets.MOONSHOT_API_KEY }}
           VARS_JSON: ${{ toJSON(vars) }}
         run: python3 ops/servers/release.py check --plan "$RUNNER_TEMP/release/plan.json"
       - name: Bundle, encrypt each server's settings, sign
@@ -226,6 +232,12 @@ jobs:
           ZINZAN_MUX_SIGNING_PRIVATE_KEY: ${{ secrets.ZINZAN_MUX_SIGNING_PRIVATE_KEY }}
           # Hugging Face inference key, its own production secret; wins over SERVER_SETTINGS.
           HF_INFERENCE_TOKEN: ${{ secrets.HF_INFERENCE_TOKEN }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          MOONSHOT_API_KEY: ${{ secrets.MOONSHOT_API_KEY }}
           VARS_JSON: ${{ toJSON(vars) }}
         run: python3 ops/servers/release.py bundle --plan "$RUNNER_TEMP/release/plan.json" --out "$RUNNER_TEMP/release/bundle"
       - name: Publish the release image

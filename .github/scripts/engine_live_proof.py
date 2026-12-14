@@ -191,6 +191,21 @@ def service_key(env=os.environ) -> tuple[str, str]:
     return secret, "TANK_API_KEY secret"
 
 
+PROVIDER_KEYS = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "XAI_API_KEY", "DEEPSEEK_API_KEY",
+                 "MOONSHOT_API_KEY", "MISTRAL_API_KEY", "OPENROUTER_API_KEY", "HF_INFERENCE_TOKEN")
+
+
+def provider_keys(env=os.environ) -> list[str]:
+    """Which model provider keys the servers get (SERVER_SETTINGS or their own secret): names only."""
+    present = set()
+    for text in (env.get("SERVER_SETTINGS_EXTRA", ""), env.get("SERVER_SETTINGS", "")):
+        for line in text.splitlines():
+            name, sep, value = line.strip().partition("=")
+            if sep and value.strip():
+                present.add(name.strip())
+    return [name for name in PROVIDER_KEYS if name in present or env.get(name)]
+
+
 def main(argv: list[str] | None = None, call: Fetch | None = None, github=None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("kind", choices=sorted(PATHS))
@@ -208,6 +223,9 @@ def main(argv: list[str] | None = None, call: Fetch | None = None, github=None) 
         body["product"] = args.product
     if call is None:
         key = service_key()[0]
+        found = provider_keys()
+        print("Model provider keys in SERVER_SETTINGS: " + (", ".join(found) or "none")
+              + "; not there: " + (", ".join(n for n in PROVIDER_KEYS if n not in found) or "none"))
         if not key:
             print("::error title=engine live proof::No TANK_API_KEY in SERVER_SETTINGS or the secret")
             return 2
