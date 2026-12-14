@@ -62,6 +62,7 @@ GOLD = ('{"text":"Classify a duplicate charge"}', '"billing"')
 SYSTEM = 'Return exactly billing or technical, with no explanation.'
 TRIGGERS = ('deploy', 'nightly', 'rollout', 'manual', 'schedule')
 STATES = ('running', 'passed', 'failed', 'capped', 'error')
+LOCAL_RUNGS = ('local', 'local-large')  # engine_models.LOCAL, smallest first
 PRODUCTS = ('tank', 'base', 'tiger', 'market_lab', 'zenas', 'radix', 'tisan', 'rig', 'ghost', 'trigger', 'opli')
 
 
@@ -328,33 +329,69 @@ def _task_row(status: dict) -> dict | None:
     return next((row for row in status['tasks'] if row['task_type'] == TASK), None)
 
 
+async def free_model(rt, model: str) -> bool:
+    """The roster prices this model at $0 in and out (a local model on the servers)."""
+    row = next((r for r in await rt.list_models() if r['name'] == model), {})
+    return all(isinstance(row.get(k), (int, float)) and row[k] == 0 for k in ('input_usd_per_m', 'output_usd_per_m'))
+
+
 def check(name: str, passed: bool, detail: str) -> dict:
     return {'name': name, 'passed': bool(passed), 'detail': detail}
 
 
-def verdict(runs: list[dict], graduation: dict | None, foreign: dict | None, theirs: dict | None) -> list[dict]:
+def graduated(runs: list[dict], graduation: dict | None, free: bool) -> dict:
+    state = (graduation or {}).get('state')
+    detail = 'state ' + str(state) + ('; ' + str(graduation.get('reason')) if graduation and graduation.get('reason') else '')
+    if state == 'graduated':
+        return check('graduation', True, detail)
+    # A free baseline's ladder may already serve its smallest local rung from run 1, because that
+    # rung passed the task's gold evals: nothing is left to graduate to, and every run shows it.
+    served = (graduation or {}).get('serving_model')
+    rungs = [r['model'] for r in runs if r['rung'] != 4]
+    early = free and served in LOCAL_RUNGS[:1] and bool(rungs) and set(rungs) == {served}
+    return check('graduation', early, f'{served} passed the gold evals and served from run 1' if early else detail)
+
+
+def verdict(runs: list[dict], graduation: dict | None, foreign: dict | None, theirs: dict | None,
+            free: bool = False) -> list[dict]:
+    """The proof's checks. A free baseline (a local model priced $0) has no money to save, so
+    run 1 and the second tenant are checked for no memory and no cache instead of for a price,
+    and runs 10-20 must be served by the graduated model rather than merely cost nothing."""
     first, second, third = (runs + [None] * 3)[:3]
     tail = [r for r in runs if r['run'] >= FREE_FROM]
+    served = (graduation or {}).get('serving_model')
+    if free:
+        opening = check('run 1 answers with no memory or cache',
+                        bool(first) and first['memory_hits'] == 0 and first['rung'] != 4,
+                        f"model {first['model']}, ${first['cost_usd']} (free baseline)" if first else 'no first run')
+    else:
+        opening = check('run 1 is paid', bool(first) and first['cost_usd'] > 0 and first['memory_hits'] == 0,
+                        'first answer paid with no memory' if first else 'no first run')
     checks = [
-        check('run 1 is paid', bool(first) and first['cost_usd'] > 0 and first['memory_hits'] == 0,
-              'first answer paid with no memory' if first else 'no first run'),
+        opening,
         check('run 2 recalls memory', bool(second) and second['memory_hits'] >= 1 and second['rung'] != 4,
               f"memory hits {second['memory_hits']}" if second else 'no second run'),
         check('run 3 is a cache hit at $0', bool(third) and third['rung'] == 4 and third['cost_usd'] == 0,
               f"rung {third['rung']}, ${third['cost_usd']}" if third else 'no third run'),
-        check('graduation', bool(graduation) and graduation.get('state') == 'graduated',
-              'state ' + str((graduation or {}).get('state')) + ('; ' + str(graduation.get('reason')) if graduation and graduation.get('reason') else '')),
+        graduated(runs, graduation, free),
         check('runs 10-20 cost $0', len(tail) == RUNS - FREE_FROM + 1 and all(r['cost_usd'] == 0 for r in tail),
               f"{sum(1 for r in tail if r['cost_usd'] > 0)} of {len(tail)} paid"),
     ]
-    isolated = bool(foreign) and foreign['cost_usd'] > 0 and foreign['memory_hits'] == 0 and foreign['rung'] != 4
+    if free:
+        moved = bool(served) and len(tail) == RUNS - FREE_FROM + 1 and all(
+            r['model'] == served or r['rung'] == 4 for r in tail)
+        checks.append(check('runs 10-20 are served by the graduated model', moved,
+                            f'serving {served}' if served else 'no graduated model'))
+    isolated = (bool(foreign) and (free or foreign['cost_usd'] > 0)
+                and foreign['memory_hits'] == 0 and foreign['rung'] != 4)
     learning = (theirs or {}).get('learning') or {}
     if theirs is not None:
         isolated = isolated and theirs.get('graduations', 0) == 0
         if learning:
             isolated = isolated and learning.get('proof') is None and learning.get('cache_hits_by_layer', {}).get('C2', 0) == 0
+    seen = ('no memory, no cache, no graduation' if free else 'paid, no memory, no cache, no graduation')
     checks.append(check('second proof tenant sees nothing', isolated,
-                        'paid, no memory, no cache, no graduation' if isolated else 'the second tenant saw the first tenant'))
+                        seen if isolated else 'the second tenant saw the first tenant'))
     return checks
 
 
@@ -420,7 +457,8 @@ async def prove(rt, cfg: Config, run_id: uuid.UUID) -> dict:
     if mine and mine.get('learning'):
         learning = mine['learning']
         result['status']['cache_hits_by_layer'] = learning.get('cache_hits_by_layer')
-    result['checks'] = verdict(result['runs'], result['graduation'], foreign, theirs)
+    result['free_baseline'] = await free_model(rt, cfg.model)
+    result['checks'] = verdict(result['runs'], result['graduation'], foreign, theirs, result['free_baseline'])
     result['ledger'] = await ledger_check(rt, cfg.tenant, result['runs'])
     if result['ledger'].get('enabled'):
         good = result['ledger']['intact'] and not result['ledger']['missing_runs']

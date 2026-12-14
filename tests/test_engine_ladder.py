@@ -20,6 +20,9 @@ def test_rung_order_and_exact_eval(monkeypatch):
     enable_local(monkeypatch)
     assert engine.order({'model': 'skill:base.extract@2.0.0', 'escalation_model': 'sol'}) == [
         'skill:base.extract@2.0.0', 'local', 'local-large', 'llama-small', 'gpt-oss-small', 'qwen-small', 'gpt-oss', 'llama', 'sol']
+    # A free local baseline never climbs to a paid seat; only smaller local rungs sit below it.
+    assert engine.order({'model': 'local-large'}) == ['local', 'local-large']
+    assert engine.order({'model': 'local'}) == ['local']
     assert engine.score('billing', 'not billing', 'exact') == 0
     assert engine.score({'label': 'billing'}, '{"label":"billing"}', 'exact') == 1
 
