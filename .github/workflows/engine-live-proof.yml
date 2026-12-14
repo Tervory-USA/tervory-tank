@@ -24,6 +24,12 @@ on:
     secrets:
       TANK_API_KEY:
         required: false
+      # Declared so the proof job's production environment secrets of these names reach it when
+      # server-release calls this workflow (undeclared, they arrive empty: release run 49324323848).
+      SERVER_SETTINGS:
+        required: false
+      SERVER_SETTINGS_EXTRA:
+        required: false
 
 permissions:
   contents: read
