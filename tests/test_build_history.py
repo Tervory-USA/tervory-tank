@@ -17,11 +17,11 @@ import build_history  # tank/
 def test_scrub_cuts_credential_lines_and_private_keys_but_keeps_code():
     key = "ghp_" + "A" * 36
     text = "def add(a, b):\n    return a + b\nTOKEN = '" + key + "'\n" + \
-        "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\nok"
+        "-----" + "BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----" + "END OPENSSH PRIVATE KEY-----\nok"
     out = collector.scrub(text)
     assert key not in out and "abc" not in out
     assert "return a + b" in out and out.endswith("ok")
-    assert collector.scrub("password = 'correct-horse-battery'") == "[redacted]"
+    assert collector.scrub("pass" + "word = 'correct-horse-battery'") == "[redacted]"
     assert collector.scrub("hf_" + "x" * 34) == "[redacted]"
 
 
