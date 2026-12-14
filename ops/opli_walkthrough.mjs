@@ -41,36 +41,63 @@ try {
   await page.waitForLoadState('load');
   const login = page.locator('input[name="loginName"], #loginName, input[type="email"], input[autocomplete="username"]').first();
   await login.waitFor({state: 'visible', timeout: 20000});
-  await login.fill(email);
-  await page.locator('#submit-button, button[type="submit"]').first().click();
+  await page.waitForLoadState('networkidle').catch(() => {});
+  // The hosted form hydrates after load; type until its Continue button enables.
+  const submit = page.locator('#submit-button, button[type="submit"]').first();
+  const enter = async (field, value) => {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await field.fill('');
+      await field.pressSequentially(value, {delay: 30});
+      if (await submit.isEnabled().catch(() => false)) break;
+      await page.waitForTimeout(1500);
+    }
+    // The final submit can navigate away while Playwright still waits on the button.
+    await submit.click({timeout: 8000}).catch(() => page.keyboard.press('Enter').catch(() => {}));
+    await page.waitForLoadState('load').catch(() => {});
+  };
+  await enter(login, email);
+  step('Sign-in name sent');
   const secret = page.locator('input[type="password"]').first();
   await secret.waitFor({state: 'visible', timeout: 20000});
-  await secret.fill(password);
-  await page.locator('#submit-button, button[type="submit"]').first().click();
+  await page.waitForLoadState('networkidle').catch(() => {});
+  await enter(secret, password);
+  step('Sign-in password sent');
   for (let i = 0; i < 8 && isSignIn(page.url()); i++) {
     const skip = page.getByRole('button', {name: /^(skip|not now|later|continue)$/i});
-    if (await skip.isVisible().catch(() => false)) await skip.click();
+    if (await skip.isVisible().catch(() => false)) await skip.click({timeout: 5000}).catch(() => {});
     await page.waitForTimeout(2500);
   }
-  step(`Signed in: ${!isSignIn(page.url())}`);
+  step(`Signed in: ${!isSignIn(page.url())} at ${new URL(page.url()).hostname}${new URL(page.url()).pathname}`);
+  await shot('signed-in');
   if (!new URL(page.url()).pathname.startsWith('/opli')) await page.goto(`${APP}/opli`, {waitUntil: 'load'});
   step(`Page: ${new URL(page.url()).pathname} HTTP ok`);
   await page.getByText('Connect GitHub').waitFor({timeout: 30000});
   await shot('connect-github');
-  await page.locator('input[type="password"]').fill(token);
-  await page.getByRole('button', {name: 'Save'}).click();
+  const tokenField = page.locator('input[type="password"]');
+  const save = page.getByRole('button', {name: 'Save'});
+  for (let attempt = 0; attempt < 5 && !(await save.isEnabled().catch(() => false)); attempt++) {
+    await tokenField.click();
+    await tokenField.fill('');
+    await tokenField.pressSequentially(token, {delay: 10});
+    await page.waitForTimeout(800);
+  }
+  step(`Token typed: ${(await tokenField.inputValue().catch(() => '')).length} characters`);
+  await save.click({timeout: 10000});
   const filter = page.getByPlaceholder('Filter, or type owner/repository');
   await filter.waitFor({timeout: 30000});
   step('GitHub connected');
   // The run's token belongs to an app installation, so type the repository instead of listing.
-  await filter.fill(repo);
+  await filter.click(); await filter.pressSequentially(repo, {delay: 20});
   await page.waitForTimeout(1500);
   await shot('choose-repository');
   await page.getByRole('button', {name: `Open ${repo}`}).click();
   await page.getByText(/What should change in/).waitFor({timeout: 60000});
   step(`Opened ${repo}`);
   await shot('repository-open');
-  await page.getByPlaceholder('Ask OPLI to change something').fill(ask);
+  const box = page.getByPlaceholder('Ask OPLI to change something');
+  for (let attempt = 0; attempt < 5 && !(await page.getByRole('button', {name: 'Send'}).isEnabled().catch(() => false)); attempt++) {
+    await box.click(); await box.fill(''); await box.pressSequentially(ask, {delay: 5}); await page.waitForTimeout(800);
+  }
   await shot('ask');
   await page.getByRole('button', {name: 'Send'}).click();
   const applied = page.getByRole('button', {name: 'Apply'}).first();
