@@ -29,6 +29,9 @@ jobs:
   settings:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # SERVER_SETTINGS and CLOUDFLARE_API_TOKEN are production environment secrets (as in
+    # server-release); a pull request run only compiles the script and reads none of them.
+    environment: ${{ github.event_name == 'workflow_dispatch' && 'production' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
