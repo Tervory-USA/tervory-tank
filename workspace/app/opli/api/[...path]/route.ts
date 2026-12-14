@@ -67,11 +67,14 @@ async function github(request: Request, path: string[]): Promise<Response> {
     body = bytes;
   }
   const upstream = await fetch(url, {
-    method: request.method, body: body as BodyInit | undefined, redirect: "error", cache: "no-store",
+    // Cloudflare Workers accept only "follow" or "manual"; a redirect is refused below.
+    method: request.method, body: body as BodyInit | undefined, redirect: "manual", cache: "no-store",
     headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
       "User-Agent": "Tervory-OPLI", ...(body ? { "Content-Type": "application/json" } : {}) },
-  }).catch(() => null);
-  if (!upstream) return json({ error: "GitHub did not answer." }, 502);
+  }).catch((error: unknown) => error instanceof Error ? error : new Error(String(error)));
+  // The reason (never the token) helps when the edge refuses an outbound call.
+  if (upstream instanceof Error) return json({ error: `GitHub did not answer (${upstream.name}: ${upstream.message.slice(0, 200)}).` }, 502);
+  if (upstream.status >= 300 && upstream.status < 400) return json({ error: "GitHub moved this repository. Open it by its new name." }, 502);
   const text = await upstream.text();
   return new Response(text, { status: upstream.status, headers: { ...headers, "Content-Type": "application/json" } });
 }
