@@ -18,7 +18,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: opli-walkthrough
+  group: opli-walkthrough-${{ github.event_name }}
   cancel-in-progress: false
 jobs:
   walk:
