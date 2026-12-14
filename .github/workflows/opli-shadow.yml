@@ -38,13 +38,13 @@ jobs:
           python-version: "3.12.14"
       - name: Shadow tasks from the PayCo and Studio history
         env:
-          GH_TOKEN: ${{ secrets.TANK_READ_TOKEN || secrets.TANK_LOCK_PR_TOKEN }}
+          GH_TOKEN: ${{ secrets.BUILD_HISTORY_READ_TOKEN || secrets.TANK_READ_TOKEN }}
         run: python3 ops/training/build_history.py collect --org Tervory-USA --repos tervory-pay,tervory-opli --all --out "$RUNNER_TEMP/tasks"
       - name: Install the verified open-weight model and runtime
         run: python3 litellm/local-model/install.py "$RUNNER_TEMP/local-model"
       - name: Opli attempts each task; the product's check and the accepted diff score it
         env:
-          GH_TOKEN: ${{ secrets.TANK_READ_TOKEN || secrets.TANK_LOCK_PR_TOKEN }}
+          GH_TOKEN: ${{ secrets.BUILD_HISTORY_READ_TOKEN || secrets.TANK_READ_TOKEN }}
           LIMIT: ${{ inputs.limit || '20' }}
         shell: bash
         run: |

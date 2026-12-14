@@ -239,6 +239,7 @@ Postgres, Redis and Qdrant run on servers a and b themselves (founder, 8 Dec 202
 | `TANK_REVENDOR_TOKEN` | Yes | Organisation secret, set once. Used only by server-release op=rebuild-stale to send the tank-updated event to product repos. Needs Contents write on the product repos. server-release op=rebuild-stale stops and names it. |
 | `BUILD_HISTORY_INGEST` | No | Tank setting, off by default. When `on`, Tank loads each published build-history run (approved Tervory repositories only) into tank.training_pairs. Off: runs stay in R2 and nothing is loaded. |
 | `HF_DATASET_WRITE_TOKEN` | Yes | Production environment secret: a Hugging Face fine-grained token with write access to the private dataset Tervory-AI/tervory-build-history only. Unset: build-history runs are published to R2 only. |
+| `BUILD_HISTORY_READ_TOKEN` | Yes | Production environment secret: a fine-grained GitHub token with read-only Contents, Pull requests and Actions on the approved Tervory-USA product repositories (ops/training/approved-projects.json). Unset: build history falls back to TANK_READ_TOKEN and reads tervory-tank only. |
 
 ### Monitoring (Grafana Cloud, off the servers)
 

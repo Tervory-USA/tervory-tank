@@ -50,7 +50,7 @@ jobs:
           python-version: "3.12.14"
       - name: Collect (read-only GitHub token; no model, no write to any repository)
         env:
-          GH_TOKEN: ${{ secrets.TANK_READ_TOKEN || secrets.TANK_LOCK_PR_TOKEN }}
+          GH_TOKEN: ${{ secrets.BUILD_HISTORY_READ_TOKEN || secrets.TANK_READ_TOKEN }}
           MODE: ${{ inputs.mode || 'incremental' }}
           DAYS: ${{ inputs.days || '3' }}
           REPOS: ${{ inputs.repos || '' }}
