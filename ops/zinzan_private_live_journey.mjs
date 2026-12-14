@@ -88,7 +88,9 @@ async function outsiderRefused(browser, grant) {
   const {context} = await signedIn(browser, outsider);
   const r = await context.request.post(N + '/v1/zinzan/private-viewer/account-session', {data: {grant}, headers: {Origin: N}, maxRedirects: 0});
   await context.close();
-  assert.ok([401, 403].includes(r.status()), 'other tenant must be refused, got ' + r.status());
+  // A refusal can be 401/403 (Worker) or 404 (Workspace, for a tenant without the viewer route); a
+  // 404 still proves nothing leaked, and the owner's own redemption below proves the route is there.
+  assert.ok([401, 403, 404].includes(r.status()), 'other tenant must be refused, got ' + r.status());
   return r.status();
 }
 
