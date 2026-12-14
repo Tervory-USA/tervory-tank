@@ -92,6 +92,12 @@ async def test_live_proof_passes_and_records_every_run(boundary, monkeypatch):
     assert again['state'] == 'passed', again['detail']
     assert again['detail']['history_added'] == 0 and again['detail']['runs'][0]['cost_usd'] > 0
     assert (await status(b, proof))['live_proof']['id'] == again['id']
+    # The proof sets only its own task's paid steps to Auto, on the two proof tenants only.
+    async with b.pool.acquire() as conn:
+        rows = await conn.fetch('SELECT tenant_id,step_id,mode,updated_by FROM tank.paid_step_settings')
+    assert {r['tenant_id'] for r in rows} == {proof, other}
+    assert all(r['mode'] == 'auto' and r['updated_by'] == engine_live.PROOF_AGENT
+               and r['step_id'].startswith('model.engine.live_proof.classify') for r in rows)
 
 
 @pytest.mark.asyncio

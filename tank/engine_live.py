@@ -211,6 +211,32 @@ def _run_row(index: int, answer: dict) -> dict:
 
 # ---------------------------------------------------------------- live proof
 
+# The proof task's own paid seats, as paid_steps names them (route, graduation replay, judge, shadow).
+OWN_TASKS = (TASK, TASK + '#engine-eval', TASK + '#engine-shadow', TASK + '#engine-judge',
+             TASK + '.benchmark', TASK + '.revalidation', TASK + '.shadow')
+
+
+async def approve_own_steps(conn, tenant: uuid.UUID, models: list[str]) -> None:
+    """Set the proof task's paid steps to Auto on a proof tenant, and only those steps.
+
+    The proof tenants exist for the proof alone, and the proof's daily cap (checked before every
+    paid call) bounds what Auto can spend. Every other step on the tenant stays as its admin set it.
+    """
+    import paid_steps
+    for task in OWN_TASKS:
+        for model in models:
+            step = paid_steps.model_step(task, model)
+            await paid_steps.register(conn, step, paid_steps.product(task), 'model', 'tank.engine_live',
+                                      task=task, model=model)
+            changed = await conn.fetchval("""INSERT INTO tank.paid_step_settings(tenant_id,step_id,mode,updated_by)
+                VALUES($1,$2,'auto',$3) ON CONFLICT(tenant_id,step_id) DO UPDATE
+                SET mode='auto',updated_by=EXCLUDED.updated_by,updated_at=now()
+                WHERE tank.paid_step_settings.mode<>'auto' RETURNING 1""", tenant, step, PROOF_AGENT)
+            if changed:
+                await conn.execute("""INSERT INTO tank.paid_step_settings_log(tenant_id,step_id,mode,by_user)
+                    VALUES($1,$2,'auto',$3)""", tenant, step, PROOF_AGENT)
+
+
 async def prepare(rt, cfg: Config, marker: str | None) -> None:
     """The proof task on both proof tenants only.
 
@@ -219,6 +245,7 @@ async def prepare(rt, cfg: Config, marker: str | None) -> None:
     The candidate is registered only for the marked runs, after history exists.
     """
     prompt = f'{SYSTEM} Proof {marker}.' if marker else SYSTEM
+    models = sorted({row['name'] for row in await rt.list_models()} | {cfg.model})
     for tenant in (cfg.tenant, cfg.other):
         async with _scoped(rt.pool(), tenant) as conn:
             updated = await conn.execute('''UPDATE tank.policy SET model=$3,system_prompt=$4,max_tokens_out=32,
@@ -228,6 +255,7 @@ async def prepare(rt, cfg: Config, marker: str | None) -> None:
                 await conn.execute('''INSERT INTO tank.policy(task_type,tenant_id,model,system_prompt,max_tokens_out,
                         cache_scope,acceptance_window_s) VALUES($1,$2,$3,$4,32,'tenant',0)''',
                     TASK, tenant, cfg.model, prompt)
+            await approve_own_steps(conn, tenant, models)
             if not await conn.fetchval('SELECT EXISTS(SELECT 1 FROM tank.evals WHERE tenant_id=$1 AND task_type=$2)',
                                        tenant, TASK):
                 await conn.execute('''INSERT INTO tank.evals(tenant_id,task_type,input,expected)
