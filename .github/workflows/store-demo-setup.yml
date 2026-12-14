@@ -11,7 +11,7 @@ on:
         required: true
         default: check
         type: choice
-        options: [check, rig, zinzan-film, zinzan-dots, tngo-link, zinzan-tngo]
+        options: [check, rig, zinzan-film, zinzan-dots, tngo-link, zinzan-tngo, film-frames]
       playback_id:
         description: 'zinzan-film: the TNGO film on Mux (default: Meet Archon Firearms)'
         required: false
@@ -24,6 +24,11 @@ on:
         type: string
       seal_to:
         description: 'tngo-link: base64 PEM public key to seal the TNGO service token to'
+        required: false
+        default: ''
+        type: string
+      times:
+        description: 'film-frames: comma-separated seconds for full-size stills (empty: contact sheets of the whole film)'
         required: false
         default: ''
         type: string
@@ -76,8 +81,34 @@ jobs:
           ffmpeg -hide_banner -loglevel error -i /tmp/film.mp4 -vf "fps=1/3,scale=320:-2,tile=4x2" -frames:v 1 -q:v 5 /tmp/sheet.jpg
           echo "Contact sheet, one frame every 3 s from 0 s, 4 across:"
           echo "SHEET_BASE64=$(base64 -w0 /tmp/sheet.jpg)"
+      - name: Stills from the TNGO film for Rig's 3D models (printed as base64 JPEG)
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'film-frames'
+        env:
+          ZINZAN_MUX_SIGNING_KEY_ID: xy5xqi7EkzsLZYq42jZxiwiiTnXLzRSuqLAQ74YjVJA
+          ZINZAN_MUX_SIGNING_PRIVATE_KEY: ${{ secrets.ZINZAN_MUX_SIGNING_PRIVATE_KEY }}
+          PLAYBACK_ID: ${{ inputs.playback_id }}
+          TIMES: ${{ inputs.times }}
+        run: |
+          [[ "$PLAYBACK_ID" =~ ^[A-Za-z0-9]{10,80}$ ]]
+          [[ "$TIMES" =~ ^[0-9.,]*$ ]]
+          sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg > /dev/null
+          python -m pip install -q --no-deps --require-hashes -r tank/requirements.lock
+          python .github/scripts/zinzan_mux_live_sign.py "$PLAYBACK_ID" "$GITHUB_ENV"
+          source <(grep '^MANIFEST=' "$GITHUB_ENV" | tail -1 | sed 's/^/export /')
+          ffmpeg -hide_banner -loglevel error -user_agent tervory-zinzan-demo/1.0 -i "$MANIFEST" -c copy /tmp/source.ts
+          ffprobe -v error -show_entries format=duration -of csv=p=0 /tmp/source.ts
+          mkdir -p /tmp/stills
+          if [ -z "$TIMES" ]; then
+            # One frame a second, 6 x 5 tiles of 320 px per sheet: sheet N covers seconds (N-1)*30 onward.
+            ffmpeg -hide_banner -loglevel error -i /tmp/source.ts -vf "fps=1,scale=320:-2,tile=6x5" -q:v 6 /tmp/stills/sheet-%02d.jpg
+          else
+            for t in ${TIMES//,/ }; do
+              ffmpeg -hide_banner -loglevel error -ss "$t" -i /tmp/source.ts -frames:v 1 -q:v 3 "/tmp/stills/t-$t.jpg"
+            done
+          fi
+          for f in /tmp/stills/*.jpg; do echo "STILL $(basename "$f") $(base64 -w0 "$f")"; done
       - name: Run
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.mode != 'film-frames'
         env:
           MODE: ${{ inputs.mode }}
           VIDEO: ${{ inputs.video }}
