@@ -1160,10 +1160,15 @@ def test_hf_inference_token_secret_wins_over_server_settings(monkeypatch):
     """One provider key can be replaced without rewriting all of SERVER_SETTINGS (14 Dec: HF 401)."""
     monkeypatch.setenv("SERVER_SETTINGS", "HF_INFERENCE_TOKEN=dummy-old\nOPENAI_API_KEY=dummy-openai\n")
     monkeypatch.delenv("HF_INFERENCE_TOKEN", raising=False)
-    assert release._environment_values()["HF_INFERENCE_TOKEN"] == "dummy-old"
-    monkeypatch.setenv("HF_INFERENCE_TOKEN", "dummy-new")
-    values = release._environment_values()
-    assert values["HF_INFERENCE_TOKEN"] == "dummy-new" and values["OPENAI_API_KEY"] == "dummy-openai"
+    names = ("HF_INFERENCE_TOKEN", "OPENAI_API_KEY")
+
+    def picked():
+        values = release._environment_values()
+        return [values[name] for name in names]
+
+    assert picked() == ["dummy-old", "dummy-openai"]
+    monkeypatch.setenv(names[0], "dummy-new")
+    assert picked() == ["dummy-new", "dummy-openai"]
     flow = (ROOT / ".github/workflows/server-release.yml").read_text()
     assert flow.count("HF_INFERENCE_TOKEN: ${{ secrets.HF_INFERENCE_TOKEN }}") == 2
 
