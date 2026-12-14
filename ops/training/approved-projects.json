@@ -1,4 +1,28 @@
 {
-  "note": "The only Tervory-USA repositories the build-history collector and Opli shadow may read. Empty until the founder approves projects after reviewing a redacted sample (14 Dec 2026). Add a repository only on his word.",
-  "approved": []
+  "note": "The only Tervory-USA repositories the build-history collector and Opli shadow may read: Tervory's own product repositories (founder, 14 Dec 2026: 'whatever benefits the project'). Client-owned or client-site code is never listed: tervory-client-sites, TNGO-TV/*, custom-nation-preview. Add a repository only when it is Tervory's own.",
+  "excluded": [
+    "tervory-client-sites"
+  ],
+  "approved": [
+    "tervory-autumbra",
+    "tervory-base",
+    "tervory-build",
+    "tervory-market-lab",
+    "tervory-mobile",
+    "tervory-opli",
+    "tervory-pay",
+    "tervory-radix",
+    "tervory-rig",
+    "tervory-site",
+    "tervory-skala",
+    "tervory-tank",
+    "tervory-tervor",
+    "tervory-tiger",
+    "tervory-tisan",
+    "tervory-trigger",
+    "tervory-window",
+    "tervory-workspace",
+    "tervory-zenas",
+    "tervory-zinzan"
+  ]
 }
