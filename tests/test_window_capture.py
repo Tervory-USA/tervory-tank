@@ -190,3 +190,33 @@ async def test_a_secret_in_a_candidate_drops_the_row_and_is_counted(capture_db):
     key = 'AKIA' + 'Q' * 16
     assert window_capture.has_secret(['+aws = "' + key + '"']) is True
     assert window_capture.has_secret(['+count = 1', 'counter.py']) is False
+
+
+@pytest.mark.asyncio
+async def test_tervorys_own_work_is_captured_without_an_opt_in(capture_db, monkeypatch):
+    """Founder, 14 Dec 2026: our own build is the training data. The platform tenant, the tenants
+    named in OPLI_CAPTURE_OWN_TENANTS and the founder's sessions are captured as Tervory-owned
+    rows (not client matters); OPLI_CAPTURE_OWN=off stops it; client tenants stay opt-in."""
+    import command
+    import trigger_signin_config
+    own = command.Actor(uuid.uuid4(), 'tervory', False, tenant_admin=True)
+    founder = command.Actor(uuid.uuid4(), 'founder-user', False)
+    client_tenant = command.Actor(uuid.uuid4(), 'alice', False, tenant_admin=True)
+    monkeypatch.setenv('OPLI_CAPTURE_OWN_TENANTS', f' {own.tenant_id} ,')
+    monkeypatch.setattr(trigger_signin_config, 'founders', lambda: {'founder-user'})
+    actor = [own]
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app(actor)), base_url='http://test') as client:
+        for who in (own, founder, client_tenant):
+            actor[0] = who
+            job, ask, _ = await session_with_ask(client, capture_db, who, CLEAN)
+            assert (await client.post(f'/v1/window-agents/jobs/{job}/asks/{ask}', json={'accept': [0, 1]})).status_code == 200
+        for who in (own, founder):
+            found = await rows(capture_db, who.tenant_id)
+            assert len(found) == 1
+            assert (found[0]['licence'], found[0]['client_matter'], found[0]['public']) == ('Tervory-owned source', False, False)
+        assert await rows(capture_db, client_tenant.tenant_id) == []
+        monkeypatch.setenv('OPLI_CAPTURE_OWN', 'off')
+        actor[0] = own
+        job, ask, _ = await session_with_ask(client, capture_db, own, CLEAN)
+        assert (await client.post(f'/v1/window-agents/jobs/{job}/asks/{ask}', json={'accept': [0]})).status_code == 200
+        assert len(await rows(capture_db, own.tenant_id)) == 1

@@ -1,4 +1,5 @@
-"""OPLI session decisions as Tervor Code training rows: opt-in per tenant, off by default.
+"""OPLI session decisions as Tervor Code training rows: opt-in per client tenant; always on for
+Tervory's own work (platform tenant, OPLI_CAPTURE_OWN_TENANTS, the founder's sessions).
 
 When a tenant's admin switches capture on (with the licence the rows carry), each decided
 edit in an OPLI cloud session (tank/window_sessions.py) becomes one ``tank.training_pairs``
@@ -113,9 +114,37 @@ def proposing_model(state: dict) -> str:
     return model if isinstance(model, str) and model.strip() else 'unknown'
 
 
+OWN_LICENCE = 'Tervory-owned source'
+PLATFORM_TENANT = '00000000-0000-0000-0000-000000000001'
+
+
+def own_work(job: dict) -> bool:
+    """Tervory's own build (founder, 14 Dec 2026): the platform tenant, the tenants named in
+    OPLI_CAPTURE_OWN_TENANTS, and every session the founder runs. On unless OPLI_CAPTURE_OWN=off.
+    A client tenant's capture stays its admin's opt-in."""
+    import os
+    if os.environ.get('OPLI_CAPTURE_OWN', 'on').strip().lower() in {'off', 'false', '0'}:
+        return False
+    own = {PLATFORM_TENANT, *(t.strip() for t in os.environ.get('OPLI_CAPTURE_OWN_TENANTS', '').split(',') if t.strip())}
+    if str(job.get('tenant_id')) in own:
+        return True
+    try:
+        founders = __import__('trigger_signin_config').founders()
+    except Exception:
+        founders = set()
+    return str(job.get('user_id')) in founders
+
+
 async def capture(conn, job: dict, ask_id, payload: dict, accept: list[int]) -> str | None:
-    """Write one row for a decided edit when this tenant opted in. Returns its source."""
-    setting = await conn.fetchrow('SELECT enabled,licence FROM tank.window_agent_capture WHERE tenant_id=$1', job['tenant_id'])
+    """Write one row for a decided edit when this tenant opted in, or it is Tervory's own work."""
+    setting = await conn.fetchrow('SELECT enabled,licence,changed_by FROM tank.window_agent_capture WHERE tenant_id=$1', job['tenant_id'])
+    own = own_work(job)
+    if not own and setting is not None and setting['changed_by'] == 'system:own-work':
+        setting = None  # switched on only as our own work; OPLI_CAPTURE_OWN=off stops it
+    if own:
+        await conn.execute("""INSERT INTO tank.window_agent_capture(tenant_id,enabled,licence,changed_by) VALUES($1,true,$2,'system:own-work')
+            ON CONFLICT(tenant_id) DO NOTHING""", job['tenant_id'], OWN_LICENCE)
+        setting = {'enabled': True, 'licence': (setting['licence'] if setting and setting['enabled'] else '') or OWN_LICENCE}
     if setting is None or not setting['enabled']:
         return None
     files = payload['files']
@@ -131,12 +160,12 @@ async def capture(conn, job: dict, ask_id, payload: dict, accept: list[int]) -> 
     region = box_region()
     accepted = [{'name': file['name'], 'hunks': [h for h in file['hunks'] if h['index'] in kept]} for file in files]
     await conn.execute("""INSERT INTO tank.training_pairs(tenant_id,region,agent,task_type,input,output,approved_by,source,source_ref,
-        client_matter,public,active,polarity,teacher_model,licence) VALUES($1,$2,'opli',$3,$4::jsonb,$5::jsonb,$6,$7,$8,true,false,$9,$10,$11,$12)
+        client_matter,public,active,polarity,teacher_model,licence) VALUES($1,$2,'opli',$3,$4::jsonb,$5::jsonb,$6,$7,$8,$13,false,$9,$10,$11,$12)
         ON CONFLICT(tenant_id,region,source,source_ref) DO NOTHING""",
                        job['tenant_id'], region, TASK, json.dumps({'instruction': job['prompt'], 'repository': job['repo'], 'proposed': files}),
                        json.dumps({'accepted': [f for f in accepted if f['hunks']]}), job['user_id'], SOURCES[share], str(ask_id),
                        share != 'none', 'negative' if share == 'none' else 'positive',
-                       proposing_model(command.unpack(thread) if thread else {}), setting['licence'])
+                       proposing_model(command.unpack(thread) if thread else {}), setting['licence'], not own)
     await conn.execute('UPDATE tank.window_agent_capture SET captured=captured+1 WHERE tenant_id=$1', job['tenant_id'])
     return SOURCES[share]
 

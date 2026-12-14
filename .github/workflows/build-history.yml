@@ -1,0 +1,88 @@
+# Tervory's own build as training data (founder, 14 Dec 2026: "the data to train is right here").
+# Collects the pull requests, diffs, reviews, CI failures and their fixes, reverts and the founder's
+# corrections of every Tervory-USA repository (ops/training/build_history.py), strips credentials
+# (the code-history patterns, then gitleaks over the written files), and publishes the run to R2
+# (Tank drains it into tank.training_pairs: tank/build_history.py) and to the private HF dataset
+# Tervory-AI/tervory-build-history (ops/training/publish.py). PayCo and Broadcast Studio changes
+# are also written as Opli shadow tasks. No model is called.
+# Every 6 hours: the last 3 days (rows are idempotent). mode=backfill: the whole history.
+name: build-history
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "incremental (last days) or backfill (everything)"
+        required: true
+        default: incremental
+        type: choice
+        options: [incremental, backfill]
+      days:
+        description: "Days to look back in incremental mode"
+        required: false
+        default: "3"
+      repos:
+        description: "Only these repositories (comma list); empty = every Tervory-USA repository"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-history
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-24.04
+    # SERVER_SETTINGS (HF_TOKEN) and HF_INFERENCE_TOKEN are production-environment secrets.
+    environment: production
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12.14"
+      - name: Collect (read-only GitHub token; no model, no write to any repository)
+        env:
+          GH_TOKEN: ${{ secrets.TANK_READ_TOKEN || secrets.TANK_LOCK_PR_TOKEN }}
+          MODE: ${{ inputs.mode || 'incremental' }}
+          DAYS: ${{ inputs.days || '3' }}
+          REPOS: ${{ inputs.repos || '' }}
+        run: |
+          set -- collect --org Tervory-USA --out "$RUNNER_TEMP/build-history" --repos "$REPOS"
+          if [ "$MODE" = backfill ]; then set -- "$@" --all; else set -- "$@" --days "$DAYS"; fi
+          python3 ops/training/build_history.py "$@"
+      - name: Install gitleaks (pinned, checksum-verified)
+        run: bash .github/scripts/install-security-tools.sh
+      - name: Strip anything gitleaks still finds, then check again
+        run: |
+          out="$RUNNER_TEMP/build-history"
+          bin="$RUNNER_TEMP/security-bin"
+          "$bin/gitleaks" dir "$out" --no-banner --exit-code 0 \
+            --report-format json --report-path "$RUNNER_TEMP/leaks-1.json" >/dev/null
+          python3 ops/training/build_history.py redact --dir "$out" --report "$RUNNER_TEMP/leaks-1.json"
+          "$bin/gitleaks" dir "$out" --no-banner --exit-code 0 \
+            --report-format json --report-path "$RUNNER_TEMP/leaks-2.json" >/dev/null
+          left=$(python3 -c "import json,sys; print(len(json.load(open(sys.argv[1])) or []))" "$RUNNER_TEMP/leaks-2.json")
+          rm -f "$RUNNER_TEMP/leaks-1.json" "$RUNNER_TEMP/leaks-2.json"
+          if [ "$left" != 0 ]; then
+            echo "::error::gitleaks still finds $left value(s) after redaction; nothing is published"
+            exit 1
+          fi
+      - name: Publish to R2 (Tank ingests it) and the private HF dataset
+        env:
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID || secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID_UPLOADS: ${{ secrets.R2_ACCESS_KEY_ID_UPLOADS }}
+          R2_SECRET_ACCESS_KEY_UPLOADS: ${{ secrets.R2_SECRET_ACCESS_KEY_UPLOADS }}
+          SERVER_SETTINGS: ${{ secrets.SERVER_SETTINGS }}
+          HF_INFERENCE_TOKEN: ${{ secrets.HF_INFERENCE_TOKEN }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          run="$(date -u +%Y%m%dT%H%MZ)-$RUN_ID"
+          python3 ops/training/publish.py --dir "$RUNNER_TEMP/build-history" --run "$run"
