@@ -264,3 +264,46 @@ def test_semantic_receipt_workflow_verifies_id_at_tank(monkeypatch):
     monkeypatch.setattr(semantic_receipt, 'fetch', lambda key: lambda *args: (404, {}))
     with pytest.raises(ValueError, match='matching'):
         semantic_receipt.verify(site, 'fixture')
+
+
+def test_proof_waits_out_a_provider_rate_limit_and_nothing_else(monkeypatch):
+    from fastapi import HTTPException
+    limit = HTTPException(502, {'ledger_id': str(uuid.uuid4()), 'upstream': {'error': {'code': '429'}}})
+    other = HTTPException(502, {'ledger_id': str(uuid.uuid4()), 'upstream': {'error': {'code': '401'}}})
+    assert engine_live.throttled(limit) and not engine_live.throttled(other)
+    assert not engine_live.throttled(HTTPException(502, {'ledger_id': 'x', 'upstream': 'no answer'}))
+
+    class Answer:
+        def model_dump(self, mode):
+            return {'model': 'paid'}
+
+    class Rt:
+        def __init__(self, failures):
+            self.failures, self.calls = list(failures), 0
+            self.RouteRequest = lambda **kw: kw
+            self.Message = lambda **kw: kw
+            self.RouteResponse = Answer
+
+        async def route(self, req, caller):
+            self.calls += 1
+            if self.failures:
+                raise self.failures.pop(0)
+            return Answer()
+
+    waits = []
+
+    async def no_wait(seconds):
+        waits.append(seconds)
+    monkeypatch.setattr(engine_live.asyncio, 'sleep', no_wait)
+    tenant = uuid.uuid4()
+    rt = Rt([limit, limit])
+    assert asyncio.run(engine_live.ask(rt, tenant, 't', [{'role': 'user', 'content': 'hi'}], user='u', agent='a')) == {'model': 'paid'}
+    assert rt.calls == 3 and waits == list(engine_live.THROTTLE_WAITS[:2])
+    rt = Rt([other])
+    with pytest.raises(HTTPException):
+        asyncio.run(engine_live.ask(rt, tenant, 't', [{'role': 'user', 'content': 'hi'}], user='u', agent='a'))
+    assert rt.calls == 1
+    rt = Rt([limit] * 4)
+    with pytest.raises(HTTPException):
+        asyncio.run(engine_live.ask(rt, tenant, 't', [{'role': 'user', 'content': 'hi'}], user='u', agent='a'))
+    assert rt.calls == 4
