@@ -1,0 +1,81 @@
+name: Zin.Zan private live journey
+# Gate A on the live site: the demo store admin opens the store console through app.tervory.com,
+# uploads a pinned public test clip, publishes it privately, and a signed-in viewer of the same
+# tenant watches it through Workspace's account bridge; another tenant is refused. Phase "watch"
+# runs after the server-owned private_mux_bindings row exists and checks private HLS (live Mux,
+# signed by Tank) with no provider URL, then revokes the publication. Passwords are masked.
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: prepare or watch
+        type: choice
+        options: [prepare, watch]
+        default: prepare
+      owner:
+        description: Demo store admin (@tervory.com test tenant)
+        default: accounts@tervory.com
+        type: string
+      video:
+        description: Video id (watch)
+        default: ''
+        type: string
+      publication:
+        description: Publication id (watch)
+        default: ''
+        type: string
+  pull_request:
+    paths: [.github/workflows/zinzan-private-live-journey.yml, ops/zinzan_private_live_journey.mjs]
+permissions:
+  contents: read
+concurrency:
+  group: zinzan-private-live-journey
+  cancel-in-progress: false
+jobs:
+  journey:
+    runs-on: ubuntu-24.04
+    environment: ${{ github.event_name == 'workflow_dispatch' && 'production' || '' }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12.14'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "22"
+      - name: Install the pinned setup requirements and Playwright
+        run: |
+          python -m pip install --disable-pip-version-check --require-hashes -r ops/trigger-signin/requirements-setup.lock
+          npm ci --prefix tests/trigger_browser_tools --ignore-scripts --no-audit --no-fund
+          tests/trigger_browser_tools/node_modules/.bin/playwright install --with-deps chromium
+          echo "LIVE_CHECK_PLAYWRIGHT_PATH=$GITHUB_WORKSPACE/tests/trigger_browser_tools/node_modules/playwright" >> "$GITHUB_ENV"
+      - name: Check
+        if: github.event_name == 'pull_request'
+        run: node --check ops/zinzan_private_live_journey.mjs
+      - name: Fetch the pinned test clip (Mux's public demo file, also the live Mux test asset)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/clip.mp4" https://storage.googleapis.com/muxdemofiles/mux.mp4
+          echo "cd60bd38b2de45ac06b4887c8b812cfb356870e589b70523f334a0aa1b19cbe9  $RUNNER_TEMP/clip.mp4" | sha256sum -c -
+      - name: Journey
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          PHASE: ${{ inputs.phase }}
+          OWNER: ${{ inputs.owner }}
+          VIDEO: ${{ inputs.video }}
+          PUBLICATION: ${{ inputs.publication }}
+          SERVER_SETTINGS: ${{ secrets.SERVER_SETTINGS }}
+          SERVER_SETTINGS_EXTRA: ${{ secrets.SERVER_SETTINGS_EXTRA }}
+        run: |
+          [[ "$OWNER" =~ ^[a-z0-9._-]+@tervory\.com$ ]]
+          [[ -z "$VIDEO$PUBLICATION" || ( "$VIDEO" =~ ^[0-9a-f-]{36}$ && "$PUBLICATION" =~ ^[0-9a-f-]{36}$ ) ]]
+          python ops/trigger-signin/remote_setup.py walkpasswords > "$RUNNER_TEMP/setup.out"
+          grep '^::add-mask::' "$RUNNER_TEMP/setup.out" || true
+          tail -n 1 "$RUNNER_TEMP/setup.out" > "$RUNNER_TEMP/passwords.json"
+          rm "$RUNNER_TEMP/setup.out"
+          trap 'rm -f "$RUNNER_TEMP/passwords.json"' EXIT
+          node ops/zinzan_private_live_journey.mjs --phase "$PHASE" --passwords "$RUNNER_TEMP/passwords.json" \
+            --owner "$OWNER" --clip "$RUNNER_TEMP/clip.mp4" --video "$VIDEO" --publication "$PUBLICATION"
