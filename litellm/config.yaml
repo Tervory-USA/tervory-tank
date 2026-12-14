@@ -375,7 +375,7 @@ model_list:
   # Same weights through the existing HF token; direct deployment remains first.
   - model_name: kimi-lite
     litellm_params:
-      model: openai/moonshotai/Kimi-K2.6:novita
+      model: openai/moonshotai/Kimi-K2.6:deepinfra
       api_base: https://router.huggingface.co/v1
       api_key: os.environ/HF_INFERENCE_TOKEN
       input_cost_per_token: 0.0000008000
@@ -387,7 +387,7 @@ model_list:
       open_weights: true
       family: moonshot
       size: small
-      host: novita
+      host: deepinfra
       hf_model_id: moonshotai/Kimi-K2.6
       licence: Modified MIT
       licence_url: https://huggingface.co/moonshotai/Kimi-K2.6/blob/main/LICENSE
@@ -507,13 +507,13 @@ model_list:
   # Catalogue: https://huggingface.co/api/models?inference_provider=all&pipeline_tag=text-generation&author=<org>&sort=downloads
   # Hosts and prices: https://router.huggingface.co/v1/models/<hf id> (USD per MTok), checked 2026-10-21.
 
-  # meta flagship. Host: Novita via Hugging Face. Licence: Llama 4 Community License, https://huggingface.co/meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8/blob/main/LICENSE
+  # meta flagship. Host: Parasail via Hugging Face. Licence: Llama 4 Community License, https://huggingface.co/meta-llama/Llama-4-Maverick-17B-128E-Instruct/blob/main/LICENSE
   # Licence conditions: Acceptable use policy https://www.llama.com/llama4/use-policy ; licence from Meta needed above 700M MAU; show "Built with Llama"; a fine-tuned model's name must start with "Llama"; multimodal rights not granted to EU-based companies.
-  # Price checked 2026-10-21: https://router.huggingface.co/v1/models/meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8
-  # USD per MTok: input $0.27, output $0.85 (novita row).
+  # Price checked 2026-10-21: https://router.huggingface.co/v1/models/meta-llama/Llama-4-Maverick-17B-128E-Instruct
+  # USD per MTok: input $0.27, output $0.85 (novita row, 21 Oct; moved to parasail 14 Dec when novita stopped serving it via Hugging Face, price kept).
   - model_name: llama
     litellm_params:
-      model: openai/meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8:novita
+      model: openai/meta-llama/Llama-4-Maverick-17B-128E-Instruct:parasail
       api_base: https://router.huggingface.co/v1
       api_key: os.environ/HF_INFERENCE_TOKEN
       input_cost_per_token: 0.0000002700
@@ -524,18 +524,18 @@ model_list:
       open_weights: true
       family: meta
       size: flagship
-      host: novita
-      hf_model_id: meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8
+      host: parasail
+      hf_model_id: meta-llama/Llama-4-Maverick-17B-128E-Instruct
       licence: Llama 4 Community License
-      licence_url: https://huggingface.co/meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8/blob/main/LICENSE
+      licence_url: https://huggingface.co/meta-llama/Llama-4-Maverick-17B-128E-Instruct/blob/main/LICENSE
 
-  # meta small. Host: Novita via Hugging Face. Licence: Llama 3.1 Community License, https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct/blob/main/LICENSE
+  # meta small. Host: DeepInfra via Hugging Face. Licence: Llama 3.1 Community License, https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct/blob/main/LICENSE
   # Licence conditions: Acceptable use policy https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct/blob/main/USE_POLICY.md ; licence from Meta needed above 700M MAU; show "Built with Llama"; a fine-tuned model's name must start with "Llama".
   # Price checked 2026-10-21: https://router.huggingface.co/v1/models/meta-llama/Llama-3.1-8B-Instruct
-  # USD per MTok: input $0.02, output $0.05 (novita row).
+  # USD per MTok: input $0.02, output $0.05 (novita row, 21 Oct; moved to deepinfra 14 Dec when novita stopped serving it via Hugging Face, price kept).
   - model_name: llama-small
     litellm_params:
-      model: openai/meta-llama/Llama-3.1-8B-Instruct:novita
+      model: openai/meta-llama/Llama-3.1-8B-Instruct:deepinfra
       api_base: https://router.huggingface.co/v1
       api_key: os.environ/HF_INFERENCE_TOKEN
       input_cost_per_token: 0.0000000200
@@ -546,18 +546,18 @@ model_list:
       open_weights: true
       family: meta
       size: small
-      host: novita
+      host: deepinfra
       hf_model_id: meta-llama/Llama-3.1-8B-Instruct
       licence: Llama 3.1 Community License
       licence_url: https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct/blob/main/LICENSE
 
-  # alibaba flagship. Host: Novita via Hugging Face. Licence: Qwen3.8-Max License, https://huggingface.co/Qwen/Qwen3.8-2.4T-A95B/blob/main/LICENSE
+  # alibaba flagship. Host: Fireworks via Hugging Face. Licence: Qwen3.8-Max License, https://huggingface.co/Qwen/Qwen3.8-2.4T-A95B/blob/main/LICENSE
   # Licence conditions: Fine-tuning and selling allowed. A Model-as-a-Service business above US$50M revenue in 12 months needs a separate Qwen licence; above 100M MAU or US$20M monthly revenue the model name must be shown.
   # Price checked 2026-10-21: https://router.huggingface.co/v1/models/Qwen/Qwen3.8-2.4T-A95B
-  # USD per MTok: input $2, output $6 (novita row).
+  # USD per MTok: input $2, output $6 (novita row, 21 Oct; moved to fireworks-ai 14 Dec when novita stopped serving it via Hugging Face, price kept).
   - model_name: qwen
     litellm_params:
-      model: openai/Qwen/Qwen3.8-2.4T-A95B:novita
+      model: openai/Qwen/Qwen3.8-2.4T-A95B:fireworks-ai
       api_base: https://router.huggingface.co/v1
       api_key: os.environ/HF_INFERENCE_TOKEN
       input_cost_per_token: 0.0000020000
@@ -568,18 +568,18 @@ model_list:
       open_weights: true
       family: alibaba
       size: flagship
-      host: novita
+      host: fireworks-ai
       hf_model_id: Qwen/Qwen3.8-2.4T-A95B
       licence: Qwen3.8-Max License
       licence_url: https://huggingface.co/Qwen/Qwen3.8-2.4T-A95B/blob/main/LICENSE
 
-  # alibaba small. Host: OVHcloud via Hugging Face. Licence: Apache 2.0, https://huggingface.co/Qwen/Qwen3.5-9B/blob/main/LICENSE
+  # alibaba small. Host: DeepInfra via Hugging Face. Licence: Apache 2.0, https://huggingface.co/Qwen/Qwen3.5-9B/blob/main/LICENSE
   # Licence conditions: None beyond Apache 2.0 notices.
   # Price checked 2026-10-21: https://router.huggingface.co/v1/models/Qwen/Qwen3.5-9B
-  # USD per MTok: input $0.12, output $0.18 (ovhcloud row).
+  # USD per MTok: input $0.12, output $0.18 (ovhcloud row, 21 Oct; moved to deepinfra 14 Dec when ovhcloud stopped serving it via Hugging Face, price kept).
   - model_name: qwen-small
     litellm_params:
-      model: openai/Qwen/Qwen3.5-9B:ovhcloud
+      model: openai/Qwen/Qwen3.5-9B:deepinfra
       api_base: https://router.huggingface.co/v1
       api_key: os.environ/HF_INFERENCE_TOKEN
       input_cost_per_token: 0.0000001200
@@ -590,18 +590,18 @@ model_list:
       open_weights: true
       family: alibaba
       size: small
-      host: ovhcloud
+      host: deepinfra
       hf_model_id: Qwen/Qwen3.5-9B
       licence: Apache 2.0
       licence_url: https://huggingface.co/Qwen/Qwen3.5-9B/blob/main/LICENSE
 
-  # google flagship. Host: Novita via Hugging Face. Licence: Apache 2.0 (Gemma 4), https://ai.google.dev/gemma/docs/gemma_4_license
+  # google flagship. Host: DeepInfra via Hugging Face. Licence: Apache 2.0 (Gemma 4), https://ai.google.dev/gemma/docs/gemma_4_license
   # Licence conditions: None beyond Apache 2.0 notices.
   # Price checked 2026-10-21: https://router.huggingface.co/v1/models/google/gemma-4-31B-it
-  # USD per MTok: input $0.14, output $0.4 (novita row).
+  # USD per MTok: input $0.14, output $0.4 (novita row, 21 Oct; moved to deepinfra 14 Dec when novita stopped serving it via Hugging Face, price kept).
   - model_name: gemma
     litellm_params:
-      model: openai/google/gemma-4-31B-it:novita
+      model: openai/google/gemma-4-31B-it:deepinfra
       api_base: https://router.huggingface.co/v1
       api_key: os.environ/HF_INFERENCE_TOKEN
       input_cost_per_token: 0.0000001400
@@ -612,18 +612,18 @@ model_list:
       open_weights: true
       family: google
       size: flagship
-      host: novita
+      host: deepinfra
       hf_model_id: google/gemma-4-31B-it
       licence: Apache 2.0 (Gemma 4)
       licence_url: https://ai.google.dev/gemma/docs/gemma_4_license
 
-  # google small. Host: Novita via Hugging Face. Licence: Apache 2.0 (Gemma 4), https://ai.google.dev/gemma/docs/gemma_4_license
+  # google small. Host: DeepInfra via Hugging Face. Licence: Apache 2.0 (Gemma 4), https://ai.google.dev/gemma/docs/gemma_4_license
   # Licence conditions: None beyond Apache 2.0 notices.
   # Price checked 2026-10-21: https://router.huggingface.co/v1/models/google/gemma-4-26B-A4B-it
-  # USD per MTok: input $0.13, output $0.4 (novita row).
+  # USD per MTok: input $0.13, output $0.4 (novita row, 21 Oct; moved to deepinfra 14 Dec when novita stopped serving it via Hugging Face, price kept).
   - model_name: gemma-small
     litellm_params:
-      model: openai/google/gemma-4-26B-A4B-it:novita
+      model: openai/google/gemma-4-26B-A4B-it:deepinfra
       api_base: https://router.huggingface.co/v1
       api_key: os.environ/HF_INFERENCE_TOKEN
       input_cost_per_token: 0.0000001300
@@ -634,18 +634,18 @@ model_list:
       open_weights: true
       family: google
       size: small
-      host: novita
+      host: deepinfra
       hf_model_id: google/gemma-4-26B-A4B-it
       licence: Apache 2.0 (Gemma 4)
       licence_url: https://ai.google.dev/gemma/docs/gemma_4_license
 
-  # openai flagship. Host: Novita via Hugging Face. Licence: Apache 2.0, https://huggingface.co/openai/gpt-oss-120b/blob/main/LICENSE
+  # openai flagship. Host: DeepInfra via Hugging Face. Licence: Apache 2.0, https://huggingface.co/openai/gpt-oss-120b/blob/main/LICENSE
   # Licence conditions: Apache 2.0 plus OpenAI's gpt-oss usage policy https://huggingface.co/openai/gpt-oss-120b/blob/main/USAGE_POLICY .
   # Price checked 2026-10-21: https://router.huggingface.co/v1/models/openai/gpt-oss-120b
-  # USD per MTok: input $0.05, output $0.25 (novita row).
+  # USD per MTok: input $0.05, output $0.25 (novita row, 21 Oct; moved to deepinfra 14 Dec when novita stopped serving it via Hugging Face, price kept).
   - model_name: gpt-oss
     litellm_params:
-      model: openai/openai/gpt-oss-120b:novita
+      model: openai/openai/gpt-oss-120b:deepinfra
       api_base: https://router.huggingface.co/v1
       api_key: os.environ/HF_INFERENCE_TOKEN
       input_cost_per_token: 0.0000000500
@@ -656,18 +656,18 @@ model_list:
       open_weights: true
       family: openai
       size: flagship
-      host: novita
+      host: deepinfra
       hf_model_id: openai/gpt-oss-120b
       licence: Apache 2.0
       licence_url: https://huggingface.co/openai/gpt-oss-120b/blob/main/LICENSE
 
-  # openai small. Host: OVHcloud via Hugging Face. Licence: Apache 2.0, https://huggingface.co/openai/gpt-oss-20b/blob/main/LICENSE
+  # openai small. Host: DeepInfra via Hugging Face. Licence: Apache 2.0, https://huggingface.co/openai/gpt-oss-20b/blob/main/LICENSE
   # Licence conditions: Apache 2.0 plus OpenAI's gpt-oss usage policy https://huggingface.co/openai/gpt-oss-20b/blob/main/USAGE_POLICY .
   # Price checked 2026-10-21: https://router.huggingface.co/v1/models/openai/gpt-oss-20b
-  # USD per MTok: input $0.05, output $0.18 (ovhcloud row).
+  # USD per MTok: input $0.05, output $0.18 (ovhcloud row, 21 Oct; moved to deepinfra 14 Dec when ovhcloud stopped serving it via Hugging Face, price kept).
   - model_name: gpt-oss-small
     litellm_params:
-      model: openai/openai/gpt-oss-20b:ovhcloud
+      model: openai/openai/gpt-oss-20b:deepinfra
       api_base: https://router.huggingface.co/v1
       api_key: os.environ/HF_INFERENCE_TOKEN
       input_cost_per_token: 0.0000000500
@@ -678,18 +678,18 @@ model_list:
       open_weights: true
       family: openai
       size: small
-      host: ovhcloud
+      host: deepinfra
       hf_model_id: openai/gpt-oss-20b
       licence: Apache 2.0
       licence_url: https://huggingface.co/openai/gpt-oss-20b/blob/main/LICENSE
 
-  # deepseek flagship. Host: Novita via Hugging Face. Licence: MIT, https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro-0813/blob/main/LICENSE
+  # deepseek flagship. Host: DeepInfra via Hugging Face. Licence: MIT, https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro-0813/blob/main/LICENSE
   # Licence conditions: None beyond MIT notice. Same weights as the deepseek-pro API entry.
   # Price checked 2026-10-21: https://router.huggingface.co/v1/models/deepseek-ai/DeepSeek-V4-Pro-0813
-  # USD per MTok: input $1.32, output $3.96 (novita row).
+  # USD per MTok: input $1.32, output $3.96 (novita row, 21 Oct; moved to deepinfra 14 Dec when novita stopped serving it via Hugging Face, price kept).
   - model_name: deepseek-open
     litellm_params:
-      model: openai/deepseek-ai/DeepSeek-V4-Pro-0813:novita
+      model: openai/deepseek-ai/DeepSeek-V4-Pro-0813:deepinfra
       api_base: https://router.huggingface.co/v1
       api_key: os.environ/HF_INFERENCE_TOKEN
       input_cost_per_token: 0.0000013200
@@ -700,18 +700,18 @@ model_list:
       open_weights: true
       family: deepseek
       size: flagship
-      host: novita
+      host: deepinfra
       hf_model_id: deepseek-ai/DeepSeek-V4-Pro-0813
       licence: MIT
       licence_url: https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro-0813/blob/main/LICENSE
 
-  # deepseek small. Host: Novita via Hugging Face. Licence: MIT, https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017/blob/main/LICENSE
+  # deepseek small. Host: DeepInfra via Hugging Face. Licence: MIT, https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017/blob/main/LICENSE
   # Licence conditions: None beyond MIT notice. Same weights as the deepseek-flash API entry.
   # Price checked 2026-10-21: https://router.huggingface.co/v1/models/deepseek-ai/DeepSeek-V4.1-Flash-1017
-  # USD per MTok: input $0.3, output $1.2 (novita row).
+  # USD per MTok: input $0.3, output $1.2 (novita row, 21 Oct; moved to deepinfra 14 Dec when novita stopped serving it via Hugging Face, price kept).
   - model_name: deepseek-open-small
     litellm_params:
-      model: openai/deepseek-ai/DeepSeek-V4.1-Flash-1017:novita
+      model: openai/deepseek-ai/DeepSeek-V4.1-Flash-1017:deepinfra
       api_base: https://router.huggingface.co/v1
       api_key: os.environ/HF_INFERENCE_TOKEN
       input_cost_per_token: 0.0000003000
@@ -722,7 +722,7 @@ model_list:
       open_weights: true
       family: deepseek
       size: small
-      host: novita
+      host: deepinfra
       hf_model_id: deepseek-ai/DeepSeek-V4.1-Flash-1017
       licence: MIT
       licence_url: https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017/blob/main/LICENSE
@@ -749,13 +749,13 @@ model_list:
       licence: Kimi K3 License
       licence_url: https://huggingface.co/moonshotai/Kimi-K3/blob/main/LICENSE
 
-  # moonshot small. Host: Novita via Hugging Face. Licence: Modified MIT, https://huggingface.co/moonshotai/Kimi-K2.6/blob/main/LICENSE
+  # moonshot small. Host: DeepInfra via Hugging Face. Licence: Modified MIT, https://huggingface.co/moonshotai/Kimi-K2.6/blob/main/LICENSE
   # Licence conditions: Above 100M MAU or US$20M monthly revenue "Kimi K2.6" must be shown. No smaller Kimi is served; K2.6 is the cheaper previous generation.
   # Price checked 2026-10-21: https://router.huggingface.co/v1/models/moonshotai/Kimi-K2.6
-  # USD per MTok: input $0.8, output $3.4 (novita row).
+  # USD per MTok: input $0.8, output $3.4 (novita row, 21 Oct; moved to deepinfra 14 Dec when novita stopped serving it via Hugging Face, price kept).
   - model_name: kimi-open-small
     litellm_params:
-      model: openai/moonshotai/Kimi-K2.6:novita
+      model: openai/moonshotai/Kimi-K2.6:deepinfra
       api_base: https://router.huggingface.co/v1
       api_key: os.environ/HF_INFERENCE_TOKEN
       input_cost_per_token: 0.0000008000
@@ -766,18 +766,18 @@ model_list:
       open_weights: true
       family: moonshot
       size: small
-      host: novita
+      host: deepinfra
       hf_model_id: moonshotai/Kimi-K2.6
       licence: Modified MIT
       licence_url: https://huggingface.co/moonshotai/Kimi-K2.6/blob/main/LICENSE
 
-  # zhipu flagship. Host: Novita via Hugging Face. Licence: GLM-5.3 License, https://huggingface.co/zai-org/GLM-5.3/blob/main/LICENSE
+  # zhipu flagship. Host: DeepInfra via Hugging Face. Licence: GLM-5.3 License, https://huggingface.co/zai-org/GLM-5.3/blob/main/LICENSE
   # Licence conditions: Fine-tuning and selling allowed. A Model-as-a-Service business above US$10B revenue in 12 months must pass Z.AI's security review.
   # Price checked 2026-10-21: https://router.huggingface.co/v1/models/zai-org/GLM-5.3
-  # USD per MTok: input $1.4, output $4.4 (novita row).
+  # USD per MTok: input $1.4, output $4.4 (novita row, 21 Oct; moved to deepinfra 14 Dec when novita stopped serving it via Hugging Face, price kept).
   - model_name: glm
     litellm_params:
-      model: openai/zai-org/GLM-5.3:novita
+      model: openai/zai-org/GLM-5.3:deepinfra
       api_base: https://router.huggingface.co/v1
       api_key: os.environ/HF_INFERENCE_TOKEN
       input_cost_per_token: 0.0000014000
@@ -788,18 +788,18 @@ model_list:
       open_weights: true
       family: zhipu
       size: flagship
-      host: novita
+      host: deepinfra
       hf_model_id: zai-org/GLM-5.3
       licence: GLM-5.3 License
       licence_url: https://huggingface.co/zai-org/GLM-5.3/blob/main/LICENSE
 
-  # zhipu small. Host: Novita via Hugging Face. Licence: MIT, https://huggingface.co/zai-org/GLM-5.3-Flash/blob/main/LICENSE
+  # zhipu small. Host: DeepInfra via Hugging Face. Licence: MIT, https://huggingface.co/zai-org/GLM-5.3-Flash/blob/main/LICENSE
   # Licence conditions: None beyond MIT notice.
   # Price checked 2026-10-21: https://router.huggingface.co/v1/models/zai-org/GLM-5.3-Flash
-  # USD per MTok: input $0.15, output $0.5 (novita row).
+  # USD per MTok: input $0.15, output $0.5 (novita row, 21 Oct; moved to deepinfra 14 Dec when novita stopped serving it via Hugging Face, price kept).
   - model_name: glm-small
     litellm_params:
-      model: openai/zai-org/GLM-5.3-Flash:novita
+      model: openai/zai-org/GLM-5.3-Flash:deepinfra
       api_base: https://router.huggingface.co/v1
       api_key: os.environ/HF_INFERENCE_TOKEN
       input_cost_per_token: 0.0000001500
@@ -810,7 +810,7 @@ model_list:
       open_weights: true
       family: zhipu
       size: small
-      host: novita
+      host: deepinfra
       hf_model_id: zai-org/GLM-5.3-Flash
       licence: MIT
       licence_url: https://huggingface.co/zai-org/GLM-5.3-Flash/blob/main/LICENSE

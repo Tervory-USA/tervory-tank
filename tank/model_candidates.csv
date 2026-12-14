@@ -88,6 +88,7 @@ MiniMaxAI/MiniMax-M2.7,MiniMax,China,MiniMax licence (check),230,10,yes,0.25,1.0
 Qwen/Qwen3.5-27B,Alibaba Qwen,China,Apache-2.0,27.0,27.0,yes,0.26,2.40,262144,no (GPU or hosted),open-weight hosted,from model name,https://huggingface.co/Qwen/Qwen3.5-27B
 deepseek-ai/DeepSeek-V3.2,DeepSeek,China,MIT,671,37,yes,0.26,0.38,163840,no (GPU or hosted),frontier-class (hosted),estimate from family (verify),https://huggingface.co/deepseek-ai/DeepSeek-V3.2
 meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8,Meta,USA,Llama community licence,400,17,yes,0.27,0.85,1048576,no (GPU or hosted),frontier-class (hosted),estimate from family (verify),https://huggingface.co/meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8
+meta-llama/Llama-4-Maverick-17B-128E-Instruct,Meta,USA,Llama community licence,400,17,yes,0.27,0.85,1048576,no (GPU or hosted),frontier-class (hosted),estimate from family (verify),https://huggingface.co/meta-llama/Llama-4-Maverick-17B-128E-Instruct
 deepseek-ai/DeepSeek-V3.1-Terminus,DeepSeek,China,MIT,671,37,yes,0.27,0.95,163840,no (GPU or hosted),frontier-class (hosted),estimate from family (verify),https://huggingface.co/deepseek-ai/DeepSeek-V3.1-Terminus
 MiniMaxAI/MiniMax-M3,MiniMax,China,MiniMax licence (check),230,10,yes,0.28,1.10,1000000,no (GPU or hosted),open-weight hosted,estimate from family (verify),https://huggingface.co/MiniMaxAI/MiniMax-M3
 Qwen/Qwen3.5-122B-A10B,Alibaba Qwen,China,Apache-2.0,122.0,10.0,yes,0.29,2.40,262144,no (GPU or hosted),open-weight hosted,from model name,https://huggingface.co/Qwen/Qwen3.5-122B-A10B

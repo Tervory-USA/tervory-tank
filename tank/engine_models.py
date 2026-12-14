@@ -16,7 +16,8 @@ SELECTED = {
     'qwen-small': 'Qwen/Qwen3.5-9B',
     'gpt-oss': 'openai/gpt-oss-120b',
     'llama-small': 'meta-llama/Llama-3.1-8B-Instruct',
-    'llama': 'meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8',
+    # 14 Dec 2026: no Hugging Face provider serves the FP8 build any more; Parasail serves the BF16 one.
+    'llama': 'meta-llama/Llama-4-Maverick-17B-128E-Instruct',
 }
 
 
