@@ -94,17 +94,18 @@ def rls_sql(schema: str) -> str:
 def tenant_login(database_url: str) -> tuple[str, str]:
     """(role, password) of DATABASE_URL. Raises without echoing either."""
     parts = urlsplit(database_url)
-    role, password = unquote(parts.username or ""), unquote(parts.password or "")
+    role = unquote(parts.username or "")
+    credential = unquote(parts.password or "")
     if ROLE.fullmatch(role) is None:
         raise RuntimeError("DATABASE_URL must name a plain lowercase tenant login")
-    if len(password) < MIN_PASSWORD or "\x00" in password:
+    if len(credential) < MIN_PASSWORD or "\x00" in credential:
         raise RuntimeError("DATABASE_URL's tenant login has no usable password")
-    return role, password
+    return role, credential
 
 
 async def ensure_tenant_login(admin, database_url: str) -> str:
     """Create or update Tank's tenant login through the admin connection. Returns its name."""
-    role, password = tenant_login(database_url)
+    role, credential = tenant_login(database_url)
     admin_role = await admin.fetchval("SELECT current_user")
     if role == admin_role:
         raise RuntimeError("DATABASE_URL and TANK_ADMIN_DATABASE_URL must be different logins")
@@ -112,7 +113,7 @@ async def ensure_tenant_login(admin, database_url: str) -> str:
     statement = await admin.fetchval(
         "SELECT format('%s ROLE %I WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE "
         "NOREPLICATION PASSWORD %L', $1::text, $2::text, $3::text)",
-        "ALTER" if exists else "CREATE", role, password)
+        "ALTER" if exists else "CREATE", role, credential)
     try:
         await admin.execute(statement)
     except Exception:
