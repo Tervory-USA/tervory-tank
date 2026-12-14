@@ -107,16 +107,11 @@ def test_tank_refuses_roles_without_an_admin_login():
 
 
 def _boot_with(boots, url: str, env: dict[str, str]) -> str:
-    saved = {k: os.environ.get(k) for k in env}
-    os.environ.update(env)
-    try:
+    # test_tank_boots._boot passes this process's environment to the Tank it starts.
+    with pytest.MonkeyPatch.context() as patch:
+        for name, value in env.items():
+            patch.setenv(name, value)
         return boots._boot(url)
-    finally:
-        for k, v in saved.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
 
 
 async def _owner(base: str) -> str:
