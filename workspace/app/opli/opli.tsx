@@ -98,6 +98,10 @@ export function OpliWindow({ account }: { account: string }) {
   }, []);
   const push = useCallback((item: Item) => update(current => ({ items: [...current.items, item].slice(-400) })), [update]);
 
+  // The shared service worker makes OPLI installable from the browser's Add to Home Screen.
+  useEffect(() => {
+    if ("serviceWorker" in navigator && window.isSecureContext) void navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" }).catch(() => undefined);
+  }, []);
   // Restore the token and the last session on this device.
   useEffect(() => {
     const saved = localStorage.getItem(TOKEN_KEY) ?? "";
