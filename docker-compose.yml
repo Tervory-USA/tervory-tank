@@ -651,10 +651,11 @@ services:
       MOOT_MUX_SIGNING_KEY_ID: ${MOOT_MUX_SIGNING_KEY_ID:-}
       MOOT_MUX_SIGNING_PRIVATE_KEY: ${MOOT_MUX_SIGNING_PRIVATE_KEY:-}
       # Zin.Zan private viewers (Gate A1 native acceptance passed, Zin.Zan #73). The account bridge is
-      # on; private Mux signing stays off until a Zin.Zan-only Mux signing key is set.
+      # on. Private Mux signs with the Zin.Zan-only key (ID is public; the private half is the
+      # ZINZAN_MUX_SIGNING_PRIVATE_KEY production secret).
       ZINZAN_PRIVATE_ACCOUNT_BRIDGE: ${ZINZAN_PRIVATE_ACCOUNT_BRIDGE:-tank-signed-v1}
-      ZINZAN_PRIVATE_MUX: ${ZINZAN_PRIVATE_MUX:-}
-      ZINZAN_MUX_SIGNING_KEY_ID: ${ZINZAN_MUX_SIGNING_KEY_ID:-}
+      ZINZAN_PRIVATE_MUX: ${ZINZAN_PRIVATE_MUX:-signed-hls-v1}
+      ZINZAN_MUX_SIGNING_KEY_ID: ${ZINZAN_MUX_SIGNING_KEY_ID:-xy5xqi7EkzsLZYq42jZxiwiiTnXLzRSuqLAQ74YjVJA}
       ZINZAN_MUX_SIGNING_PRIVATE_KEY: ${ZINZAN_MUX_SIGNING_PRIVATE_KEY:-}
       POSTHOG_PROJECT_API_KEY: ${POSTHOG_PROJECT_API_KEY:-}
       POSTHOG_HOST: ${POSTHOG_HOST:-}
