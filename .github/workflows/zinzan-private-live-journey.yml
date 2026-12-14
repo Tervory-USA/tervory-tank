@@ -1,6 +1,6 @@
 name: Zin.Zan private live journey
 # Gate A on the live site: the demo store admin opens the store console through app.tervory.com,
-# uploads a pinned public test clip, publishes it privately, and a signed-in viewer of the same
+# uploads a small committed test clip (tests/fixtures/zinzan_live), publishes it privately, and a signed-in viewer of the same
 # tenant watches it through Workspace's account bridge; another tenant is refused. Phase "watch"
 # runs after the server-owned private_mux_bindings row exists and checks private HLS (live Mux,
 # signed by Tank) with no provider URL, then revokes the publication. Passwords are masked.
@@ -22,6 +22,10 @@ on:
         type: string
       publication:
         description: Publication id (watch)
+        default: ''
+        type: string
+      mux_upload:
+        description: One-time Mux direct-upload URL for the same clip (prepare, optional)
         default: ''
         type: string
   pull_request:
@@ -55,11 +59,15 @@ jobs:
       - name: Check
         if: github.event_name == 'pull_request'
         run: node --check ops/zinzan_private_live_journey.mjs
-      - name: Fetch the pinned test clip (Mux's public demo file, also the live Mux test asset)
-        if: github.event_name == 'workflow_dispatch'
+      - name: Send the same clip to Mux (one-time direct upload, optional)
+        if: github.event_name == 'workflow_dispatch' && inputs.mux_upload != ''
+        env:
+          MUX_UPLOAD: ${{ inputs.mux_upload }}
         run: |
-          curl -sSfL -o "$RUNNER_TEMP/clip.mp4" https://storage.googleapis.com/muxdemofiles/mux.mp4
-          echo "cd60bd38b2de45ac06b4887c8b812cfb356870e589b70523f334a0aa1b19cbe9  $RUNNER_TEMP/clip.mp4" | sha256sum -c -
+          echo "::add-mask::$MUX_UPLOAD"
+          [[ "$MUX_UPLOAD" =~ ^https://direct-uploads-[a-z0-9-]+\.mux\.com/upload/[A-Za-z0-9]+\?token=[A-Za-z0-9._-]+$ ]]
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: video/mp4' --data-binary @tests/fixtures/zinzan_live/walk.mp4 "$MUX_UPLOAD")
+          echo "mux upload: $code"; test "$code" = 200
       - name: Journey
         if: github.event_name == 'workflow_dispatch'
         env:
@@ -78,4 +86,4 @@ jobs:
           rm "$RUNNER_TEMP/setup.out"
           trap 'rm -f "$RUNNER_TEMP/passwords.json"' EXIT
           node ops/zinzan_private_live_journey.mjs --phase "$PHASE" --passwords "$RUNNER_TEMP/passwords.json" \
-            --owner "$OWNER" --clip "$RUNNER_TEMP/clip.mp4" --video "$VIDEO" --publication "$PUBLICATION"
+            --owner "$OWNER" --clip tests/fixtures/zinzan_live/walk.mp4 --video "$VIDEO" --publication "$PUBLICATION"
