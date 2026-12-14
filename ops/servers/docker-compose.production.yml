@@ -136,7 +136,11 @@ services:
     networks: !override [signin, signin-db]
     labels: !override {}
     depends_on: !override {postgres: {condition: service_healthy}}
-    environment: !override {}
+    # Not read by the sign-in: the updater only restarts a service whose own definition changed,
+    # and the runtime config (a top-level config) is not part of it. This copy of the ops key's
+    # public half makes a change to it restart the sign-in, which reads SystemAPIUsers at start.
+    environment: !override
+      TERVORY_SIGNIN_RUNTIME_KEY: ${TRIGGER_SIGNIN_SYSTEM_KEY_DATA:?the release derives it from TRIGGER_SIGNIN_MASTERKEY}
     command: [start, --config, /run/signin/runtime.yaml, --masterkeyFile, /run/signin/masterkey]
     healthcheck: !override
       test: [CMD, /app/zitadel, ready, --config, /run/signin/runtime.yaml]
