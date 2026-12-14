@@ -1,0 +1,65 @@
+name: Client walkthrough on app.tervory.com
+# Signs in as Tervory's own test tenant admins (signed up 14 Dec 2026 on @tervory.com addresses
+# that forward to the founder) and walks the client onboarding: organisation, products with the
+# terms accepted, then reads Tank's catalogue back. Passwords derive from TRIGGER_SIGNIN_MASTERKEY
+# (ops/trigger-signin/remote_setup.py test_password; signin-setup mode testlogin sets them) and
+# are masked, never printed. Prints headings, product states and statuses only.
+on:
+  workflow_dispatch:
+    inputs:
+      people:
+        description: '"email=product,product;..." (only @tervory.com test tenants)'
+        required: true
+        default: 'accounts@tervory.com=rig,zinzan'
+        type: string
+  pull_request:
+    paths: [.github/workflows/client-walkthrough.yml, ops/client_walkthrough.mjs]
+permissions:
+  contents: read
+concurrency:
+  group: client-walkthrough
+  cancel-in-progress: false
+jobs:
+  walk:
+    runs-on: ubuntu-24.04
+    environment: ${{ github.event_name == 'workflow_dispatch' && 'production' || '' }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12.14'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "22"
+      - name: Install the pinned setup requirements and Playwright
+        run: |
+          python -m pip install --disable-pip-version-check --require-hashes -r ops/trigger-signin/requirements-setup.lock
+          npm ci --prefix tests/trigger_browser_tools --ignore-scripts --no-audit --no-fund
+          tests/trigger_browser_tools/node_modules/.bin/playwright install --with-deps chromium
+          echo "LIVE_CHECK_PLAYWRIGHT_PATH=$GITHUB_WORKSPACE/tests/trigger_browser_tools/node_modules/playwright" >> "$GITHUB_ENV"
+      - name: Check
+        if: github.event_name == 'pull_request'
+        run: node --check ops/client_walkthrough.mjs && python -m py_compile ops/trigger-signin/remote_setup.py
+      - name: Walk
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          PEOPLE: ${{ inputs.people }}
+          SERVER_SETTINGS: ${{ secrets.SERVER_SETTINGS }}
+          SERVER_SETTINGS_EXTRA: ${{ secrets.SERVER_SETTINGS_EXTRA }}
+        run: |
+          python ops/trigger-signin/remote_setup.py walkpasswords > "$RUNNER_TEMP/setup.out"
+          grep '^::add-mask::' "$RUNNER_TEMP/setup.out" || true
+          tail -n 1 "$RUNNER_TEMP/setup.out" > "$RUNNER_TEMP/passwords.json"
+          rm "$RUNNER_TEMP/setup.out"
+          WALKTHROUGH_PASSWORDS="$(cat "$RUNNER_TEMP/passwords.json")" WALKTHROUGH_PEOPLE="$PEOPLE" \
+            node ops/client_walkthrough.mjs --output "$RUNNER_TEMP/walkthrough"
+      - name: Screenshots
+        if: always() && github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: client-walkthrough
+          path: ${{ runner.temp }}/walkthrough
+          retention-days: 7

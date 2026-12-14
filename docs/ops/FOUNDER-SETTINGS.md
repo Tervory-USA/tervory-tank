@@ -187,12 +187,12 @@ Postgres, Redis and Qdrant run on servers a and b themselves (founder, 8 Dec 202
 | `CLIENT_SIGNON_WINDOW_SECONDS` | No | Registration requires a positive rolling window in seconds. |
 | `CLIENT_SIGNON_INGRESS_KEY` | Yes | The Workspace Worker uses this binding on direct registration submissions with a Cloudflare client address. Configure the same private value at the registration handler. Other ingress deployments must replace both headers at the trusted boundary. |
 | `CLIENT_SIGNON_APPROVED_WORDING` | No | New sign-on screens stay hidden until an approved wording map is supplied. |
-| `CLIENT_SIGNON_TERMS_URL` | No | Product selection requires the HTTPS location of the published terms. |
+| `CLIENT_SIGNON_TERMS_URL` | No | Product selection requires the HTTPS location of the published terms. Compose and the Workspace Worker default to https://tervory.com/terms (14 Dec 2026). |
 | `CLIENT_SIGNON_LIVE_ENABLED` | No | The standalone signed-in live check is off. It always stays off in CI. |
 | `CLIENT_SIGNON_TEST_ORGANISATION` | No | The live check requires the exact native test organisation name. |
 | `CLIENT_SIGNON_TEST_STORE` | No | The live check requires the exact store site or store hash returned by Rig. |
 | `CLIENT_SIGNON_TEST_SESSION_FILE` | Yes | The live check requires a file path to a signed-in Playwright storage state for the test admin. |
-| `CLIENT_SIGNON_TERMS_VERSION` | No | Self-serve grants remain unavailable until the published terms version is configured. |
+| `CLIENT_SIGNON_TERMS_VERSION` | No | Self-serve grants remain unavailable until the published terms version is configured. Compose defaults to 2026-12-14 (founder switched products on, 14 Dec 2026). |
 | `TRIGGER_SIGNIN_DIRECTORY_TOKEN` | Yes | Workspace cannot authenticate directory lookups. |
 | `TRIGGER_SIGNIN_LOGIN_CLIENT_PAT_EXPIRATION` | No | The sign-in deployment fails Compose validation. |
 | `TRIGGER_SIGNIN_MACHINE_TOKEN` | Yes | First bootstrap can use its machine key. Completed setup requires the machine credential on subsequent runs. |
@@ -1564,6 +1564,9 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `SMTP_TOKEN_SEALED` | No | Never a stored setting: the signin-setup workflow's input, a Cloudflare Email Sending token sealed (RSA-OAEP) to the sign-in's ops key, so it never shows in a log. apply makes it the sign-in's email sender password. |
 | `SIGNUP_PEOPLE` | No | Never a stored setting: signin-setup's signup input ("First Last email;..."), signed up through app.tervory.com/sign-up as a visitor would. |
 | `WORKER_TOKEN_SEALED` | No | Never a stored setting: the workspace-edge-settings workflow's input, a Workers-only Cloudflare token sealed (RSA-OAEP) to the sign-in's ops key. Used instead of the production CLOUDFLARE_API_TOKEN, which may not edit the Workspace Worker's settings. |
+| `TEST_EMAILS` | No | Never a stored setting: signin-setup's testlogin input, which @tervory.com test tenant admins get a derived password and a verified email. |
+| `WALKTHROUGH_PEOPLE` | No | Never a stored setting: client-walkthrough's input ("email=product,...;"), Tervory's own test tenants only. |
+| `WALKTHROUGH_PASSWORDS` | No | Never a stored setting: the walkthrough's derived test passwords (from TRIGGER_SIGNIN_MASTERKEY), masked in the log. |
 | `TRIGGER_SIGNIN_TANK_KEY_DATA` | Yes | Set by the release, derived from TRIGGER_SIGNIN_MASTERKEY; never set by hand. The public half of Tank's own sign-in user (tervory-tank: IAM and org owner, no system role). |
 | `CLIENT_SIGNON_PROVISION_KEY` | No | Set by the release, derived from TRIGGER_SIGNIN_MASTERKEY: tervory-tank's private half, which Tank signs its sign-in calls with (sign-up, invites, reading its resource IDs at start). A CLIENT_SIGNON_PROVISION_TOKEN, if set, is used instead. TANK_WORKSPACE_ASSERTION_KEY, CLIENT_SIGNON_RATE_KEY and CLIENT_SIGNON_INGRESS_KEY are derived the same way when unset. |
 | `TRIGGER_SIGNIN_REMOTE_DIRECTORY` | No | `off` in the slim layout (set by the release): no ZA Tank, so the sign-in reads no regional tenant directory. Default `on`. |
