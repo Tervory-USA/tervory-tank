@@ -42,7 +42,7 @@ PROVIDERS = {
     'zai': ('openai/glm-5.3', 'openai'),
     'minimax': ('openai/MiniMax-M3', 'openai'),
     'stepfun': ('openai/step-3.5-flash', 'stepfun'),
-    'hf-router': ('openai/meta-llama/Llama-3.1-8B-Instruct:novita', 'openai'),
+    'hf-router': ('openai/meta-llama/Llama-3.1-8B-Instruct:deepinfra', 'openai'),
     'dashscope': ('openai/qwen3.5-27b', 'openai'),
     'perplexity': ('perplexity/preset/low', 'perplexity'),
 }

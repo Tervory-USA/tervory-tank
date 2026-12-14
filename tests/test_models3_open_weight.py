@@ -27,22 +27,22 @@ TOKEN = "HF_INFERENCE_TOKEN"
 HF_ROUTER = "https://router.huggingface.co/v1"
 # name: (family by model maker, tier, Hugging Face model id, host, USD/MTok in, out)
 OPEN = {
-    "llama": ("meta", "flagship", "meta-llama/Llama-4-Maverick-17B-128E-Instruct-FP8", "novita", 0.27, 0.85),
-    "llama-small": ("meta", "small", "meta-llama/Llama-3.1-8B-Instruct", "novita", 0.02, 0.05),
-    "qwen": ("alibaba", "flagship", "Qwen/Qwen3.8-2.4T-A95B", "novita", 2, 6),
-    "qwen-small": ("alibaba", "small", "Qwen/Qwen3.5-9B", "ovhcloud", 0.12, 0.18),
-    "gemma": ("google", "flagship", "google/gemma-4-31B-it", "novita", 0.14, 0.4),
-    "gemma-small": ("google", "small", "google/gemma-4-26B-A4B-it", "novita", 0.13, 0.4),
-    "gpt-oss": ("openai", "flagship", "openai/gpt-oss-120b", "novita", 0.05, 0.25),
-    "gpt-oss-small": ("openai", "small", "openai/gpt-oss-20b", "ovhcloud", 0.05, 0.18),
-    "deepseek-open": ("deepseek", "flagship", "deepseek-ai/DeepSeek-V4-Pro-0813", "novita", 1.32, 3.96),
-    "deepseek-open-small": ("deepseek", "small", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "novita", 0.3, 1.2),
+    "llama": ("meta", "flagship", "meta-llama/Llama-4-Maverick-17B-128E-Instruct", "parasail", 0.27, 0.85),
+    "llama-small": ("meta", "small", "meta-llama/Llama-3.1-8B-Instruct", "deepinfra", 0.02, 0.05),
+    "qwen": ("alibaba", "flagship", "Qwen/Qwen3.8-2.4T-A95B", "fireworks-ai", 2, 6),
+    "qwen-small": ("alibaba", "small", "Qwen/Qwen3.5-9B", "deepinfra", 0.12, 0.18),
+    "gemma": ("google", "flagship", "google/gemma-4-31B-it", "deepinfra", 0.14, 0.4),
+    "gemma-small": ("google", "small", "google/gemma-4-26B-A4B-it", "deepinfra", 0.13, 0.4),
+    "gpt-oss": ("openai", "flagship", "openai/gpt-oss-120b", "deepinfra", 0.05, 0.25),
+    "gpt-oss-small": ("openai", "small", "openai/gpt-oss-20b", "deepinfra", 0.05, 0.18),
+    "deepseek-open": ("deepseek", "flagship", "deepseek-ai/DeepSeek-V4-Pro-0813", "deepinfra", 1.32, 3.96),
+    "deepseek-open-small": ("deepseek", "small", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "deepinfra", 0.3, 1.2),
     "kimi-open": ("moonshot", "flagship", "moonshotai/Kimi-K3", "baseten", 3, 15),
-    "kimi-open-small": ("moonshot", "small", "moonshotai/Kimi-K2.6", "novita", 0.8, 3.4),
-    "glm": ("zhipu", "flagship", "zai-org/GLM-5.3", "novita", 1.4, 4.4),
-    "glm-small": ("zhipu", "small", "zai-org/GLM-5.3-Flash", "novita", 0.15, 0.5),
+    "kimi-open-small": ("moonshot", "small", "moonshotai/Kimi-K2.6", "deepinfra", 0.8, 3.4),
+    "glm": ("zhipu", "flagship", "zai-org/GLM-5.3", "deepinfra", 1.4, 4.4),
+    "glm-small": ("zhipu", "small", "zai-org/GLM-5.3-Flash", "deepinfra", 0.15, 0.5),
 }
-HOSTS = {"novita", "ovhcloud", "baseten", "together", "fireworks-ai", "deepinfra", "groq", "nscale",
+HOSTS = {"novita", "ovhcloud", "parasail", "baseten", "together", "fireworks-ai", "deepinfra", "groq", "nscale",
          "cerebras", "scaleway", "featherless-ai", "huggingface"}
 # The API entries each open-weight family already had, by maker.
 API_ENTRIES = {
