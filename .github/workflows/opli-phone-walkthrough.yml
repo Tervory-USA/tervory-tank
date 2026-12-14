@@ -1,0 +1,93 @@
+name: OPLI phone app walkthrough
+# Records the native OPLI Android app end to end on an Android 15 emulator: install the APK from
+# the branch opli-phone-apk (built by tervory-mobile's "OPLI Android install build"), start
+# Trigger sign-in and approve the phone at auth.tervory.com as a Tervory @tervory.com test tenant
+# admin (password from TRIGGER_SIGNIN_MASTERKEY via remote_setup walkpasswords, masked), connect
+# GitHub with this run's own GITHUB_TOKEN (this repository only), ask for one new docs file,
+# apply the edit and publish a pull request (close it afterwards). Screenshots and the screen
+# recording are pushed to the branch opli-phone-walkthrough-output. Prints steps only.
+on:
+  workflow_dispatch:
+    inputs:
+      email:
+        description: "Test tenant admin (@tervory.com)"
+        required: true
+        default: "hello@tervory.com"
+        type: string
+  pull_request:
+    paths: [.github/workflows/opli-phone-walkthrough.yml, ops/opli_phone_walkthrough.mjs]
+permissions:
+  contents: read
+concurrency:
+  group: opli-phone-walkthrough-${{ github.event_name }}
+  cancel-in-progress: false
+jobs:
+  walk:
+    runs-on: ubuntu-24.04
+    environment: ${{ github.event_name == 'workflow_dispatch' && 'production' || '' }}
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12.14'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "22"
+      - name: Check
+        if: github.event_name == 'pull_request'
+        run: node --check ops/opli_phone_walkthrough.mjs
+      - name: Install the pinned setup requirements and Playwright
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/boost /usr/local/share/powershell
+          python -m pip install --disable-pip-version-check --require-hashes -r ops/trigger-signin/requirements-setup.lock
+          npm ci --prefix tests/trigger_browser_tools --ignore-scripts --no-audit --no-fund
+          tests/trigger_browser_tools/node_modules/.bin/playwright install --with-deps chromium
+          echo "LIVE_CHECK_PLAYWRIGHT_PATH=$GITHUB_WORKSPACE/tests/trigger_browser_tools/node_modules/playwright" >> "$GITHUB_ENV"
+      - name: Fetch the APK and the test password
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          EMAIL: ${{ inputs.email }}
+          SERVER_SETTINGS: ${{ secrets.SERVER_SETTINGS }}
+          SERVER_SETTINGS_EXTRA: ${{ secrets.SERVER_SETTINGS_EXTRA }}
+          RUN_TOKEN: ${{ github.token }}
+        run: |
+          case "$EMAIL" in *@tervory.com) ;; *) echo "Only @tervory.com test tenants."; exit 1;; esac
+          git fetch --depth 1 "https://x-access-token:${RUN_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" opli-phone-apk
+          git show FETCH_HEAD:OPLI.apk > "$RUNNER_TEMP/OPLI.apk"
+          sha256sum "$RUNNER_TEMP/OPLI.apk"
+          python ops/trigger-signin/remote_setup.py walkpasswords > "$RUNNER_TEMP/setup.out"
+          grep '^::add-mask::' "$RUNNER_TEMP/setup.out" || true
+          umask 077
+          tail -n 1 "$RUNNER_TEMP/setup.out" > "$RUNNER_TEMP/passwords.json"
+          rm "$RUNNER_TEMP/setup.out"
+          printf '%s' "$RUN_TOKEN" > "$RUNNER_TEMP/run-token"
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+      - name: Walk on an Android 15 emulator
+        if: github.event_name == 'workflow_dispatch'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        env:
+          EMAIL: ${{ inputs.email }}
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: WALKTHROUGH_PASSWORDS="$(cat "$RUNNER_TEMP/passwords.json")" node ops/opli_phone_walkthrough.mjs --apk "$RUNNER_TEMP/OPLI.apk" --output "$RUNNER_TEMP/opli-phone" --email "$EMAIL" --repo "$GITHUB_REPOSITORY" --token-file "$RUNNER_TEMP/run-token"
+      - name: Push the recording to opli-phone-walkthrough-output
+        if: always() && github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rm -f "$RUNNER_TEMP/passwords.json" "$RUNNER_TEMP/run-token"
+          cd "$RUNNER_TEMP/opli-phone" || exit 0
+          git init -q -b opli-phone-walkthrough-output
+          git -c user.name=opli-walkthrough -c user.email=actions@github.com add -A
+          git -c user.name=opli-walkthrough -c user.email=actions@github.com commit -qm "OPLI phone walkthrough run $GITHUB_RUN_ID"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" opli-phone-walkthrough-output
