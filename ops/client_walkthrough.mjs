@@ -56,6 +56,16 @@ async function signIn(page, email, password, label) {
   return !isSignIn(page.url());
 }
 
+async function post(page, step, body) {
+  return page.evaluate(async ([step, body]) => {
+    const reply = await fetch('/api/workspace/signon/' + step, {method: 'POST', headers: {'content-type': 'application/json'},
+      body: JSON.stringify(body)});
+    let key = null;
+    try { key = (await reply.json())?.key ?? null; } catch {}
+    return {status: reply.status, key};
+  }, [step, body]);
+}
+
 async function catalogue(page) {
   return page.evaluate(async () => {
     const reply = await fetch('/api/workspace/signon/products', {cache: 'no-store'});
@@ -88,10 +98,10 @@ for (const [index, person] of people.entries()) {
     result.steps.push({step: 'catalogue-before', status: state.status, current: state.body?.current,
       terms_version: state.body?.terms_version, active: (state.body?.products || []).filter(p => p.active).map(p => p.agent)});
     if (state.body?.current === 'organisation') {
-      await page.getByRole('button', {name: /^continue$/i}).click();
-      await page.waitForTimeout(3000);
+      const answer = await post(page, 'organisation', {});
       state = await catalogue(page);
-      result.steps.push({step: 'organisation', current: state.body?.current});
+      result.steps.push({step: 'organisation', ...answer, current: state.body?.current});
+      await page.reload({waitUntil: 'load'});
     }
     if (state.body?.current === 'products' && person.products.length) {
       for (const product of person.products) {
@@ -104,6 +114,11 @@ for (const [index, person] of people.entries()) {
       const alert = (await page.locator('[role="alert"]').first().textContent().catch(() => '') || '').trim();
       state = await catalogue(page);
       result.steps.push({step: 'products', alert, current: state.body?.current});
+      if (state.body?.current === 'products') {
+        const answer = await post(page, 'products', {products: person.products, accepted: true, terms_version: state.body.terms_version});
+        state = await catalogue(page);
+        result.steps.push({step: 'products-direct', ...answer, current: state.body?.current});
+      }
     }
     await shot(page, `${label}-after`);
     const active = (state.body?.products || []).filter(p => p.active).map(p => p.agent).sort();
