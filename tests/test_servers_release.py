@@ -668,7 +668,8 @@ def test_market_lab_services_use_the_two_product_images():
 
 def test_server_matrix_accounts_for_every_service_and_builds_no_room():
     matrix = {(row["compose"], row["service"]) for row in release.engine_matrix()}
-    engines = {"Ferry", "agent-roles", "hermes", "litellm", "mcp", "r2-backup", "searxng", "tank"}
+    engines = {"Ferry", "agent-roles", "hermes", "litellm", "mcp", "r2-backup", "searxng", "tank",
+               "local-model", "local-model-large"}
     assert matrix == {("docker-compose.yml", service) for service in engines}
     lock = release.load_lock()
     for compose in (release.PRODUCTION, release.GPU):
