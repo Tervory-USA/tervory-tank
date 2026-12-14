@@ -3,7 +3,7 @@
 // Workspace, and the viewer (VIEWER, a user of the same tenant) watches through Workspace's
 // account bridge. A user of another tenant (OUTSIDER) is refused. Passwords come from
 // remote_setup.py walkpasswords (a file, masked, never printed). Prints ids, statuses and booleans only.
-//   --phase prepare  upload the pinned test clip, add one product moment, approve, publish with a
+//   --phase prepare  upload the committed test clip, add one product moment, approve, publish with a
 //                  60-minute access policy, then check the original upload plays for the viewer.
 //   --phase watch  (after the server-owned private_mux_bindings row exists for PUBLICATION)
 //                  check private HLS through Workspace with no provider URL, then revoke.
@@ -126,8 +126,8 @@ try {
     r = await api('GET', '');
     const product = Object.keys(r.body.catalogue || {})[0];
     assert.ok(product, 'the store catalogue has a product with a store link');
-    r = await api('PUT', '/' + video, {revision: 1, moments: [{start: 2, end: 8, product_id: product, approved: true,
-      keyframe: {t: 2, x: 0.3, y: 0.25, w: 0.3, h: 0.3}}]});
+    r = await api('PUT', '/' + video, {revision: 1, moments: [{start: 1, end: 4, product_id: product, approved: true,
+      keyframe: {t: 1, x: 0.3, y: 0.25, w: 0.3, h: 0.3}}]});
     assert.equal(r.status, 200, 'moment ' + JSON.stringify(r.body));
     const revision = r.body.revision;
     r = await api('POST', `/${video}/approve`, {revision});
