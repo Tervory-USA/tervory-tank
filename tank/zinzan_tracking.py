@@ -13,7 +13,9 @@ from fastapi import HTTPException
 from training_jobs.run import estimate
 
 LOCK = Path(__file__).with_name("zinzan-tracking-lock.json")
-IMAGE = "ghcr.io/tervory-ai/zinzan-tracking"
+IMAGE = "ghcr.io/tervory-usa/zinzan-tracking"
+# The org moved to Tervory-USA on 13 Dec 2026; locks written before then still name tervory-ai.
+IMAGES = (IMAGE, "ghcr.io/tervory-ai/zinzan-tracking")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 
 
@@ -21,7 +23,7 @@ def reviewed(lock_path=None):
     """The reviewed image lock alone; the live GPU path has its own caps."""
     lock = json.loads((lock_path or LOCK).read_text())
     if (
-        lock.get("image") != IMAGE
+        lock.get("image") not in IMAGES
         or not DIGEST.fullmatch(str(lock.get("digest", "")).removeprefix("sha256:"))
         or not str(lock["digest"]).startswith("sha256:")
         or not all(
@@ -168,7 +170,7 @@ async def reserve(conn, body, request_hash):
         )
         check_day(used or 0, 0, day_cap)
         if (
-            grant["image"] != IMAGE + "@" + lock["digest"]
+            grant["image"] != lock["image"] + "@" + lock["digest"]
             or row["cost"] > job_cap
             or row["reserved_on"] != datetime.now(timezone.utc).date()
         ):
@@ -219,7 +221,7 @@ async def reserve(conn, body, request_hash):
         "tenant_id": str(tenant),
         "job_id": str(job),
         "state": "authorized",
-        "image": IMAGE + "@" + lock["digest"],
+        "image": lock["image"] + "@" + lock["digest"],
         "flavor": "cpu-basic",
         "timeout_seconds": seconds,
         "cost_cap_micros": amount,

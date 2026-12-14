@@ -111,10 +111,21 @@ def test_bump_needs_the_source_for_a_mirror_and_valid_values(repos):
 def test_bump_of_a_product_without_a_mirror_writes_only_its_line(repos):
     _, commit, tank, base = repos
     entry = lock.bump(tank, "tiger", "Tervory-AI/tervory-tiger", commit, DIGEST)
-    assert entry["image"] == "ghcr.io/tervory-ai/tiger"
+    assert entry["image"] == "ghcr.io/tervory-usa/tiger"
     data = json.loads((tank / lock.LOCK).read_text())["products"]
     assert data["skala"]["commit"] is None and data["tiger"]["commit"] == commit
     assert _git(tank, "diff", "--cached", "--name-only") == lock.LOCK
+
+
+def test_bump_without_image_keeps_the_image_the_lock_already_names(repos):
+    _, commit, tank, _ = repos
+    lock.bump(tank, "tiger", "Tervory-AI/tervory-tiger", commit, DIGEST, image="ghcr.io/tervory-usa/tiger")
+    entry = lock.bump(tank, "tiger", "Tervory-AI/tervory-tiger", commit, DIGEST)
+    assert entry["image"] == "ghcr.io/tervory-usa/tiger"
+    entry = lock.bump(tank, "tiger", "Tervory-AI/tervory-tiger", commit, DIGEST, image="ghcr.io/tervory-ai/tiger")
+    assert entry["image"] == "ghcr.io/tervory-ai/tiger"
+    with pytest.raises(SystemExit, match="not a valid image"):
+        lock.bump(tank, "tiger", "Tervory-AI/tervory-tiger", commit, DIGEST, image="ghcr.io/else/tiger")
 
 
 def test_first_bump_of_a_moved_mirror_replaces_tanks_copy(repos, monkeypatch):

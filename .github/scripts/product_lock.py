@@ -113,9 +113,9 @@ def bump(root: Path, product: str, repo: str, commit: str, digest: str, *,
         raise SystemExit(f"{repo} is not a Tervory-AI product repo")
     if not SHA.fullmatch(commit) or not DIGEST.fullmatch(digest):
         raise SystemExit("commit must be a full sha and digest sha256:<64 hex>")
-    resolved_image = image or f"ghcr.io/tervory-ai/{product}"
-    if resolved_image not in (f"ghcr.io/tervory-ai/{product}", f"ghcr.io/tervory-usa/{product}"):
-        raise SystemExit(f"{resolved_image} is not a valid image for {product}")
+    allowed_images = (f"ghcr.io/tervory-ai/{product}", f"ghcr.io/tervory-usa/{product}")
+    if image is not None and image not in allowed_images:
+        raise SystemExit(f"{image} is not a valid image for {product}")
     if (tank_commit is None) != (tank_paths is None):
         raise SystemExit("pass --tank-commit and --tank-paths together")
     if tank_commit is not None and not SHA.fullmatch(tank_commit):
@@ -128,6 +128,11 @@ def bump(root: Path, product: str, repo: str, commit: str, digest: str, *,
     entry = dict(products.get(product) or {})
     if entry.get("repo") is not None and lock_repo(entry["repo"]) != repo:
         raise SystemExit(f"{product} belongs to {entry['repo']}, not {repo}")
+    # Without --image, keep the image the lock already names (the org moved to Tervory-USA on
+    # 13 Dec 2026, and lock PRs from product repos that omit --image reset it to tervory-ai).
+    resolved_image = image or entry.get("image") or f"ghcr.io/tervory-usa/{product}"
+    if resolved_image not in allowed_images:
+        raise SystemExit(f"{resolved_image} is not a valid image for {product}")
     entry.update({"repo": repo, "commit": commit, "image": resolved_image, "digest": digest})
     locked = str((entry.get("mirror") or {}).get("path") or "").rstrip("/")
     declared = moved_mirror(root, product, repo)
