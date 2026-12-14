@@ -179,6 +179,9 @@ def main(argv=None) -> int:
                        "TRIGGER_SIGNIN_SMTP_USER": "api_token",
                        "TRIGGER_SIGNIN_SMTP_FROM": values.get("TRIGGER_SIGNIN_SMTP_FROM") or "noreply@tervory.com",
                        "TRIGGER_SIGNIN_SMTP_PASSWORD": unseal(values["TRIGGER_SIGNIN_MASTERKEY"], sealed)})
+    # Tervory's own sign-up is on (compose default, founder 14 Dec 2026), so the sign-in's
+    # native self-registration stays off (setup.py configure_login).
+    values.setdefault("CLIENT_SIGNON_REGISTRATION_ENABLED", "true")
     email = values.get("TRIGGER_SIGNIN_ADMIN_EMAIL", "")
     os.environ.update({k: v for k, v in values.items() if k.startswith(("TRIGGER_SIGNIN_", "CLIENT_SIGNON_"))})
     with httpx.Client(base_url=ISSUER, timeout=60, follow_redirects=False,

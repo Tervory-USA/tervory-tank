@@ -101,6 +101,21 @@ def signin_config(token: str) -> dict:
     return record
 
 
+# Sign-up form wording (founder chose open, rate-limited sign-up on 14 Dec 2026). A
+# CLIENT_SIGNON_APPROVED_WORDING in SERVER_SETTINGS wins.
+SIGNUP_WORDING = {
+    "signon.heading": "Create your Tervory workspace",
+    "signon.first_name": "First name",
+    "signon.last_name": "Last name",
+    "signon.email": "Work email",
+    "signon.submit": "Create workspace",
+    "signon.check_email": "Check your email for a link to finish setting up your workspace.",
+    "signon.registration_unavailable": "Sign-up is not available right now. Please try again later.",
+    "signon.invalid_contact": "Check your name and email, then try again.",
+    "signon.registration_limited": "Too many sign-ups from here today. Please try again tomorrow.",
+}
+
+
 def wanted(settings: dict[str, str], record: dict) -> dict[str, str]:
     values = {
         "TANK_URL": "https://tank-api.tervory.com",
@@ -116,6 +131,9 @@ def wanted(settings: dict[str, str], record: dict) -> dict[str, str]:
         "TRIGGER_SIGNIN_ORG_TENANTS": json.dumps(record.get("organisations") or {}, sort_keys=True),
         "TERVORY_ADMIN_USER_IDS": ",".join(record.get("founders") or []),
         "NEXTAUTH_URL": "https://app.tervory.com",
+        # The Worker shows the sign-up form only with both (workspace/app/sign-up).
+        "CLIENT_SIGNON_REGISTRATION_ENABLED": settings.get("CLIENT_SIGNON_REGISTRATION_ENABLED") or "true",
+        "CLIENT_SIGNON_APPROVED_WORDING": settings.get("CLIENT_SIGNON_APPROVED_WORDING") or json.dumps(SIGNUP_WORDING),
     }
     if not values["TANK_API_KEY"]:
         raise SystemExit("SERVER_SETTINGS has no TANK_API_KEY")
