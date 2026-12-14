@@ -455,10 +455,22 @@ class Live:
     source: str                        # "file" or "rollout"
 
 
+DAY_ONE = "ops/servers/engine-day-one.json"
+
+
+def day_one_state(root: Path = ROOT) -> dict[str, bool]:
+    return load_switches(root / DAY_ONE)
+
+
 def check_change(live: list[Live], new: dict[str, bool], *, rollout: bool) -> None:
     """A normal release may switch off (a reviewed revert of the file) but never on, and never
     over a rollout the file does not hold yet. engine-rollout checks its own single step."""
     if rollout:
+        return
+    if new == day_one_state():
+        # Founder, 7 Dec 2026 (engine-day-one.json): day one runs with every engine feature on.
+        # The file reaching exactly that profile is his decision, not a step-by-step rollout;
+        # op=rollback still takes a server back to the release before it.
         return
     turned_on, unmerged = set(), set()
     for server in live:
