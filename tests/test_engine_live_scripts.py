@@ -490,8 +490,13 @@ def test_workflows_run_the_proof_after_both_servers_nightly_and_behind_founder_a
     flows = {name: yaml.safe_load((ROOT / '.github/workflows' / f'{name}.yml').read_text())
              for name in ('engine-live-proof', 'engine-side-by-side', 'engine-rollout', 'server-engine-images', 'server-release')}
     after = flows['server-release']['jobs']['engine-live-proof']
-    assert after['needs'] == 'release' and after['uses'] == './.github/workflows/engine-live-proof.yml'
-    assert after['with'] == {'trigger': 'deploy', 'commit': '${{ needs.release.outputs.sha }}'}
+    assert after['needs'] == 'release' and after['permissions'] == {'actions': 'write'}
+    start = after['steps'][0]
+    assert start['env']['SHA'] == '${{ needs.release.outputs.sha }}'
+    assert 'actions/workflows/engine-live-proof.yml/dispatches' in start['run']
+    assert "'inputs[trigger]=deploy'" in start['run'] and '"inputs[commit]=$SHA"' in start['run']
+    dispatch = flows['engine-live-proof'][True]['workflow_dispatch']['inputs']
+    assert 'deploy' in dispatch['trigger']['options'] and dispatch['commit']['type'] == 'string'
     assert after['if'] == "${{ needs.release.outputs.op == 'deploy' && needs.release.outputs.complete == 'true' }}"
     release_job = flows['server-release']['jobs']['release']
     promote = next(s for s in release_job['steps'] if s.get('id') == 'promote')

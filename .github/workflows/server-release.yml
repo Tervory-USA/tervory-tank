@@ -263,18 +263,26 @@ jobs:
 
   # The engine's live 20-run proof (engine-live-proof.yml), once every server of the layout runs the new release.
   # A failure opens the "Engine live proof failed" incident; a later pass closes it.
+  # Started as its own run, not called: a called workflow gets no production environment secrets,
+  # so it sent a stale key and Tank answered 404 (release run 49324323848). Its own run reads
+  # SERVER_SETTINGS, the key the servers run with.
   engine-live-proof:
     needs: release
     if: ${{ needs.release.outputs.op == 'deploy' && needs.release.outputs.complete == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
     permissions:
-      contents: read
-      issues: write
-    uses: ./.github/workflows/engine-live-proof.yml
-    with:
-      trigger: deploy
-      commit: ${{ needs.release.outputs.sha }}
-    secrets:
-      TANK_API_KEY: ${{ secrets.TANK_API_KEY }}
+      actions: write
+    steps:
+      - name: Start the engine live proof for this release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ needs.release.outputs.sha }}
+        run: |
+          gh api -X POST "repos/$REPO/actions/workflows/engine-live-proof.yml/dispatches" \
+            -f ref=main -f 'inputs[trigger]=deploy' -f "inputs[commit]=$SHA"
+          echo "Engine live proof started for $SHA: see the engine-live-proof workflow." >> "$GITHUB_STEP_SUMMARY"
 
   payee-audit-proof:
     needs: release
