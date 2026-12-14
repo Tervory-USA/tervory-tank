@@ -549,3 +549,20 @@ def test_proof_fetch_sends_its_own_user_agent(monkeypatch):
     status, body = proof.fetch('k')('GET', '/health', None)
     assert (status, body) == (200, {'ok': True})
     assert seen['User-agent'].startswith('tervory-engine-live-proof/')
+
+
+def test_proof_uses_the_key_the_servers_run_with(capsys):
+    # Tank answers 404 to any key but its own (release proof run 49203842650): SERVER_SETTINGS wins.
+    env = {'TANK_API_KEY': 'old-secret', 'SERVER_SETTINGS': '# note\nPOSTGRES_PASSWORD=p\nTANK_API_KEY=server-key\n',
+           'SERVER_SETTINGS_EXTRA': 'TANK_API_KEY=extra-key'}
+    assert proof.service_key(env) == ('server-key', 'SERVER_SETTINGS')
+    out = capsys.readouterr().out
+    assert 'not the key in SERVER_SETTINGS' in out and 'server-key' not in out and 'old-secret' not in out
+    assert proof.service_key({'TANK_API_KEY': 'k', 'SERVER_SETTINGS_EXTRA': 'TANK_API_KEY=extra'}) == ('extra', 'SERVER_SETTINGS')
+    assert proof.service_key({'TANK_API_KEY': 'k', 'SERVER_SETTINGS': 'TANK_API_KEY='}) == ('k', 'TANK_API_KEY secret')
+    assert proof.service_key({}) == ('', 'TANK_API_KEY secret')
+    import yaml
+    job = yaml.safe_load((ROOT / '.github/workflows/engine-live-proof.yml').read_text())['jobs']['proof']
+    assert job['environment'] == 'production'
+    step = next(s for s in job['steps'] if s.get('name') == 'Run the live proof on the deployed engine')
+    assert step['env']['SERVER_SETTINGS'] == '${{ secrets.SERVER_SETTINGS }}'

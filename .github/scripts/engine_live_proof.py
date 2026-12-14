@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Callable
 
 TANK = "https://tank.tervory.com"
+SETTING = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 PATHS = {"proof": "/v1/engine/live-proof/runs", "side-by-side": "/v1/engine/side-by-side/runs"}
 TITLES = {"proof": "Engine live proof failed", "side-by-side": "Engine side-by-side comparison failed"}
 POLL_S = 15
@@ -171,6 +172,25 @@ def alert(kind: str, row: dict, github, run_url: str) -> str:
     return "opened"
 
 
+def service_key(env=os.environ) -> tuple[str, str]:
+    """The Workspace key Server A's Tank runs with: SERVER_SETTINGS' TANK_API_KEY (the same .env
+    lines server-release writes to the server), else the TANK_API_KEY secret. Returns the key and
+    where it came from; never the value in any message."""
+    settings: dict[str, str] = {}
+    for text in (env.get("SERVER_SETTINGS_EXTRA", ""), env.get("SERVER_SETTINGS", "")):
+        for line in text.splitlines():
+            name, sep, value = line.strip().partition("=")
+            if sep and not name.startswith("#") and SETTING.fullmatch(name.strip()) and value.strip():
+                settings[name.strip()] = value.strip()
+    secret = env.get("TANK_API_KEY", "")
+    if settings.get("TANK_API_KEY"):
+        if secret and secret != settings["TANK_API_KEY"]:
+            print("::warning title=engine live proof::The TANK_API_KEY secret is not the key in SERVER_SETTINGS; "
+                  "using SERVER_SETTINGS, which is what the servers run with")
+        return settings["TANK_API_KEY"], "SERVER_SETTINGS"
+    return secret, "TANK_API_KEY secret"
+
+
 def main(argv: list[str] | None = None, call: Fetch | None = None, github=None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("kind", choices=sorted(PATHS))
@@ -187,10 +207,12 @@ def main(argv: list[str] | None = None, call: Fetch | None = None, github=None) 
     if args.kind == "side-by-side" and args.product:
         body["product"] = args.product
     if call is None:
-        key = os.environ.get("TANK_API_KEY", "")
+        key, source = service_key()
         if not key:
-            print("::error title=engine live proof::TANK_API_KEY secret is missing")
+            print("::error title=engine live proof::No TANK_API_KEY in SERVER_SETTINGS or the secret")
             return 2
+        print(f"::add-mask::{key}")
+        print(f"Service key from {source}.")
         call = fetch(key)
     row = run(args.kind, body, call)
     text = summary(args.kind, row)
