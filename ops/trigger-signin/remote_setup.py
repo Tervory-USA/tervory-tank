@@ -6,7 +6,10 @@ existed, so server-release now names a system user, tervory-ops, whose key deriv
 TRIGGER_SIGNIN_MASTERKEY (ops/servers/signin_system_key.py). This script signs a short-lived
 token with that key and runs the same steps as setup.py: the Tervory project and apps, the
 login policy, the org name, the admin's name, branding and login texts, email, and (mode
-reset) a password-reset email to the admin. Modes: check (read only), apply, reset.
+reset) a password-reset email to the admin. Modes: pubkey (prints the ops key's public half, no network),
+check (read only), apply, reset. apply takes SMTP_TOKEN_SEALED: a Cloudflare Email Sending
+token sealed (RSA-OAEP-SHA256, base64) to that public key, so it never appears in a log; it
+becomes the sender's password on Cloudflare's SMTP (smtp.mx.cloudflare.net:465, user api_token).
 Prints names and states only, never a credential.
 """
 from __future__ import annotations
@@ -20,9 +23,12 @@ import tempfile
 import time
 from pathlib import Path
 
+import base64
+
 import httpx
 import jwt
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -52,10 +58,22 @@ def settings() -> dict[str, str]:
     return values
 
 
-def token(masterkey: str) -> str:
+def private_key(masterkey: str):
     n, d, p, q = signin_system_key.numbers(masterkey)
-    key = rsa.RSAPrivateNumbers(p, q, d, rsa.rsa_crt_dmp1(d, p), rsa.rsa_crt_dmq1(d, q), rsa.rsa_crt_iqmp(p, q),
-                                rsa.RSAPublicNumbers(signin_system_key.E, n)).private_key()
+    return rsa.RSAPrivateNumbers(p, q, d, rsa.rsa_crt_dmp1(d, p), rsa.rsa_crt_dmq1(d, q), rsa.rsa_crt_iqmp(p, q),
+                                 rsa.RSAPublicNumbers(signin_system_key.E, n)).private_key()
+
+
+def unseal(masterkey: str, sealed: str) -> str:
+    plain = private_key(masterkey).decrypt(base64.b64decode(sealed), padding.OAEP(
+        mgf=padding.MGF1(algorithm=hashes.SHA256()), algorithm=hashes.SHA256(), label=None)).decode().strip()
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::add-mask::{plain}", flush=True)
+    return plain
+
+
+def token(masterkey: str) -> str:
+    key = private_key(masterkey)
     now = int(time.time())
     return jwt.encode({"iss": signin_system_key.USER, "sub": signin_system_key.USER, "aud": ISSUER,
                        "iat": now, "exp": now + 1800}, key, algorithm="RS256")
@@ -122,11 +140,20 @@ def brand_assets(work: Path) -> Path:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["check", "apply", "reset"])
+    parser.add_argument("mode", choices=["pubkey", "check", "apply", "reset"])
     args = parser.parse_args(argv)
     values = settings()
     if not values.get("TRIGGER_SIGNIN_MASTERKEY"):
         raise SystemExit("SERVER_SETTINGS has no TRIGGER_SIGNIN_MASTERKEY")
+    if args.mode == "pubkey":
+        print(signin_system_key.public_pem(values["TRIGGER_SIGNIN_MASTERKEY"]))
+        return 0
+    sealed = os.environ.get("SMTP_TOKEN_SEALED", "").strip()
+    if sealed and not values.get("TRIGGER_SIGNIN_SMTP_PASSWORD"):
+        values.update({"TRIGGER_SIGNIN_SMTP_HOST": "smtp.mx.cloudflare.net", "TRIGGER_SIGNIN_SMTP_PORT": "465",
+                       "TRIGGER_SIGNIN_SMTP_USER": "api_token",
+                       "TRIGGER_SIGNIN_SMTP_FROM": values.get("TRIGGER_SIGNIN_SMTP_FROM") or "noreply@tervory.com",
+                       "TRIGGER_SIGNIN_SMTP_PASSWORD": unseal(values["TRIGGER_SIGNIN_MASTERKEY"], sealed)})
     email = values.get("TRIGGER_SIGNIN_ADMIN_EMAIL", "")
     os.environ.update({k: v for k, v in values.items() if k.startswith(("TRIGGER_SIGNIN_", "CLIENT_SIGNON_"))})
     with httpx.Client(base_url=ISSUER, timeout=60, follow_redirects=False,
