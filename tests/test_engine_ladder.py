@@ -23,6 +23,10 @@ def test_rung_order_and_exact_eval(monkeypatch):
     # A free local baseline never climbs to a paid seat; only smaller local rungs sit below it.
     assert engine.order({'model': 'local-large'}) == ['local', 'local-large']
     assert engine.order({'model': 'local'}) == ['local']
+    # An offline local baseline still falls through to the open seats.
+    monkeypatch.delenv('ENGINE_LOCAL_URL')
+    assert engine.order({'model': 'local-large'}) == list(engine.OPEN)
+    enable_local(monkeypatch)
     assert engine.score('billing', 'not billing', 'exact') == 0
     assert engine.score({'label': 'billing'}, '{"label":"billing"}', 'exact') == 1
 
