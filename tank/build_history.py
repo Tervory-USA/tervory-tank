@@ -25,7 +25,7 @@ PLATFORM = uuid.UUID("00000000-0000-0000-0000-000000000001")
 PREFIX = "build-history/"
 PART = re.compile(r"build-history/[0-9]{8}T[0-9]{4}Z-[0-9]+/part-[0-9]{4}\.jsonl")
 TASKS = frozenset({"opli.pr_change", "opli.pr_rejected", "opli.pr_reverted", "opli.ci_fix",
-                   "opli.review_fix", "opli.founder_correction", "opli.shadow_task"})
+                   "opli.review_fix", "opli.founder_correction", "opli.pr_comment", "opli.shadow_task"})
 MAX_ROW_BYTES = 256 * 1024
 
 SCHEMA = """

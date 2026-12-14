@@ -15,6 +15,7 @@ Record kinds (``task_type`` always starts with ``opli.``, the Tervor Code produc
                         commit's diff that made the checks pass                    (positive)
 * ``opli.review_fix``   a review comment on a hunk -> the next commit's change to that file
 * ``opli.founder_correction``  the PR context -> the founder's own words on it     (positive)
+* ``opli.pr_comment``   an agent's report posted under the founder's login (judging only)
 
 Each record names who wrote its output (``provider``): engine rule 3 lets Anthropic, OpenAI,
 Google, xAI and Moonshot outputs judge Tervor but never train it, so agent-written diffs (claude/,
@@ -345,15 +346,27 @@ def pr_records(gh: GitHub, repo: str, pr: dict, reverted: set[int]) -> list[dict
     return records
 
 
-def _founder(repo, detail, task, ref, body, path=None, hunk=None, state=None) -> dict | None:
-    """The founder's own words. Agent sessions post under his login too: a comment that carries an
-    agent's footer or signature is the agent's, not his, and is not a correction."""
-    if text_provider(body, "human") != "human" or AGENT_MARKS.search(body or ""):
-        COUNTS.add("agent_comments_under_founder_login")
-        return None
-    return base_record(repo, detail, "opli.founder_correction", f"founder-{ref}", polarity="positive",
-                       input={**task, "path": path, "hunk": scrub(hunk, 6000) if hunk else None, "review_state": state},
-                       output={"text": scrub(body, 6000)}, approved_by="founder", provider="human")
+HUMAN_SHAPE = re.compile(r"[#*`\[\]|]|https?://|\b[0-9a-f]{12,40}\b|^(?:Merged|Final|Head|Reviewed|Repairs|Runtime)\b",
+                         re.I | re.M)
+
+
+def human_words(body: str | None) -> bool:
+    """Every agent in this build posts under the founder's GitHub login, so the login proves
+    nothing. Only a short plain comment with no agent footer, markdown, links or commit hashes
+    reads as his own words; anything else is an agent's report (provider unknown, judging only)."""
+    text = (body or "").strip()
+    return bool(text) and len(text) <= 400 and not AGENT_MARKS.search(text) \
+        and text_provider(text, "human") == "human" and not HUMAN_SHAPE.search(text)
+
+
+def _founder(repo, detail, task, ref, body, path=None, hunk=None, state=None) -> dict:
+    context = {**task, "path": path, "hunk": scrub(hunk, 6000) if hunk else None, "review_state": state}
+    if human_words(body):
+        return base_record(repo, detail, "opli.founder_correction", f"founder-{ref}", polarity="positive",
+                           input=context, output={"text": scrub(body, 6000)}, approved_by="founder", provider="human")
+    COUNTS.add("agent_comments_under_founder_login")
+    return base_record(repo, detail, "opli.pr_comment", f"comment-{ref}", polarity="positive", input=context,
+                       output={"text": scrub(body, 6000)}, approved_by="comment", provider="unknown")
 
 
 REVERT = re.compile(r'Revert "(.+)"|reverts? (?:#|pull request #)(\d+)', re.I)

@@ -86,7 +86,7 @@ def test_collect_writes_every_kind_of_record_and_skips_lock_prs(tmp_path):
     lines = [json.loads(line) for name in summary["parts"] for line in (tmp_path / name).read_text().splitlines()]
     kinds = sorted(r["task_type"] for r in lines)
     assert kinds == ["opli.ci_fix", "opli.founder_correction", "opli.founder_correction",
-                     "opli.pr_change", "opli.review_fix", "opli.shadow_task"]
+                     "opli.pr_change", "opli.pr_comment", "opli.review_fix", "opli.shadow_task"]
     assert all(r["pr"] == 4 for r in lines)  # the lock PR taught nothing
     change = next(r for r in lines if r["task_type"] == "opli.pr_change")
     assert change["approved_by"] == "merged by zenascapetown-code" and change["licence"] == "Tervory-owned source"
@@ -98,11 +98,19 @@ def test_collect_writes_every_kind_of_record_and_skips_lock_prs(tmp_path):
     review = next(r for r in lines if r["task_type"] == "opli.review_fix")
     assert review["input"]["comment"] == "Use 3, not 2." and review["output"]["commit"] == "c2"
     assert {r["output"]["text"] for r in lines if r["task_type"] == "opli.founder_correction"} == {"Use 3, not 2.", "Ship it."}
-    assert summary["records"] == 6
+    assert summary["records"] == 7
     # Engine rule 3: the agent-written diff judges, the founder's own words train.
     assert change["provider"] == "anthropic" and fix["provider"] == "anthropic"
     assert {r["provider"] for r in lines if r["task_type"] == "opli.founder_correction"} == {"human"}
     assert summary["counts"]["agent_comments_under_founder_login"] == 1
+
+
+def test_only_short_plain_comments_read_as_the_founders_own_words():
+    assert collector.human_words("No. Keep the old price, the founder decides this.")
+    for agent in ("Merged main into the existing branch.", "Final cloud proof: 156 cases passed.",
+                  "See [the run](https://x)", "Fixed in `abc`", "Head be76b88c7222ab882a674f26b3ac0441431351a4 ok",
+                  "x" * 401, ""):
+        assert not collector.human_words(agent)
 
 
 def test_providers_follow_the_branch_and_the_agents_footer():
