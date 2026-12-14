@@ -184,6 +184,10 @@ def wanted(settings: dict[str, str], record: dict) -> dict[str, str]:
         "CLIENT_SIGNON_REGISTRATION_ENABLED": settings.get("CLIENT_SIGNON_REGISTRATION_ENABLED") or "true",
         "CLIENT_SIGNON_APPROVED_WORDING": settings.get("CLIENT_SIGNON_APPROVED_WORDING") or json.dumps(SIGNUP_WORDING),
         "CLIENT_SIGNON_TERMS_URL": settings.get("CLIENT_SIGNON_TERMS_URL") or TERMS_URL,
+        # The Zin.Zan account viewer (workspace/app/zinzan/viewer-bridge.ts): same defaults as the
+        # server Workspace in docker-compose.yml. Without both, /v1/zinzan/private-viewer/* is 503.
+        "ZINZAN_PRIVATE_ACCOUNT_BRIDGE": settings.get("ZINZAN_PRIVATE_ACCOUNT_BRIDGE") or "tank-signed-v1",
+        "ZINZAN_CONSOLE_ORIGIN": settings.get("ZINZAN_CONSOLE_ORIGIN") or "https://zinzan.tervory.com",
     }
     if not values["TANK_API_KEY"]:
         raise SystemExit("SERVER_SETTINGS has no TANK_API_KEY")
