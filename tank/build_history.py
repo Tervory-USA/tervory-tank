@@ -4,7 +4,8 @@ The build-history workflow (ops/training/build_history.py) writes scrubbed JSONL
 own pull requests, diffs, reviews, CI fixes, reverts and the founder's corrections to R2 under
 the platform tenant's ``training/build-history/`` prefix. This drains each new part once into
 ``tank.training_pairs``: agent ``opli``, Tervory-owned (``client_matter`` false, never public),
-licence ``Tervory-owned source``, negatives kept inactive. A row is checked against Tank's own
+licence ``Tervory-owned source``, negatives kept inactive, and ``teacher_model`` naming who wrote
+the output (engine rule 3: agent-written diffs judge Opli, they never train it). A row is checked against Tank's own
 code-history credential mask once more; a line that still matches drops the row.
 
 On unless BUILD_HISTORY_INGEST=off. Without R2 credentials it does nothing.
@@ -64,6 +65,9 @@ def admit(record: Any) -> dict | None:
         "approved_by": str(record.get("approved_by") or "merged")[:200],
         "holdout": bool(record.get("holdout")), "active": not negative,
         "polarity": "negative" if negative else "positive",
+        # Engine rule 3: who wrote the output. Tervor's dataset builder reads it from teacher_model
+        # and keeps barred providers' rows for judging only. No name means unknown (fails closed).
+        "teacher_model": str(record.get("provider") or "unknown")[:100],
     }
 
 
@@ -81,12 +85,14 @@ async def ingest_part(conn, name: str, data: bytes, region: str) -> tuple[int, i
             continue
         await conn.execute(
             """INSERT INTO tank.training_pairs(tenant_id,region,agent,task_type,input,output,approved_by,
-               source,source_ref,holdout,client_matter,public,active,polarity,licence)
-            VALUES($1,$2,'opli',$3,$4::jsonb,$5::jsonb,$6,$7,$8,$9,false,false,$10,$11,'Tervory-owned source')
+               source,source_ref,holdout,client_matter,public,active,polarity,licence,teacher_model)
+            VALUES($1,$2,'opli',$3,$4::jsonb,$5::jsonb,$6,$7,$8,$9,false,false,$10,$11,'Tervory-owned source',$12)
             ON CONFLICT(tenant_id,region,source,source_ref) DO UPDATE SET input=EXCLUDED.input,
-              output=EXCLUDED.output, active=EXCLUDED.active, polarity=EXCLUDED.polarity""",
+              output=EXCLUDED.output, active=EXCLUDED.active, polarity=EXCLUDED.polarity,
+              teacher_model=EXCLUDED.teacher_model""",
             PLATFORM, region, row["task_type"], json.dumps(row["input"]), json.dumps(row["output"]),
-            row["approved_by"], row["source"], row["source_ref"], row["holdout"], row["active"], row["polarity"])
+            row["approved_by"], row["source"], row["source_ref"], row["holdout"], row["active"], row["polarity"],
+            row["teacher_model"])
         stored += 1
     await conn.execute(
         """INSERT INTO tank.build_history_parts(name,rows,dropped) VALUES($1,$2,$3)

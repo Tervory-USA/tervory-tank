@@ -16,6 +16,11 @@ Record kinds (``task_type`` always starts with ``opli.``, the Tervor Code produc
 * ``opli.review_fix``   a review comment on a hunk -> the next commit's change to that file
 * ``opli.founder_correction``  the PR context -> the founder's own words on it     (positive)
 
+Each record names who wrote its output (``provider``): engine rule 3 lets Anthropic, OpenAI,
+Google, xAI and Moonshot outputs judge Tervor but never train it, so agent-written diffs (claude/,
+codex/, anti/, grok/ branches) are judging references and eval tasks; the founder's own words
+(``human``) and our tools' output (``tervory``) train.
+
 PayCo (tervory-pay) and Broadcast Studio (tervory-opli ``studio/``) changes are also written
 as ``shadow`` tasks: Opli shadows the build of those products (founder's plans) by attempting
 each task from its parent commit and being scored against the accepted diff.
@@ -72,6 +77,37 @@ _PATTERNS = [
 ]
 SECRET = re.compile("|".join(_PATTERNS), re.I)
 PRIVATE_KEY = re.compile(r"-----BEGIN ((?:RSA |OPENSSH |EC |DSA |PGP |ENCRYPTED )?PRIVATE KEY)-----[\s\S]*?(?:-----END \1-----|$)")
+
+
+# Engine rule 3 (tank/training_jobs/tervor_providers.py): outputs written by Anthropic, OpenAI,
+# Google, xAI or Moonshot models may judge Tervor but never train it. Most of this build was
+# written by agents (claude/, codex/, anti/, grok/ branches), so every record names who wrote its
+# output. Those rows score Opli's shadow attempts and serve as eval tasks; the founder's own words
+# and code ("human") and our deterministic tools ("tervory") train.
+BRANCH_PROVIDERS = {"claude": "anthropic", "codex": "openai", "anti": "google", "antigravity": "google",
+                    "gemini": "google", "grok": "xai", "kimi": "moonshot", "lock": "tervory",
+                    "automation": "tervory", "dependabot": "tervory"}
+AGENT_MARKS = re.compile(r"Generated (?:by|with) \[?Claude|Claude Code|Co-Authored-By: Claude|claude\.ai/code|"
+                         r"Codex|chatgpt\.com|Antigravity|Gemini|Grok|Cursor Agent|🤖", re.I)
+
+
+def branch_provider(branch: str | None) -> str:
+    head = (branch or "").split("/", 1)[0].lower()
+    return BRANCH_PROVIDERS.get(head, "unknown")
+
+
+def text_provider(text: str | None, fallback: str) -> str:
+    """Who wrote a comment or commit message: an agent's footer names it, else the fallback."""
+    body = text or ""
+    if re.search(r"Claude|anthropic", body, re.I) and AGENT_MARKS.search(body):
+        return "anthropic"
+    if re.search(r"Codex|chatgpt", body, re.I):
+        return "openai"
+    if re.search(r"Antigravity|Gemini", body, re.I):
+        return "google"
+    if re.search(r"\bGrok\b", body, re.I):
+        return "xai"
+    return fallback
 
 
 class Counts(dict):
@@ -192,12 +228,14 @@ def failing_checks(gh: GitHub, repo: str, sha: str) -> list[dict]:
 
 
 def base_record(repo: str, pr: dict, kind_task: str, ref: str, *, polarity: str, input: dict, output: dict,
-                approved_by: str, product: str = "opli") -> dict:
+                approved_by: str, product: str = "opli", provider: str | None = None) -> dict:
     name = repo.split("/", 1)[1]
+    provider = provider or branch_provider((pr.get("head") or {}).get("ref"))
+    COUNTS.add(f"provider_{provider}")
     return {
         "id": stable_id(repo, pr["number"], kind_task, ref),
         "tenant_id": PLATFORM, "agent": "opli", "product": product, "kind": "own",
-        "task_type": kind_task, "provider": "tervory", "licence": LICENCE,
+        "task_type": kind_task, "provider": provider, "licence": LICENCE,
         "source": f"github:{repo}", "source_ref": f"{name}#{pr['number']}:{ref}",
         "repository": name, "pr": pr["number"], "url": pr.get("html_url"),
         "author": (pr.get("user") or {}).get("login"), "approved_by": approved_by,
@@ -261,8 +299,10 @@ def pr_records(gh: GitHub, repo: str, pr: dict, reverted: set[int]) -> list[dict
             fix_files, _ = patch_of(fix.get("files") or [])
             if not fix_files:
                 continue
+            fallback = branch_provider((detail.get("head") or {}).get("ref"))
             records.append(base_record(
                 repo, detail, "opli.ci_fix", after["sha"], polarity="positive",
+                provider=text_provider(fix.get("commit", {}).get("message"), fallback),
                 input={"repository": name, "task": task["title"], "failing_commit": before["sha"],
                        "failing_checks": bad, "message": scrub(before.get("commit", {}).get("message"), 2000)},
                 output={"commit": after["sha"], "message": scrub(fix.get("commit", {}).get("message"), 2000),
@@ -279,8 +319,10 @@ def pr_records(gh: GitHub, repo: str, pr: dict, reverted: set[int]) -> list[dict
             fix = gh.get(f"/repos/{repo}/commits/{sha}") or {}
             touched, _ = patch_of([f for f in fix.get("files") or [] if f.get("filename") == path])
             if touched:
+                fallback = branch_provider((detail.get("head") or {}).get("ref"))
                 records.append(base_record(
                     repo, detail, "opli.review_fix", f"{comment.get('id')}:{sha}", polarity="positive",
+                    provider=text_provider(fix.get("commit", {}).get("message"), fallback),
                     input={"repository": name, "task": task["title"], "path": path, "reviewer": who,
                            "comment": scrub(comment.get("body"), 4000), "hunk": scrub(comment.get("diff_hunk"), 6000)},
                     output={"commit": sha, "files": touched}, approved_by=f"review by {who}"))
@@ -297,15 +339,21 @@ def pr_records(gh: GitHub, repo: str, pr: dict, reverted: set[int]) -> list[dict
             records.append(_founder(repo, detail, task, f"review-{review.get('id')}", review.get("body"),
                                     state=review.get("state")))
 
+    records = [r for r in records if r is not None]
     for record in records:
         record["holdout"] = holdout(record)
-    return [r for r in records if r is not None]
+    return records
 
 
-def _founder(repo, detail, task, ref, body, path=None, hunk=None, state=None) -> dict:
+def _founder(repo, detail, task, ref, body, path=None, hunk=None, state=None) -> dict | None:
+    """The founder's own words. Agent sessions post under his login too: a comment that carries an
+    agent's footer or signature is the agent's, not his, and is not a correction."""
+    if text_provider(body, "human") != "human" or AGENT_MARKS.search(body or ""):
+        COUNTS.add("agent_comments_under_founder_login")
+        return None
     return base_record(repo, detail, "opli.founder_correction", f"founder-{ref}", polarity="positive",
                        input={**task, "path": path, "hunk": scrub(hunk, 6000) if hunk else None, "review_state": state},
-                       output={"text": scrub(body, 6000)}, approved_by="founder")
+                       output={"text": scrub(body, 6000)}, approved_by="founder", provider="human")
 
 
 REVERT = re.compile(r'Revert "(.+)"|reverts? (?:#|pull request #)(\d+)', re.I)
