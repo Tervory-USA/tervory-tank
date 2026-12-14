@@ -68,20 +68,30 @@ try {
   step(`Page: ${new URL(page.url()).pathname} HTTP ok`);
   await page.getByText('Connect GitHub').waitFor({timeout: 30000});
   await shot('connect-github');
-  await page.locator('input[type="password"]').fill(token);
-  await page.getByRole('button', {name: 'Save'}).click();
+  const tokenField = page.locator('input[type="password"]');
+  const save = page.getByRole('button', {name: 'Save'});
+  for (let attempt = 0; attempt < 5 && !(await save.isEnabled().catch(() => false)); attempt++) {
+    await tokenField.click();
+    await tokenField.fill('');
+    await tokenField.pressSequentially(token, {delay: 10});
+    await page.waitForTimeout(800);
+  }
+  await save.click();
   const filter = page.getByPlaceholder('Filter, or type owner/repository');
   await filter.waitFor({timeout: 30000});
   step('GitHub connected');
   // The run's token belongs to an app installation, so type the repository instead of listing.
-  await filter.fill(repo);
+  await filter.click(); await filter.pressSequentially(repo, {delay: 20});
   await page.waitForTimeout(1500);
   await shot('choose-repository');
   await page.getByRole('button', {name: `Open ${repo}`}).click();
   await page.getByText(/What should change in/).waitFor({timeout: 60000});
   step(`Opened ${repo}`);
   await shot('repository-open');
-  await page.getByPlaceholder('Ask OPLI to change something').fill(ask);
+  const box = page.getByPlaceholder('Ask OPLI to change something');
+  for (let attempt = 0; attempt < 5 && !(await page.getByRole('button', {name: 'Send'}).isEnabled().catch(() => false)); attempt++) {
+    await box.click(); await box.fill(''); await box.pressSequentially(ask, {delay: 5}); await page.waitForTimeout(800);
+  }
   await shot('ask');
   await page.getByRole('button', {name: 'Send'}).click();
   const applied = page.getByRole('button', {name: 'Apply'}).first();
