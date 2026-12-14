@@ -130,6 +130,27 @@ def state(api: Api, email: str) -> dict:
     return report
 
 
+def probe(client: httpx.Client) -> None:
+    """Which APIs accept the ops token (status codes only); sets the org header when found."""
+    report = {}
+    response = client.post("/system/v1/instances/_search", json={"query": {"limit": 5}})
+    report["system_instances"] = response.status_code
+    instances = response.json().get("result", []) if response.is_success else []
+    report["instance_count"] = len(instances)
+    for path in ("/admin/v1/orgs/default", "/admin/v1/healthz",
+                 "/auth/v1/users/me", "/management/v1/orgs/me"):
+        report[path] = client.get(path).status_code
+    if report["/management/v1/orgs/me"] != 200:
+        default = client.get("/admin/v1/orgs/default")
+        org_id = (default.json().get("org") or {}).get("id") if default.is_success else ""
+        if org_id:
+            client.headers["x-zitadel-orgid"] = org_id
+            report["management_with_org_header"] = client.get("/management/v1/orgs/me").status_code
+    challenge = client.get("/management/v1/orgs/me").headers.get("www-authenticate", "")
+    report["www_authenticate"] = challenge[:200]
+    print(json.dumps({"probe": report}, indent=1), flush=True)
+
+
 def brand_assets(work: Path) -> Path:
     brand = work / "brand"
     brand.mkdir()
@@ -159,6 +180,7 @@ def main(argv=None) -> int:
     with httpx.Client(base_url=ISSUER, timeout=60, follow_redirects=False,
                       headers={"User-Agent": UA, "Authorization": "Bearer " + token(values["TRIGGER_SIGNIN_MASTERKEY"])}) as client:
         api = Api(client)
+        probe(client)
         print(json.dumps({"before": state(api, email)}, indent=1), flush=True)
         if args.mode == "check":
             return 0
