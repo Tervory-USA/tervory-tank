@@ -1561,6 +1561,7 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `IMAGE_SERVERS_DB` | No | Set by the release: the servers' own Postgres image (ops/servers/db) by commit and digest; never set by hand. Compose refuses to start the database without it. |
 | `DB_BACKUP_PASSPHRASE` | Yes | Set by the release, derived from BACKUP_AGE_KEY; never set by hand. Encrypts the database's backups in R2. Compose refuses to start the database without it. |
 | `TRIGGER_SIGNIN_SYSTEM_KEY_DATA` | Yes | Set by the release, derived from TRIGGER_SIGNIN_MASTERKEY (ops/servers/signin_system_key.py); never set by hand. The public half of the sign-in's ops key (system user tervory-ops), which the signin-setup workflow signs with. Compose refuses to start the sign-in without it. |
+| `SMTP_TOKEN_SEALED` | No | Never a stored setting: the signin-setup workflow's input, a Cloudflare Email Sending token sealed (RSA-OAEP) to the sign-in's ops key, so it never shows in a log. apply makes it the sign-in's email sender password. |
 | `IMAGE_PRODUCT_TIGER_ROOM` | No | The release sets this from the product commit and digest in products-lock.json. |
 | `RELEASE_ID` | No | Set by the release; never set by hand. Tank's /health reports it, so a deploy waits for that exact release (two releases of one commit differ only by their engine switches). |
 | `RELEASE_SHA` | No | Set by the release; never set by hand. Compose refuses to start Tank without it. |
