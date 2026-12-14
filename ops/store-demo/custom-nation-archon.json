@@ -1,0 +1,294 @@
+{
+ "about": "Archon demo catalogue for the Custom Nation demo store (copied from tervory-rig tests/fixtures/rig_catalogues/aurora, 14 Dec 2026). Prices and stock are demo figures in ZAR selling prices. No product photos exist yet, so every item shows the Custom Nation logo.",
+ "products": [
+  {
+   "sku": "ARCHON-TYPE-B",
+   "gtin": "",
+   "name": "Archon Type B",
+   "brand": "Archon Firearms",
+   "category": "Pistols",
+   "price": "24990.00",
+   "currency": "ZAR",
+   "image_url": "https://customnation.co.za/images/custom-nation-logo.png",
+   "product_url": "",
+   "family": "ARCHON-TYPE-B",
+   "active": "yes"
+  },
+  {
+   "sku": "ARCHON-TYPE-A",
+   "gtin": "",
+   "name": "Archon Type A",
+   "brand": "Archon Firearms",
+   "category": "Pistols",
+   "price": "26990.00",
+   "currency": "ZAR",
+   "image_url": "https://customnation.co.za/images/custom-nation-logo.png",
+   "product_url": "",
+   "family": "ARCHON-TYPE-A",
+   "active": "yes"
+  },
+  {
+   "sku": "ARCHON-TYPE-B-PORTED",
+   "gtin": "",
+   "name": "Archon Type B Ported",
+   "brand": "Archon Firearms",
+   "category": "Pistols",
+   "price": "28490.00",
+   "currency": "ZAR",
+   "image_url": "https://customnation.co.za/images/custom-nation-logo.png",
+   "product_url": "",
+   "family": "ARCHON-TYPE-B",
+   "active": "yes"
+  },
+  {
+   "sku": "ARCHON-DOT-RMS",
+   "gtin": "",
+   "name": "RMS footprint red dot",
+   "brand": "Archon Firearms",
+   "category": "Sights",
+   "price": "6490.00",
+   "currency": "ZAR",
+   "image_url": "https://customnation.co.za/images/custom-nation-logo.png",
+   "product_url": "",
+   "family": "",
+   "active": "yes"
+  },
+  {
+   "sku": "ARCHON-DOT-RMR",
+   "gtin": "",
+   "name": "RMR footprint red dot",
+   "brand": "Archon Firearms",
+   "category": "Sights",
+   "price": "8990.00",
+   "currency": "ZAR",
+   "image_url": "https://customnation.co.za/images/custom-nation-logo.png",
+   "product_url": "",
+   "family": "",
+   "active": "yes"
+  },
+  {
+   "sku": "ARCHON-DOT-ACRO",
+   "gtin": "",
+   "name": "ACRO footprint red dot",
+   "brand": "Archon Firearms",
+   "category": "Sights",
+   "price": "11490.00",
+   "currency": "ZAR",
+   "image_url": "https://customnation.co.za/images/custom-nation-logo.png",
+   "product_url": "",
+   "family": "",
+   "active": "yes"
+  },
+  {
+   "sku": "ARCHON-TRIGGER-PERF",
+   "gtin": "",
+   "name": "Performance Trigger",
+   "brand": "Archon Firearms",
+   "category": "Triggers",
+   "price": "3590.00",
+   "currency": "ZAR",
+   "image_url": "https://customnation.co.za/images/custom-nation-logo.png",
+   "product_url": "",
+   "family": "",
+   "active": "yes"
+  },
+  {
+   "sku": "ARCHON-MAG-12",
+   "gtin": "",
+   "name": "Magazine 12 rounds",
+   "brand": "Archon Firearms",
+   "category": "Magazines",
+   "price": "1190.00",
+   "currency": "ZAR",
+   "image_url": "https://customnation.co.za/images/custom-nation-logo.png",
+   "product_url": "",
+   "family": "",
+   "active": "yes"
+  },
+  {
+   "sku": "ARCHON-MAG-15",
+   "gtin": "",
+   "name": "Magazine 15 rounds",
+   "brand": "Archon Firearms",
+   "category": "Magazines",
+   "price": "1190.00",
+   "currency": "ZAR",
+   "image_url": "https://customnation.co.za/images/custom-nation-logo.png",
+   "product_url": "",
+   "family": "",
+   "active": "yes"
+  },
+  {
+   "sku": "ARCHON-MAG-18",
+   "gtin": "",
+   "name": "Magazine 18 rounds",
+   "brand": "Archon Firearms",
+   "category": "Magazines",
+   "price": "1290.00",
+   "currency": "ZAR",
+   "image_url": "https://customnation.co.za/images/custom-nation-logo.png",
+   "product_url": "",
+   "family": "",
+   "active": "yes"
+  },
+  {
+   "sku": "ARCHON-LIGHT",
+   "gtin": "",
+   "name": "Weapon light",
+   "brand": "Archon Firearms",
+   "category": "Lights",
+   "price": "4290.00",
+   "currency": "ZAR",
+   "image_url": "https://customnation.co.za/images/custom-nation-logo.png",
+   "product_url": "",
+   "family": "",
+   "active": "yes"
+  },
+  {
+   "sku": "ARCHON-HOLSTER-TB",
+   "gtin": "",
+   "name": "Type B holster",
+   "brand": "Archon Firearms",
+   "category": "Holsters",
+   "price": "1490.00",
+   "currency": "ZAR",
+   "image_url": "https://customnation.co.za/images/custom-nation-logo.png",
+   "product_url": "",
+   "family": "",
+   "active": "yes"
+  },
+  {
+   "sku": "ARCHON-RMR-SCREWS",
+   "gtin": "",
+   "name": "RMR mounting screw pack",
+   "brand": "Archon Firearms",
+   "category": "Parts",
+   "price": "290.00",
+   "currency": "ZAR",
+   "image_url": "https://customnation.co.za/images/custom-nation-logo.png",
+   "product_url": "",
+   "family": "",
+   "active": "yes"
+  },
+  {
+   "sku": "ARCHON-TB-THREADED",
+   "gtin": "",
+   "name": "Archon Type B threaded barrel",
+   "brand": "Archon Firearms",
+   "category": "Barrels",
+   "price": "2990.00",
+   "currency": "ZAR",
+   "image_url": "https://customnation.co.za/images/custom-nation-logo.png",
+   "product_url": "",
+   "family": "",
+   "active": "yes"
+  },
+  {
+   "sku": "ARCHON-TB-135",
+   "gtin": "",
+   "name": "Archon Type B 13.5x1 LH barrel",
+   "brand": "Archon Firearms",
+   "category": "Barrels",
+   "price": "2990.00",
+   "currency": "ZAR",
+   "image_url": "https://customnation.co.za/images/custom-nation-logo.png",
+   "product_url": "",
+   "family": "",
+   "active": "yes"
+  }
+ ],
+ "rig": {
+  "fits": [
+   {
+    "part_sku": "ARCHON-DOT-RMR",
+    "fits_sku": null,
+    "fits_family": "ARCHON-TYPE-B",
+    "note": "Fits your RMR cut"
+   },
+   {
+    "part_sku": "ARCHON-DOT-RMS",
+    "fits_sku": null,
+    "fits_family": "ARCHON-TYPE-B",
+    "note": "Needs RMS cut"
+   },
+   {
+    "part_sku": "ARCHON-DOT-ACRO",
+    "fits_sku": null,
+    "fits_family": "ARCHON-TYPE-B",
+    "note": "Needs ACRO cut"
+   },
+   {
+    "part_sku": "ARCHON-TRIGGER-PERF",
+    "fits_sku": null,
+    "fits_family": "ARCHON-TYPE-B",
+    "note": "Made for Type B"
+   },
+   {
+    "part_sku": "ARCHON-MAG-12",
+    "fits_sku": null,
+    "fits_family": "ARCHON-TYPE-B",
+    "note": "Fits Type B"
+   },
+   {
+    "part_sku": "ARCHON-MAG-15",
+    "fits_sku": null,
+    "fits_family": "ARCHON-TYPE-B",
+    "note": "Fits Type B"
+   },
+   {
+    "part_sku": "ARCHON-MAG-18",
+    "fits_sku": null,
+    "fits_family": "ARCHON-TYPE-B",
+    "note": "Fits Type B"
+   },
+   {
+    "part_sku": "ARCHON-RMR-SCREWS",
+    "fits_sku": null,
+    "fits_family": "ARCHON-TYPE-B",
+    "note": "Fits the RMR cut"
+   },
+   {
+    "part_sku": "ARCHON-TB-THREADED",
+    "fits_sku": null,
+    "fits_family": "ARCHON-TYPE-B",
+    "note": "1/2-28 threaded barrel, suppressor ready"
+   },
+   {
+    "part_sku": "ARCHON-TB-135",
+    "fits_sku": null,
+    "fits_family": "ARCHON-TYPE-B",
+    "note": "13.5x1 LH barrel option"
+   },
+   {
+    "part_sku": "ARCHON-MAG-12",
+    "fits_sku": null,
+    "fits_family": "ARCHON-TYPE-A",
+    "note": "Ships with the Type A. https://archonfirearms.com/product/type-a/"
+   },
+   {
+    "part_sku": "ARCHON-MAG-15",
+    "fits_sku": null,
+    "fits_family": "ARCHON-TYPE-A",
+    "note": "Ships with the Type A. https://archonfirearms.com/product/type-a/"
+   },
+   {
+    "part_sku": "ARCHON-MAG-18",
+    "fits_sku": null,
+    "fits_family": "ARCHON-TYPE-A",
+    "note": "Ships with the Type A. https://archonfirearms.com/product/type-a/"
+   },
+   {
+    "part_sku": "ARCHON-LIGHT",
+    "fits_sku": null,
+    "fits_family": "ARCHON-TYPE-B",
+    "note": "1913 Picatinny. https://archonfirearms.com/"
+   },
+   {
+    "part_sku": "ARCHON-LIGHT",
+    "fits_sku": null,
+    "fits_family": "ARCHON-TYPE-A",
+    "note": "Picatinny rail. The Type B instructions apply in full to the Type A. https://archonfirearms.com/wp-content/uploads/2026/02/Manual_US_2026.pdf"
+   }
+  ]
+ }
+}
