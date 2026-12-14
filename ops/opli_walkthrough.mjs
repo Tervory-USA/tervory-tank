@@ -41,12 +41,23 @@ try {
   await page.waitForLoadState('load');
   const login = page.locator('input[name="loginName"], #loginName, input[type="email"], input[autocomplete="username"]').first();
   await login.waitFor({state: 'visible', timeout: 20000});
-  await login.fill(email);
-  await page.locator('#submit-button, button[type="submit"]').first().click();
+  await page.waitForLoadState('networkidle').catch(() => {});
+  // The hosted form hydrates after load; type until its Continue button enables.
+  const submit = page.locator('#submit-button, button[type="submit"]').first();
+  const enter = async (field, value) => {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await field.fill('');
+      await field.pressSequentially(value, {delay: 30});
+      if (await submit.isEnabled().catch(() => false)) break;
+      await page.waitForTimeout(1500);
+    }
+    await submit.click();
+  };
+  await enter(login, email);
   const secret = page.locator('input[type="password"]').first();
   await secret.waitFor({state: 'visible', timeout: 20000});
-  await secret.fill(password);
-  await page.locator('#submit-button, button[type="submit"]').first().click();
+  await page.waitForLoadState('networkidle').catch(() => {});
+  await enter(secret, password);
   for (let i = 0; i < 8 && isSignIn(page.url()); i++) {
     const skip = page.getByRole('button', {name: /^(skip|not now|later|continue)$/i});
     if (await skip.isVisible().catch(() => false)) await skip.click();
