@@ -1,5 +1,5 @@
 {
-  "image": "ghcr.io/tervory-ai/zinzan-tracking",
+  "image": "ghcr.io/tervory-usa/zinzan-tracking",
   "commit": "2fd75c266f7454c6c0fa3e1808b87b7a814500d1",
   "digest": "sha256:8da5663e207f8bb4d09a60956a9b3e8e6921326e836dd2b58f96f78b0a9088f1",
   "runner_sha256": "6aedc776a94c2017d1e0d3b972d18cfb026bba92289eaaa4614cff0ca2dec601",

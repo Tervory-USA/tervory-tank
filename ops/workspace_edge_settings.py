@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Fill the Workspace Worker's sign-in settings from the server settings (14 Dec 2026).
+
+app.tervory.com is the tervory-workspace-edge Worker. Its sign-in settings were never set
+there (the page answered "Workspace needs these settings: TANK_URL, ..."), so nobody could
+sign in. The values already exist: Tank's key and the Workspace assertion key in the
+SERVER_SETTINGS secrets, and the public sign-in IDs (project, Workspace client, organisation
+-> tenant bindings, founders) in Tank's sign-in config, which server a's own Workspace serves
+at window.tervory.com/api/trigger-signin/config to TRIGGER_SIGNIN_CONFIG_TOKEN.
+
+  workspace_edge_settings.py check   names only: what the Worker has and what it would get
+  workspace_edge_settings.py apply   put the missing or changed settings on the Worker
+
+No value is printed. TRIGGER_SIGNIN_WORKSPACE_SECRET (the Worker's own session key) is made
+here once, only when the Worker has none, so existing sessions survive a re-run.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import sys
+import urllib.error
+import urllib.request
+
+
+
+def parse_settings(text: str) -> dict[str, str]:
+    """SERVER_SETTINGS: one NAME=value per line (ops/servers/release.py parse_settings)."""
+    values: dict[str, str] = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            name, _, value = line.partition("=")
+            if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name.strip()):
+                values[name.strip()] = value.strip()
+    return values
+
+WORKER = "tervory-workspace-edge"
+ISSUER = "https://auth.tervory.com"
+CONFIG_URL = "https://window.tervory.com/api/trigger-signin/config"
+# Cloudflare's browser integrity check refuses library user agents (the engine-live-proof 403).
+AGENT = "Mozilla/5.0 (X11; Linux x86_64) TervoryOps/1.0 (+https://tervory.com)"
+# Names reported (present or missing, never values) so the registration path can be judged.
+REGISTRATION = ("CLIENT_SIGNON_REGISTRATION_ENABLED", "CLIENT_SIGNON_RATE_KEY", "CLIENT_SIGNON_ADDRESS_LIMIT",
+                "CLIENT_SIGNON_NETWORK_LIMIT", "CLIENT_SIGNON_WINDOW_SECONDS", "CLIENT_SIGNON_PROVISION_TOKEN",
+                "CLIENT_SIGNON_INGRESS_KEY", "CLIENT_SIGNON_TERMS_VERSION", "TANK_WORKSPACE_ASSERTION_KEY",
+                "TRIGGER_SIGNIN_MACHINE_TOKEN")
+
+
+def request(method: str, url: str, headers: dict[str, str], body: dict | None = None) -> dict:
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method,
+                                 headers={"User-Agent": AGENT, "Accept": "application/json", **headers,
+                                          **({"Content-Type": "application/json"} if data else {})})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as reply:
+            return json.loads(reply.read() or b"{}")
+    except urllib.error.HTTPError as error:
+        raise SystemExit(f"{method} {url.split('?')[0]} answered HTTP {error.code}") from None
+
+
+def mask(value: str) -> str:
+    if value and os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::add-mask::{value}")
+    return value
+
+
+def server_settings() -> dict[str, str]:
+    values = parse_settings(os.environ.get("SERVER_SETTINGS_EXTRA", ""))
+    values.update({k: v for k, v in parse_settings(os.environ.get("SERVER_SETTINGS", "")).items() if v})
+    for value in values.values():
+        mask(value)
+    return values
+
+
+def signin_config(token: str) -> dict:
+    record = request("GET", CONFIG_URL, {"x-trigger-signin-config": token}).get("regions", {}).get("us-east")
+    if not record or record.get("issuer") != ISSUER or not record.get("workspace_client_id") or not record.get("project_id"):
+        raise SystemExit("Tank sign-in config has no complete us-east record")
+    return record
+
+
+def wanted(settings: dict[str, str], record: dict) -> dict[str, str]:
+    values = {
+        "TANK_URL": "https://tank-api.tervory.com",
+        "TANK_URL_US": "https://tank-api.tervory.com",
+        "TANK_REGION": "us-east",
+        "TANK_API_KEY": settings.get("TANK_API_KEY", ""),
+        "TANK_WORKSPACE_ASSERTION_KEY": settings.get("TANK_WORKSPACE_ASSERTION_KEY", ""),
+        "TRIGGER_SIGNIN_ISSUER": ISSUER,
+        "TRIGGER_SIGNIN_CLIENT_ID": record.get("client_id", ""),
+        "TRIGGER_SIGNIN_WORKSPACE_CLIENT_ID": record["workspace_client_id"],
+        "TRIGGER_SIGNIN_PROJECT_ID": record["project_id"],
+        "TRIGGER_SIGNIN_ORG_TENANTS": json.dumps(record.get("organisations") or {}, sort_keys=True),
+        "TERVORY_ADMIN_USER_IDS": ",".join(record.get("founders") or []),
+        "NEXTAUTH_URL": "https://app.tervory.com",
+    }
+    if not values["TANK_API_KEY"]:
+        raise SystemExit("SERVER_SETTINGS has no TANK_API_KEY")
+    return {k: v for k, v in values.items() if v}
+
+
+def main(argv: list[str]) -> int:
+    command = argv[1] if len(argv) > 1 else "check"
+    if command not in ("check", "apply"):
+        raise SystemExit(__doc__)
+    account, token = os.environ.get("CLOUDFLARE_ACCOUNT_ID", ""), os.environ.get("CLOUDFLARE_API_TOKEN", "")
+    if not account or not token:
+        raise SystemExit("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN must be set")
+    settings = server_settings()
+    print("Server settings for registration and identity (names only):")
+    for name in REGISTRATION:
+        print(f"  {name}: {'set' if settings.get(name) else 'missing'}")
+    config_token = settings.get("TRIGGER_SIGNIN_CONFIG_TOKEN", "")
+    if not config_token:
+        raise SystemExit("SERVER_SETTINGS has no TRIGGER_SIGNIN_CONFIG_TOKEN")
+    record = signin_config(config_token)
+    for value in (record.get("workspace_client_id"), record.get("project_id"), record.get("client_id")):
+        mask(str(value or ""))
+    print(f"Sign-in config: {len(record.get('organisations') or {})} tenant organisation(s), "
+          f"{len(record.get('founders') or [])} founder subject(s)")
+    api = f"https://api.cloudflare.com/client/v4/accounts/{account}/workers/scripts/{WORKER}/secrets"
+    auth = {"Authorization": "Bearer " + token}
+    present = {item["name"] for item in request("GET", api, auth).get("result", [])}
+    values = wanted(settings, record)
+    if "TRIGGER_SIGNIN_WORKSPACE_SECRET" not in present:
+        values["TRIGGER_SIGNIN_WORKSPACE_SECRET"] = mask(secrets.token_urlsafe(48))
+    print(f"Worker {WORKER} has: {', '.join(sorted(present)) or 'nothing'}")
+    print(f"Worker {WORKER} gets: {', '.join(sorted(values))}")
+    if command == "check":
+        return 0
+    for name, value in sorted(values.items()):
+        request("PUT", api, auth, {"name": name, "text": value, "type": "secret_text"})
+        print(f"  put {name}")
+    after = {item["name"] for item in request("GET", api, auth).get("result", [])}
+    missing = sorted(set(values) - after)
+    if missing:
+        raise SystemExit("Worker is still missing: " + ", ".join(missing))
+    print("Worker settings are complete.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
