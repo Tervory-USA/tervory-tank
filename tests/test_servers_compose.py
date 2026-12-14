@@ -38,6 +38,8 @@ ROUTE_OUT = {"cloudflared", "crawler-egress", "postgres", "za-postgres", "r2-bac
              "za-r2-backup", "za-qdrant-follow", "tank", "litellm", "hermes", "workspace", "mcp",
              "Ferry", "searxng", "agent-roles", "radix-egress-proxy", "passive-egress", "figma-egress-proxy",
              "rig-forge-egress",
+             # Zin.Zan's dotting step: fetches films from Mux and writes dots to the Zin.Zan edge.
+             "zinzan-lock",
              # Monitoring: ships to Grafana Cloud (dials out only).
              "alloy"}
 # The only host folders any service may read, and only read-only: monitoring's journal and the
@@ -408,6 +410,7 @@ ZINZAN_SERVICES = {
     "postgres", "redis", "qdrant", "r2-backup", "qdrant-follow", "agent-roles", "hermes", "litellm",
     "tank", "workspace", "mcp",
     "agent-rig", "rig-browser", "rig-browser-gateway", "rig-forge", "rig-forge-egress", "rig-brain", "rig-sandbox",
+    "zinzan-lock",
 }
 
 
