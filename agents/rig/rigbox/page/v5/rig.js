@@ -316,7 +316,8 @@
       else if (extras.length || altCount()) right.insertAdjacentHTML("beforeend", moreFits(extras));
     }
 
-    // Hotspots
+    // Hotspots: their positions are drawn for the Type B blueprint, so only a Type B shows them.
+    const isB = /type[\s-]?b/i.test(String(p.id || "") + " " + String(p.name || ""));
     $("hots").innerHTML = (isB ? numbered : []).map((s) =>
       `<button type="button" class="hot${s.on ? " on" : ""}" data-slot="${s.id}" style="left:${s.hot[0]}%;top:${s.hot[1]}%" aria-label="${esc(s.label)}">${num(s)}</button>`
     ).join("");
