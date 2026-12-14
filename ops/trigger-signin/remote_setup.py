@@ -134,7 +134,14 @@ class Api(Configure):
             print("lockout policy left at the sign-in's default (v1 update not offered)", flush=True)
             return {}
         if not response.is_success:
-            raise SystemExit(f"{method} {path.split('?')[0]} refused: HTTP {response.status_code}")
+            # The sign-in's error message names the rule (never a credential); bodies sent are not echoed.
+            reason = ""
+            if response.status_code in (400, 409, 412):
+                try:
+                    reason = " " + str(response.json().get("message", ""))[:200]
+                except ValueError:
+                    pass
+            raise SystemExit(f"{method} {path.split('?')[0]} refused: HTTP {response.status_code}{reason}")
         if not response.content:
             return {}
         result = response.json()
