@@ -141,6 +141,7 @@ services:
     # public half makes a change to it restart the sign-in, which reads SystemAPIUsers at start.
     environment: !override
       TERVORY_SIGNIN_RUNTIME_KEY: ${TRIGGER_SIGNIN_SYSTEM_KEY_DATA:?the release derives it from TRIGGER_SIGNIN_MASTERKEY}
+      TERVORY_SIGNIN_TANK_KEY: ${TRIGGER_SIGNIN_TANK_KEY_DATA:?the release derives it from TRIGGER_SIGNIN_MASTERKEY}
     command: [start, --config, /run/signin/runtime.yaml, --masterkeyFile, /run/signin/masterkey]
     healthcheck: !override
       test: [CMD, /app/zitadel, ready, --config, /run/signin/runtime.yaml]
@@ -428,6 +429,15 @@ services:
       ROOMS_DOOR: servers
       TANK_WORKSPACE_ASSERTION_KEY: ${TANK_WORKSPACE_ASSERTION_KEY:-}
       TANK_ROOM_ASSERTION_KEY: ${TANK_ROOM_ASSERTION_KEY:-}
+      # Sign-in and sign-up (14 Dec 2026): Tank signs its own sign-in calls with the derived
+      # tervory-tank key, and reads its resource IDs from the sign-in at start when it has none.
+      CLIENT_SIGNON_PROVISION_KEY: ${CLIENT_SIGNON_PROVISION_KEY:-}
+      CLIENT_SIGNON_REGISTRATION_ENABLED: ${CLIENT_SIGNON_REGISTRATION_ENABLED:-true}
+      CLIENT_SIGNON_RATE_KEY: ${CLIENT_SIGNON_RATE_KEY:-}
+      CLIENT_SIGNON_ADDRESS_LIMIT: ${CLIENT_SIGNON_ADDRESS_LIMIT:-3}
+      CLIENT_SIGNON_NETWORK_LIMIT: ${CLIENT_SIGNON_NETWORK_LIMIT:-10}
+      CLIENT_SIGNON_WINDOW_SECONDS: ${CLIENT_SIGNON_WINDOW_SECONDS:-86400}
+      TRIGGER_SIGNIN_REMOTE_DIRECTORY: ${TRIGGER_SIGNIN_REMOTE_DIRECTORY:-on}
       DATABASE_URL: postgresql://${POSTGRES_USER:-tervory}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
       REDIS_URL: redis://redis:6379/0
       QDRANT_URL: http://qdrant:6333
@@ -1377,6 +1387,13 @@ configs:
             Memberships:
               - MemberType: System
                 Roles: [SYSTEM_OWNER, IAM_OWNER, ORG_OWNER]
+        # Tank's own user (signin_system_key.TANK_LABEL): tenant organisations, invites, and its
+        # resource IDs at start. No system role.
+        - tervory-tank:
+            KeyData: ${TRIGGER_SIGNIN_TANK_KEY_DATA:?the release derives it from TRIGGER_SIGNIN_MASTERKEY}
+            Memberships:
+              - MemberType: System
+                Roles: [IAM_OWNER, ORG_OWNER]
       DefaultInstance:
         Features:
           LoginV2:

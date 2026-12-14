@@ -70,6 +70,18 @@ def mask(value: str) -> str:
 def server_settings() -> dict[str, str]:
     values = parse_settings(os.environ.get("SERVER_SETTINGS_EXTRA", ""))
     values.update({k: v for k, v in parse_settings(os.environ.get("SERVER_SETTINGS", "")).items() if v})
+    # The release derives these from the master key when unset (release.py DERIVED_SHARED_KEYS);
+    # the Worker must hold the same values as Server A.
+    if values.get("TRIGGER_SIGNIN_MASTERKEY"):
+        import importlib.util
+        from pathlib import Path
+        spec = importlib.util.spec_from_file_location(
+            "signin_system_key", Path(__file__).resolve().parent / "servers" / "signin_system_key.py")
+        keys = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(keys)
+        for name in ("TANK_WORKSPACE_ASSERTION_KEY", "CLIENT_SIGNON_INGRESS_KEY"):
+            if not values.get(name):
+                values[name] = keys.secret(values["TRIGGER_SIGNIN_MASTERKEY"], name)
     for value in values.values():
         mask(value)
     return values
@@ -93,6 +105,7 @@ def wanted(settings: dict[str, str], record: dict) -> dict[str, str]:
         "TANK_REGION": "us-east",
         "TANK_API_KEY": settings.get("TANK_API_KEY", ""),
         "TANK_WORKSPACE_ASSERTION_KEY": settings.get("TANK_WORKSPACE_ASSERTION_KEY", ""),
+        "CLIENT_SIGNON_INGRESS_KEY": settings.get("CLIENT_SIGNON_INGRESS_KEY", ""),
         "TRIGGER_SIGNIN_ISSUER": ISSUER,
         "TRIGGER_SIGNIN_CLIENT_ID": record.get("client_id", ""),
         "TRIGGER_SIGNIN_WORKSPACE_CLIENT_ID": record["workspace_client_id"],
