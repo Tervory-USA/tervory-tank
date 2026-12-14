@@ -88,8 +88,19 @@ def run(args: list[str], *, env: dict[str, str] | None = None, what: str, timeou
     result = subprocess.run(args, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                             timeout=timeout)
     if result.returncode:
-        raise SeedError(f"{what} failed (exit {result.returncode})")
+        raise SeedError(f"{what} failed (exit {result.returncode})" + reason(result.stdout))
     return result.stdout
+
+
+def reason(stdout: str) -> str:
+    """restore_target.py ends with one JSON line whose error is safe to show (names only)."""
+    for line in reversed(stdout.strip().splitlines()):
+        try:
+            error = json.loads(line).get("error")
+        except (ValueError, AttributeError):
+            continue
+        return f": {str(error)[:400]}" if error else ""
+    return ""
 
 
 def env_file(path: Path, values: dict[str, str]) -> Path:
@@ -166,6 +177,7 @@ def seed(stanza: str, backup: str, image: str, identity_file: Path, work: Path, 
         report = {"stanza": stanza, "restored": True, "repo": repo["PGBACKREST_REPO1_PATH"]}
         if stanza == "main":
             report["identity"] = seed_identity(name, db, settings, env, backup, identity_file, port)
+            report["tenants"] = tenant_facts(name, db)
             if signin_image:
                 report["signin"] = check_signin(name, db, settings, signin_image, port, work)
         if check_only:
@@ -224,6 +236,22 @@ SIGNIN_FACTS = {
                 " where event_type = 'project.added'",
     "last_event": "select max(created_at)::text from eventstore.events2",
 }
+
+
+def tenant_facts(name: str, db: dict[str, str]) -> dict:
+    """Tank's tenants in the clone: ids and regions only (the engine proof needs two)."""
+    facts = {}
+    for key, statement in {
+        "count": "select count(*) from tank.tenants",
+        "ids": "select string_agg(tenant_id::text || ':' || home_region || ':' || onboarded_by, ',' order by created_at)"
+               " from (select * from tank.tenants order by created_at limit 20) t",
+        "case_study_clients": "select count(*) from tank.case_study_clients",
+    }.items():
+        try:
+            facts[key] = psql(name, db, statement, what=f"reading {key}").strip()
+        except SeedError:
+            facts[key] = "unreadable"
+    return facts
 
 
 def signin_get(path: str, token: str = "") -> tuple[int, dict]:
