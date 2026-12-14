@@ -143,7 +143,15 @@ async def select(rt, req, policy, caller=None) -> dict:
             if model in LOCAL:
                 continue  # An offline deployment is skipped, never scored as a failed eval.
             raise HTTPException(503, f'Engine rung unavailable: {model}')
-        agreement = await evaluate(rt, req, policy, model, samples, revision, caller)
+        try:
+            agreement = await evaluate(rt, req, policy, model, samples, revision, caller)
+        except HTTPException as exc:
+            # A rung whose provider refuses (no credit, rate limit, outage) cannot serve now:
+            # skip it like an offline deployment, record nothing as its score, try the next.
+            if exc.status_code != 502 or model == order(policy)[-1]:
+                raise
+            attempts.append({'model': model, 'agreement': None, 'unavailable': 'provider refused'})
+            continue
         attempts.append({'model': model, 'agreement': agreement})
         if agreement is None or agreement >= max(.99, float(policy.get('eval_threshold') or .99)):
             selected = {**policy, 'model': model, 'rung': 3 if graduate.is_skill(model) else 2 if model in LOCAL else 1,
