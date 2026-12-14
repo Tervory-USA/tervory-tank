@@ -1,0 +1,56 @@
+# Fill app.tervory.com's sign-in settings (the tervory-workspace-edge Worker) from the server
+# settings and Tank's public sign-in config. Run by hand:
+#   gh api -X POST repos/Tervory-USA/tervory-tank/actions/workflows/workspace-edge-settings.yml/dispatches -f ref=main -f inputs[mode]=apply
+# check prints names only; apply puts the values on the Worker and then opens the sign-in page.
+name: workspace-edge-settings
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "check or apply"
+        required: true
+        default: check
+        type: choice
+        options: [check, apply]
+  pull_request:
+    paths:
+      - ops/workspace_edge_settings.py
+      - .github/workflows/workspace-edge-settings.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workspace-edge-settings
+  cancel-in-progress: false
+
+jobs:
+  settings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Script compiles
+        run: python3 -m py_compile ops/workspace_edge_settings.py
+      - name: Worker sign-in settings
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          MODE: ${{ inputs.mode }}
+          SERVER_SETTINGS: ${{ secrets.SERVER_SETTINGS }}
+          SERVER_SETTINGS_EXTRA: ${{ secrets.SERVER_SETTINGS_EXTRA }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: python3 ops/workspace_edge_settings.py "$MODE"
+      - name: Sign-in page no longer asks for settings
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'apply' }}
+        run: |
+          sleep 20
+          page=$(curl -sS -A "Mozilla/5.0 (X11; Linux x86_64) TervoryOps/1.0" https://app.tervory.com/sign-in)
+          if printf '%s' "$page" | grep -q "Workspace needs"; then
+            printf '%s' "$page" | grep -o "Workspace needs[^<]*" | head -1
+            exit 1
+          fi
+          echo "app.tervory.com/sign-in shows the sign-in page."
