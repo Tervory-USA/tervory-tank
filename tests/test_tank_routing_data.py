@@ -86,7 +86,7 @@ async def test_lists_config_null_explicit_empty_and_dispatch_exceptions(routing)
 
 @pytest.mark.asyncio
 async def test_provider_and_identifier_filters_use_the_primary_arguments(routing, monkeypatch):
-    monkeypatch.setenv("TANK_PROVIDER_ALLOW", json.dumps({str(TENANT): ["kimi-lite", "haiku", "novita"]}))
+    monkeypatch.setenv("TANK_PROVIDER_ALLOW", json.dumps({str(TENANT): ["kimi-lite", "haiku", "deepinfra"]}))
     assert (await dispatch())["fallbacks"] == ["haiku"]
     monkeypatch.setenv("TANK_PROVIDER_ALLOW", "")
     monkeypatch.setenv("ZA_HOSTED_MODELS", "haiku")
