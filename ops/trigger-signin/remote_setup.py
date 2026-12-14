@@ -292,13 +292,14 @@ def main(argv=None) -> int:
                     continue
                 org = {"x-zitadel-orgid": person["org"]}
                 if not person["verified"]:
-                    try:
-                        api.request("POST", f"/v2/users/{person['user']}/email",
-                                    json={"email": person["email"], "isVerified": True}, headers=org)
-                    except SystemExit as refused:
-                        # Same address, already verified: the sign-in refuses the no-op.
-                        if "COMMAND-Uch5e" not in str(refused):
-                            raise
+                    # A code returned to this run (no email sent), then verified at once. SetEmail
+                    # with the same address is refused as "not changed" and leaves it unverified.
+                    code = api.request("POST", f"/v2/users/{person['user']}/email/resend",
+                                       json={"returnCode": {}}, headers=org).get("verificationCode", "")
+                    if os.environ.get("GITHUB_ACTIONS") == "true" and code:
+                        print(f"::add-mask::{code}", flush=True)
+                    api.request("POST", f"/v2/users/{person['user']}/email/verify",
+                                json={"verificationCode": code}, headers=org)
                 api.request("POST", f"/v2/users/{person['user']}/password", headers=org, json={
                     "newPassword": {"password": test_password(values["TRIGGER_SIGNIN_MASTERKEY"], person["user"]),
                                     "changeRequired": False}})
