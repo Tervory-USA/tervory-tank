@@ -25,7 +25,7 @@ const appId = values['app-id'];
 const ask = 'Create a new file docs/opli-phone-check.md with one line: "OPLI phone app check, 14 Dec 2026." Check first that it does not exist. Make only that edit.';
 if (!password || !token || !repo || !values.apk) { console.log('Missing the APK, test password, token or repository.'); process.exit(2); }
 const require = createRequire(path.join(root, 'workspace/package.json'));
-const {chromium} = require(process.env.LIVE_CHECK_PLAYWRIGHT_PATH || 'playwright');
+const {chromium, _android: android} = require(process.env.LIVE_CHECK_PLAYWRIGHT_PATH || 'playwright');
 
 const adb = (...args) => execFileSync('adb', args, {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']});
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -93,15 +93,13 @@ try {
   adb('install', '-r', values.apk);
   step('APK installed');
   launch();
-  let socket = '';
-  for (let i = 0; i < 30 && !socket; i++) {
-    await sleep(2000);
-    socket = (adb('shell', 'cat', '/proc/net/unix').match(/@(webview_devtools_remote_\d+)/) || [])[1] || '';
-  }
-  if (!socket) throw new Error('The app WebView did not open a DevTools socket.');
-  adb('forward', 'tcp:9333', `localabstract:${socket}`);
-  browser = await chromium.connectOverCDP('http://127.0.0.1:9333');
-  const page = browser.contexts()[0].pages().find(p => /localhost/.test(p.url())) || browser.contexts()[0].pages()[0];
+  // Playwright's Android driver attaches to the app's WebView (a debug build allows it); plain
+  // CDP to a WebView fails on browser-context calls.
+  const [device] = await android.devices();
+  if (!device) throw new Error('No emulator found.');
+  browser = device;
+  const webview = await device.webView({pkg: appId}, {timeout: 90000});
+  const page = await webview.page();
   step(`OPLI opened (${new URL(page.url()).origin})`);
   await page.getByRole('button', {name: 'Trigger sign-in'}).waitFor({timeout: 60000});
   await shot('open');
