@@ -148,9 +148,12 @@ async def select(rt, req, policy, caller=None) -> dict:
         except HTTPException as exc:
             # A rung whose provider refuses (no credit, rate limit, outage) cannot serve now:
             # skip it like an offline deployment, record nothing as its score, try the next.
-            if exc.status_code != 502 or model == order(policy)[-1]:
+            from paid_steps import ShadowHold
+            held = isinstance(exc, ShadowHold)  # its paid eval cannot be bounded or budgeted now
+            if not (exc.status_code == 502 or held) or model == order(policy)[-1]:
                 raise
-            attempts.append({'model': model, 'agreement': None, 'unavailable': 'provider refused'})
+            attempts.append({'model': model, 'agreement': None,
+                             'unavailable': 'evaluation held' if held else 'provider refused'})
             continue
         attempts.append({'model': model, 'agreement': agreement})
         if agreement is None or agreement >= max(.99, float(policy.get('eval_threshold') or .99)):

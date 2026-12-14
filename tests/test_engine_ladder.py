@@ -175,3 +175,23 @@ async def test_a_rung_whose_provider_refuses_is_skipped(monkeypatch):
     monkeypatch.setattr(engine, 'evaluate', other)
     with pytest.raises(HTTPException):
         await engine.select(SimpleNamespace(list_models=roster), None, {'model': 'sol'})
+
+
+@pytest.mark.asyncio
+async def test_a_rung_whose_paid_eval_is_held_is_skipped(monkeypatch):
+    from paid_steps import ShadowHold
+    async def cases(*args):
+        return [{'input': 'fixture'}]
+    async def roster():
+        return [{'name': name} for name in ('llama-small', 'qwen-small', 'sol')]
+    async def evaluate(rt, req, policy, model, *args):
+        if model == 'llama-small':
+            raise ShadowHold(409, 'Paid evaluation requires a bounded deployment quote')
+        return 1
+    monkeypatch.setattr(engine, 'cases', cases)
+    monkeypatch.setattr(engine, 'evaluate', evaluate)
+    monkeypatch.setattr(engine, 'order', lambda policy: ['llama-small', 'qwen-small', 'sol'])
+    result = await engine.select(SimpleNamespace(list_models=roster), None, {'model': 'sol'})
+    assert result['model'] == 'qwen-small'
+    assert result['_engine']['attempts'][0]['unavailable'] == 'evaluation held'
+
