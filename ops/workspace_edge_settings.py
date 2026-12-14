@@ -113,7 +113,56 @@ SIGNUP_WORDING = {
     "signon.registration_unavailable": "Sign-up is not available right now. Please try again later.",
     "signon.invalid_contact": "Check your name and email, then try again.",
     "signon.registration_limited": "Too many sign-ups from here today. Please try again tomorrow.",
+    # Client onboarding (workspace/app/onboarding/client/model.ts productWording needs every key).
+    "signon.organisation": "Confirm your organisation",
+    "signon.products": "Choose your products",
+    "signon.continue": "Continue",
+    "signon.accept_terms": "I accept the Tervory client terms",
+    "signon.terms": "Read the client terms",
+    "signon.store": "Your store",
+    "signon.products_unavailable": "Products can't be switched on right now. Please try again.",
+    "signon.catalogue": "Catalogue",
+    "signon.connected": "Connected",
+    "signon.pending": "Waiting",
+    "signon.done": "Done",
+    "signon.needs_attention": "Needs attention",
+    "signon.added": "Added",
+    "signon.updated": "Updated",
+    "signon.rejected": "Rejected",
+    "signon.context_unavailable": "Store details aren't available right now.",
+    "signon.refresh": "Refresh",
+    "signon.verified_email_required": "Verify your email first, then try again.",
+    "signon.terms_required": "Accept the client terms to continue.",
+    "signon.admin_required": "Only an organisation admin can choose products.",
+    "signon.founder_revoked": "This product is not available for your organisation.",
+    "signon.invite_only": "This product is by invitation only.",
+    "signon.organisation_suspended": "Your organisation is paused. Contact Tervory.",
+    "signon.invalid_products": "Choose at least one product.",
+    "signon.terms_unavailable": "Products can't be switched on right now. Please try again later.",
+    "signon.setup_summary": "Setup",
+    "signon.active": "On",
+    "signon.videos": "Videos",
+    "signon.moments": "Shoppable moments",
+    "signon.kiosk": "Kiosk",
+    "signon.device_test": "Device test",
+    "signon.unverified": "Not checked yet",
+    "signon.team": "Invite your team",
+    "signon.role": "Role",
+    "signon.member": "Member",
+    "signon.org_admin": "Admin",
+    "signon.invite": "Send invite",
+    "signon.invite_unavailable": "The invite couldn't be sent. Please try again.",
+    "signon.product.base": "Base",
+    "signon.product.tiger": "Tiger",
+    "signon.product.market_lab": "Market Lab",
+    "signon.product.rig": "Rig",
+    "signon.product.tisan": "Tisan",
+    "signon.product.radix": "Radix",
+    "signon.product.zenas": "Zenas",
+    "signon.product.zinzan": "Zin.Zan",
 }
+# The client terms page the product step links to (founder is publishing it on tervory.com).
+TERMS_URL = "https://tervory.com/terms"
 
 
 def wanted(settings: dict[str, str], record: dict) -> dict[str, str]:
@@ -134,6 +183,7 @@ def wanted(settings: dict[str, str], record: dict) -> dict[str, str]:
         # The Worker shows the sign-up form only with both (workspace/app/sign-up).
         "CLIENT_SIGNON_REGISTRATION_ENABLED": settings.get("CLIENT_SIGNON_REGISTRATION_ENABLED") or "true",
         "CLIENT_SIGNON_APPROVED_WORDING": settings.get("CLIENT_SIGNON_APPROVED_WORDING") or json.dumps(SIGNUP_WORDING),
+        "CLIENT_SIGNON_TERMS_URL": settings.get("CLIENT_SIGNON_TERMS_URL") or TERMS_URL,
     }
     if not values["TANK_API_KEY"]:
         raise SystemExit("SERVER_SETTINGS has no TANK_API_KEY")

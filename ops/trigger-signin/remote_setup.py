@@ -7,7 +7,8 @@ TRIGGER_SIGNIN_MASTERKEY (ops/servers/signin_system_key.py). This script signs a
 token with that key and runs the same steps as setup.py: the Tervory project and apps, the
 login policy, the org name, the admin's name, branding and login texts, email, and (mode
 reset) a password-reset email to the admin. Modes: pubkey (prints the ops key's public half, no network),
-check (read only), apply, reset. apply takes SMTP_TOKEN_SEALED: a Cloudflare Email Sending
+check (read only), apply, reset, signup, tenants, testlogin (a derived password and
+verified email for Tervory's own @tervory.com test tenants). apply takes SMTP_TOKEN_SEALED: a Cloudflare Email Sending
 token sealed (RSA-OAEP-SHA256, base64) to that public key, so it never appears in a log; it
 becomes the sender's password on Cloudflare's SMTP (smtp.mx.cloudflare.net:465, user api_token).
 Prints names and states only, never a credential.
@@ -87,6 +88,32 @@ def signup(people: str) -> int:
             print(f"{first} {last}: HTTP {reply.status_code} {key}", flush=True)
             failed += reply.status_code != 202
     return 1 if failed else 0
+
+
+# Test tenants Tervory signed up for itself (14 Dec 2026): addresses on tervory.com that forward
+# to the founder. Only these get a sign-in password from mode testlogin.
+TEST_DOMAIN = "@tervory.com"
+
+
+def test_password(masterkey: str, user_id: str) -> str:
+    """The test admin's password: derived from the master key, never stored or printed."""
+    return "Tv" + signin_system_key.secret(masterkey, "TEST_SIGNIN_PASSWORD " + user_id)[:30] + "A!"
+
+
+def tenant_admins(api) -> list[dict]:
+    """Every "Tervory tenant <uuid> <org>" organisation's users: tenant, org, user id, email, state."""
+    people = []
+    found = api.request("POST", "/v2/organizations/_search", json={"query": {"limit": 100}}).get("result", [])
+    for org in found:
+        match = re.fullmatch(r"Tervory tenant ([0-9a-f-]{36}) ([0-9]+)", org.get("name", ""))
+        if not match:
+            continue
+        users = api.request("POST", "/management/v1/users/_search", json={"query": {"limit": 5}},
+                            headers={"x-zitadel-orgid": org["id"]}).get("result", [])
+        for u in users:
+            people.append({"tenant": match.group(1), "org": org["id"], "user": u.get("id"),
+                           "email": u.get("human", {}).get("email", {}).get("email", ""), "state": u.get("state")})
+    return people
 
 
 def token(masterkey: str) -> str:
@@ -182,7 +209,7 @@ def brand_assets(work: Path) -> Path:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["pubkey", "check", "apply", "reset", "signup", "tenants"])
+    parser.add_argument("mode", choices=["pubkey", "check", "apply", "reset", "signup", "tenants", "testlogin", "walkpasswords"])
     args = parser.parse_args(argv)
     values = settings()
     if args.mode == "signup":
@@ -206,6 +233,17 @@ def main(argv=None) -> int:
     with httpx.Client(base_url=ISSUER, timeout=60, follow_redirects=False,
                       headers={"User-Agent": UA, "Authorization": "Bearer " + token(values["TRIGGER_SIGNIN_MASTERKEY"])}) as client:
         api = Api(client)
+        if args.mode == "walkpasswords":
+            # The last stdout line is the JSON (client-walkthrough.yml); every password is masked first.
+            found = {}
+            for person in tenant_admins(api):
+                email = person["email"].lower()
+                if email.endswith(TEST_DOMAIN):
+                    found[email] = test_password(values["TRIGGER_SIGNIN_MASTERKEY"], person["user"])
+                    if os.environ.get("GITHUB_ACTIONS") == "true":
+                        print(f"::add-mask::{found[email]}", flush=True)
+            print(json.dumps(found))
+            return 0
         probe(client)
         print(json.dumps({"before": state(api, email)}, indent=1), flush=True)
         if args.mode == "check":
@@ -232,16 +270,28 @@ def main(argv=None) -> int:
                 print("email sender not configured: missing " + ", ".join(n for n in smtp_names if not values.get(n)))
             print(json.dumps({"after": state(api, email)}, indent=1), flush=True)
         if args.mode == "tenants":
-            found = api.request("POST", "/v2/organizations/_search", json={"query": {"limit": 100}}).get("result", [])
-            for org in found:
-                match = re.fullmatch(r"Tervory tenant ([0-9a-f-]{36}) ([0-9]+)", org.get("name", ""))
-                if not match:
+            for person in tenant_admins(api):
+                print(json.dumps({"tenant": person["tenant"], "org": person["org"],
+                                  "users": [[person["user"], person["email"], person["state"]]]}), flush=True)
+        if args.mode == "testlogin":
+            # Sign-in for Tervory's own test tenants only, so the signed-in walkthrough can run on
+            # a runner (client-walkthrough.yml derives the same password from the master key).
+            wanted = {e.strip().lower() for e in os.environ.get("TEST_EMAILS", "").split(",") if e.strip()}
+            done = 0
+            for person in tenant_admins(api):
+                email = person["email"].lower()
+                if not email.endswith(TEST_DOMAIN) or (wanted and email not in wanted):
                     continue
-                users = api.request("POST", "/management/v1/users/_search", json={"query": {"limit": 5}},
-                                    headers={"x-zitadel-orgid": org["id"]}).get("result", [])
-                people = [(u.get("id"), u.get("human", {}).get("email", {}).get("email", ""),
-                           u.get("state")) for u in users]
-                print(json.dumps({"tenant": match.group(1), "org": org["id"], "users": people}), flush=True)
+                org = {"x-zitadel-orgid": person["org"]}
+                api.request("POST", f"/v2/users/{person['user']}/email",
+                            json={"email": person["email"], "isVerified": True}, headers=org)
+                api.request("POST", f"/v2/users/{person['user']}/password", headers=org, json={
+                    "newPassword": {"password": test_password(values["TRIGGER_SIGNIN_MASTERKEY"], person["user"]),
+                                    "changeRequired": False}})
+                print(f"test sign-in ready: tenant {person['tenant']} ({email})", flush=True)
+                done += 1
+            if not done:
+                raise SystemExit("no test tenant admin found")
         if args.mode == "reset":
             if not user:
                 raise SystemExit("admin user not found")
