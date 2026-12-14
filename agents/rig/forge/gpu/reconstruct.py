@@ -23,7 +23,10 @@ def photogrammetry(work, body):
     output = work / "meshroom-output"
     subprocess.run(["/opt/meshroom/meshroom_batch", "--input", str(work / "photos"),
                     "--output", str(output), "--cache", str(work / "cache"),
-                    "--paramOverrides", "Texturing:colorMapping.colorMappingFileType=png"], check=True)
+                    "--paramOverrides", "Texturing:colorMapping.colorMappingFileType=png",
+                    # Full-resolution depth maps: at the default half resolution Gate B's box came
+                    # out 1.4% wide; at full resolution 0.6% (14 Dec 2026).
+                    "DepthMap:downscale=1"], check=True)
     models = list(output.rglob("texturedMesh.obj"))
     if len(models) != 1:
         raise ValueError("Meshroom did not produce one textured mesh")
@@ -32,7 +35,11 @@ def photogrammetry(work, body):
     for path in model.parent.iterdir():
         if path.is_file() and path.suffix.lower() in {".obj", ".mtl", ".png", ".jpg", ".jpeg", ".exr"}:
             shutil.copyfile(path, work / "outputs" / path.name)
-    scene = trimesh.load_scene(model, process=False)
+    import base_trim
+    mesh = trimesh.load(model, force="mesh", process=False)
+    mesh, report = base_trim.trim(mesh, base_trim.camera_centres(work / "cache"))
+    (work / "outputs" / "base_trim.json").write_text(json.dumps(report, sort_keys=True))
+    scene = trimesh.Scene(mesh)
     measured_scale(scene, body["dimensions_mm"])
     scene.export(work / "outputs" / "result.glb")
 
