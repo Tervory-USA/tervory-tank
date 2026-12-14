@@ -1,7 +1,8 @@
 # Gate A2 live Mux check (Zin.Zan private playback). Signs a 60-second playback
 # token exactly as tank/zinzan_private_playback.py does, with the Zin.Zan-only
 # key, then proves on live Mux: the signed manifest plays on emulated Pixel
-# (Chromium) and iPhone (WebKit), and a tampered or unsigned request is refused.
+# (Google Chrome, Linux) and iPhone (WebKit on macOS, which has H.264 and
+# native HLS, unlike Playwright's Linux WebKit), and a tampered or unsigned request is refused.
 # No deploy, no write. The token is masked in the log.
 name: zinzan-mux-live-check
 on:
@@ -33,9 +34,7 @@ jobs:
         run: python -m pip install -q --no-deps --require-hashes -r tank/requirements.lock
       - name: Prepare the emulated phones (before signing, so the lease is fresh)
         working-directory: .github/scripts/zinzan-mux-phones
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          node_modules/.bin/playwright install --with-deps webkit
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Sign a 60-second lease with the Zin.Zan key (Tank's own signer)
         env:
           ZINZAN_MUX_SIGNING_KEY_ID: xy5xqi7EkzsLZYq42jZxiwiiTnXLzRSuqLAQ74YjVJA
@@ -55,4 +54,32 @@ jobs:
       - name: Emulated phone playback of the signed manifest
         # Runs within the lease's 60 seconds: the browsers were installed before signing.
         working-directory: .github/scripts/zinzan-mux-phones
-        run: timeout 150 node play.cjs "$MANIFEST"
+        run: timeout 150 node play.cjs "$MANIFEST" "Pixel 7"
+  iphone:
+    # Tank's lock pins Linux wheels only, so this job signs the same claims
+    # (sub, aud "v", exp now+60, kid) with Node's own crypto, then plays at once.
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    environment: production
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+      - name: Prepare the emulated iPhone (before signing, so the lease is fresh)
+        working-directory: .github/scripts/zinzan-mux-phones
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node_modules/.bin/playwright install webkit
+      - name: Sign a 60-second lease and play it on emulated iPhone 15
+        working-directory: .github/scripts/zinzan-mux-phones
+        env:
+          ZINZAN_MUX_SIGNING_KEY_ID: xy5xqi7EkzsLZYq42jZxiwiiTnXLzRSuqLAQ74YjVJA
+          ZINZAN_MUX_SIGNING_PRIVATE_KEY: ${{ secrets.ZINZAN_MUX_SIGNING_PRIVATE_KEY }}
+          PLAYBACK_ID: ${{ inputs.playback_id }}
+        run: |
+          [[ "$PLAYBACK_ID" =~ ^[A-Za-z0-9]{10,80}$ ]]
+          timeout 150 node play.cjs --sign "$PLAYBACK_ID" "iPhone 15"
