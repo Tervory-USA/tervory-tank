@@ -43,5 +43,5 @@ dnspython==2.9.2
 
 # Run the pinned CRM middleware and its journal against disposable Postgres.
 # Django (BSD-3-Clause, https://www.djangoproject.com/), Psycopg (LGPL-3.0-only, https://www.psycopg.org/).
-django==6.1.2
+django==6.1.4
 psycopg[binary]==3.3.6
