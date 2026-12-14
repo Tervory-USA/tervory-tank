@@ -2,7 +2,6 @@
 Tank's ingest (tank/build_history.py). Offline: fake GitHub, fake storage, fake connection."""
 import asyncio
 import importlib.util
-import io
 import json
 import uuid
 from pathlib import Path
