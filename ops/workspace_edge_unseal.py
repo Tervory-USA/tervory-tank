@@ -5,12 +5,18 @@
 
 The token is masked in the run log (workspace_edge_settings.unseal_token) and never printed.
 """
+import importlib.util
 import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from workspace_edge_settings import unseal_token  # noqa: E402
+
+def unseal_token(sealed: str) -> str:
+    spec = importlib.util.spec_from_file_location(
+        "workspace_edge_settings", Path(__file__).resolve().parent / "workspace_edge_settings.py")
+    settings = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(settings)
+    return settings.unseal_token(sealed)
 
 
 def main(argv: list[str]) -> int:
