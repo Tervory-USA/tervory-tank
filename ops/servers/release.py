@@ -124,7 +124,8 @@ ZA_REQUIRED = ("ZA_POSTGRES_PASSWORD", "ZA_QDRANT_API_KEY", "ZA_AGENT_DB_PASSWOR
 # layout. Growing is a one-line change here: the database follows through its R2 backups.
 LAYOUT_FILE = "ops/servers/layout.json"
 # Shared keys the release derives from TRIGGER_SIGNIN_MASTERKEY when SERVER_SETTINGS has none.
-DERIVED_SHARED_KEYS = ("TANK_WORKSPACE_ASSERTION_KEY", "CLIENT_SIGNON_RATE_KEY", "CLIENT_SIGNON_INGRESS_KEY")
+DERIVED_SHARED_KEYS = ("TANK_WORKSPACE_ASSERTION_KEY", "CLIENT_SIGNON_RATE_KEY", "CLIENT_SIGNON_INGRESS_KEY",
+                       "ZINZAN_TNGO_SERVICE_TOKEN")
 FULL_PROFILE = "full"
 LAYOUTS = {"full": (("a", "b"),), "zinzan": (("a",), ("a", "b"))}
 # Brains run only in the full layout; a slim release refuses a switch that would call one.

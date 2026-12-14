@@ -657,6 +657,9 @@ services:
       ZINZAN_PRIVATE_MUX: ${ZINZAN_PRIVATE_MUX:-signed-hls-v1}
       ZINZAN_MUX_SIGNING_KEY_ID: ${ZINZAN_MUX_SIGNING_KEY_ID:-xy5xqi7EkzsLZYq42jZxiwiiTnXLzRSuqLAQ74YjVJA}
       ZINZAN_MUX_SIGNING_PRIVATE_KEY: ${ZINZAN_MUX_SIGNING_PRIVATE_KEY:-}
+      # TNGO's server key for channel binding and film-shopper grants (tank/zinzan_channels.py);
+      # the release derives it from the sign-in master key, and TNGO's Worker holds the same value.
+      ZINZAN_TNGO_SERVICE_TOKEN: ${ZINZAN_TNGO_SERVICE_TOKEN:-}
       POSTHOG_PROJECT_API_KEY: ${POSTHOG_PROJECT_API_KEY:-}
       POSTHOG_HOST: ${POSTHOG_HOST:-}
       # Engine live proof (tank/engine_live.py): two tenants that only the proof writes to. The

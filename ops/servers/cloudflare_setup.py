@@ -87,7 +87,11 @@ BLOCKED_PATHS = r"^/(admin|internal)(/.*)?$"
 DEVELOPER_PATHS = (r"^/v1/(developer|vouch|trigger/shopify)(/.*)?$"
                    r"|^/v1/engine/(live-proof|side-by-side)/runs(/[0-9a-f-]{36})?$"
                    # The Zin.Zan Worker's own calls (signed zinzan-edge assertion with nonces).
-                   r"|^/v1/agents/zinzan/(grants|private-playback)$")
+                   r"|^/v1/agents/zinzan/(grants|private-playback|channel|shopper/verify)$"
+                   # TNGO's server (ZINZAN_TNGO_SERVICE_TOKEN): channel binding and film-shopper grants.
+                   r"|^/v1/services/tngo/zinzan/(binding|bind|unbind|shopper)$"
+                   # The Zin.Zan admin's channel link code, forwarded with the store admin's signed assertion.
+                   r"|^/v1/access/zinzan/channel(/link)?$")
 
 
 GPU_PATHS = r"^/v1/(chat/completions|completions|models)$"

@@ -11,7 +11,7 @@ on:
         required: true
         default: check
         type: choice
-        options: [check, rig, zinzan-film, zinzan-dots]
+        options: [check, rig, zinzan-film, zinzan-dots, tngo-link, zinzan-tngo]
       playback_id:
         description: 'zinzan-film: the TNGO film on Mux (default: Meet Archon Firearms)'
         required: false
@@ -19,6 +19,11 @@ on:
         type: string
       video:
         description: 'zinzan-dots: the Zin.Zan video id zinzan-film printed'
+        required: false
+        default: ''
+        type: string
+      seal_to:
+        description: 'tngo-link: base64 PEM public key to seal the TNGO service token to'
         required: false
         default: ''
         type: string
@@ -77,11 +82,14 @@ jobs:
           MODE: ${{ inputs.mode }}
           VIDEO: ${{ inputs.video }}
           MOMENTS: ${{ inputs.moments }}
+          SEAL_TO: ${{ inputs.seal_to }}
           SERVER_SETTINGS: ${{ secrets.SERVER_SETTINGS }}
           SERVER_SETTINGS_EXTRA: ${{ secrets.SERVER_SETTINGS_EXTRA }}
         run: |
           case "$MODE" in
             zinzan-film) python ops/store_demo_setup.py "$MODE" /tmp/film.mp4 ;;
             zinzan-dots) python ops/store_demo_setup.py "$MODE" "$VIDEO" "$MOMENTS" ;;
+            tngo-link) python ops/store_demo_setup.py "$MODE" "$SEAL_TO" ;;
+            zinzan-tngo) python ops/store_demo_setup.py "$MODE" "$VIDEO" ;;
             *) python ops/store_demo_setup.py "$MODE" ;;
           esac

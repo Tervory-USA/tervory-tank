@@ -17,6 +17,14 @@ mapping, confirm and import steps, exactly as a retailer's file would.
                               contact sheet of frames (base64 JPEG) so dots can be placed
   store_demo_setup.py zinzan-dots VIDEO MOMENTS_JSON
                               the reviewed dots for that video, published
+  store_demo_setup.py tngo-link SEAL_TO_PEM_BASE64
+                              links TNGO's Archon channel to the demo store the way TNGO's Brand
+                              Studio does: the store admin's link code (Zin.Zan admin), then TNGO's
+                              bind call to Tank with ZINZAN_TNGO_SERVICE_TOKEN (derived from the
+                              sign-in master key, as the release does). Prints that token only
+                              RSA-OAEP sealed to the given public key, for TNGO's Worker setting.
+  store_demo_setup.py zinzan-tngo TNGO_FILM_ID
+                              Zin.Zan reads the film from TNGO (source tngo) for the demo store
 
 The Zin.Zan store keys are derived from TANK_KEY_RIG and the tenant, so every run uses the
 same pair and the edge keeps accepting the admin key it already holds.
@@ -46,6 +54,8 @@ CATALOGUE = Path(__file__).resolve().parent / "store-demo" / "custom-nation-arch
 ZINZAN = "https://zinzan.tervory.com"
 ZINZAN_ORIGINS = ["https://customnation.co.za", "https://tngo.tv"]
 QUOTE_URL = "https://customnation.co.za/contact"
+TANK_PUBLIC = "https://tank.tervory.com"
+TNGO_CHANNEL = {"channel_id": "channel_manufacturer_c0628219d1c60484", "channel_slug": "archon-firearms"}
 AGENT = "Mozilla/5.0 (X11; Linux x86_64) TervoryOps/1.0 (+https://tervory.com)"
 
 
@@ -208,6 +218,54 @@ def zinzan_dots(zz: Zinzan, video: str, moments: str) -> None:
     print(f"ZINZAN_PUBLISHABLE_KEY={zz.publishable}")
 
 
+def sealed(value: str, public_pem_b64: str) -> str:
+    """RSA-OAEP (SHA-256) to a caller's public key, base64; the plain value never reaches the log."""
+    import subprocess
+    import tempfile
+    pem = base64.b64decode(public_pem_b64, validate=True)
+    if not pem.startswith(b"-----BEGIN PUBLIC KEY-----"):
+        raise SystemExit("seal_to must be a base64 PEM public key")
+    with tempfile.NamedTemporaryFile(suffix=".pem") as key:
+        key.write(pem)
+        key.flush()
+        out = subprocess.run(["openssl", "pkeyutl", "-encrypt", "-pubin", "-inkey", key.name,
+                              "-pkeyopt", "rsa_padding_mode:oaep", "-pkeyopt", "rsa_oaep_md:sha256"],
+                             input=value.encode(), capture_output=True, check=True).stdout
+    return base64.b64encode(out).decode()
+
+
+def tngo_link(values: dict[str, str], seal_to: str) -> None:
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "servers"))
+    import signin_system_key
+    from datetime import datetime, timezone
+    master = values.get("TRIGGER_SIGNIN_MASTERKEY", "")
+    token = values.get("ZINZAN_TNGO_SERVICE_TOKEN") or signin_system_key.secret(master, "ZINZAN_TNGO_SERVICE_TOKEN")
+    print(f"::add-mask::{token}", flush=True)
+    code = Zinzan(values).step("link code", "POST", "/v1/zinzan/admin/channel/link")
+    link = code.get("link_code", "")
+    print(f"::add-mask::{link}", flush=True)
+    body = json.dumps({**TNGO_CHANNEL, "approved_by": "tervory-ops", "link_code": link,
+                       "approved_at": datetime.now(timezone.utc).isoformat()}).encode()
+    request = urllib.request.Request(TANK_PUBLIC + "/v1/services/tngo/zinzan/bind", data=body, method="POST",
+                                     headers={"User-Agent": AGENT, "Content-Type": "application/json",
+                                              "Authorization": "Bearer " + token})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as reply:
+            status, raw = reply.status, reply.read()
+    except urllib.error.HTTPError as error:
+        status, raw = error.code, error.read()
+    print(f"bind: HTTP {status} {raw[:400].decode('utf-8', 'replace')}", flush=True)
+    print(f"SEALED_ZINZAN_TNGO_SERVICE_TOKEN={sealed(token, seal_to)}")
+    if status != 200:
+        raise SystemExit("bind failed")
+
+
+def zinzan_tngo(zz: Zinzan, film: str) -> None:
+    draft = zz.step("film from TNGO", "POST", "/v1/zinzan/admin/videos",
+                    {"tngo_video_id": film, "rights_confirmed": True})
+    print(f"ZINZAN_VIDEO={draft.get('id')} duration={draft.get('duration')}")
+
+
 def main(argv: list[str]) -> int:
     mode = argv[1] if len(argv) > 1 else "check"
     if mode in {"check", "rig"}:
@@ -216,6 +274,10 @@ def main(argv: list[str]) -> int:
         zinzan_film(Zinzan(settings()), argv[2])
     elif mode == "zinzan-dots" and len(argv) == 4:
         zinzan_dots(Zinzan(settings()), argv[2], argv[3])
+    elif mode == "tngo-link" and len(argv) == 3:
+        tngo_link(settings(), argv[2])
+    elif mode == "zinzan-tngo" and len(argv) == 3:
+        zinzan_tngo(Zinzan(settings()), argv[2])
     else:
         raise SystemExit(__doc__)
     return 0
