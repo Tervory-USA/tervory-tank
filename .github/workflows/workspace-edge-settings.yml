@@ -13,6 +13,11 @@ on:
         default: check
         type: choice
         options: [check, apply]
+      worker_token_sealed:
+        description: "A Workers-only Cloudflare token sealed to the sign-in's ops public key (base64), used instead of CLOUDFLARE_API_TOKEN"
+        required: false
+        default: ""
+        type: string
   pull_request:
     paths:
       - ops/workspace_edge_settings.py
@@ -38,10 +43,17 @@ jobs:
           persist-credentials: false
       - name: Script compiles
         run: python3 -m py_compile ops/workspace_edge_settings.py
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12.14'
+      - name: Install the pinned requirements (sealed token)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.worker_token_sealed != '' }}
+        run: python3 -m pip install --disable-pip-version-check --require-hashes -r ops/trigger-signin/requirements-setup.lock
       - name: Worker sign-in settings
         if: ${{ github.event_name == 'workflow_dispatch' }}
         env:
           MODE: ${{ inputs.mode }}
+          WORKER_TOKEN_SEALED: ${{ inputs.worker_token_sealed }}
           SERVER_SETTINGS: ${{ secrets.SERVER_SETTINGS }}
           SERVER_SETTINGS_EXTRA: ${{ secrets.SERVER_SETTINGS_EXTRA }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
