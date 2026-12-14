@@ -24,7 +24,12 @@ def order(policy: dict) -> list[str]:
     """DECISION keep the configured model as the final frontier, never as a shortcut."""
     first = [policy['model']] if graduate.is_skill(policy['model']) else []
     frontier = policy.get('escalation_model') if first else policy['model']
-    return [name for name in dict.fromkeys([*first, *LOCAL, *OPEN, *([frontier] if frontier else [])])
+    # A task whose own model is a free local rung that is online never climbs to a paid seat:
+    # the ladder only serves cheaper than the task's own model, and nothing paid is cheaper
+    # than free. An offline local rung still falls through to the open seats, as before.
+    online = frontier in LOCAL and engine_runtime.available(frontier)
+    cheaper = [*LOCAL[:LOCAL.index(frontier)]] if online else [*LOCAL, *OPEN]
+    return [name for name in dict.fromkeys([*first, *cheaper, *([frontier] if frontier else [])])
             if engine_runtime.available(name)]
 
 

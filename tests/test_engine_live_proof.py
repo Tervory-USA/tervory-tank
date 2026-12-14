@@ -307,3 +307,37 @@ def test_proof_waits_out_a_provider_rate_limit_and_nothing_else(monkeypatch):
     with pytest.raises(HTTPException):
         asyncio.run(engine_live.ask(rt, tenant, 't', [{'role': 'user', 'content': 'hi'}], user='u', agent='a'))
     assert rt.calls == 4
+
+
+def _row(run, model, rung=2, cost=0.0, memory=1):
+    return {'run': run, 'model': model, 'rung': rung, 'memory_hits': memory, 'cost_usd': cost}
+
+
+def test_a_free_baseline_is_checked_without_prices():
+    runs = [_row(1, 'local-large', memory=0), _row(2, 'local-large'), _row(3, 'local-large', rung=4)]
+    runs += [_row(i, 'local') for i in range(4, 21)]
+    graduation = {'state': 'graduated', 'serving_model': 'local'}
+    foreign = _row(0, 'local-large', memory=0)
+    checks = {c['name']: c for c in engine_live.verdict(runs, graduation, foreign, None, free=True)}
+    assert all(c['passed'] for c in checks.values()), checks
+    assert 'run 1 is paid' not in checks and checks['runs 10-20 are served by the graduated model']['passed']
+    # The paid proof still demands a paid first run and a paid second tenant.
+    paid = {c['name']: c for c in engine_live.verdict(runs, graduation, foreign, None)}
+    assert not paid['run 1 is paid']['passed'] and not paid['second proof tenant sees nothing']['passed']
+    # Runs 10-20 still on the baseline fail the free proof even though they cost nothing.
+    stuck = runs[:9] + [_row(i, 'local-large') for i in range(10, 21)]
+    checks = {c['name']: c for c in engine_live.verdict(stuck, graduation, foreign, None, free=True)}
+    assert not checks['runs 10-20 are served by the graduated model']['passed']
+
+
+def test_a_free_baseline_whose_smallest_rung_serves_from_run_1_needs_no_graduation():
+    runs = [_row(1, 'local', memory=0), _row(2, 'local'), _row(3, 'local', rung=4)]
+    runs += [_row(i, 'local') for i in range(4, 21)]
+    held = {'state': 'held', 'reason': 'nothing cheaper', 'serving_model': 'local'}
+    checks = {c['name']: c for c in engine_live.verdict(runs, held, _row(0, 'local', memory=0), None, free=True)}
+    assert checks['graduation']['passed'] and 'served from run 1' in checks['graduation']['detail']
+    # Not for a paid baseline, and not when another model answered along the way.
+    assert not {c['name']: c for c in engine_live.verdict(runs, held, None, None)}['graduation']['passed']
+    mixed = [_row(1, 'local-large', memory=0), *runs[1:]]
+    checks = {c['name']: c for c in engine_live.verdict(mixed, held, None, None, free=True)}
+    assert not checks['graduation']['passed']
