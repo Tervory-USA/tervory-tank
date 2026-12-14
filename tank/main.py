@@ -820,17 +820,24 @@ async def _startup() -> None:
     if not os.environ.get("TANK_API_KEY", "").strip():
         raise RuntimeError("TANK_API_KEY is empty")
     global _pool, _admin_pool
-    raw_pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=5)
-    _pool = TenantPool(raw_pool)
+    db_roles = __import__("db_roles")
     admin_url = os.environ.get("TANK_ADMIN_DATABASE_URL", "")
+    if db_roles.enabled() and not admin_url:
+        raise RuntimeError("TANK_DB_ROLES needs TANK_ADMIN_DATABASE_URL")
     _admin_pool = await asyncpg.create_pool(admin_url, min_size=1, max_size=2) if admin_url else None
-    _pool.admin_pool = _admin_pool
+    tenant_role = None
     if _admin_pool is not None:
         async with _admin_pool.acquire() as admin_conn:
             configured_role = os.environ.get("TANK_RLS_ADMIN_ROLE", "")
             role = await admin_conn.fetchrow("SELECT rolname, rolbypassrls FROM pg_roles WHERE rolname=current_user")
             if not configured_role or role["rolname"] != configured_role or not role["rolbypassrls"]:
                 raise RuntimeError("TANK_ADMIN_DATABASE_URL must use the configured BYPASSRLS admin role")
+            if db_roles.enabled():
+                # Tank's tenant login (DATABASE_URL) is made here before Tank first uses it (db_roles.py).
+                tenant_role = await db_roles.ensure_tenant_login(admin_conn, DATABASE_URL)
+    raw_pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=5)
+    _pool = TenantPool(raw_pool)
+    _pool.admin_pool = _admin_pool
     async with raw_pool.acquire() as tenant_conn:
         enforced = await tenant_conn.fetchval("SELECT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relrowsecurity AND (n.nspname='tank' OR n.nspname='base' OR n.nspname LIKE 'agent_%'))")
         if enforced is True:
@@ -841,6 +848,12 @@ async def _startup() -> None:
         ddl = f.read()
     async with (_admin_pool or raw_pool).acquire() as conn:
         await conn.execute(ddl)
+        if tenant_role is not None:
+            await db_roles.apply_tenant_rls(conn, tenant_role)
+            left = await db_roles.unprotected(conn)
+            if left:
+                raise RuntimeError("tenant tables without forced row-level security: " + ", ".join(left))
+            log.info("tenant row-level security forced on Tank's tables; tenant login %s", tenant_role)
         async with raw_pool.acquire() as tenant_conn:
             paid_tenant_role = await tenant_conn.fetchval("SELECT current_user")
         await __import__("paid_steps").bootstrap_access(conn, paid_tenant_role)

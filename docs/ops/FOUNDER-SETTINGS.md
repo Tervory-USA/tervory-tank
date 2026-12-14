@@ -551,6 +551,9 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `TANK_KEY_*` | Yes | Only used if an owning room is configured under this name. The room-specific key is unavailable. |
 | `TANK_KEY_TEMPLATE` | Yes | Only used if an owning room is configured under this name. The room-specific key is unavailable. |
 | `TANK_RLS_ADMIN_ROLE` | No | The restricted-role setup lacks its paired database role. |
+| `TANK_DB_ROLES` | No | Servers set it on: Tank makes its tenant login and forces row-level security at start. |
+| `TANK_DB_PASSWORD` | Yes | Derived by the server release; the servers' Tank cannot open its tenant login. |
+| `AGENT_DB_ADMIN_PASSWORD_RIG` | Yes | Derived by the server release; the Rig room has no administrative login once RLS is on. |
 | `ZA_HOSTED_MODELS` | No | No hosted models are declared for the ZA region. |
 
 ### Tank engine and tracing

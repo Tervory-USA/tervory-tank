@@ -125,7 +125,10 @@ ZA_REQUIRED = ("ZA_POSTGRES_PASSWORD", "ZA_QDRANT_API_KEY", "ZA_AGENT_DB_PASSWOR
 LAYOUT_FILE = "ops/servers/layout.json"
 # Shared keys the release derives from TRIGGER_SIGNIN_MASTERKEY when SERVER_SETTINGS has none.
 DERIVED_SHARED_KEYS = ("TANK_WORKSPACE_ASSERTION_KEY", "CLIENT_SIGNON_RATE_KEY", "CLIENT_SIGNON_INGRESS_KEY",
-                       "ZINZAN_TNGO_SERVICE_TOKEN")
+                       "ZINZAN_TNGO_SERVICE_TOKEN",
+                       # Database logins (14 Dec 2026): Tank's tenant login tank_app (tank/db_roles.py)
+                       # and Rig's admin login agent_rig_admin (agents/_chassis/chassis/roles.py).
+                       "TANK_DB_PASSWORD", "AGENT_DB_ADMIN_PASSWORD_RIG")
 FULL_PROFILE = "full"
 LAYOUTS = {"full": (("a", "b"),), "zinzan": (("a",), ("a", "b"))}
 # Brains run only in the full layout; a slim release refuses a switch that would call one.
