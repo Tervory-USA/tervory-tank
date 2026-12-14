@@ -153,7 +153,8 @@ async def refresh(*, force: bool = False):
                         _discovery = '' if found else 'project, apps or founder not found'
                     except httpx.HTTPStatusError as error:
                         found, _discovery = None, f'{error.request.method} {error.request.url.path} answered {error.response.status_code}'
-                    except Exception as error:  # noqa: BLE001 - reported by class name only, retried in 30 s
+                    except Exception as error:
+                        # Any other failure: reported by class name only, retried in 30 s.
                         found, _discovery = None, type(error).__name__
                     if _discovery:
                         logging.getLogger(__name__).warning('Trigger sign-in discovery: %s', _discovery)
