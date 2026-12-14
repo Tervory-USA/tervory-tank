@@ -198,6 +198,7 @@ def scan(root: Path) -> list[Finding]:
 EXCEPTIONS: dict[tuple[str, str, str], tuple[int, str]] = {
     ('litellm/tenant_traces.py', 'provider import', '815deb1983cbd8d4'): (1,
         'LiteLLM CustomLogger lifecycle base only; exports scalar traces to internal Langfuse and never invokes a provider.'),
+    ('ops/training/opli_shadow.py', 'model/paid endpoint', '7c773e03813fb599'): (1, 'Opli shadow on a CI runner: hard loopback guard, the pinned open-weight local model only, no credentials, no provider, no production traffic.'),
     ('litellm/local-model/benchmark.py', 'model/paid endpoint', '7c773e03813fb599'): (1, 'Founder-requested CPU benchmark; hard loopback guard, local model aliases only, no credentials or production traffic.'),
     ('tests/tank_routing/litellm_probe.py', 'provider import', 'd85e5baf1e8f72b6'): (1, 'Offline LiteLLM routing probe: placeholder deployments use mock_response; HTTP requests use in-process ASGITransport, never a provider.'),
     ('tests/tank_routing/litellm_probe.py', 'provider import', '0666fda020abbadd'): (1, 'Offline LiteLLM routing probe: placeholder deployments use mock_response; HTTP requests use in-process ASGITransport, never a provider.'),

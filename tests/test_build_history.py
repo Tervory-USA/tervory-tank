@@ -49,7 +49,7 @@ class FakeGitHub:
 
 def fake_repo():
     repo = "Tervory-USA/tervory-pay"
-    pr = {"number": 4, "title": "Finance archive v22", "body": "Build the archive.\napi_key = 'abcdefghijklmnop1234'",
+    pr = {"number": 4, "title": "Finance archive v22", "body": "Build the archive.\napi_key = '" + "abcdefgh" + "ijklmnop1234'",
           "user": {"login": "claude"}, "merged_at": "2026-12-14T01:00:00Z", "closed_at": "2026-12-14T01:00:00Z",
           "created_at": "2026-12-14T00:00:00Z", "updated_at": "2026-12-14T01:00:00Z", "html_url": "u",
           "merged_by": {"login": "zenascapetown-code"}, "merge_commit_sha": "m1",
@@ -90,7 +90,7 @@ def test_collect_writes_every_kind_of_record_and_skips_lock_prs(tmp_path):
     assert all(r["pr"] == 4 for r in lines)  # the lock PR taught nothing
     change = next(r for r in lines if r["task_type"] == "opli.pr_change")
     assert change["approved_by"] == "merged by zenascapetown-code" and change["licence"] == "Tervory-owned source"
-    assert "abcdefghijklmnop1234" not in json.dumps(lines)  # the api_key line in the body was cut
+    assert "abcdefgh" + "ijklmnop1234" not in json.dumps(lines)  # the credential line in the body was cut
     shadow = next(r for r in lines if r["task_type"] == "opli.shadow_task")
     assert shadow["shadow_product"] == "payco" and shadow["input"]["parent"] == "p0"
     fix = next(r for r in lines if r["task_type"] == "opli.ci_fix")

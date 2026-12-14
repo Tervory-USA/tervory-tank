@@ -32,7 +32,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.request
 from pathlib import Path
 
 import importlib.util
@@ -79,14 +78,26 @@ def prompt_for(task: dict, before: dict[str, str]) -> str:
     )
 
 
-def ask(model_url: str, prompt: str, *, opener=urllib.request.urlopen) -> tuple[str, float]:
+def ask(model_url: str, prompt: str) -> tuple[str, float]:
+    """One completion from the open-weight model on this runner's own loopback; nothing else."""
+    import http.client
+    from urllib.parse import urlsplit
+    address = urlsplit(model_url)
+    if address.scheme != "http" or address.hostname not in {"127.0.0.1", "::1"} or address.username:
+        raise ValueError("Opli shadow accepts only the runner's loopback model server")
     body = json.dumps({"model": "tervor-lite", "temperature": 0.1, "max_tokens": 4096,
                        "messages": [{"role": "user", "content": prompt}]}).encode()
-    request = urllib.request.Request(model_url.rstrip("/") + "/v1/chat/completions", data=body,
-                                     headers={"Content-Type": "application/json"})
     started = time.monotonic()
-    with opener(request, timeout=1800) as response:
-        reply = json.loads(response.read())
+    # No proxy, alternate scheme or redirect: only the validated loopback socket.
+    client = http.client.HTTPConnection(address.hostname, address.port, timeout=1800)
+    try:
+        client.request("POST", "/v1/chat/completions", body=body, headers={"Content-Type": "application/json"})
+        response = client.getresponse()
+        if response.status != 200:
+            raise RuntimeError(f"Local inference returned HTTP {response.status}")
+        reply = json.load(response)
+    finally:
+        client.close()
     return reply["choices"][0]["message"]["content"] or "", time.monotonic() - started
 
 

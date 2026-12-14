@@ -9,7 +9,7 @@ HF: one commit per run under data/<run>/, through the Hub's commit API (plain JS
 
 Usage: publish.py --dir DIR --run RUN [--hf-repo Tervory-AI/tervory-build-history]
 Environment: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID_UPLOADS, R2_SECRET_ACCESS_KEY_UPLOADS, and
-HF_TOKEN (or HF_TOKEN=... inside SERVER_SETTINGS, or HF_INFERENCE_TOKEN as the last try).
+HF_DATASET_WRITE_TOKEN, a dataset-only write token (unset: R2 only; never a provider key).
 No value is ever printed.
 """
 from __future__ import annotations
@@ -58,15 +58,9 @@ def r2_put(account: str, access: str, secret: str, key: str, data: bytes, *, ope
 
 
 def hf_token() -> tuple[str, str]:
-    if os.environ.get("HF_TOKEN"):
-        return os.environ["HF_TOKEN"], "HF_TOKEN"
-    for line in os.environ.get("SERVER_SETTINGS", "").splitlines():
-        name, sep, value = line.strip().partition("=")
-        if sep and name.strip() == "HF_TOKEN" and value.strip():
-            return value.strip(), "SERVER_SETTINGS HF_TOKEN"
-    if os.environ.get("HF_INFERENCE_TOKEN"):
-        return os.environ["HF_INFERENCE_TOKEN"], "HF_INFERENCE_TOKEN"
-    return "", ""
+    """A dedicated dataset write token (never a provider or inference key); unset = R2 only."""
+    value = os.environ.get("HF_DATASET_WRITE_TOKEN", "").strip()
+    return (value, "HF_DATASET_WRITE_TOKEN") if value else ("", "")
 
 
 def hf_commit(repo: str, token: str, files: dict[str, bytes], summary: str, *, opener=urllib.request.urlopen) -> int:

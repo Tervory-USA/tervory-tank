@@ -38,7 +38,7 @@ concurrency:
 jobs:
   collect:
     runs-on: ubuntu-24.04
-    # SERVER_SETTINGS (HF_TOKEN) and HF_INFERENCE_TOKEN are production-environment secrets.
+    # HF_DATASET_WRITE_TOKEN (a dataset-only write token; unset = R2 only) is a production-environment secret.
     environment: production
     timeout-minutes: 350
     steps:
@@ -80,8 +80,7 @@ jobs:
           R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID || secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID_UPLOADS: ${{ secrets.R2_ACCESS_KEY_ID_UPLOADS }}
           R2_SECRET_ACCESS_KEY_UPLOADS: ${{ secrets.R2_SECRET_ACCESS_KEY_UPLOADS }}
-          SERVER_SETTINGS: ${{ secrets.SERVER_SETTINGS }}
-          HF_INFERENCE_TOKEN: ${{ secrets.HF_INFERENCE_TOKEN }}
+          HF_DATASET_WRITE_TOKEN: ${{ secrets.HF_DATASET_WRITE_TOKEN }}
           RUN_ID: ${{ github.run_id }}
         run: |
           run="$(date -u +%Y%m%dT%H%MZ)-$RUN_ID"
