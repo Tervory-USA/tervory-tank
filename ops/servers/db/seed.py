@@ -31,6 +31,8 @@ import secrets
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from urllib.parse import quote
 
@@ -41,6 +43,7 @@ from passphrase import db_backup_passphrase
 from r2 import from_environment
 
 PORTS = {"main": 55432, "za": 55433}
+SIGNIN_PORT = 18080
 
 
 class SeedError(RuntimeError):
@@ -66,7 +69,7 @@ def database(stanza: str, settings: dict[str, str]) -> dict[str, str]:
             "db": settings.get(f"{prefix}POSTGRES_DB") or "tervory"}
 
 
-def repository(stanza: str, env: dict[str, str]) -> dict[str, str]:
+def repository(stanza: str, env: dict[str, str], repo_path: str = "") -> dict[str, str]:
     """The same PGBACKREST_* the servers' compose file gives the database (production)."""
     owner = "ZENAS" if stanza == "za" else "UPLOADS"
     missing = [n for n in ("R2_ACCOUNT_ID", f"R2_ACCESS_KEY_ID_{owner}", f"R2_SECRET_ACCESS_KEY_{owner}",
@@ -77,7 +80,7 @@ def repository(stanza: str, env: dict[str, str]) -> dict[str, str]:
             "PGBACKREST_REPO1_S3_BUCKET": "tervory-zenas-za" if stanza == "za" else "tervory-uploads",
             "PGBACKREST_REPO1_S3_KEY": env[f"R2_ACCESS_KEY_ID_{owner}"],
             "PGBACKREST_REPO1_S3_KEY_SECRET": env[f"R2_SECRET_ACCESS_KEY_{owner}"],
-            "PGBACKREST_REPO1_PATH": f"/servers-db/{stanza}",
+            "PGBACKREST_REPO1_PATH": repo_path or f"/servers-db/{stanza}",
             "PGBACKREST_REPO1_CIPHER_PASS": db_backup_passphrase(env["BACKUP_AGE_KEY"])}
 
 
@@ -105,20 +108,31 @@ def backups(image: str, envs: Path, stanza: str) -> list:
         return []
 
 
-def seed(stanza: str, backup: str, image: str, identity_file: Path, work: Path) -> dict:
+def mask(settings: dict[str, str]) -> None:
+    """One SERVER_SETTINGS blob is masked by GitHub as a whole, not value by value."""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        for value in settings.values():
+            if len(value) >= 6:
+                print(f"::add-mask::{value}", flush=True)
+
+
+def seed(stanza: str, backup: str, image: str, identity_file: Path, work: Path, *, repo_path: str = "",
+         check_only: bool = False, signin_image: str = "") -> dict:
     env = dict(os.environ)
     settings = parse_settings(env.get("SERVER_SETTINGS", ""))
+    mask(settings)
     db = database(stanza, settings)
-    repo = repository(stanza, env)
+    repo = repository(stanza, env, repo_path)
+    lease = repo["PGBACKREST_REPO1_PATH"].strip("/") + "-lease.json"
     # 1. Never over the servers' own database.
     bucket = from_environment(repo)
-    if bucket.get(f"servers-db/{stanza}-lease.json") is not None:
+    if not check_only and bucket.get(lease) is not None:
         raise SeedError(f"the servers already hold the {stanza} database (its lease is in R2); nothing was written")
     envs = env_file(work / f"{stanza}.env", {
         **repo, "DB_STANZA": stanza, "POSTGRES_USER": db["user"], "POSTGRES_PASSWORD": db["password"],
         "POSTGRES_DB": db["db"], "PGBACKREST_PG1_PATH": "/var/lib/postgresql/data/pgdata",
         "PGBACKREST_PG1_USER": db["user"], "PGBACKREST_PG1_DATABASE": db["db"]})
-    if backups(image, envs, stanza):
+    if not check_only and backups(image, envs, stanza):
         raise SeedError(f"R2 already holds a backup of the {stanza} database; nothing was written")
     # 2. The servers' own image, seed mode, loopback only.
     name = f"seed-{stanza}-{secrets.token_hex(4)}"
@@ -147,9 +161,14 @@ def seed(stanza: str, backup: str, image: str, identity_file: Path, work: Path) 
         run([sys.executable, str(ROOT / "ops/restore_target.py"), "restore", "--backup", backup,
              "--target-name", f"servers-{stanza}", "--identity-file", str(identity_file), "--skip-qdrant"],
             env=restore_env, what=f"restoring the {stanza} database")
-        report = {"stanza": stanza, "restored": True}
+        report = {"stanza": stanza, "restored": True, "repo": repo["PGBACKREST_REPO1_PATH"]}
         if stanza == "main":
             report["identity"] = seed_identity(name, db, settings, env, backup, identity_file, port)
+            if signin_image:
+                report["signin"] = check_signin(name, db, settings, signin_image, port, work)
+        if check_only:
+            report["check_only"] = True
+            return report
         # 4. The first backup into R2: the servers start from it. A stanza left by an earlier
         #    attempt that never finished a backup (checked above) is cleared first.
         psql(name, db, f"alter system set archive_command = 'pgbackrest --stanza={stanza} archive-push %p'")
@@ -168,13 +187,115 @@ def seed(stanza: str, backup: str, image: str, identity_file: Path, work: Path) 
         subprocess.run(["docker", "rm", "-fv", name], capture_output=True)
 
 
-def psql(name: str, db: dict[str, str], statement: str, *, what: str = "a database setting") -> None:
+def psql(name: str, db: dict[str, str], statement: str, *, what: str = "a database setting",
+         database: str = "") -> str:
     """One statement over the container's socket; the statement travels on stdin, never argv."""
     result = subprocess.run(["docker", "exec", "-i", name, "psql", "-XAtq", "-h", "/var/run/postgresql",
-                             "-U", db["user"], "-d", db["db"], "-v", "ON_ERROR_STOP=1"],
+                             "-U", db["user"], "-d", database or db["db"], "-v", "ON_ERROR_STOP=1"],
                             input=statement, capture_output=True, text=True)
     if result.returncode:
         raise SeedError(f"{what} failed")
+    return result.stdout
+
+
+SIGNIN_FACTS = {
+    # The sign-in keeps every change as an event: these read the same whatever its version.
+    "domains": "select string_agg(distinct payload->>'domain', ',') from eventstore.events2"
+               " where event_type = 'instance.domain.added'",
+    "orgs": "select string_agg(distinct payload->>'name', ',') from eventstore.events2"
+            " where event_type in ('org.added', 'org.changed') and payload->>'name' is not null",
+    "smtp_sender": "select payload->>'senderAddress' from eventstore.events2 where event_type like 'instance.smtp.config%'"
+                   " and payload->>'senderAddress' is not null order by created_at desc limit 1",
+    "smtp_host": "select payload->>'host' from eventstore.events2 where event_type like 'instance.smtp.config%'"
+                 " and payload->>'host' is not null order by created_at desc limit 1",
+    "smtp_events": "select count(*) from eventstore.events2 where event_type like 'instance.smtp.config%'",
+    "branding_events": "select count(*) from eventstore.events2 where event_type like '%.policy.label.%'",
+    "branding_activated": "select count(*) from eventstore.events2 where event_type like '%.policy.label.activated'",
+    "logo_events": "select count(*) from eventstore.events2 where event_type like '%.policy.label.logo.added'",
+    "humans": "select count(distinct aggregate_id) from eventstore.events2"
+              " where event_type in ('user.human.added', 'user.human.registered')",
+    "machines": "select count(distinct aggregate_id) from eventstore.events2 where event_type = 'user.machine.added'",
+    "zitadel_named_users": "select count(*) from eventstore.events2 where event_type in"
+                           " ('user.human.added', 'user.human.registered', 'user.human.profile.changed')"
+                           " and (payload->>'displayName' ilike '%zitadel%' or payload->>'firstName' ilike '%zitadel%')",
+    "projects": "select string_agg(distinct payload->>'name', ',') from eventstore.events2"
+                " where event_type = 'project.added'",
+    "last_event": "select max(created_at)::text from eventstore.events2",
+}
+
+
+def signin_get(path: str, token: str = "") -> tuple[int, dict]:
+    headers = {"Host": "auth.tervory.com", "X-Forwarded-Proto": "https", "Accept": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(f"http://127.0.0.1:{SIGNIN_PORT}{path}", headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return response.status, json.loads(response.read() or b"{}")
+    except urllib.error.HTTPError as exc:
+        return exc.code, {}
+    except (urllib.error.URLError, OSError, ValueError):
+        return 0, {}
+
+
+def check_signin(name: str, db: dict[str, str], settings: dict[str, str], signin_image: str, port: int,
+                 work: Path) -> dict:
+    """The restored sign-in, read and then started here with the servers' own keys (names only)."""
+    database = settings.get("TRIGGER_SIGNIN_DATABASE") or "zitadel"
+    facts: dict = {}
+    for key, statement in SIGNIN_FACTS.items():
+        try:
+            facts[key] = psql(name, db, statement, what=f"reading {key}", database=database).strip()
+        except SeedError:
+            facts[key] = "unreadable"
+    signin_env = env_file(work / "signin.env", {
+        "ZITADEL_MASTERKEY": settings.get("TRIGGER_SIGNIN_MASTERKEY", ""),
+        "ZITADEL_EXTERNALDOMAIN": "auth.tervory.com", "ZITADEL_EXTERNALPORT": "443",
+        "ZITADEL_EXTERNALSECURE": "true", "ZITADEL_TLS_ENABLED": "false", "ZITADEL_PORT": str(SIGNIN_PORT),
+        "ZITADEL_DATABASE_POSTGRES_HOST": "127.0.0.1", "ZITADEL_DATABASE_POSTGRES_PORT": str(port),
+        "ZITADEL_DATABASE_POSTGRES_DATABASE": database,
+        "ZITADEL_DATABASE_POSTGRES_USER_USERNAME": settings.get("TRIGGER_SIGNIN_DB_USER") or "zitadel",
+        "ZITADEL_DATABASE_POSTGRES_USER_PASSWORD": settings.get("TRIGGER_SIGNIN_DB_PASSWORD", ""),
+        "ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE": "disable"})
+    if not settings.get("TRIGGER_SIGNIN_MASTERKEY"):
+        facts["start"] = "no TRIGGER_SIGNIN_MASTERKEY in SERVER_SETTINGS"
+        return facts
+    # Setup brings an older sign-in database up to this version (the servers then need no setup).
+    setup = subprocess.run(["docker", "run", "--rm", "--network", "host", "--env-file", str(signin_env),
+                            signin_image, "setup", "--masterkeyFromEnv"], capture_output=True, text=True,
+                           timeout=3600)
+    facts["setup"] = "ok" if setup.returncode == 0 else f"failed (exit {setup.returncode})"
+    if setup.returncode:
+        facts["setup_log"] = [line[:300] for line in setup.stderr.splitlines()[-15:]]
+        return facts
+    started = f"signin-{secrets.token_hex(4)}"
+    run(["docker", "run", "-d", "--name", started, "--network", "host", "--env-file", str(signin_env),
+         signin_image, "start", "--masterkeyFromEnv"], what="starting the sign-in")
+    try:
+        status = 0
+        for _ in range(90):
+            status, _ = signin_get("/.well-known/openid-configuration")
+            if status:
+                break
+            time.sleep(2)
+        facts["discovery"] = status
+        if not status:
+            logs = subprocess.run(["docker", "logs", "--tail", "15", started], capture_output=True, text=True)
+            facts["start_log"] = [line[:300] for line in (logs.stderr or logs.stdout).splitlines()]
+            return facts
+        token = settings.get("TRIGGER_SIGNIN_LOGIN_TOKEN", "")
+        status, me = signin_get("/auth/v1/users/me", token) if token else (0, {})
+        facts["login_token"] = status
+        facts["login_token_user"] = ((me.get("user") or {}).get("userName") or "") if status == 200 else ""
+        status, branding = signin_get("/v2/settings/branding", token) if token else (0, {})
+        settings_out = branding.get("settings") or {}
+        facts["branding_api"] = status
+        facts["branding_primary"] = ((settings_out.get("lightTheme") or {}).get("primaryColor") or "")
+        facts["branding_logo"] = bool((settings_out.get("lightTheme") or {}).get("logoUrl"))
+        facts["branding_hide_suffix"] = bool(settings_out.get("hideLoginNameSuffix"))
+        return facts
+    finally:
+        subprocess.run(["docker", "rm", "-fv", started], capture_output=True)
 
 
 def seed_identity(name: str, db: dict[str, str], settings: dict[str, str], env: dict[str, str], backup: str,
@@ -207,14 +328,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--image", required=True)
     parser.add_argument("--identity-file", required=True, type=Path)
     parser.add_argument("--work", required=True, type=Path)
+    parser.add_argument("--repo-path", default="", help="pgBackRest path in R2 (default /servers-db/<stanza>)")
+    parser.add_argument("--check-only", action="store_true", help="restore and check here; write nothing to R2")
+    parser.add_argument("--signin-image", default="", help="also start the restored sign-in with this image")
     args = parser.parse_args(argv)
     try:
-        report = seed(args.stanza, args.backup, args.image, args.identity_file, args.work)
+        report = seed(args.stanza, args.backup, args.image, args.identity_file, args.work,
+                      repo_path=args.repo_path, check_only=args.check_only, signin_image=args.signin_image)
     except Exception as exc:  # names only reach the log
         reason = str(exc) if isinstance(exc, SeedError) else "unexpected " + type(exc).__name__
         print(json.dumps({"stanza": args.stanza, "error": reason}))
         return 1
-    print(json.dumps(report))
+    print(json.dumps(report, indent=1))
+    if args.check_only:
+        return 0
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a") as out:

@@ -1,0 +1,98 @@
+name: Clone the old backups into a new servers' database path
+# The day-one move that never ran (14 Dec 2026): Server A started on an empty database. This
+# restores a dated old backup (main + sign-in) on this runner, checks it, and (mode seed) takes
+# its first pgBackRest backup into a NEW path in R2, so Server A's own repo and lease are left as
+# they are. Server A moves onto the clone when the compose file names that path (a release).
+# mode check writes nothing to R2: it restores here, reads the sign-in's org, branding and mail
+# settings, and starts the sign-in with the servers' own master key and login token.
+on:
+  workflow_dispatch:
+    inputs:
+      backup:
+        description: 'Backup date (YYYY-MM-DD)'
+        required: true
+        default: '2026-11-09'
+        type: string
+      mode:
+        description: 'check (nothing written) or seed (first backup into the new path)'
+        required: true
+        default: check
+        type: choice
+        options: [check, seed]
+      repo_path:
+        description: 'New pgBackRest path in R2'
+        required: true
+        default: /servers-db/main-clone
+        type: string
+  pull_request:
+    paths: [.github/workflows/clone-to-servers.yml, ops/servers/db/seed.py]
+permissions:
+  contents: read
+concurrency:
+  group: restore-to-servers
+  cancel-in-progress: false
+jobs:
+  compile:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: python3 -m py_compile ops/servers/db/seed.py
+  clone:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12.14'
+      - name: Install age, PostgreSQL 16 and 17 client tools and the pinned restore requirements
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y age postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-16 postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+          python -m pip install --disable-pip-version-check --require-hashes -r .github/requirements-restore.lock
+      - name: Build the servers' database image (the same Dockerfile the release ships)
+        run: docker build -t tervory-db:seed ops/servers/db
+      - name: Write BACKUP_AGE_KEY to a private file
+        env:
+          BACKUP_AGE_KEY: ${{ secrets.BACKUP_AGE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/seed"
+          printf '%s\n' "$BACKUP_AGE_KEY" > "$RUNNER_TEMP/backup-age-key"
+          test -s "$RUNNER_TEMP/backup-age-key"
+      - name: Restore, check the sign-in, and (seed) take the first backup into the new path
+        env:
+          INPUT_BACKUP: ${{ inputs.backup }}
+          MODE: ${{ inputs.mode }}
+          REPO_PATH: ${{ inputs.repo_path }}
+          SERVER_SETTINGS: ${{ secrets.SERVER_SETTINGS }}
+          BACKUP_AGE_KEY: ${{ secrets.BACKUP_AGE_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID_UPLOADS: ${{ secrets.R2_ACCESS_KEY_ID_UPLOADS }}
+          R2_SECRET_ACCESS_KEY_UPLOADS: ${{ secrets.R2_SECRET_ACCESS_KEY_UPLOADS }}
+          R2_ACCESS_KEY_ID_ZENAS: ${{ secrets.R2_ACCESS_KEY_ID_ZENAS }}
+          R2_SECRET_ACCESS_KEY_ZENAS: ${{ secrets.R2_SECRET_ACCESS_KEY_ZENAS }}
+        run: |
+          set -euo pipefail
+          case "$REPO_PATH" in /servers-db/main|/servers-db/za|*..*) echo "pick a new path" >&2; exit 1;; /servers-db/*) ;; *) exit 1;; esac
+          SIGNIN_IMAGE=$(grep -m1 -o 'ghcr.io/zitadel/zitadel:[^ ]*' ops/trigger-signin/docker-compose.yml)
+          extra=()
+          [ "$MODE" = check ] && extra+=(--check-only)
+          python ops/servers/db/seed.py --stanza main --backup "$INPUT_BACKUP" --image tervory-db:seed \
+            --identity-file "$RUNNER_TEMP/backup-age-key" --work "$RUNNER_TEMP/seed" \
+            --repo-path "$REPO_PATH" --signin-image "$SIGNIN_IMAGE" "${extra[@]}"
+      - name: Remove the key and settings files
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/backup-age-key" "$RUNNER_TEMP/seed"
