@@ -40,7 +40,7 @@ await secret.fill(password);
 await page.locator('#submit-button, button[type="submit"]').first().click();
 for (let step = 0; step < 6 && isSignIn(page.url()); step++) {
   const skip = page.getByRole('button', {name: /^(skip|not now|later|continue)$/i});
-  if (await skip.isVisible().catch(() => false)) await skip.click();
+  if (await skip.isVisible().catch(() => false)) await skip.click({timeout: 3000}).catch(() => {});
   await page.waitForTimeout(3000);
 }
 if (isSignIn(page.url())) throw new Error('sign-in did not finish');
