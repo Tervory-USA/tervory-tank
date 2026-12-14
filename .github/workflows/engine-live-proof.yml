@@ -11,6 +11,15 @@ on:
   schedule:
     - cron: "17 9 * * *"
   workflow_dispatch:
+    inputs:
+      trigger:
+        type: choice
+        options: [manual, deploy]
+        default: manual
+      commit:
+        type: string
+        required: false
+        default: ""
   workflow_call:
     inputs:
       trigger:
