@@ -56,8 +56,10 @@ jobs:
         working-directory: .github/scripts/zinzan-mux-phones
         run: timeout 150 node play.cjs "$MANIFEST" "Pixel 7"
   iphone:
-    # Tank's lock pins Linux wheels only, so this job signs the same claims
-    # (sub, aud "v", exp now+60, kid) with Node's own crypto, then plays at once.
+    # Playwright's WebKit build has no H.264 or native HLS, so this job plays in
+    # Safari on macOS (the WebKit + AVFoundation HLS stack iPhones use) through
+    # safaridriver. Tank's lock pins Linux wheels only, so the lease is signed with
+    # Node's crypto, same claims as tank/moot_mux.py (sub, aud "v", exp now+60, kid).
     if: github.ref == 'refs/heads/main'
     runs-on: macos-15
     environment: production
@@ -69,13 +71,12 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '22'
-      - name: Prepare the emulated iPhone (before signing, so the lease is fresh)
-        working-directory: .github/scripts/zinzan-mux-phones
+      - name: Start safaridriver
         run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          node_modules/.bin/playwright install webkit
-      - name: Sign a 60-second lease and play it on emulated iPhone 15
-        # macOS has no coreutils timeout; play.cjs stops itself (30 s metadata wait, browser always closed).
+          sudo safaridriver --enable
+          safaridriver -p 4444 &
+      - name: Sign a 60-second lease and play it in Safari
+        # macOS has no coreutils timeout; safari.cjs stops itself (30 s metadata wait, session always closed).
         timeout-minutes: 3
         working-directory: .github/scripts/zinzan-mux-phones
         env:
@@ -84,4 +85,4 @@ jobs:
           PLAYBACK_ID: ${{ inputs.playback_id }}
         run: |
           [[ "$PLAYBACK_ID" =~ ^[A-Za-z0-9]{10,80}$ ]]
-          node play.cjs --sign "$PLAYBACK_ID" "iPhone 15"
+          node safari.cjs "$PLAYBACK_ID"
