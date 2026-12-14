@@ -101,7 +101,11 @@ async function tank(request: Request, path: string[]): Promise<Response> {
     if (!upstream.ok) {
       let detail: unknown;
       try { detail = JSON.parse(text).detail; } catch { detail = undefined; }
-      const message = typeof detail === "string" ? detail : "Tank could not complete this turn.";
+      // Name the status and Tank's reason so a failed turn can be traced (validation lists included).
+      const reason = typeof detail === "string" ? detail
+        : Array.isArray(detail) ? detail.slice(0, 3).map(item => [item?.loc?.join?.("."), item?.msg].filter(Boolean).join(": ")).join("; ")
+        : text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+      const message = typeof detail === "string" ? detail : `Tank could not complete this turn (HTTP ${upstream.status}${reason ? `: ${reason}` : ""}).`;
       return json({ error: message }, upstream.status);
     }
     return new Response(text, { status: upstream.status, headers: { ...headers, "Content-Type": "application/json" } });
