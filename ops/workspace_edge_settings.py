@@ -16,6 +16,7 @@ here once, only when the Worker has none, so existing sessions survive a re-run.
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import secrets
@@ -24,8 +25,10 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "servers"))
-from release import parse_settings  # noqa: E402
+_spec = importlib.util.spec_from_file_location("release", Path(__file__).resolve().parent / "servers" / "release.py")
+_release = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_release)
+parse_settings = _release.parse_settings
 
 WORKER = "tervory-workspace-edge"
 ISSUER = "https://auth.tervory.com"
