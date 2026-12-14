@@ -85,7 +85,9 @@ BLOCKED_PATHS = r"^/(admin|internal)(/.*)?$"
 # routes answer 404 to anything but the exact Workspace service key. Without them the POST reached the
 # Workspace, which refused it with HTTP 403 (release run 49197997730, 14 Dec 2026).
 DEVELOPER_PATHS = (r"^/v1/(developer|vouch|trigger/shopify)(/.*)?$"
-                   r"|^/v1/engine/(live-proof|side-by-side)/runs(/[0-9a-f-]{36})?$")
+                   r"|^/v1/engine/(live-proof|side-by-side)/runs(/[0-9a-f-]{36})?$"
+                   # The Zin.Zan Worker's own calls (signed zinzan-edge assertion with nonces).
+                   r"|^/v1/agents/zinzan/(grants|private-playback)$")
 
 
 GPU_PATHS = r"^/v1/(chat/completions|completions|models)$"

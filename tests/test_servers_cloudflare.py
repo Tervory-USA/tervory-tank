@@ -160,11 +160,13 @@ def test_ingress_routes_only_what_the_servers_serve():
     for path in ("/v1/developer/route", "/v1/developer/receipts", "/v1/vouch/purchases", "/v1/vouch/purchases/x/receipt",
                  "/v1/trigger/shopify/news", "/v1/trigger/shopify/link",
                  "/v1/engine/live-proof/runs", "/v1/engine/side-by-side/runs",
-                 "/v1/engine/live-proof/runs/0b6f1c3e-2d4a-4f8e-9a1b-3c5d7e9f1a2b"):
+                 "/v1/engine/live-proof/runs/0b6f1c3e-2d4a-4f8e-9a1b-3c5d7e9f1a2b",
+                 "/v1/agents/zinzan/grants", "/v1/agents/zinzan/private-playback"):
         assert door.search(path), path
     for path in ("/v1/command/tools", "/v1/developers", "/v1/vouchers", "/admin", "/", "/x/v1/developer/route",
                  "/v1/trigger/posts", "/v1/trigger/shopifyx", "/v1/engine/live-proof", "/v1/engine/inventory",
-                 "/v1/engine/live-proof/runs/x/../../admin", "/v1/engine/live-proof/runsx"):
+                 "/v1/engine/live-proof/runs/x/../../admin", "/v1/engine/live-proof/runsx",
+                 "/v1/agents/zinzan/packages", "/v1/agents/zinzan/grants/x", "/v1/agents/zinzan/grantsx"):
         assert not door.search(path), path
 
 
