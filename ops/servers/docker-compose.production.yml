@@ -377,6 +377,8 @@ services:
       AGENT_DB_PASSWORD_BASE: ${AGENT_DB_PASSWORD_BASE:-}
       AGENT_DB_PASSWORD_RIG: ${AGENT_DB_PASSWORD_RIG:-}
       AGENT_DB_PASSWORD_GHOST: ${AGENT_DB_PASSWORD_GHOST:-}
+      # Rig's administrative login (agent_rig_admin), which the room needs once RLS is on.
+      AGENT_DB_ADMIN_PASSWORD_RIG: ${AGENT_DB_ADMIN_PASSWORD_RIG:-}
     depends_on:
       postgres: {condition: service_healthy}
     networks: [default]
@@ -438,7 +440,14 @@ services:
       CLIENT_SIGNON_NETWORK_LIMIT: ${CLIENT_SIGNON_NETWORK_LIMIT:-10}
       CLIENT_SIGNON_WINDOW_SECONDS: ${CLIENT_SIGNON_WINDOW_SECONDS:-86400}
       TRIGGER_SIGNIN_REMOTE_DIRECTORY: ${TRIGGER_SIGNIN_REMOTE_DIRECTORY:-on}
-      DATABASE_URL: postgresql://${POSTGRES_USER:-tervory}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
+      # Two logins (14 Dec 2026, tank/db_roles.py): tenant traffic as tank_app, which never
+      # bypasses row-level security; schema, migrations and founder/platform work through the
+      # database owner (BYPASSRLS). Tank creates tank_app and forces RLS on its tables at start.
+      # TANK_DB_PASSWORD is derived by the release from the sign-in master key.
+      DATABASE_URL: postgresql://tank_app:${TANK_DB_PASSWORD:?release derives the tenant login password}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
+      TANK_ADMIN_DATABASE_URL: postgresql://${POSTGRES_USER:-tervory}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
+      TANK_RLS_ADMIN_ROLE: ${POSTGRES_USER:-tervory}
+      TANK_DB_ROLES: "on"
       REDIS_URL: redis://redis:6379/0
       QDRANT_URL: http://qdrant:6333
       LANGFUSE_ENABLED: ${LANGFUSE_ENABLED:-false}
@@ -781,7 +790,8 @@ services:
       <<: *crawler-proxy
       TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
       DATABASE_URL: postgresql://agent_rig:${AGENT_DB_PASSWORD_RIG}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
-      CHASSIS_ADMIN_DATABASE_URL: ${CHASSIS_ADMIN_DATABASE_URL_RIG:-}
+      # agent-roles makes agent_rig_admin; the release derives its password (14 Dec 2026).
+      CHASSIS_ADMIN_DATABASE_URL: postgresql://agent_rig_admin:${AGENT_DB_ADMIN_PASSWORD_RIG:?release derives the Rig admin login password}@postgres:5432/${POSTGRES_DB:-tervory}?sslmode=disable
       CHASSIS_RLS_ADMIN_ROLE: agent_rig_admin
     networks: !override [tervory-gw-rig, edge]
   rig-browser:
@@ -1234,6 +1244,10 @@ services:
       TRIGGER_SIGNIN_SETUP_TOKEN: "disabled"
       TANK_REGION: za
       DATABASE_URL: postgresql://${ZA_POSTGRES_USER:-tervory}:${ZA_POSTGRES_PASSWORD}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}?sslmode=disable
+      # ZA keeps its single owner login until its own tenant login is set up.
+      TANK_ADMIN_DATABASE_URL: ""
+      TANK_RLS_ADMIN_ROLE: ""
+      TANK_DB_ROLES: "off"
       AGENT_DB_PASSWORD_ZENAS: ${ZA_AGENT_DB_PASSWORD_ZENAS:-}
     depends_on:
       za-postgres: {condition: service_healthy}
@@ -1285,6 +1299,10 @@ services:
       <<: *server-tank-env
       TANK_REGION: za
       DATABASE_URL: postgresql://${ZA_POSTGRES_USER:-tervory}:${ZA_POSTGRES_PASSWORD}@za-postgres:5432/${ZA_POSTGRES_DB:-tervory}?sslmode=disable
+      # ZA keeps its single owner login until its own tenant login is set up.
+      TANK_ADMIN_DATABASE_URL: ""
+      TANK_RLS_ADMIN_ROLE: ""
+      TANK_DB_ROLES: "off"
       REDIS_URL: redis://za-redis:6379/0
       QDRANT_URL: http://qdrant:6333
       QDRANT_API_KEY: ${ZA_QDRANT_API_KEY:-}
