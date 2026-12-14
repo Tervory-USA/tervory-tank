@@ -37,6 +37,7 @@ export const TOP_LINKS: readonly NavLink[] = [
 ];
 
 export const REST_LINKS: readonly NavLink[] = [
+  { href: "/opli", label: "OPLI" },
   { href: "/ledger", label: "Ledger" },
   { href: "/billing", label: "Billing" },
   { href: "/tasks", label: "Tasks" },
@@ -73,6 +74,7 @@ export const SHELL_ROUTES: readonly string[] = [
   "/",
   "/control",
   "/chats",
+  "/opli",
   "/matters",
   "/tasks",
   "/ledger",
