@@ -395,6 +395,27 @@ services:
       postgres: {condition: service_healthy}
       qdrant: {condition: service_healthy}
 
+  # Free engine rungs (founder 14 Dec: no paid credit until the groundwork is done): the pinned
+  # llama.cpp runtime with Apache-2.0 Qwen models, CPU only, inside the stack. Tank and LiteLLM
+  # reach them by name; zero provider cost.
+  local-model:
+    extends: {file: ../../docker-compose.yml, service: local-model}
+    profiles: !reset []
+    build: !reset null
+    image: ${IMAGE_MAIN_LOCAL_MODEL:?release sets the image}
+    mem_limit: 3g
+    cpus: 2
+    networks: !override [local-models]
+
+  local-model-large:
+    extends: {file: ../../docker-compose.yml, service: local-model-large}
+    profiles: !reset []
+    build: !reset null
+    image: ${IMAGE_MAIN_LOCAL_MODEL_LARGE:?release sets the image}
+    mem_limit: 6g
+    cpus: 3
+    networks: !override [local-models]
+
   litellm:
     extends: {file: ../../docker-compose.yml, service: litellm}
     build: !reset null
@@ -403,6 +424,8 @@ services:
     cpus: 2
     environment:
       LANGFUSE_ENABLED: ${LANGFUSE_ENABLED:-false}
+      ENGINE_LOCAL_URL: http://local-model:8080
+      ENGINE_LARGE_URL: http://local-model-large:8080
       # The build-only ChatGPT sign-in refreshes a single-use token; two servers cannot share
       # it, so it stays off here (CHATGPT_TOKEN_DIR points at a throwaway tmpfs).
       CHATGPT_TOKEN_DIR: /tmp/litellm-chatgpt
@@ -413,7 +436,7 @@ services:
       TERVOR_GPU_API_KEY: ${TERVOR_GPU_API_KEY:-}
     tmpfs: ["/tmp:size=64m,mode=1777"]
     volumes: !override [litellm_trace_outbox:/var/lib/litellm-traces]
-    networks: !override [default]
+    networks: !override [default, local-models]
 
   tank:
     extends: {file: ../../docker-compose.yml, service: tank}
@@ -425,6 +448,8 @@ services:
     # za-tank repeats these (YAML anchor): the same release, switches and settings, its own region.
     environment: &server-tank-env
       TANK_REQUIRE_ASSERTION: ${TANK_REQUIRE_ASSERTION:-false}
+      ENGINE_LOCAL_URL: http://local-model:8080
+      ENGINE_LARGE_URL: http://local-model-large:8080
       # Store rooms are ordered from Tank and started by server a's updater (tank/rooms_door.py).
       ROOMS_DOOR: servers
       TANK_WORKSPACE_ASSERTION_KEY: ${TANK_WORKSPACE_ASSERTION_KEY:-}
@@ -498,7 +523,7 @@ services:
       redis: {condition: service_healthy}
       qdrant: {condition: service_healthy}
       litellm: {condition: service_started}
-    networks: !override [default, edge, stores, research-internal, tiger-control, tervory-gw-template, tervory-gw-tiger, tervory-gw-trigger,
+    networks: !override [default, edge, stores, local-models, research-internal, tiger-control, tervory-gw-template, tervory-gw-tiger, tervory-gw-trigger,
                          tervory-gw-market_lab, tervory-gw-radix, tervory-gw-tisan, tervory-gw-zenas,
                          tervory-gw-base, tervory-gw-rig, tervory-gw-ghost, tervory-gw-skala]
 
@@ -1463,6 +1488,9 @@ networks:
     internal: true
   # Redis and Qdrant: no route out; Tank, Hermes and the backup workers reach them here.
   stores:
+    internal: true
+  # The free local model rungs: no route out; Tank and LiteLLM reach them here.
+  local-models:
     internal: true
   za-stores:
     internal: true

@@ -406,7 +406,7 @@ def test_skala_brain_reaches_only_tank_and_tank_reads_every_brain_switch(rendere
 ZINZAN_SERVICES = {
     "cloudflared", "alloy", "server-health", "crawler-egress", "trigger-signin-api", "trigger-signin-login",
     "postgres", "redis", "qdrant", "r2-backup", "qdrant-follow", "agent-roles", "hermes", "litellm",
-    "tank", "workspace", "mcp",
+    "tank", "workspace", "mcp", "local-model", "local-model-large",
     "agent-rig", "rig-browser", "rig-browser-gateway", "rig-forge", "rig-forge-egress", "rig-brain", "rig-sandbox",
 }
 
