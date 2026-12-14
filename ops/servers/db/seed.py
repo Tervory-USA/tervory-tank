@@ -119,7 +119,9 @@ def mask(settings: dict[str, str]) -> None:
 def seed(stanza: str, backup: str, image: str, identity_file: Path, work: Path, *, repo_path: str = "",
          check_only: bool = False, signin_image: str = "") -> dict:
     env = dict(os.environ)
-    settings = parse_settings(env.get("SERVER_SETTINGS", ""))
+    # The same order the release reads them in (release._environment_values): EXTRA, then SERVER_SETTINGS.
+    settings = {k: v for k, v in parse_settings(env.get("SERVER_SETTINGS_EXTRA", "")).items() if v}
+    settings.update({k: v for k, v in parse_settings(env.get("SERVER_SETTINGS", "")).items() if v})
     mask(settings)
     db = database(stanza, settings)
     repo = repository(stanza, env, repo_path)
