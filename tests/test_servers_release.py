@@ -1156,6 +1156,18 @@ def test_the_database_backup_passphrase_comes_from_backup_age_key(monkeypatch):
     assert "DB_BACKUP_PASSPHRASE" not in release._environment_values()
 
 
+def test_hf_inference_token_secret_wins_over_server_settings(monkeypatch):
+    """One provider key can be replaced without rewriting all of SERVER_SETTINGS (14 Dec: HF 401)."""
+    monkeypatch.setenv("SERVER_SETTINGS", "HF_INFERENCE_TOKEN=dummy-old\nOPENAI_API_KEY=dummy-openai\n")
+    monkeypatch.delenv("HF_INFERENCE_TOKEN", raising=False)
+    assert release._environment_values()["HF_INFERENCE_TOKEN"] == "dummy-old"
+    monkeypatch.setenv("HF_INFERENCE_TOKEN", "dummy-new")
+    values = release._environment_values()
+    assert values["HF_INFERENCE_TOKEN"] == "dummy-new" and values["OPENAI_API_KEY"] == "dummy-openai"
+    flow = (ROOT / ".github/workflows/server-release.yml").read_text()
+    assert flow.count("HF_INFERENCE_TOKEN: ${{ secrets.HF_INFERENCE_TOKEN }}") == 2
+
+
 # ---------------------------------------------------------------- slim zinzan layout (9 Dec 2026)
 
 def test_committed_layout_file_is_valid():
