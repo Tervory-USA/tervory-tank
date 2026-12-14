@@ -112,7 +112,8 @@ def tenant_admins(api) -> list[dict]:
                             headers={"x-zitadel-orgid": org["id"]}).get("result", [])
         for u in users:
             people.append({"tenant": match.group(1), "org": org["id"], "user": u.get("id"),
-                           "email": u.get("human", {}).get("email", {}).get("email", ""), "state": u.get("state")})
+                           "email": u.get("human", {}).get("email", {}).get("email", ""), "state": u.get("state"),
+                           "verified": bool(u.get("human", {}).get("email", {}).get("isEmailVerified"))})
     return people
 
 
@@ -283,8 +284,9 @@ def main(argv=None) -> int:
                 if not email.endswith(TEST_DOMAIN) or (wanted and email not in wanted):
                     continue
                 org = {"x-zitadel-orgid": person["org"]}
-                api.request("POST", f"/v2/users/{person['user']}/email",
-                            json={"email": person["email"], "isVerified": True}, headers=org)
+                if not person["verified"]:
+                    api.request("POST", f"/v2/users/{person['user']}/email",
+                                json={"email": person["email"], "isVerified": True}, headers=org)
                 api.request("POST", f"/v2/users/{person['user']}/password", headers=org, json={
                     "newPassword": {"password": test_password(values["TRIGGER_SIGNIN_MASTERKEY"], person["user"]),
                                     "changeRequired": False}})
