@@ -75,9 +75,9 @@ for (const [index, person] of people.entries()) {
   context.setDefaultTimeout(30000);
   const page = await context.newPage();
   try {
-    const password = passwords[person.email];
-    if (!password) throw new Error('no password for this person');
-    if (!(await signIn(page, person.email, password, label))) throw new Error('sign-in did not finish at ' + new URL(page.url()).pathname);
+    const secretFor = passwords[person.email];
+    if (!secretFor) throw new Error('no password for this person');
+    if (!(await signIn(page, person.email, secretFor, label))) throw new Error('sign-in did not finish at ' + new URL(page.url()).pathname);
     result.steps.push({step: 'signed-in', path: new URL(page.url()).pathname});
     if (!new URL(page.url()).pathname.startsWith('/onboarding/client')) {
       await page.goto(`${APP}/onboarding/client`, {waitUntil: 'load'});
