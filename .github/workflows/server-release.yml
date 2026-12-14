@@ -196,6 +196,8 @@ jobs:
           R2_SECRET_ACCESS_KEY_ZENAS: ${{ secrets.R2_SECRET_ACCESS_KEY_ZENAS }}
           # Zin.Zan private Mux playback signing key (base64 PEM), its own production secret.
           ZINZAN_MUX_SIGNING_PRIVATE_KEY: ${{ secrets.ZINZAN_MUX_SIGNING_PRIVATE_KEY }}
+          # Hugging Face inference key, its own production secret; wins over SERVER_SETTINGS.
+          HF_INFERENCE_TOKEN: ${{ secrets.HF_INFERENCE_TOKEN }}
           VARS_JSON: ${{ toJSON(vars) }}
         run: python3 ops/servers/release.py check --plan "$RUNNER_TEMP/release/plan.json"
       - name: Bundle, encrypt each server's settings, sign
@@ -222,6 +224,8 @@ jobs:
           R2_SECRET_ACCESS_KEY_ZENAS: ${{ secrets.R2_SECRET_ACCESS_KEY_ZENAS }}
           # Zin.Zan private Mux playback signing key (base64 PEM), its own production secret.
           ZINZAN_MUX_SIGNING_PRIVATE_KEY: ${{ secrets.ZINZAN_MUX_SIGNING_PRIVATE_KEY }}
+          # Hugging Face inference key, its own production secret; wins over SERVER_SETTINGS.
+          HF_INFERENCE_TOKEN: ${{ secrets.HF_INFERENCE_TOKEN }}
           VARS_JSON: ${{ toJSON(vars) }}
         run: python3 ops/servers/release.py bundle --plan "$RUNNER_TEMP/release/plan.json" --out "$RUNNER_TEMP/release/bundle"
       - name: Publish the release image
