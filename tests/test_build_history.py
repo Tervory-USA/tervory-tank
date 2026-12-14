@@ -250,7 +250,8 @@ def test_only_approved_projects_are_read(tmp_path):
     summary = collector.collect(gh, "Tervory-USA", tmp_path, only=["tervory-pay"], approved=[])
     assert summary["records"] == 0
     approved = collector.approved_projects()
-    assert "tervory-pay" in approved and "tervory-client-sites" not in approved  # client code never
+    assert "tervory-pay" in approved and "TNGO-TV/tngo-tv" in approved
+    assert collector.repositories(gh, "Tervory-USA", ["TNGO-TV/tngo-tv"], ["TNGO-TV/tngo-tv"]) == ["TNGO-TV/tngo-tv"]
 
 
 def test_ingest_is_off_unless_switched_on(monkeypatch):

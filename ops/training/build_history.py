@@ -400,10 +400,13 @@ def approved_projects(path: Path = APPROVED) -> list[str]:
 
 
 def repositories(gh: GitHub, org: str, only: list[str] | None, approved: list[str] | None = None) -> list[str]:
-    """Only approved projects: a requested repository that is not on the allowlist is skipped."""
-    allowed = approved_projects() if approved is None else approved
-    wanted = only or allowed
-    return [f"{org}/{name}" for name in wanted if name in allowed]
+    """Only approved projects: a requested repository that is not on the allowlist is skipped.
+    Entries are a name in ``org`` or a full owner/name (group-owned repositories elsewhere)."""
+    def full(name: str) -> str:
+        return name if "/" in name else f"{org}/{name}"
+    allowed = [full(n) for n in (approved_projects() if approved is None else approved)]
+    wanted = [full(n) for n in only] if only else allowed
+    return [name for name in wanted if name in allowed]
 
 
 def collect(gh: GitHub, org: str, out: Path, *, only=None, since: datetime | None = None,

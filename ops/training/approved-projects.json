@@ -1,12 +1,10 @@
 {
-  "note": "The only Tervory-USA repositories the build-history collector and Opli shadow may read: Tervory's own product repositories (founder, 14 Dec 2026: 'whatever benefits the project'). Client-owned or client-site code is never listed: tervory-client-sites, TNGO-TV/*, custom-nation-preview. Add a repository only when it is Tervory's own.",
-  "excluded": [
-    "tervory-client-sites"
-  ],
+  "note": "The only repositories the build-history collector and Opli shadow may read. Tervory's own product repositories (founder, 14 Dec 2026: 'whatever benefits the project') and, by his choice on 14 Dec, the client and group sites' code (tervory-client-sites, TNGO-TV/tngo-tv, TNGO-TV/custom-nation-preview) until he says to remove them. Every record names its repository in source_ref, so a repository's rows can be dropped cleanly.",
   "approved": [
     "tervory-autumbra",
     "tervory-base",
     "tervory-build",
+    "tervory-client-sites",
     "tervory-market-lab",
     "tervory-mobile",
     "tervory-opli",
@@ -23,6 +21,13 @@
     "tervory-window",
     "tervory-workspace",
     "tervory-zenas",
-    "tervory-zinzan"
+    "tervory-zinzan",
+    "TNGO-TV/tngo-tv",
+    "TNGO-TV/custom-nation-preview"
+  ],
+  "client_and_group_sites": [
+    "tervory-client-sites",
+    "TNGO-TV/tngo-tv",
+    "TNGO-TV/custom-nation-preview"
   ]
 }
