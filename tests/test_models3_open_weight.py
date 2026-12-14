@@ -262,6 +262,10 @@ def test_no_room_or_agent_compose_names_the_inference_token():
             continue
         if path.name in {"docker-compose.yml", "docker-compose.za.yml"}:
             continue
+        # The release bundler encrypts the token into the server's settings, which compose then
+        # gives to LiteLLM only (checked above); it is a workflow, not a room or agent compose.
+        if path.relative_to(ROOT).as_posix() == ".github/workflows/server-release.yml":
+            continue
         assert TOKEN not in path.read_text(errors="ignore"), str(path)
 
 
