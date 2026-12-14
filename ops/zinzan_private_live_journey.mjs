@@ -47,11 +47,16 @@ async function signedIn(browser, email, options = {}) {
   await secret.fill(passwords[email]);
   await page.locator('#submit-button, button[type="submit"]').first().click();
   for (let step = 0; step < 6 && isSignIn(page.url()); step++) {
-    const skip = page.getByRole('button', {name: /^(skip|not now|later|continue)$/i});
-    if (await skip.isVisible().catch(() => false)) await skip.click();
+    // Only an enabled prompt button (skip MFA setup and the like); the password page's own
+    // submit is briefly disabled while it signs in, and clicking it would only wait.
+    const skip = page.getByRole('button', {name: /^(skip|not now|later|continue)$/i}).first();
+    if (await skip.isVisible().catch(() => false) && await skip.isEnabled().catch(() => false)) await skip.click({timeout: 5000}).catch(() => {});
     await page.waitForTimeout(3000);
   }
-  assert.ok(!isSignIn(page.url()), 'sign-in did not finish');
+  if (isSignIn(page.url())) {
+    const alert = (await page.locator('[role="alert"], .error, [data-testid="error"]').first().textContent().catch(() => '') || '').trim().slice(0, 120);
+    throw new Error('sign-in did not finish at ' + new URL(page.url()).pathname + (alert ? ' (' + alert + ')' : ''));
+  }
   return {context, page};
 }
 
