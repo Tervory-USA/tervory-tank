@@ -1,0 +1,92 @@
+# Deploy app.tervory.com (the tervory-workspace-edge Worker) from Tank's workspace/ mirror.
+# Since tervory-workspace moved to Tervory-USA its own workspace-deploy has no Cloudflare secrets
+# and has failed on every push (last good deploy: 10 Dec 2026). Tank's mirror is the same code as
+# tervory-workspace main (checked 14 Dec). The Cloudflare token is a Workers-only deploy token,
+# sealed (RSA-OAEP) to the sign-in's ops public key like workspace-edge-settings takes its token.
+# Run by hand:
+#   gh api -X POST repos/Tervory-USA/tervory-tank/actions/workflows/workspace-edge-deploy.yml/dispatches \
+#     -f ref=main -f inputs[worker_token_sealed]=<base64>
+# To go back: wrangler rollback --env production (from workspace/), or a Cloudflare dashboard rollback.
+name: workspace-edge-deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      worker_token_sealed:
+        description: "Cloudflare Workspace deploy token sealed to the sign-in's ops public key (base64)"
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - .github/workflows/workspace-edge-deploy.yml
+      - ops/workspace_edge_unseal.py
+      - ops/workspace_edge_smoke.mjs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workspace-edge-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    # SERVER_SETTINGS (for the ops key) is a production environment secret; a pull request run
+    # builds and smokes the Worker locally and reads no secret.
+    environment: ${{ github.event_name == 'workflow_dispatch' && 'production' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12.14'
+      - name: Scripts compile
+        run: |
+          python3 -m py_compile ops/workspace_edge_unseal.py
+          node --check ops/workspace_edge_smoke.mjs
+      - name: Install the Workspace
+        run: npm ci --prefix workspace --ignore-scripts --no-audit --no-fund
+      - name: Build with OpenNext
+        working-directory: workspace
+        run: npm run build:workers
+        env:
+          XDG_CONFIG_HOME: ${{ runner.temp }}/config
+      - name: Smoke the build under wrangler dev with Tank unreachable
+        env:
+          XDG_CONFIG_HOME: ${{ runner.temp }}/config
+        run: node ops/workspace_edge_smoke.mjs --local
+      - name: Open the sealed token
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          WORKER_TOKEN_SEALED: ${{ inputs.worker_token_sealed }}
+          SERVER_SETTINGS: ${{ secrets.SERVER_SETTINGS }}
+          SERVER_SETTINGS_EXTRA: ${{ secrets.SERVER_SETTINGS_EXTRA }}
+        run: |
+          python3 -m pip install --disable-pip-version-check --require-hashes -r ops/trigger-signin/requirements-setup.lock
+          python3 ops/workspace_edge_unseal.py "$RUNNER_TEMP/cf-token"
+      - name: Deploy production (app.tervory.com, Custom Domain)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        working-directory: workspace
+        env:
+          XDG_CONFIG_HOME: ${{ runner.temp }}/config
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          trap 'rm -f "$RUNNER_TEMP/cf-token"' EXIT
+          CLOUDFLARE_API_TOKEN="$(cat "$RUNNER_TEMP/cf-token")" ./node_modules/.bin/wrangler deploy --env production
+      - name: Smoke app.tervory.com
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if node ops/workspace_edge_smoke.mjs https://app.tervory.com; then break; fi
+            if [ "$attempt" = 10 ]; then echo "::error::app.tervory.com failed its smoke checks. Roll back: wrangler rollback --env production (from workspace/)."; exit 1; fi
+            echo "Attempt $attempt failed; retrying in 30 seconds."; sleep 30
+          done
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -A "Mozilla/5.0 (X11; Linux x86_64) TervoryOps/1.0" https://app.tervory.com/console/review-embed)
+          echo "/console/review-embed signed out: HTTP $code"
+          [ "$code" != 404 ] || { echo "::error::the private viewer route is still missing"; exit 1; }
