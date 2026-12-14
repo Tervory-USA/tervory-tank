@@ -292,8 +292,13 @@ def main(argv=None) -> int:
                     continue
                 org = {"x-zitadel-orgid": person["org"]}
                 if not person["verified"]:
-                    api.request("POST", f"/v2/users/{person['user']}/email",
-                                json={"email": person["email"], "isVerified": True}, headers=org)
+                    try:
+                        api.request("POST", f"/v2/users/{person['user']}/email",
+                                    json={"email": person["email"], "isVerified": True}, headers=org)
+                    except SystemExit as refused:
+                        # Same address, already verified: the sign-in refuses the no-op.
+                        if "COMMAND-Uch5e" not in str(refused):
+                            raise
                 api.request("POST", f"/v2/users/{person['user']}/password", headers=org, json={
                     "newPassword": {"password": test_password(values["TRIGGER_SIGNIN_MASTERKEY"], person["user"]),
                                     "changeRequired": False}})
