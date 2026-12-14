@@ -1,0 +1,77 @@
+name: OPLI walkthrough on app.tervory.com
+# Records OPLI in the browser (app.tervory.com/opli) end to end at phone size: sign in as a
+# Tervory @tervory.com test tenant admin (password from TRIGGER_SIGNIN_MASTERKEY via remote_setup
+# walkpasswords, masked), connect GitHub with this run's own GITHUB_TOKEN (this repository only),
+# ask for one new docs file, apply the edit and publish a pull request (close it afterwards).
+# The video and screenshots are pushed to the branch opli-walkthrough-output, because artifacts
+# can't be fetched by the threads. Prints steps only.
+on:
+  workflow_dispatch:
+    inputs:
+      email:
+        description: "Test tenant admin (@tervory.com)"
+        required: true
+        default: "hello@tervory.com"
+        type: string
+  pull_request:
+    paths: [.github/workflows/opli-walkthrough.yml, ops/opli_walkthrough.mjs]
+permissions:
+  contents: read
+concurrency:
+  group: opli-walkthrough
+  cancel-in-progress: false
+jobs:
+  walk:
+    runs-on: ubuntu-24.04
+    environment: ${{ github.event_name == 'workflow_dispatch' && 'production' || '' }}
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12.14'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "22"
+      - name: Install the pinned setup requirements and Playwright
+        run: |
+          python -m pip install --disable-pip-version-check --require-hashes -r ops/trigger-signin/requirements-setup.lock
+          npm ci --prefix tests/trigger_browser_tools --ignore-scripts --no-audit --no-fund
+          tests/trigger_browser_tools/node_modules/.bin/playwright install --with-deps chromium
+          echo "LIVE_CHECK_PLAYWRIGHT_PATH=$GITHUB_WORKSPACE/tests/trigger_browser_tools/node_modules/playwright" >> "$GITHUB_ENV"
+      - name: Check
+        if: github.event_name == 'pull_request'
+        run: node --check ops/opli_walkthrough.mjs
+      - name: Walk
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          EMAIL: ${{ inputs.email }}
+          SERVER_SETTINGS: ${{ secrets.SERVER_SETTINGS }}
+          SERVER_SETTINGS_EXTRA: ${{ secrets.SERVER_SETTINGS_EXTRA }}
+          OPLI_GITHUB_TOKEN: ${{ github.token }}
+          OPLI_REPO: ${{ github.repository }}
+        run: |
+          case "$EMAIL" in *@tervory.com) ;; *) echo "Only @tervory.com test tenants."; exit 1;; esac
+          python ops/trigger-signin/remote_setup.py walkpasswords > "$RUNNER_TEMP/setup.out"
+          grep '^::add-mask::' "$RUNNER_TEMP/setup.out" || true
+          tail -n 1 "$RUNNER_TEMP/setup.out" > "$RUNNER_TEMP/passwords.json"
+          rm "$RUNNER_TEMP/setup.out"
+          WALKTHROUGH_PASSWORDS="$(cat "$RUNNER_TEMP/passwords.json")" OPLI_EMAIL="$EMAIL" \
+            node ops/opli_walkthrough.mjs --output "$RUNNER_TEMP/opli"
+          rm -f "$RUNNER_TEMP/passwords.json"
+      - name: Push the recording to opli-walkthrough-output
+        if: always() && github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/opli" || exit 0
+          for f in *.webm; do [ -f "$f" ] && mv "$f" walkthrough.webm; done
+          git init -q -b opli-walkthrough-output
+          git -c user.name=opli-walkthrough -c user.email=actions@github.com add -A
+          git -c user.name=opli-walkthrough -c user.email=actions@github.com commit -qm "OPLI walkthrough run $GITHUB_RUN_ID"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" opli-walkthrough-output
