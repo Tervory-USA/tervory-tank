@@ -12,7 +12,7 @@ from typing import Literal
 
 from command import Actor, Body, db, identity
 from tenant_db import tenant_scope
-from trigger_signin_config import ISSUER, PLATFORM, config, refresh
+from trigger_signin_config import ISSUER, PLATFORM, config, provision_bearer, refresh
 
 router = APIRouter(tags=["workspace"])
 EMAIL = re.compile(r"[^@\s\x00-\x1f]+@[^@\s\x00-\x1f]+\.[^@\s\x00-\x1f]+")
@@ -38,7 +38,7 @@ def policy():
         key = os.environ["CLIENT_SIGNON_RATE_KEY"].encode()
         limits = [int(os.environ["CLIENT_SIGNON_" + name]) for name in
                   ("ADDRESS_LIMIT", "NETWORK_LIMIT", "WINDOW_SECONDS")]
-        if not key or min(limits) <= 0 or not os.environ.get("CLIENT_SIGNON_PROVISION_TOKEN"):
+        if not key or min(limits) <= 0 or not provision_bearer():
             raise ValueError
         return key, *limits
     except (KeyError, ValueError):
@@ -83,7 +83,7 @@ async def reserve(pool, key, person, address, limits):
 
 
 def native_client():
-    return httpx.AsyncClient(base_url=ISSUER, headers={"authorization": "Bearer " + os.environ["CLIENT_SIGNON_PROVISION_TOKEN"]},
+    return httpx.AsyncClient(base_url=ISSUER, headers={"authorization": "Bearer " + provision_bearer()},
                              timeout=10, follow_redirects=False, trust_env=False)
 
 

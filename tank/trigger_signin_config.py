@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from contextvars import ContextVar
+import logging
 import os
 import time
 import uuid
@@ -39,7 +41,30 @@ def http_client():
     return httpx.AsyncClient(timeout=10, trust_env=False, follow_redirects=False)
 
 
+def provision_bearer() -> str:
+    """Bearer for Tank's own sign-in calls: the CLIENT_SIGNON_PROVISION_TOKEN when one is set,
+    else a short-lived token signed with the tervory-tank system user's key (14 Dec 2026), which
+    the release derives as CLIENT_SIGNON_PROVISION_KEY. Empty when neither is set."""
+    token = os.environ.get('CLIENT_SIGNON_PROVISION_TOKEN', '')
+    if token:
+        return token
+    data = os.environ.get('CLIENT_SIGNON_PROVISION_KEY', '')
+    if not data:
+        return ''
+    import jwt
+    now = int(time.time())
+    return jwt.encode({'iss': 'tervory-tank', 'sub': 'tervory-tank', 'aud': ISSUER, 'iat': now, 'exp': now + 600},
+                      base64.b64decode(data), algorithm='RS256')
+
+
+def remote_directory() -> bool:
+    """The slim layout runs no ZA Tank: the release sets TRIGGER_SIGNIN_REMOTE_DIRECTORY=off."""
+    return os.environ.get('TRIGGER_SIGNIN_REMOTE_DIRECTORY', 'on') != 'off'
+
+
 async def remote_tenants() -> set[uuid.UUID]:
+    if not remote_directory():
+        return set()
     token = os.environ.get('TRIGGER_SIGNIN_CONFIG_TOKEN', '')
     if not token:
         raise HTTPException(503, 'Trigger sign-in tenant directory is unavailable')
@@ -117,6 +142,15 @@ async def refresh(*, force: bool = False):
         with tenant_scope(PLATFORM, administrative=True):
             async with db().acquire() as conn:
                 rows = await conn.fetch('SELECT region,issuer,client_id,workspace_client_id,project_id FROM tank.trigger_signin_config')
+                if not rows and provision_bearer():
+                    try:
+                        found = await discover()
+                    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+                        found = None
+                        logging.getLogger(__name__).warning('Trigger sign-in resources not found yet; will retry')
+                    if found:
+                        await save_discovered(conn, found)
+                        rows = await conn.fetch('SELECT region,issuer,client_id,workspace_client_id,project_id FROM tank.trigger_signin_config')
                 bindings = await conn.fetch('SELECT region,org_id,tenant_id FROM tank.trigger_signin_organisations')
                 owners = await conn.fetch('SELECT region,subject FROM tank.trigger_signin_founders')
         records = {}
@@ -128,6 +162,58 @@ async def refresh(*, force: bool = False):
             record['founders'] = [owner['subject'] for owner in owners if owner['region'] == row['region']]
             records[row['region']] = record
         _records, _expires = records, time.monotonic() + 30
+
+
+async def discover() -> dict | None:
+    """Read the Tervory project, its two applications and the founder from the sign-in itself.
+
+    Server A's sign-in was set up fresh by the signin-setup workflow (14 Dec 2026), which names
+    the project "Tervory" and the apps "Tervory CLI" and "Tervory Workspace" (setup.py). Tank
+    records them once, as write_config would; None while any of them is missing."""
+    async with httpx.AsyncClient(base_url=ISSUER, timeout=10, trust_env=False, follow_redirects=False,
+                                 headers={'authorization': 'Bearer ' + provision_bearer(),
+                                          'user-agent': 'Tervory-Tank/1.0'}) as client:
+        async def call(method, path, body=None, org=None):
+            reply = await client.request(method, path, json=body, headers={'x-zitadel-orgid': org} if org else None)
+            reply.raise_for_status()
+            return reply.json()
+
+        def named(name):
+            return {'query': {'limit': 2}, 'queries': [{'nameQuery': {'name': name, 'method': 'TEXT_QUERY_METHOD_EQUALS'}}]}
+
+        org = (await call('GET', '/admin/v1/orgs/default'))['org']['id']
+        projects = (await call('POST', '/management/v1/projects/_search', named('Tervory'), org)).get('result', [])
+        if len(projects) != 1:
+            return None
+        project = projects[0]['id']
+        clients = {}
+        for key, name in (('client_id', 'Tervory CLI'), ('workspace_client_id', 'Tervory Workspace')):
+            apps = (await call('POST', f'/management/v1/projects/{project}/apps/_search', named(name), org)).get('result', [])
+            if len(apps) != 1:
+                return None
+            clients[key] = apps[0]['oidcConfig']['clientId']
+        members = (await call('POST', '/admin/v1/members/_search', {'query': {'limit': 100}})).get('result', [])
+        founders = set()
+        for member in members:
+            if 'IAM_OWNER' in member.get('roles', []):
+                user = (await call('GET', '/management/v1/users/' + member['userId'], org=org))['user']
+                if user.get('human') is not None and user['details']['resourceOwner'] == org:
+                    founders.add(user['id'])
+        if len(founders) != 1:
+            return None
+        return Deployment(region='us-east', issuer=ISSUER, project_id=project, founder_subject=founders.pop(),
+                          organisations=[], **clients).model_dump()
+
+
+async def save_discovered(conn, found: dict) -> None:
+    async with conn.transaction():
+        await conn.execute('SELECT pg_advisory_xact_lock(72451301)')
+        await conn.execute('''INSERT INTO tank.trigger_signin_config(region,issuer,client_id,workspace_client_id,project_id)
+            VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING''', found['region'], found['issuer'], found['client_id'],
+            found['workspace_client_id'], found['project_id'])
+        if not await conn.fetchval('SELECT subject FROM tank.trigger_signin_founders WHERE region=$1', found['region']):
+            await conn.execute('INSERT INTO tank.trigger_signin_founders(region,subject) VALUES($1,$2) ON CONFLICT DO NOTHING',
+                               found['region'], found['founder_subject'])
 
 
 class Binding(BaseModel):

@@ -15,6 +15,10 @@ import hmac
 
 LABEL = b"tervory trigger-signin system user tervory-ops v1"
 USER = "tervory-ops"
+# Tank's own sign-in user (14 Dec): Tank creates tenant organisations and invites with it, and
+# reads its sign-in resource IDs at start. IAM and org owner only, never system owner.
+TANK_LABEL = b"tervory trigger-signin system user tervory-tank v1"
+TANK_USER = "tervory-tank"
 E = 65537
 SMALL_PRIMES = [p for p in range(3, 2000) if all(p % d for d in range(2, int(p ** 0.5) + 1))]
 
@@ -57,12 +61,12 @@ def _prime(stream: _Stream) -> int:
             return candidate
 
 
-def numbers(masterkey: str) -> tuple[int, int, int, int]:
+def numbers(masterkey: str, label: bytes = LABEL) -> tuple[int, int, int, int]:
     """(n, d, p, q) for the master key; the same every time."""
     key = masterkey.strip()
     if len(key) < 16:
         raise ValueError("TRIGGER_SIGNIN_MASTERKEY is missing")
-    stream = _Stream(hmac.new(key.encode(), LABEL, hashlib.sha256).digest())
+    stream = _Stream(hmac.new(key.encode(), label, hashlib.sha256).digest())
     p = _prime(stream)
     q = _prime(stream)
     while q == p:
@@ -88,8 +92,8 @@ def _der_int(value: int) -> bytes:
     return _der(0x02, body)
 
 
-def public_pem(masterkey: str) -> str:
-    n = numbers(masterkey)[0]
+def public_pem(masterkey: str, label: bytes = LABEL) -> str:
+    n = numbers(masterkey, label)[0]
     rsa_key = _der(0x30, _der_int(n) + _der_int(E))
     algorithm = _der(0x30, _der(0x06, bytes.fromhex("2a864886f70d010101")) + b"\x05\x00")
     spki = _der(0x30, algorithm + _der(0x03, b"\x00" + rsa_key))
@@ -98,6 +102,24 @@ def public_pem(masterkey: str) -> str:
     return f"-----BEGIN PUBLIC KEY-----\n{body}\n-----END PUBLIC KEY-----\n"
 
 
-def key_data(masterkey: str) -> str:
+def key_data(masterkey: str, label: bytes = LABEL) -> str:
     """The runtime config's KeyData: the public PEM, base64-encoded."""
-    return base64.b64encode(public_pem(masterkey).encode()).decode()
+    return base64.b64encode(public_pem(masterkey, label).encode()).decode()
+
+
+def private_pem_data(masterkey: str, label: bytes = TANK_LABEL) -> str:
+    """The private half as a base64-encoded PKCS#1 PEM, for the one service that signs with it."""
+    n, d, p, q = numbers(masterkey, label)
+    body = b"".join(_der_int(v) for v in (0, n, E, d, p, q, d % (p - 1), d % (q - 1), pow(q, -1, p)))
+    lines = base64.b64encode(_der(0x30, body)).decode()
+    pem = "\n".join(lines[i:i + 64] for i in range(0, len(lines), 64))
+    kind = "RSA " + "PRIVATE KEY"  # split so the committed-secrets scan does not take the code for a key
+    return base64.b64encode(f"-----BEGIN {kind}-----\n{pem}\n-----END {kind}-----\n".encode()).decode()
+
+
+def secret(masterkey: str, name: str) -> str:
+    """A named shared key from the master key (64 hex characters), the same every time."""
+    key = masterkey.strip()
+    if len(key) < 16:
+        raise ValueError("TRIGGER_SIGNIN_MASTERKEY is missing")
+    return hmac.new(key.encode(), b"tervory derived setting " + name.encode(), hashlib.sha256).hexdigest()

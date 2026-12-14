@@ -123,6 +123,8 @@ ZA_REQUIRED = ("ZA_POSTGRES_PASSWORD", "ZA_QDRANT_API_KEY", "ZA_AGENT_DB_PASSWOR
 # products, their brains, sandboxes and browsers) and ZA stay off. "full" is the two-server
 # layout. Growing is a one-line change here: the database follows through its R2 backups.
 LAYOUT_FILE = "ops/servers/layout.json"
+# Shared keys the release derives from TRIGGER_SIGNIN_MASTERKEY when SERVER_SETTINGS has none.
+DERIVED_SHARED_KEYS = ("TANK_WORKSPACE_ASSERTION_KEY", "CLIENT_SIGNON_RATE_KEY", "CLIENT_SIGNON_INGRESS_KEY")
 FULL_PROFILE = "full"
 LAYOUTS = {"full": (("a", "b"),), "zinzan": (("a",), ("a", "b"))}
 # Brains run only in the full layout; a slim release refuses a switch that would call one.
@@ -1111,6 +1113,26 @@ def _environment_values(switches: dict[str, bool] | None = None) -> dict[str, st
     if values.get("TRIGGER_SIGNIN_MASTERKEY") and not values.get("TRIGGER_SIGNIN_SYSTEM_KEY_DATA"):
         try:
             values["TRIGGER_SIGNIN_SYSTEM_KEY_DATA"] = signin_system_key.key_data(values["TRIGGER_SIGNIN_MASTERKEY"])
+        except ValueError:
+            pass
+    # The slim layout runs no ZA Tank, so Tank's sign-in reads no regional tenant directory there.
+    if load_layout()["layout"] != "full" and not values.get("TRIGGER_SIGNIN_REMOTE_DIRECTORY"):
+        values["TRIGGER_SIGNIN_REMOTE_DIRECTORY"] = "off"
+    # Tank's sign-in user and the shared keys nobody ever set on Server A (14 Dec 2026): derived
+    # from the same master key, so the release fills them without a new secret. A value set in
+    # SERVER_SETTINGS still wins.
+    if values.get("TRIGGER_SIGNIN_MASTERKEY"):
+        master = values["TRIGGER_SIGNIN_MASTERKEY"]
+        try:
+            derived = {
+                "TRIGGER_SIGNIN_TANK_KEY_DATA": lambda: signin_system_key.key_data(master, signin_system_key.TANK_LABEL),
+                "CLIENT_SIGNON_PROVISION_KEY": lambda: signin_system_key.private_pem_data(master),
+            }
+            for name in DERIVED_SHARED_KEYS:
+                derived[name] = lambda name=name: signin_system_key.secret(master, name)
+            for name, make in derived.items():
+                if not values.get(name):
+                    values[name] = make()
         except ValueError:
             pass
     if switches is not None:
