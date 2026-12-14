@@ -64,10 +64,11 @@ try {
   step('Sign-in password sent');
   for (let i = 0; i < 8 && isSignIn(page.url()); i++) {
     const skip = page.getByRole('button', {name: /^(skip|not now|later|continue)$/i});
-    if (await skip.isVisible().catch(() => false)) await skip.click();
+    if (await skip.isVisible().catch(() => false)) await skip.click({timeout: 5000}).catch(() => {});
     await page.waitForTimeout(2500);
   }
-  step(`Signed in: ${!isSignIn(page.url())}`);
+  step(`Signed in: ${!isSignIn(page.url())} at ${new URL(page.url()).hostname}${new URL(page.url()).pathname}`);
+  await shot('signed-in');
   if (!new URL(page.url()).pathname.startsWith('/opli')) await page.goto(`${APP}/opli`, {waitUntil: 'load'});
   step(`Page: ${new URL(page.url()).pathname} HTTP ok`);
   await page.getByText('Connect GitHub').waitFor({timeout: 30000});
@@ -80,7 +81,8 @@ try {
     await tokenField.pressSequentially(token, {delay: 10});
     await page.waitForTimeout(800);
   }
-  await save.click();
+  step(`Token typed: ${(await tokenField.inputValue().catch(() => '')).length} characters`);
+  await save.click({timeout: 10000});
   const filter = page.getByPlaceholder('Filter, or type owner/repository');
   await filter.waitFor({timeout: 30000});
   step('GitHub connected');
