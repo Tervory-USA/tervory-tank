@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import os
 import shutil
 import sys
@@ -70,6 +71,22 @@ def unseal(masterkey: str, sealed: str) -> str:
     if os.environ.get("GITHUB_ACTIONS") == "true":
         print(f"::add-mask::{plain}", flush=True)
     return plain
+
+
+def signup(people: str) -> int:
+    """Sign people up through app.tervory.com's own form, as a visitor would: "First Last email;...".
+    Prints each answer's status and key only."""
+    failed = 0
+    with httpx.Client(timeout=60, headers={"User-Agent": UA, "Origin": "https://app.tervory.com",
+                                           "Referer": "https://app.tervory.com/sign-up"}) as client:
+        for entry in filter(None, (e.strip() for e in people.split(";"))):
+            first, last, email = entry.split()
+            reply = client.post("https://app.tervory.com/sign-up/submit",
+                                json={"first_name": first, "last_name": last, "email": email})
+            key = reply.json().get("key") if reply.headers.get("content-type", "").startswith("application/json") else "-"
+            print(f"{first} {last}: HTTP {reply.status_code} {key}", flush=True)
+            failed += reply.status_code != 202
+    return 1 if failed else 0
 
 
 def token(masterkey: str) -> str:
@@ -165,9 +182,11 @@ def brand_assets(work: Path) -> Path:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["pubkey", "check", "apply", "reset"])
+    parser.add_argument("mode", choices=["pubkey", "check", "apply", "reset", "signup", "tenants"])
     args = parser.parse_args(argv)
     values = settings()
+    if args.mode == "signup":
+        return signup(os.environ.get("SIGNUP_PEOPLE", ""))
     if not values.get("TRIGGER_SIGNIN_MASTERKEY"):
         raise SystemExit("SERVER_SETTINGS has no TRIGGER_SIGNIN_MASTERKEY")
     if args.mode == "pubkey":
@@ -179,6 +198,9 @@ def main(argv=None) -> int:
                        "TRIGGER_SIGNIN_SMTP_USER": "api_token",
                        "TRIGGER_SIGNIN_SMTP_FROM": values.get("TRIGGER_SIGNIN_SMTP_FROM") or "noreply@tervory.com",
                        "TRIGGER_SIGNIN_SMTP_PASSWORD": unseal(values["TRIGGER_SIGNIN_MASTERKEY"], sealed)})
+    # Tervory's own sign-up is on (compose default, founder 14 Dec 2026), so the sign-in's
+    # native self-registration stays off (setup.py configure_login).
+    values.setdefault("CLIENT_SIGNON_REGISTRATION_ENABLED", "true")
     email = values.get("TRIGGER_SIGNIN_ADMIN_EMAIL", "")
     os.environ.update({k: v for k, v in values.items() if k.startswith(("TRIGGER_SIGNIN_", "CLIENT_SIGNON_"))})
     with httpx.Client(base_url=ISSUER, timeout=60, follow_redirects=False,
@@ -209,6 +231,17 @@ def main(argv=None) -> int:
             else:
                 print("email sender not configured: missing " + ", ".join(n for n in smtp_names if not values.get(n)))
             print(json.dumps({"after": state(api, email)}, indent=1), flush=True)
+        if args.mode == "tenants":
+            found = api.request("POST", "/v2/organizations/_search", json={"query": {"limit": 100}}).get("result", [])
+            for org in found:
+                match = re.fullmatch(r"Tervory tenant ([0-9a-f-]{36}) ([0-9]+)", org.get("name", ""))
+                if not match:
+                    continue
+                users = api.request("POST", "/management/v1/users/_search", json={"query": {"limit": 5}},
+                                    headers={"x-zitadel-orgid": org["id"]}).get("result", [])
+                people = [(u.get("id"), u.get("human", {}).get("email", {}).get("email", ""),
+                           u.get("state")) for u in users]
+                print(json.dumps({"tenant": match.group(1), "org": org["id"], "users": people}), flush=True)
         if args.mode == "reset":
             if not user:
                 raise SystemExit("admin user not found")
