@@ -90,6 +90,7 @@ async function approve(code) {
 
 let browser;
 try {
+  for (let i = 0; i < 30; i++) { try { adb('shell', 'ping', '-c', '1', '-W', '2', 'app.tervory.com'); break; } catch { await sleep(3000); } }
   adb('install', '-r', values.apk);
   step('APK installed');
   launch();
@@ -103,9 +104,16 @@ try {
   step(`OPLI opened (${new URL(page.url()).origin})`);
   await page.getByRole('button', {name: 'Trigger sign-in'}).waitFor({timeout: 60000});
   await shot('open');
-  await page.getByRole('button', {name: 'Trigger sign-in'}).click();
+  // The emulator's network can come up after the app: retry until Tank hands out a code.
   const codeNode = page.locator('.code');
-  await codeNode.waitFor({timeout: 30000});
+  for (let attempt = 1; attempt <= 8; attempt++) {
+    await page.getByRole('button', {name: 'Trigger sign-in'}).click({timeout: 10000}).catch(() => {});
+    if (await codeNode.waitFor({timeout: 15000}).then(() => true, () => false)) break;
+    const problem = await page.locator('.notice').first().innerText().catch(() => '');
+    step(`Sign-in attempt ${attempt}: ${problem.replace(/\s+/g, ' ').slice(0, 160) || 'no code yet'}`);
+    await sleep(10000);
+  }
+  await codeNode.waitFor({timeout: 15000});
   const code = (await codeNode.innerText()).trim();
   step(`Device code from Tank: ${code}`);
   await sleep(3000);
