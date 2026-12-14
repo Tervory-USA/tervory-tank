@@ -1,0 +1,53 @@
+# Gate A2 live Mux check (Zin.Zan private playback). Signs a 60-second playback
+# token exactly as tank/zinzan_private_playback.py does, with the Zin.Zan-only
+# key, then proves on live Mux: the signed manifest plays on emulated Pixel
+# (Chromium) and iPhone (WebKit), and a tampered or unsigned request is refused.
+# No deploy, no write. The token is masked in the log.
+name: zinzan-mux-live-check
+on:
+  workflow_dispatch:
+    inputs:
+      playback_id:
+        description: Signed Mux playback ID of a neutral test asset
+        default: GQw9xCySpt7028VOvVnULsEiHF1LG8GR600j02qMnmOBpU
+        required: true
+permissions:
+  contents: read
+jobs:
+  live:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+      - name: Install the pinned Tank runtime
+        run: python -m pip install -q --no-deps --require-hashes -r tank/requirements.lock
+      - name: Sign a 60-second lease with the Zin.Zan key (Tank's own signer)
+        env:
+          ZINZAN_MUX_SIGNING_KEY_ID: xy5xqi7EkzsLZYq42jZxiwiiTnXLzRSuqLAQ74YjVJA
+          ZINZAN_MUX_SIGNING_PRIVATE_KEY: ${{ secrets.ZINZAN_MUX_SIGNING_PRIVATE_KEY }}
+          PLAYBACK_ID: ${{ inputs.playback_id }}
+        run: python .github/scripts/zinzan_mux_live_sign.py
+      - name: Live Mux answers (signed 200, tampered 403, unsigned 403)
+        run: |
+          code() { curl -s -o /dev/null -w '%{http_code}' -A tervory-zinzan-mux-check/1.0 "$1"; }
+          signed=$(code "$MANIFEST"); tampered=$(code "${MANIFEST%?}x"); unsigned=$(code "https://stream.mux.com/${{ inputs.playback_id }}.m3u8")
+          echo "signed=$signed tampered=$tampered unsigned=$unsigned"
+          curl -s -A tervory-zinzan-mux-check/1.0 "$MANIFEST" | head -c 7 | grep -q '#EXTM3U'
+          test "$signed" = 200 && test "$tampered" = 403 && test "$unsigned" = 403
+      - name: Emulated phone playback of the signed manifest
+        run: |
+          mkdir -p "$RUNNER_TEMP/phones" && cd "$RUNNER_TEMP/phones"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund --save-exact playwright@1.64.1 hls.js@1.7.4 >/dev/null
+          npx playwright install --with-deps chromium webkit >/dev/null
+          node "$GITHUB_WORKSPACE/.github/scripts/zinzan_mux_phone_play.cjs"
