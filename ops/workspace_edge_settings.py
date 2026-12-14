@@ -122,11 +122,35 @@ def wanted(settings: dict[str, str], record: dict) -> dict[str, str]:
     return {k: v for k, v in values.items() if v}
 
 
+def unseal_token(sealed: str) -> str:
+    import base64
+    import importlib.util
+    from pathlib import Path
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+    spec = importlib.util.spec_from_file_location(
+        "signin_system_key", Path(__file__).resolve().parent / "servers" / "signin_system_key.py")
+    keys = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(keys)
+    master = server_settings().get("TRIGGER_SIGNIN_MASTERKEY", "")
+    n, d, p, q = keys.numbers(master)
+    private = rsa.RSAPrivateNumbers(p, q, d, rsa.rsa_crt_dmp1(d, p), rsa.rsa_crt_dmq1(d, q), rsa.rsa_crt_iqmp(p, q),
+                                    rsa.RSAPublicNumbers(keys.E, n)).private_key()
+    plain = private.decrypt(base64.b64decode(sealed), padding.OAEP(
+        mgf=padding.MGF1(algorithm=hashes.SHA256()), algorithm=hashes.SHA256(), label=None)).decode().strip()
+    return mask(plain)
+
+
 def main(argv: list[str]) -> int:
     command = argv[1] if len(argv) > 1 else "check"
     if command not in ("check", "apply"):
         raise SystemExit(__doc__)
     account, token = os.environ.get("CLOUDFLARE_ACCOUNT_ID", ""), os.environ.get("CLOUDFLARE_API_TOKEN", "")
+    sealed = os.environ.get("WORKER_TOKEN_SEALED", "").strip()
+    if sealed:
+        # A Workers-only Cloudflare token sealed (RSA-OAEP) to the sign-in's ops key, as signin-setup
+        # takes the email token: the production token answers 403 on the Worker's secrets.
+        token = unseal_token(sealed)
     if not account or not token:
         raise SystemExit("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN must be set")
     settings = server_settings()
