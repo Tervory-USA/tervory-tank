@@ -75,6 +75,7 @@ def _load(name: str, path: Path):
 
 deploy_images = _load("deploy_images", ROOT / ".github" / "scripts" / "deploy_images.py")
 db_passphrase = _load("servers_db_passphrase", ROOT / "ops" / "servers" / "db" / "passphrase.py")
+signin_system_key = _load("servers_signin_system_key", ROOT / "ops" / "servers" / "signin_system_key.py")
 
 PRODUCTION = "ops/servers/docker-compose.production.yml"
 # Products moved to their own repos (founder, 25 Nov 2026). Each line names the product repo,
@@ -1104,6 +1105,12 @@ def _environment_values(switches: dict[str, bool] | None = None) -> dict[str, st
     if values.get("BACKUP_AGE_KEY") and not values.get("DB_BACKUP_PASSPHRASE"):
         try:
             values["DB_BACKUP_PASSPHRASE"] = db_passphrase.db_backup_passphrase(values["BACKUP_AGE_KEY"])
+        except ValueError:
+            pass
+    # The sign-in's ops key (public half) comes from its master key (ops/servers/signin_system_key.py).
+    if values.get("TRIGGER_SIGNIN_MASTERKEY") and not values.get("TRIGGER_SIGNIN_SYSTEM_KEY_DATA"):
+        try:
+            values["TRIGGER_SIGNIN_SYSTEM_KEY_DATA"] = signin_system_key.key_data(values["TRIGGER_SIGNIN_MASTERKEY"])
         except ValueError:
             pass
     if switches is not None:
