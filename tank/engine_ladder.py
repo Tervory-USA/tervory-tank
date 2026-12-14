@@ -150,12 +150,18 @@ async def select(rt, req, policy, caller=None) -> dict:
             # skip it like an offline deployment, record nothing as its score, try the next.
             from paid_steps import ShadowHold
             held = isinstance(exc, ShadowHold)  # its paid eval cannot be bounded or budgeted now
-            if not (exc.status_code == 502 or held) or model == order(policy)[-1]:
+            if not (exc.status_code == 502 or held):
                 raise
-            attempts.append({'model': model, 'agreement': None,
-                             'unavailable': 'evaluation held' if held else 'provider refused'})
-            continue
-        attempts.append({'model': model, 'agreement': agreement})
+            reason = 'evaluation held' if held else 'provider refused'
+            if model != order(policy)[-1]:
+                attempts.append({'model': model, 'agreement': None, 'unavailable': reason})
+                continue
+            # The task's own model is what the policy serves with the engine off: when its own
+            # check cannot run, it still serves, unscored, exactly as without the engine.
+            agreement = None
+            attempts.append({'model': model, 'agreement': None, 'unscored': reason})
+        else:
+            attempts.append({'model': model, 'agreement': agreement})
         if agreement is None or agreement >= max(.99, float(policy.get('eval_threshold') or .99)):
             selected = {**policy, 'model': model, 'rung': 3 if graduate.is_skill(model) else 2 if model in LOCAL else 1,
                     # DECISION default to the existing conservative equivalence

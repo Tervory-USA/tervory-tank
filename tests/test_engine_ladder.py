@@ -167,9 +167,9 @@ async def test_a_rung_whose_provider_refuses_is_skipped(monkeypatch):
     async def broken(rt, req, policy, model, *args):
         raise HTTPException(502, {'ledger_id': 'x'})
     monkeypatch.setattr(engine, 'evaluate', broken)
-    with pytest.raises(HTTPException):
-        # The task's own model refusing is never skipped.
-        await engine.select(SimpleNamespace(list_models=roster), None, {'model': 'sol'})
+    # The task's own model still serves when its own check cannot run (unscored, never skipped).
+    result = await engine.select(SimpleNamespace(list_models=roster), None, {'model': 'sol'})
+    assert result['model'] == 'sol' and result['_engine']['attempts'][-1]['unscored'] == 'provider refused'
     async def other(rt, req, policy, model, *args):
         raise HTTPException(503, 'not a provider refusal')
     monkeypatch.setattr(engine, 'evaluate', other)
