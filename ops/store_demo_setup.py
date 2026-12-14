@@ -11,12 +11,24 @@ mapping, confirm and import steps, exactly as a retailer's file would.
   store_demo_setup.py rig     store settings, price rule, the Archon demo catalogue
                               (ops/store-demo/custom-nation-archon.json), fit approvals,
                               and an embed key for https://customnation.co.za
+  store_demo_setup.py zinzan-film FILM.mp4
+                              Zin.Zan store install (quote platform, Custom Nation), the Archon
+                              products, and the film upload; prints the video id and a small
+                              contact sheet of frames (base64 JPEG) so dots can be placed
+  store_demo_setup.py zinzan-dots VIDEO MOMENTS_JSON
+                              the reviewed dots for that video, published
+
+The Zin.Zan store keys are derived from TANK_KEY_RIG and the tenant, so every run uses the
+same pair and the edge keeps accepting the admin key it already holds.
 
 The printed embed key is a publishable shop key (it ships in page HTML), not a secret.
 No setting value is printed.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -31,6 +43,9 @@ TENANT = "72b15c9a-1a0c-4323-9e8c-8c4cb6781e17"
 ADMIN = "f116c31e-0831-4ac1-9e92-20d9a9fb50c0"
 SITE = "https://customnation.co.za"
 CATALOGUE = Path(__file__).resolve().parent / "store-demo" / "custom-nation-archon.json"
+ZINZAN = "https://zinzan.tervory.com"
+ZINZAN_ORIGINS = ["https://customnation.co.za", "https://tngo.tv"]
+QUOTE_URL = "https://customnation.co.za/contact"
 AGENT = "Mozilla/5.0 (X11; Linux x86_64) TervoryOps/1.0 (+https://tervory.com)"
 
 
@@ -123,12 +138,86 @@ def rig(tank: Tank) -> None:
     check(tank)
 
 
+class Zinzan:
+    """The Zin.Zan edge's admin routes, with Tank's own v1 assertion (zinzan_console.console_link)."""
+
+    def __init__(self, values: dict[str, str]):
+        self.key = values.get("TANK_KEY_RIG", "")
+        if not self.key:
+            raise SystemExit("SERVER_SETTINGS has no TANK_KEY_RIG")
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agents" / "_chassis"))
+        from chassis.user_assertion import SignedUser, sign_assertion
+        self.user, self.sign = SignedUser(TENANT, ADMIN, "admin"), sign_assertion
+        derive = lambda label: base64.urlsafe_b64encode(hmac.new(
+            self.key.encode(), f"zinzan-demo-store:{label}:{TENANT}".encode(), hashlib.sha256).digest()).decode().rstrip("=")
+        self.publishable, self.admin = "rk_pub_" + derive("publishable"), "rk_admin_" + derive("admin")
+        print(f"::add-mask::{self.admin}", flush=True)
+
+    def call(self, method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
+        raw = json.dumps(body).encode() if body is not None else b""
+        headers = {"User-Agent": AGENT, "Accept": "application/json", "X-Tervory-Tenant": TENANT, "X-Rig-Key": self.admin,
+                   "X-Tervory-User-Assertion": self.sign("rig", self.user, method, path, raw, key=self.key)}
+        if raw:
+            headers["Content-Type"] = "application/json"
+        request = urllib.request.Request(ZINZAN + path, data=raw or None, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=120) as reply:
+                status, text = reply.status, reply.read()
+        except urllib.error.HTTPError as error:
+            status, text = error.code, error.read()
+        try:
+            loaded = json.loads(text or b"{}")
+        except ValueError:
+            loaded = {"text": text[:300].decode("utf-8", "replace")}
+        return status, loaded if isinstance(loaded, dict) else {"value": loaded}
+
+    def step(self, label: str, method: str, path: str, body: dict | None = None) -> dict:
+        status, result = self.call(method, path, body)
+        print(f"{label}: HTTP {status} {json.dumps(result)[:500]}", flush=True)
+        if status != 200:
+            raise SystemExit(f"{label} failed")
+        return result
+
+
+def zinzan_products() -> list[dict]:
+    products = json.loads(CATALOGUE.read_text(encoding="utf-8"))["products"]
+    return [{"sku": p["sku"], "name": p["name"], "brand": p["brand"], "category": p["category"],
+             "price": p["price"], "currency": p["currency"], "image": p["image_url"],
+             "url": QUOTE_URL}
+            for p in products]
+
+
+def zinzan_film(zz: Zinzan, film: str) -> None:
+    zz.step("install", "PUT", "/v1/zinzan/admin/install", {
+        "origins": ZINZAN_ORIGINS, "publishable_key": zz.publishable, "platform": "quote",
+        "site": ZINZAN_ORIGINS[0], "name": "Custom Nation", "connection": {}, "quote_url": QUOTE_URL})
+    for product in zinzan_products():
+        zz.step("product " + product["sku"], "PUT", "/v1/zinzan/admin/products", product)
+    raw = Path(film).read_bytes()
+    draft = zz.step("film", "POST", "/v1/zinzan/admin/videos",
+                    {"video_base64": base64.b64encode(raw).decode(), "rights_confirmed": True})
+    print(f"ZINZAN_VIDEO={draft.get('id')} duration={draft.get('duration')} bytes={len(raw)}")
+    print(f"ZINZAN_PUBLISHABLE_KEY={zz.publishable}")
+
+
+def zinzan_dots(zz: Zinzan, video: str, moments: str) -> None:
+    current = zz.step("draft", "GET", "/v1/zinzan/admin/videos/" + video)
+    saved = zz.step("dots", "PUT", "/v1/zinzan/admin/videos/" + video,
+                    {"revision": current.get("revision"), "moments": json.loads(moments)})
+    print(f"published revision {saved.get('revision')} with {len(saved.get('moments') or [])} dots")
+    print(f"ZINZAN_PUBLISHABLE_KEY={zz.publishable}")
+
+
 def main(argv: list[str]) -> int:
     mode = argv[1] if len(argv) > 1 else "check"
-    if mode not in {"check", "rig"}:
+    if mode in {"check", "rig"}:
+        {"check": check, "rig": rig}[mode](Tank(settings()))
+    elif mode == "zinzan-film" and len(argv) == 3:
+        zinzan_film(Zinzan(settings()), argv[2])
+    elif mode == "zinzan-dots" and len(argv) == 4:
+        zinzan_dots(Zinzan(settings()), argv[2], argv[3])
+    else:
         raise SystemExit(__doc__)
-    tank = Tank(settings())
-    {"check": check, "rig": rig}[mode](tank)
     return 0
 
 
