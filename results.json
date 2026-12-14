@@ -1,0 +1,7 @@
+{
+  "steps": [
+    "APK installed",
+    "OPLI opened (https://localhost)",
+    "Stopped: locator.waitFor: Timeout 30000ms exceeded."
+  ]
+}
