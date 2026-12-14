@@ -11,7 +11,12 @@ on:
         required: true
         default: check
         type: choice
-        options: [pubkey, check, apply, reset]
+        options: [pubkey, check, apply, reset, signup]
+      signup_people:
+        description: 'signup: "First Last email;..." signed up through app.tervory.com/sign-up'
+        required: false
+        default: ''
+        type: string
       smtp_token_sealed:
         description: 'apply: Cloudflare Email Sending token sealed to the ops public key (base64)'
         required: false
@@ -46,6 +51,7 @@ jobs:
         env:
           MODE: ${{ inputs.mode }}
           SMTP_TOKEN_SEALED: ${{ inputs.smtp_token_sealed }}
+          SIGNUP_PEOPLE: ${{ inputs.signup_people }}
           SERVER_SETTINGS: ${{ secrets.SERVER_SETTINGS }}
           SERVER_SETTINGS_EXTRA: ${{ secrets.SERVER_SETTINGS_EXTRA }}
         run: python ops/trigger-signin/remote_setup.py "$MODE"

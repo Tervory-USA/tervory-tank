@@ -72,6 +72,22 @@ def unseal(masterkey: str, sealed: str) -> str:
     return plain
 
 
+def signup(people: str) -> int:
+    """Sign people up through app.tervory.com's own form, as a visitor would: "First Last email;...".
+    Prints each answer's status and key only."""
+    failed = 0
+    with httpx.Client(timeout=60, headers={"User-Agent": UA, "Origin": "https://app.tervory.com",
+                                           "Referer": "https://app.tervory.com/sign-up"}) as client:
+        for entry in filter(None, (e.strip() for e in people.split(";"))):
+            first, last, email = entry.split()
+            reply = client.post("https://app.tervory.com/sign-up/submit",
+                                json={"first_name": first, "last_name": last, "email": email})
+            key = reply.json().get("key") if reply.headers.get("content-type", "").startswith("application/json") else "-"
+            print(f"{first} {last}: HTTP {reply.status_code} {key}", flush=True)
+            failed += reply.status_code != 202
+    return 1 if failed else 0
+
+
 def token(masterkey: str) -> str:
     key = private_key(masterkey)
     now = int(time.time())
@@ -165,9 +181,11 @@ def brand_assets(work: Path) -> Path:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["pubkey", "check", "apply", "reset"])
+    parser.add_argument("mode", choices=["pubkey", "check", "apply", "reset", "signup"])
     args = parser.parse_args(argv)
     values = settings()
+    if args.mode == "signup":
+        return signup(os.environ.get("SIGNUP_PEOPLE", ""))
     if not values.get("TRIGGER_SIGNIN_MASTERKEY"):
         raise SystemExit("SERVER_SETTINGS has no TRIGGER_SIGNIN_MASTERKEY")
     if args.mode == "pubkey":
