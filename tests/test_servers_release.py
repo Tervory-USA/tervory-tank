@@ -564,7 +564,7 @@ def test_the_repository_lock_is_valid_and_its_mirrors_match_this_tree():
     release.check_mirrors(head, {k: v for k, v in lock.items() if not v.get("commit")}, lambda ref: "")
     # Base's room and companions, the product brains with their sandboxes and browsers (Base's images),
     # Market Lab's room and researcher, Radix's three services (one image), Rig's room
-    # and Forge, Tiger's browser, Tisan, the Trigger (CRM) room, the Workspace and Zenas (also its ZA room) are the production services
+    # and Forge, Tiger's browser, Tisan, the Trigger (CRM) room, the Workspace, Zenas (also its ZA room) and Zin.Zan's product lock worker are the production services
     # that take a moved product's image; every other service keeps today's path (built from this repository). Until a
     # product's line has a built commit and digest, the release refuses to plan and names it.
     assert sorted((n.service, n.source) for n in release.needs() if n.kind == "product") == [
@@ -588,7 +588,8 @@ def test_the_repository_lock_is_valid_and_its_mirrors_match_this_tree():
         ("tisan-browser-gateway", "base-browser-gateway"), ("tisan-sandbox", "base-sandbox"),
         ("trigger-brain", "trigger"), ("trigger-browser", "base-browser"),
         ("trigger-browser-gateway", "base-browser-gateway"), ("trigger-sandbox", "base-sandbox"),
-        ("workspace", "workspace"), ("zenas-brain", "zenas"), ("zenas-brain-za", "zenas")]
+        ("workspace", "workspace"), ("zenas-brain", "zenas"), ("zenas-brain-za", "zenas"),
+        ("zinzan-lock", "zinzan-lock")]
     assert {n.var for n in release.needs() if n.source == "radix"} == {"IMAGE_PRODUCT_RADIX"}
     unbuilt = [p for p in PRODUCTS if not (lock[p].get("commit") and lock[p].get("digest"))]
     if unbuilt:
