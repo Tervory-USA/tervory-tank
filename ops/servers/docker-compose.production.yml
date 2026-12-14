@@ -1366,6 +1366,13 @@ configs:
               ${TRIGGER_SIGNIN_DB_PASSWORD:?identity database password}
             SSL:
               Mode: disable
+      # The ops key (ops/servers/signin_system_key.py): the signin-setup workflow's admin access.
+      SystemAPIUsers:
+        - tervory-ops:
+            KeyData: ${TRIGGER_SIGNIN_SYSTEM_KEY_DATA:?the release derives it from TRIGGER_SIGNIN_MASTERKEY}
+            Memberships:
+              - MemberType: System
+                Roles: [SYSTEM_OWNER, IAM_OWNER, ORG_OWNER]
       DefaultInstance:
         Features:
           LoginV2:

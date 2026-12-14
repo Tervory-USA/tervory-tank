@@ -1,0 +1,45 @@
+name: Sign-in setup through the ops key
+# The fresh sign-in on Server A (14 Dec 2026): org name, Tervory project and apps, login policy,
+# admin name, branding and login texts, email sender, and a password reset to the admin.
+# The ops key derives from TRIGGER_SIGNIN_MASTERKEY (ops/servers/signin_system_key.py); the
+# release names its public half in the sign-in's runtime config. Prints names and states only.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'check (read only), apply, or reset (password-reset email to the admin)'
+        required: true
+        default: check
+        type: choice
+        options: [check, apply, reset]
+  pull_request:
+    paths: [.github/workflows/signin-setup.yml, ops/trigger-signin/remote_setup.py, ops/servers/signin_system_key.py]
+permissions:
+  contents: read
+concurrency:
+  group: signin-setup
+  cancel-in-progress: false
+jobs:
+  setup:
+    runs-on: ubuntu-24.04
+    environment: ${{ github.event_name == 'workflow_dispatch' && 'production' || '' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12.14'
+      - name: Install the pinned setup requirements
+        run: python -m pip install --disable-pip-version-check --require-hashes -r ops/trigger-signin/requirements-setup.lock
+      - name: Compile
+        if: github.event_name == 'pull_request'
+        run: python -m py_compile ops/trigger-signin/remote_setup.py ops/servers/signin_system_key.py
+      - name: Run
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          MODE: ${{ inputs.mode }}
+          SERVER_SETTINGS: ${{ secrets.SERVER_SETTINGS }}
+          SERVER_SETTINGS_EXTRA: ${{ secrets.SERVER_SETTINGS_EXTRA }}
+        run: python ops/trigger-signin/remote_setup.py "$MODE"
