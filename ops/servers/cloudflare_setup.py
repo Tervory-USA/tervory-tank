@@ -81,7 +81,11 @@ BLOCKED_PATHS = r"^/(admin|internal)(/.*)?$"
 # Tank for developers and Vouch take outside calls with a developer key (Tank #1363, #1364), and
 # the Trigger News Shopify app calls with its shop key, so tank.<domain> passes just these to Tank. Their admin routes still need the Workspace's
 # service key, which only the Workspace holds; everything else on the host stays the Workspace.
-DEVELOPER_PATHS = r"^/v1/(developer|vouch|trigger/shopify)(/.*)?$"
+# The release's engine live proof (engine_live_proof.py) starts and reads its runs here too: those two
+# routes answer 404 to anything but the exact Workspace service key. Without them the POST reached the
+# Workspace, which refused it with HTTP 403 (release run 49197997730, 14 Dec 2026).
+DEVELOPER_PATHS = (r"^/v1/(developer|vouch|trigger/shopify)(/.*)?$"
+                   r"|^/v1/engine/(live-proof|side-by-side)/runs(/[0-9a-f-]{36})?$")
 
 
 GPU_PATHS = r"^/v1/(chat/completions|completions|models)$"
