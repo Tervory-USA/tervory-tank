@@ -63,15 +63,20 @@ jobs:
           python -m pip install --disable-pip-version-check --require-hashes -r .github/requirements-restore.lock
       - name: Build the servers' database image (the same Dockerfile the release ships)
         run: docker build -t tervory-db:seed ops/servers/db
-      - name: Write BACKUP_AGE_KEY to a private file
+      - name: Write the key that opens the old backups to a private file
+        # OLD_BACKUP_AGE_KEY: the October key the old servers encrypted to (Server A's
+        # BACKUP_AGE_KEY is newer). It only decrypts the old dumps; the new backup in R2 is
+        # still encrypted with the passphrase derived from BACKUP_AGE_KEY, as the release does.
         env:
           BACKUP_AGE_KEY: ${{ secrets.BACKUP_AGE_KEY }}
+          OLD_BACKUP_AGE_KEY: ${{ secrets.OLD_BACKUP_AGE_KEY }}
         run: |
           set -euo pipefail
           umask 077
           mkdir -p "$RUNNER_TEMP/seed"
-          printf '%s\n' "$BACKUP_AGE_KEY" > "$RUNNER_TEMP/backup-age-key"
+          printf '%s\n' "${OLD_BACKUP_AGE_KEY:-$BACKUP_AGE_KEY}" > "$RUNNER_TEMP/backup-age-key"
           test -s "$RUNNER_TEMP/backup-age-key"
+          if [ -n "$OLD_BACKUP_AGE_KEY" ]; then echo "decrypting with OLD_BACKUP_AGE_KEY"; else echo "decrypting with BACKUP_AGE_KEY"; fi
       - name: Restore, check the sign-in, and (seed) take the first backup into the new path
         env:
           INPUT_BACKUP: ${{ inputs.backup }}
