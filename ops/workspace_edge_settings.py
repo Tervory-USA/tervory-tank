@@ -76,7 +76,11 @@ def server_settings() -> dict[str, str]:
 
 
 def signin_config(token: str) -> dict:
-    record = request("GET", CONFIG_URL, {"x-trigger-signin-config": token}).get("regions", {}).get("us-east")
+    regions = request("GET", CONFIG_URL, {"x-trigger-signin-config": token}).get("regions") or {}
+    print(f"Sign-in config regions: {', '.join(sorted(regions)) or 'none'}")
+    record = regions.get("us-east")
+    if record:
+        print("  us-east fields: " + ", ".join(sorted(k for k, v in record.items() if v)))
     if not record or record.get("issuer") != ISSUER or not record.get("workspace_client_id") or not record.get("project_id"):
         raise SystemExit("Tank sign-in config has no complete us-east record")
     return record
@@ -110,6 +114,9 @@ def main(argv: list[str]) -> int:
     if not account or not token:
         raise SystemExit("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN must be set")
     settings = server_settings()
+    prefixes = ("TRIGGER_SIGNIN_", "CLIENT_SIGNON_", "LIVE_CHECK_", "TANK_")
+    print("Sign-in, registration and Tank settings present (names only): "
+          + ", ".join(sorted(n for n, v in settings.items() if v and n.startswith(prefixes))))
     print("Server settings for registration and identity (names only):")
     for name in REGISTRATION:
         print(f"  {name}: {'set' if settings.get(name) else 'missing'}")
