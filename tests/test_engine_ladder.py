@@ -39,6 +39,8 @@ async def test_only_failed_evals_climb(monkeypatch):
     monkeypatch.setattr(engine, 'evaluate', evaluate)
     result = await engine.select(SimpleNamespace(list_models=roster), None, {'model': 'sol'})
     assert checked == ['local', 'local-large'] and result['model'] == 'local-large'
+    # A cheaper rung that cannot answer steps up to the task's own model, and only that one.
+    assert result['fallbacks'] == ['sol']
     checked.clear()
     async def unknown(*args):
         checked.append(args[3])
@@ -126,3 +128,19 @@ async def test_local_does_not_enter_a_paid_provider_batch(boundary, monkeypatch)
     result = await b.tank.route_batch(b.tank.BatchRequest(requests=[req]), caller=None)
     assert result['status'] == 'completed' and result['batch'] is False
     assert set(calls) == {'local'}
+
+
+@pytest.mark.asyncio
+async def test_the_task_model_itself_has_no_step_up(monkeypatch):
+    async def cases(*args):
+        return [{'input': 'fixture'}]
+    async def roster():
+        return [{'name': 'sol'}]
+    async def evaluate(*args):
+        return 1
+    monkeypatch.setattr(engine, 'cases', cases)
+    monkeypatch.setattr(engine, 'evaluate', evaluate)
+    monkeypatch.setattr(engine, 'order', lambda policy: ['sol'])
+    result = await engine.select(SimpleNamespace(list_models=roster), None, {'model': 'sol'})
+    assert result['model'] == 'sol' and result['fallbacks'] == []
+
