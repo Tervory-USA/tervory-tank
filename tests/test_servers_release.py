@@ -1171,6 +1171,10 @@ def test_hf_inference_token_secret_wins_over_server_settings(monkeypatch):
     assert picked() == ["dummy-new", "dummy-openai"]
     flow = (ROOT / ".github/workflows/server-release.yml").read_text()
     assert flow.count("HF_INFERENCE_TOKEN: ${{ secrets.HF_INFERENCE_TOKEN }}") == 2
+    for name in release.PROVIDER_KEY_SECRETS:
+        assert flow.count(f"{name}: ${{{{ secrets.{name} }}}}") == 2, name
+    monkeypatch.setenv("OPENAI_API_KEY", "dummy-openai-secret")
+    assert picked() == ["dummy-new", "dummy-openai-secret"]
 
 
 # ---------------------------------------------------------------- slim zinzan layout (9 Dec 2026)

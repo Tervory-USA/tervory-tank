@@ -458,6 +458,11 @@ class Live:
 DAY_ONE = "ops/servers/engine-day-one.json"
 
 
+# Model provider keys that may be kept as their own production secrets (each wins over SERVER_SETTINGS).
+PROVIDER_KEY_SECRETS = ("HF_INFERENCE_TOKEN", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY",
+                        "XAI_API_KEY", "DEEPSEEK_API_KEY", "MOONSHOT_API_KEY")
+
+
 def day_one_state(root: Path = ROOT) -> dict[str, bool]:
     return load_switches(root / DAY_ONE)
 
@@ -1107,7 +1112,7 @@ def _environment_values(switches: dict[str, bool] | None = None) -> dict[str, st
             values[name] = os.environ[name]
     # Provider keys kept as their own production secrets win over the line in SERVER_SETTINGS,
     # so one key can be replaced without rewriting the whole SERVER_SETTINGS value.
-    for name in ("HF_INFERENCE_TOKEN",):
+    for name in PROVIDER_KEY_SECRETS:
         if os.environ.get(name):
             values[name] = os.environ[name]
     # Use explicitly wired R2 (and Zin.Zan Mux signing) secrets only when no existing setting supplies the value.
