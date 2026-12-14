@@ -185,16 +185,45 @@ def _signed_in(tenant: uuid.UUID, user: str):
     return product_identity.current.set(product_identity.user_from_actor(actor))
 
 
+THROTTLE_WAITS = (15, 45, 90)  # seconds between retries when a provider answers 429
+
+
+def throttled(exc: HTTPException) -> bool:
+    """Tank's 502 for an upstream 429 (the provider's rate limit), not any other failure."""
+    upstream = exc.detail.get('upstream') if isinstance(exc.detail, dict) else None
+    error = upstream.get('error') if isinstance(upstream, dict) else None
+    return exc.status_code == 502 and isinstance(error, dict) and str(error.get('code')) == '429'
+
+
+async def ledger_model(rt, tenant: uuid.UUID, detail: Any) -> str | None:
+    """The model a failed call went to, from its ledger row, so the reason names it."""
+    try:
+        ledger_id = uuid.UUID(str(detail.get('ledger_id'))) if isinstance(detail, dict) else None
+    except ValueError:
+        return None
+    if ledger_id is None:
+        return None
+    async with _scoped(rt.pool(), tenant, readonly=True) as conn:
+        return await conn.fetchval('SELECT model FROM tank.ledger WHERE id=$1 AND tenant_id=$2', ledger_id, tenant)
+
+
 async def ask(rt, tenant: uuid.UUID, task_type: str, messages: list[dict], *, user: str, agent: str) -> dict:
     """One request through Tank's own route, as a signed-in member of that tenant."""
     import product_identity
     req = rt.RouteRequest(tenant_id=tenant, task_type=task_type, agent=agent,
                           messages=[rt.Message(**m) for m in messages])
-    token = _signed_in(tenant, user)
-    try:
-        answer = await rt.route(req, caller=None)
-    finally:
-        product_identity.current.reset(token)
+    for attempt in range(len(THROTTLE_WAITS) + 1):
+        token = _signed_in(tenant, user)
+        try:
+            answer = await rt.route(req, caller=None)
+            break
+        except HTTPException as exc:
+            if attempt == len(THROTTLE_WAITS) or not throttled(exc):
+                raise
+        finally:
+            product_identity.current.reset(token)
+        # A provider's rate limit passes; the proof waits instead of failing the release.
+        await asyncio.sleep(THROTTLE_WAITS[attempt])
     if not isinstance(answer, rt.RouteResponse):
         raise RuntimeError('The proof request was queued instead of answered')
     return answer.model_dump(mode='json')
@@ -351,21 +380,33 @@ async def prove(rt, cfg: Config, run_id: uuid.UUID) -> dict:
     result: dict[str, Any] = {'task_type': TASK, 'runs': [], 'checks': [], 'graduation': None}
     user = 'live-proof-' + stamp
     messages = [{'role': 'user', 'content': PROMPT}]
+    step, step_tenant = 'prepare', cfg.tenant
     try:
         await prepare(rt, cfg, None)
+        step = 'history'
         result['history_added'] = await seed_history(rt, cfg, budget, stamp)
+        step = 'prepare'
         await prepare(rt, cfg, stamp)
         bound = STEP_BOUND * await budget.upper(cfg.model, messages, 32)
         for i in range(RUNS):
             if i == LEARN_AT:
                 # Replay may judge and run the candidate on every recorded answer.
                 await budget.reserve(bound * HISTORY / STEP_BOUND)
+                step = 'graduation'
                 result['graduation'] = await learn(rt, cfg.tenant)
             await budget.reserve(bound)
+            step = f'run {i + 1}'
             result['runs'].append(_run_row(i + 1, await ask(rt, cfg.tenant, TASK, messages, user=user, agent=PROOF_AGENT)))
         await budget.reserve(bound)
+        step, step_tenant = 'other tenant run', cfg.other
         foreign = _run_row(0, await ask(rt, cfg.other, TASK, messages, user=user, agent=PROOF_AGENT))
         result['foreign'] = foreign
+    except HTTPException as exc:
+        # Name the step and the model, so a failed release says where it stopped.
+        model = await ledger_model(rt, step_tenant, exc.detail)
+        where = f'{step}' + (f', model {model}' if model else '')
+        raise HTTPException(exc.status_code, {**exc.detail, 'step': where} if isinstance(exc.detail, dict)
+                            else f'{exc.detail} ({where})') from exc
     except Capped as exc:
         result.update(totals(result['runs']))
         result['reason'] = str(exc)
