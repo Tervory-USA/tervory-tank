@@ -207,12 +207,10 @@ def main(argv: list[str] | None = None, call: Fetch | None = None, github=None) 
     if args.kind == "side-by-side" and args.product:
         body["product"] = args.product
     if call is None:
-        key, source = service_key()
+        key = service_key()[0]
         if not key:
             print("::error title=engine live proof::No TANK_API_KEY in SERVER_SETTINGS or the secret")
             return 2
-        print(f"::add-mask::{key}")
-        print(f"Service key from {source}.")
         call = fetch(key)
     row = run(args.kind, body, call)
     text = summary(args.kind, row)
