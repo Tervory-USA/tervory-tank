@@ -199,3 +199,43 @@ def test_collect_drains_each_new_part_once():
     assert totals == {"parts": 1, "rows": 1, "dropped": 1}
     assert conn.parts == {"build-history/20261214T2030Z-1/part-0001.jsonl": (1, 1)}
     assert asyncio.run(build_history.collect(conn, "za", storage=store)) == {}
+
+
+def load_shadow():
+    spec = importlib.util.spec_from_file_location("opli_shadow", ROOT / "ops/training/opli_shadow.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_opli_shadow_attempt_is_checked_against_the_accepted_change(tmp_path):
+    import subprocess
+    shadow = load_shadow()
+    repo = tmp_path / "tervory-opli"
+    repo.mkdir()
+    run = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True, text=True).stdout.strip()
+    run("init", "-q")
+    run("config", "user.email", "t@example.com")
+    run("config", "user.name", "t")
+    (repo / "studio").mkdir()
+    (repo / "studio/cut.py").write_text("def length(clips):\n    return 0\n")
+    run("add", ".")
+    run("commit", "-qm", "base")
+    parent = run("rev-parse", "HEAD")
+    (repo / "studio/cut.py").write_text("def length(clips):\n    return sum(c.out - c.inp for c in clips)\n")
+    run("commit", "-qam", "accepted")
+    merge = run("rev-parse", "HEAD")
+    task = {"task_type": "opli.shadow_task", "pr": 29, "source_ref": f"tervory-opli#29:{merge}", "shadow_product": "broadcast-studio",
+            "input": {"repository": "tervory-opli", "title": "Sum the clip lengths", "body": "", "parent": parent,
+                      "files": ["studio/cut.py"]},
+            "output": {"files": [{"path": "studio/cut.py", "patch": "@@\n-    return 0\n+    return sum(c.out - c.inp for c in clips)"}]}}
+    good = "=== FILE: studio/cut.py ===\n```python\ndef length(clips):\n    return sum(c.out - c.inp for c in clips)\n```"
+    record = shadow.run_task(task, repo, "http://unused", asker=lambda url, prompt: (good, 1.0))
+    assert record["task_type"] == "opli.shadow_attempt" and record["polarity"] == "positive"
+    assert record["provider"] == shadow.MODEL and record["output"]["similarity_to_accepted"] == 1.0
+    assert record["output"]["attempt_tests_pass"] is True
+    broken = "=== FILE: studio/cut.py ===\n```python\ndef length(clips)\n    return\n```"
+    assert shadow.run_task(task, repo, "http://unused", asker=lambda url, prompt: (broken, 1.0))["polarity"] == "negative"
+    assert shadow.run_task(task, repo, "http://unused", asker=lambda url, prompt: ("no files", 1.0))["polarity"] == "negative"
+    # The open model's attempt may train (engine rule 3); Tank stores who wrote it.
+    assert build_history.admit({**record, "tenant_id": str(build_history.PLATFORM)})["teacher_model"] == shadow.MODEL
