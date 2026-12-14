@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS tank.build_history_parts (
 
 
 def enabled() -> bool:
-    return os.environ.get("BUILD_HISTORY_INGEST", "on").strip().lower() not in {"off", "false", "0"}
+    return os.environ.get("BUILD_HISTORY_INGEST", "off").strip().lower() in {"on", "true", "1"}
 
 
 def credential_line(text: str) -> bool:

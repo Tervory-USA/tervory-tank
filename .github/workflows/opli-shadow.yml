@@ -5,12 +5,11 @@
 # the product's own check runs on the attempt, and the attempt is scored against the accepted diff
 # (ops/training/opli_shadow.py). Results go to R2 beside the build history, where Tank ingests them
 # as opli.shadow_attempt rows (passing attempts may train Tervor Code; failures stay negatives).
-# No paid model, no new provider, no repository write.
+# Reads only approved projects (ops/training/approved-projects.json). Dispatch only: no schedule
+# until the founder has reviewed a redacted sample. No paid model, no new provider, no repository write.
 name: opli-shadow
 
 on:
-  schedule:
-    - cron: "41 3 * * *"
   workflow_dispatch:
     inputs:
       limit:

@@ -1,16 +1,16 @@
 # Tervory's own build as training data (founder, 14 Dec 2026: "the data to train is right here").
 # Collects the pull requests, diffs, reviews, CI failures and their fixes, reverts and the founder's
-# corrections of every Tervory-USA repository (ops/training/build_history.py), strips credentials
+# corrections of the approved Tervory projects only (ops/training/approved-projects.json; empty =
+# nothing is read) (ops/training/build_history.py), strips credentials
 # (the code-history patterns, then gitleaks over the written files), and publishes the run to R2
 # (Tank drains it into tank.training_pairs: tank/build_history.py) and to the private HF dataset
 # Tervory-AI/tervory-build-history (ops/training/publish.py). PayCo and Broadcast Studio changes
 # are also written as Opli shadow tasks. No model is called.
-# Every 6 hours: the last 3 days (rows are idempotent). mode=backfill: the whole history.
+# Dispatch only: no schedule until the founder has reviewed a redacted sample. mode=backfill: the
+# whole history.
 name: build-history
 
 on:
-  schedule:
-    - cron: "17 */6 * * *"
   workflow_dispatch:
     inputs:
       mode:
@@ -24,7 +24,7 @@ on:
         required: false
         default: "3"
       repos:
-        description: "Only these repositories (comma list); empty = every Tervory-USA repository"
+        description: "Only these repositories (comma list); empty = every approved project"
         required: false
         default: ""
 

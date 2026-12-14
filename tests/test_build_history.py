@@ -82,7 +82,7 @@ def fake_repo():
 
 def test_collect_writes_every_kind_of_record_and_skips_lock_prs(tmp_path):
     repo, answers = fake_repo()
-    summary = collector.collect(FakeGitHub(answers), "Tervory-USA", tmp_path, only=["tervory-pay"])
+    summary = collector.collect(FakeGitHub(answers), "Tervory-USA", tmp_path, only=["tervory-pay"], approved=["tervory-pay"])
     lines = [json.loads(line) for name in summary["parts"] for line in (tmp_path / name).read_text().splitlines()]
     kinds = sorted(r["task_type"] for r in lines)
     assert kinds == ["opli.ci_fix", "opli.founder_correction", "opli.founder_correction",
@@ -189,7 +189,8 @@ class FakeStore:
         return self.objects_[name]
 
 
-def test_collect_drains_each_new_part_once():
+def test_collect_drains_each_new_part_once(monkeypatch):
+    monkeypatch.setenv("BUILD_HISTORY_INGEST", "on")
     good = json.dumps(record()) + "\n" + json.dumps(record(source_ref="x#1:y", tenant_id=str(uuid.uuid4()))) + "\n"
     store = FakeStore({"build-history/20261214T2030Z-1/part-0001.jsonl": good.encode(),
                        "build-history/20261214T2000Z-0/part-0001.jsonl": b"",
@@ -239,3 +240,20 @@ def test_opli_shadow_attempt_is_checked_against_the_accepted_change(tmp_path):
     assert shadow.run_task(task, repo, "http://unused", asker=lambda url, prompt: ("no files", 1.0))["polarity"] == "negative"
     # The open model's attempt may train (engine rule 3); Tank stores who wrote it.
     assert build_history.admit({**record, "tenant_id": str(build_history.PLATFORM)})["teacher_model"] == shadow.MODEL
+
+
+def test_only_approved_projects_are_read(tmp_path):
+    _repo, answers = fake_repo()
+    gh = FakeGitHub(answers)
+    assert collector.repositories(gh, "Tervory-USA", None, []) == []
+    assert collector.repositories(gh, "Tervory-USA", ["tervory-pay", "client-site"], ["tervory-pay"]) == ["Tervory-USA/tervory-pay"]
+    summary = collector.collect(gh, "Tervory-USA", tmp_path, only=["tervory-pay"], approved=[])
+    assert summary["records"] == 0
+    assert collector.approved_projects() == []  # nothing is approved until the founder says so
+
+
+def test_ingest_is_off_unless_switched_on(monkeypatch):
+    monkeypatch.delenv("BUILD_HISTORY_INGEST", raising=False)
+    assert not build_history.enabled()
+    monkeypatch.setenv("BUILD_HISTORY_INGEST", "on")
+    assert build_history.enabled()

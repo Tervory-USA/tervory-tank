@@ -387,18 +387,31 @@ def reverted_numbers(prs: list[dict]) -> set[int]:
     return out
 
 
-def repositories(gh: GitHub, org: str, only: list[str] | None) -> list[str]:
-    if only:
-        return [f"{org}/{name}" for name in only]
-    rows = gh.pages(f"/orgs/{org}/repos", {"type": "all"}) or []
-    return sorted(r["full_name"] for r in rows if not r.get("archived"))
+APPROVED = Path(__file__).with_name("approved-projects.json")
 
 
-def collect(gh: GitHub, org: str, out: Path, *, only=None, since: datetime | None = None) -> dict:
+def approved_projects(path: Path = APPROVED) -> list[str]:
+    """The founder's explicit allowlist. Nothing outside it is ever read; empty reads nothing."""
+    try:
+        names = json.loads(path.read_text()).get("approved") or []
+    except (OSError, ValueError):
+        return []
+    return [n.strip() for n in names if isinstance(n, str) and n.strip()]
+
+
+def repositories(gh: GitHub, org: str, only: list[str] | None, approved: list[str] | None = None) -> list[str]:
+    """Only approved projects: a requested repository that is not on the allowlist is skipped."""
+    allowed = approved_projects() if approved is None else approved
+    wanted = only or allowed
+    return [f"{org}/{name}" for name in wanted if name in allowed]
+
+
+def collect(gh: GitHub, org: str, out: Path, *, only=None, since: datetime | None = None,
+            approved: list[str] | None = None) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     summary = {"repositories": {}, "refused": [], "records": 0, "by_task": {}}
     writer = PartWriter(out)
-    for repo in repositories(gh, org, only):
+    for repo in repositories(gh, org, only, approved):
         try:
             prs = gh.pages(f"/repos/{repo}/pulls", {"state": "closed", "sort": "updated", "direction": "desc"})
         except urllib.error.HTTPError as error:
