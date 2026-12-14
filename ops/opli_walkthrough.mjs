@@ -51,13 +51,17 @@ try {
       if (await submit.isEnabled().catch(() => false)) break;
       await page.waitForTimeout(1500);
     }
-    await submit.click();
+    // The final submit can navigate away while Playwright still waits on the button.
+    await submit.click({timeout: 8000}).catch(() => page.keyboard.press('Enter').catch(() => {}));
+    await page.waitForLoadState('load').catch(() => {});
   };
   await enter(login, email);
+  step('Sign-in name sent');
   const secret = page.locator('input[type="password"]').first();
   await secret.waitFor({state: 'visible', timeout: 20000});
   await page.waitForLoadState('networkidle').catch(() => {});
   await enter(secret, password);
+  step('Sign-in password sent');
   for (let i = 0; i < 8 && isSignIn(page.url()); i++) {
     const skip = page.getByRole('button', {name: /^(skip|not now|later|continue)$/i});
     if (await skip.isVisible().catch(() => false)) await skip.click();
