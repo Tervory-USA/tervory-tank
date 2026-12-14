@@ -11,7 +11,7 @@ on:
         required: true
         default: check
         type: choice
-        options: [pubkey, check, apply, reset]
+        options: [pubkey, check, apply, reset, tank-probe]
       smtp_token_sealed:
         description: 'apply: Cloudflare Email Sending token sealed to the ops public key (base64)'
         required: false

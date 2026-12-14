@@ -72,6 +72,43 @@ def unseal(masterkey: str, sealed: str) -> str:
     return plain
 
 
+def tank_probe(masterkey: str) -> int:
+    """Run Tank's start-up discovery calls (tank/trigger_signin_config.discover) as tervory-tank;
+    print status codes and counts only."""
+    n, d, p, q = signin_system_key.numbers(masterkey, signin_system_key.TANK_LABEL)
+    key = rsa.RSAPrivateNumbers(p, q, d, rsa.rsa_crt_dmp1(d, p), rsa.rsa_crt_dmq1(d, q), rsa.rsa_crt_iqmp(p, q),
+                                rsa.RSAPublicNumbers(signin_system_key.E, n)).private_key()
+    now = int(time.time())
+    bearer = jwt.encode({"iss": "tervory-tank", "sub": "tervory-tank", "aud": ISSUER, "iat": now, "exp": now + 600},
+                        key, algorithm="RS256")
+    out = {}
+    for agent in ("Tervory-Tank/1.0", UA):
+        with httpx.Client(base_url=ISSUER, timeout=30, headers={"Authorization": "Bearer " + bearer, "User-Agent": agent}) as c:
+            r = c.get("/admin/v1/orgs/default")
+            out[agent[:12] + " /admin/v1/orgs/default"] = r.status_code
+            if not r.is_success:
+                continue
+            org = r.json()["org"]["id"]
+            named = lambda name: {"query": {"limit": 2}, "queries": [{"nameQuery": {"name": name, "method": "TEXT_QUERY_METHOD_EQUALS"}}]}
+            r = c.post("/management/v1/projects/_search", json=named("Tervory"), headers={"x-zitadel-orgid": org})
+            out["projects"] = [r.status_code, len(r.json().get("result", [])) if r.is_success else None]
+            if r.is_success and r.json().get("result"):
+                pid = r.json()["result"][0]["id"]
+                for name in ("Tervory CLI", "Tervory Workspace"):
+                    r = c.post(f"/management/v1/projects/{pid}/apps/_search", json=named(name), headers={"x-zitadel-orgid": org})
+                    out["app " + name] = [r.status_code, len(r.json().get("result", [])) if r.is_success else None]
+            r = c.post("/admin/v1/members/_search", json={"query": {"limit": 100}})
+            members = r.json().get("result", []) if r.is_success else []
+            out["members"] = [r.status_code, len(members), sum("IAM_OWNER" in m.get("roles", []) for m in members)]
+            for m in members:
+                if "IAM_OWNER" in m.get("roles", []):
+                    r = c.get("/management/v1/users/" + m["userId"], headers={"x-zitadel-orgid": org})
+                    u = r.json().get("user", {}) if r.is_success else {}
+                    out.setdefault("owners", []).append([r.status_code, u.get("human") is not None, u.get("details", {}).get("resourceOwner") == org])
+    print(json.dumps(out, indent=1), flush=True)
+    return 0
+
+
 def token(masterkey: str) -> str:
     key = private_key(masterkey)
     now = int(time.time())
@@ -165,7 +202,7 @@ def brand_assets(work: Path) -> Path:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["pubkey", "check", "apply", "reset"])
+    parser.add_argument("mode", choices=["pubkey", "check", "apply", "reset", "tank-probe"])
     args = parser.parse_args(argv)
     values = settings()
     if not values.get("TRIGGER_SIGNIN_MASTERKEY"):
@@ -173,6 +210,8 @@ def main(argv=None) -> int:
     if args.mode == "pubkey":
         print(signin_system_key.public_pem(values["TRIGGER_SIGNIN_MASTERKEY"]))
         return 0
+    if args.mode == "tank-probe":
+        return tank_probe(values["TRIGGER_SIGNIN_MASTERKEY"])
     sealed = os.environ.get("SMTP_TOKEN_SEALED", "").strip()
     if sealed and not values.get("TRIGGER_SIGNIN_SMTP_PASSWORD"):
         values.update({"TRIGGER_SIGNIN_SMTP_HOST": "smtp.mx.cloudflare.net", "TRIGGER_SIGNIN_SMTP_PORT": "465",
