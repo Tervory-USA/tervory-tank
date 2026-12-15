@@ -68,6 +68,8 @@ MAIN_PREFIXES = (
     # Backup workers live in the main and ZA stacks (r2-backup, r2-backup-za).
     "docker-compose.za.yml", "jobs/train/backup.py", "jobs/train/r2_archive.py",
     "jobs/train/Dockerfile.backup",
+    # The forge's job runner image (forge move, 15 Dec 2026).
+    "ops/forge/runner/",
 )
 # Shared room code: a change here redeploys every room.
 ALL_ROOMS_PREFIXES = ("agents/_chassis/", "agents/_template/")

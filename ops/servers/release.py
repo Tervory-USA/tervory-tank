@@ -104,6 +104,13 @@ VLLM_REPO = "docker.io/vllm/vllm-openai"
 # refuses anything else (updater.IMAGE_RULES).
 ALLOY_REPO = "docker.io/grafana/alloy"
 ALLOY_VERSION = (ROOT / "ops/servers/monitoring/alloy-version").read_text().strip()
+# The forge (our own git + CI, 15 Dec 2026): Forgejo and rootless BuildKit, upstream images at the
+# versions in ops/forge/*-version, pinned by digest in the release like Alloy.
+FORGEJO_REPO = "codeberg.org/forgejo/forgejo"
+FORGEJO_VERSION = (ROOT / "ops/forge/forgejo-version").read_text().strip()
+BUILDKIT_REPO = "docker.io/moby/buildkit"
+BUILDKIT_VERSION = (ROOT / "ops/forge/buildkit-version").read_text().strip()
+FORGE_PROFILE = "forge"
 ROLES = ("a", "b")              # the load-balanced servers
 ALL_ROLES = (*ROLES, "gpu")     # plus the GPU server, which is in no load balancer
 GPU_PROFILE = "tervor-gpu"
@@ -128,7 +135,9 @@ DERIVED_SHARED_KEYS = ("TANK_WORKSPACE_ASSERTION_KEY", "CLIENT_SIGNON_RATE_KEY",
                        "ZINZAN_TNGO_SERVICE_TOKEN",
                        # Database logins (14 Dec 2026): Tank's tenant login tank_app (tank/db_roles.py)
                        # and Rig's admin login agent_rig_admin (agents/_chassis/chassis/roles.py).
-                       "TANK_DB_PASSWORD", "AGENT_DB_ADMIN_PASSWORD_RIG")
+                       "TANK_DB_PASSWORD", "AGENT_DB_ADMIN_PASSWORD_RIG",
+                       # The forge (15 Dec 2026): Forgejo's own keys.
+                       "FORGE_SECRET_KEY", "FORGE_INTERNAL_TOKEN")
 FULL_PROFILE = "full"
 LAYOUTS = {"full": (("a", "b"),), "zinzan": (("a",), ("a", "b"))}
 # Brains run only in the full layout; a slim release refuses a switch that would call one.
@@ -176,7 +185,7 @@ def load_yaml(text: str) -> dict:
 class Need:
     var: str          # IMAGE_* setting in the production file
     service: str      # production service name
-    kind: str         # app | edge | cloudflared | alloy | product
+    kind: str         # app | edge | cloudflared | alloy | pinned | product
     repo: str = ""
     compose: str = "" # source compose (repo path) for app images
     source: str = ""  # source service name (for a product: the product's name in the lock)
@@ -239,6 +248,10 @@ def needs(root: Path = ROOT, compose: str = PRODUCTION) -> list[Need]:
             out.append(Need(var, name, "vllm", VLLM_REPO))
         elif var == "IMAGE_ALLOY":
             out.append(Need(var, name, "alloy", ALLOY_REPO))
+        elif var == "IMAGE_FORGEJO":
+            out.append(Need(var, name, "pinned", FORGEJO_REPO, source=FORGEJO_VERSION))
+        elif var == "IMAGE_BUILDKIT":
+            out.append(Need(var, name, "pinned", BUILDKIT_REPO, source=BUILDKIT_VERSION))
         elif service.get("x-product"):
             product = str(service["x-product"])
             entry = load_lock(root).get(product)
@@ -526,6 +539,14 @@ def resolve(sha: str, wanted: list[Need], digest: Callable[[str], str], history:
             if not found:
                 raise deploy_images.MissingImage(f"grafana/alloy {alloy_version} was not found")
             refs[need.var] = f"{need.repo}:{alloy_version}@{found}"
+        elif need.kind == "pinned":
+            # An upstream image at the version kept in the repository (the forge's Forgejo, BuildKit).
+            if not re.fullmatch(r"v?[0-9]+\.[0-9]+\.[0-9]+(-rootless)?", need.source or ""):
+                raise ValueError(f"{need.repo}: the version file must name a release, not {need.source!r}")
+            found = digest(f"{need.repo}:{need.source}")
+            if not found:
+                raise deploy_images.MissingImage(f"{need.repo} {need.source} was not found")
+            refs[need.var] = f"{need.repo}:{need.source}@{found}"
         elif need.kind == "edge":
             found = digest(f"{need.repo}:{sha}")
             if not found:
@@ -901,10 +922,18 @@ def profiles_for(values: dict[str, str], roles: Iterable[str], root: Path = ROOT
     on = values.get("TERVOR_GPU_SERVING_ENABLED") == "true"
     full = load_layout(root)["layout"] == "full"
     za = full and za_on(values)
+    # The forge runs on server a only, when layout.json says "forge": true (founder, 15 Dec 2026).
+    forge = forge_on(root)
     return {role: ([GPU_PROFILE] if on else [])
             + ([FULL_PROFILE] if full and role in ROLES else [])
             + ([ZA_PROFILE] if za and role in ROLES else [])
+            + ([FORGE_PROFILE] if forge and role == "a" else [])
             for role in roles}
+
+
+def forge_on(root: Path = ROOT) -> bool:
+    path = root / LAYOUT_FILE
+    return bool(path.exists() and json.loads(path.read_text()).get("forge") is True)
 
 
 def write_bundle(out: Path, sha: str, images: dict[str, str], settings: dict[str, str], *,
@@ -1156,6 +1185,8 @@ def _environment_values(switches: dict[str, bool] | None = None) -> dict[str, st
             }
             for name in DERIVED_SHARED_KEYS:
                 derived[name] = lambda name=name: signin_system_key.secret(master, name)
+            # Forgejo's runner secret is exactly 40 hex characters.
+            derived["FORGE_RUNNER_SECRET"] = lambda: signin_system_key.secret(master, "FORGE_RUNNER_SECRET")[:40]
             for name, make in derived.items():
                 if not values.get(name):
                     values[name] = make()
