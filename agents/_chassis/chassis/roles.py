@@ -146,8 +146,61 @@ ${tag}$;
     ]
 
 
+_ADMIN_PREFIX = "AGENT_DB_ADMIN_PASSWORD_"
+
+
+def admin_passwords_from_env(env: Mapping[str, str]) -> list[tuple[str, str]]:
+    """(agent id, password) for every non-empty AGENT_DB_ADMIN_PASSWORD_<AGENT>."""
+    found: list[tuple[str, str]] = []
+    for key in sorted(env):
+        if not key.startswith(_ADMIN_PREFIX):
+            continue
+        raw = env[key].strip()
+        agent = key[len(_ADMIN_PREFIX):].lower()
+        if raw and _AGENT.fullmatch(agent) is not None:
+            found.append((agent, raw))
+    return found
+
+
+def admin_statements_for(agent: str, password: str) -> list[str]:
+    """The room's administrative login agent_<name>_admin (CHASSIS_ADMIN_DATABASE_URL).
+
+    14 Dec 2026: once Tank forces row-level security, a room's own guarded tables get it too,
+    and the chassis then refuses to start without this login (chassis/app.py). Like the room
+    login it is never superuser or BYPASSRLS; it is a member of the room role, so it can run
+    the room's DDL, and db/migrations/tenant_rls/agent_<name>.sql lets it see every tenant.
+    """
+    if not password or not password.strip():
+        raise ValueError("password is empty")
+    name = role_name(agent)
+    admin = name + "_admin"
+    secret = password.strip()
+    literal = quote_literal(secret)
+    tag = _tag("pw", secret)
+    return [
+        f"""
+DO ${tag}$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{admin}') THEN
+    CREATE ROLE {admin} {_ROLE_OPTIONS} PASSWORD {literal};
+  ELSE
+    ALTER ROLE {admin} WITH {_ROLE_OPTIONS} PASSWORD {literal};
+  END IF;
+END
+${tag}$;
+""".strip(),
+        f"GRANT {name} TO {admin}",
+        f"GRANT USAGE ON SCHEMA {name} TO {admin}",
+        _guarded_revoke("tank", admin),
+        _guarded_revoke("base", admin),
+        f"REVOKE ALL ON SCHEMA public FROM {admin}",
+        f"ALTER ROLE {admin} SET search_path = {name}",
+    ]
+
+
 async def apply_roles(conn: Any, env: Mapping[str, str]) -> list[str]:
-    """Run statements_for for every configured agent. Returns the agent ids."""
+    """Run statements_for for every configured agent, then each configured admin login
+    (whose room role must exist). Returns the agent ids."""
     applied: list[str] = []
     for agent, password in passwords_from_env(env):
         for statement in statements_for(agent, password):
@@ -156,6 +209,14 @@ async def apply_roles(conn: Any, env: Mapping[str, str]) -> list[str]:
             except Exception:
                 raise RoleProvisionError(f"could not provision {role_name(agent)}") from None
         applied.append(agent)
+    for agent, password in admin_passwords_from_env(env):
+        if agent not in applied:
+            raise RoleProvisionError(f"{role_name(agent)}_admin needs AGENT_DB_PASSWORD_{agent.upper()} too")
+        for statement in admin_statements_for(agent, password):
+            try:
+                await conn.execute(statement)
+            except Exception:
+                raise RoleProvisionError(f"could not provision {role_name(agent)}_admin") from None
     return applied
 
 

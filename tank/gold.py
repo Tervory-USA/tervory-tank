@@ -104,6 +104,14 @@ async def add_candidate(conn, *, tenant: uuid.UUID, skill: str, agent: str,
 
 
 async def import_packages() -> None:
+    from tenant_db import tenant_scope
+    # Platform rows: under forced row-level security the tenant login writes them only in
+    # the platform tenant's scope (an unscoped checkout sees and writes no tenant).
+    with tenant_scope(PLATFORM_TENANT):
+        await _import_packages()
+
+
+async def _import_packages() -> None:
     async with runtime().pool().acquire() as conn:
         for pkg in runtime()._packages.values():
             for case in pkg.cases:

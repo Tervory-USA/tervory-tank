@@ -551,6 +551,9 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `TANK_KEY_*` | Yes | Only used if an owning room is configured under this name. The room-specific key is unavailable. |
 | `TANK_KEY_TEMPLATE` | Yes | Only used if an owning room is configured under this name. The room-specific key is unavailable. |
 | `TANK_RLS_ADMIN_ROLE` | No | The restricted-role setup lacks its paired database role. |
+| `TANK_DB_ROLES` | No | Servers set it on: Tank makes its tenant login and forces row-level security at start. |
+| `TANK_DB_PASSWORD` | Yes | Derived by the server release; the servers' Tank cannot open its tenant login. |
+| `AGENT_DB_ADMIN_PASSWORD_RIG` | Yes | Derived by the server release; the Rig room has no administrative login once RLS is on. |
 | `ZA_HOSTED_MODELS` | No | No hosted models are declared for the ZA region. |
 
 ### Tank engine and tracing
@@ -1542,6 +1545,8 @@ Off by default. Order the GEX box, paste its user-data (render_user_data.py --ro
 | `IMAGE_MAIN_FERRY` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MAIN_HERMES` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MAIN_LITELLM` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_MAIN_LOCAL_MODEL` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
+| `IMAGE_MAIN_LOCAL_MODEL_LARGE` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_PRODUCT_MARKET_LAB_RESEARCHER` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MAIN_MCP` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
 | `IMAGE_MAIN_SEARXNG` | No | Set by the release (signed image by commit and digest); never set by hand. Compose refuses to start the service without it. |
