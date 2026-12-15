@@ -38,7 +38,7 @@ LOCK_FILE = "ops/servers/products-lock.json"
 LOCK_TESTS = (
     "test_product_lock.py", "test_diff_gate.py", "test_servers_*.py", "test_deploy_images.py",
     "test_engine_live_scripts.py", "test_rooms_door.py", "test_mirror_builds_pass_tank.py",
-    "test_ci_minutes_workflows.py",
+    "test_ci_minutes_workflows.py", "test_forge_move.py",
 )
 # Always check secrets, room/client isolation, region boundaries, and schema apply.
 SAFETY = (

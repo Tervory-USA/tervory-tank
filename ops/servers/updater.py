@@ -57,6 +57,9 @@ IMAGE_RULES = (
     re.compile(r"docker\.io/cloudflare/cloudflared:[0-9][0-9.]*@sha256:[0-9a-f]{64}"),
     re.compile(r"docker\.io/vllm/vllm-openai:v[0-9][0-9.]*@sha256:[0-9a-f]{64}"),
     re.compile(r"docker\.io/grafana/alloy:v[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}"),
+    # The forge (our own git + CI, 15 Dec 2026): upstream Forgejo and rootless BuildKit.
+    re.compile(r"codeberg\.org/forgejo/forgejo:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}"),
+    re.compile(r"docker\.io/moby/buildkit:v[0-9]+\.[0-9]+\.[0-9]+-rootless@sha256:[0-9a-f]{64}"),
 )
 # The rooms door. Templates ship in the release (x-tervory-rooms in the production compose).
 ROOM_SERVER = "a"

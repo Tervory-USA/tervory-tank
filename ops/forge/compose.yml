@@ -1,0 +1,54 @@
+# Tervory's own git + CI box (forge move, 15 Dec 2026). Runs on its OWN rented box,
+# never on Server A (production Zin.Zan/Rig) or the big product servers.
+#
+#   forgejo   git, pull requests, issues, branch protection, container registry, Actions
+#   runner    Forgejo Runner; jobs run in throwaway containers on a private Docker daemon (dind)
+#   dind      the runner's Docker daemon, so jobs never touch the host's Docker socket
+#   tunnel    Cloudflare Tunnel: git.tervory.com reaches Forgejo with no open inbound port
+#
+# Registry blobs, LFS and attachments are stored in R2 (app.ini [storage]), so the box disk only
+# holds the database and git repos. Nightly `forgejo dump` + repo bundles go to R2 (backup.sh).
+# Settings come from /etc/tervory-forge/forge.env (never committed): see app.ini.example.
+
+services:
+  forgejo:
+    image: codeberg.org/forgejo/forgejo:15  # 15 LTS: security fixes until July 2027
+    restart: unless-stopped
+    env_file: /etc/tervory-forge/forge.env
+    environment:
+      USER_UID: "1000"
+      USER_GID: "1000"
+    volumes:
+      - /srv/forge/data:/data
+      - /etc/tervory-forge/app.ini:/data/gitea/conf/app.ini:ro
+    ports:
+      - "127.0.0.1:3000:3000"   # the tunnel and the local runner only; nothing public
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/api/healthz"]
+      interval: 30s
+      retries: 5
+
+  dind:
+    image: docker:27-dind
+    restart: unless-stopped
+    privileged: true            # needed by dind itself; jobs get no privileges
+    command: ["dockerd", "-H", "tcp://0.0.0.0:2375", "--tls=false"]
+    volumes:
+      - /srv/forge/dind:/var/lib/docker
+
+  runner:
+    image: code.forgejo.org/forgejo/runner:13
+    restart: unless-stopped
+    depends_on: [forgejo, dind]
+    environment:
+      DOCKER_HOST: tcp://dind:2375
+    volumes:
+      - /srv/forge/runner:/data
+      - ./runner-config.yml:/data/config.yml:ro
+    command: ["forgejo-runner", "daemon", "--config", "/data/config.yml"]
+
+  tunnel:
+    image: cloudflare/cloudflared:2026.11.0
+    restart: unless-stopped
+    env_file: /etc/tervory-forge/tunnel.env   # TUNNEL_TOKEN only
+    command: ["tunnel", "--no-autoupdate", "run"]

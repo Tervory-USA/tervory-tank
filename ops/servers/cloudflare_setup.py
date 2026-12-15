@@ -151,6 +151,10 @@ def ingress(role: str, domain: str) -> list[dict]:
     rules.append({"hostname": f"mcp.{domain}", "service": "http://mcp:8000"})
     for host in (f"{name}.{domain}" for name in (*WORKSPACE_HOSTS, "rig")):
         rules.append({"hostname": host, "service": "http://workspace:3000"})
+    if role == "a":
+        # The forge (our own git + CI, 15 Dec 2026) runs on server a only; git.<domain> is a DNS
+        # record to this tunnel, not a load-balanced host. Forgejo does its own sign-in.
+        rules.append({"hostname": f"git.{domain}", "service": "http://forgejo:3000"})
     rules.append({"service": "http_status:404"})
     return rules
 

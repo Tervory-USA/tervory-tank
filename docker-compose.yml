@@ -355,6 +355,30 @@ services:
       retries: 10
       start_period: 60s
 
+  # Our own CI (forge move, 15 Dec 2026): the Forgejo Runner. Jobs run as processes in this
+  # container as user 1000 (no Docker socket, no privileges); images build in forge-buildkit.
+  forge-runner:
+    profiles: [forge]
+    image: ghcr.io/tervory-ai/tervory-tank/main-forge-runner:live
+    build: ./ops/forge/runner
+    platform: linux/amd64
+    restart: unless-stopped
+    cpus: 2
+    mem_limit: 6g
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      FORGE_URL: http://forgejo:3000
+      FORGE_RUNNER_SECRET: ${FORGE_RUNNER_SECRET:-}
+      FORGE_RUNNER_CAPACITY: ${FORGE_RUNNER_CAPACITY:-2}
+      BUILDKIT_HOST: tcp://forge-buildkit:1234
+    healthcheck:
+      test: ["CMD", "sh", "-c", "test -s /data/.runner && grep -q forgejo-runner /proc/1/cmdline"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
   litellm:
     image: ghcr.io/tervory-ai/tervory-tank/main-litellm:live
     build: ./litellm

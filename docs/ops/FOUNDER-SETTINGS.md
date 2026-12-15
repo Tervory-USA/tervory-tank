@@ -554,6 +554,10 @@ Configure only the integrations you plan to run. In particular, each model provi
 | `TANK_DB_ROLES` | No | Servers set it on: Tank makes its tenant login and forces row-level security at start. |
 | `TANK_DB_PASSWORD` | Yes | Derived by the server release; the servers' Tank cannot open its tenant login. |
 | `AGENT_DB_ADMIN_PASSWORD_RIG` | Yes | Derived by the server release; the Rig room has no administrative login once RLS is on. |
+| `FORGE_SECRET_KEY` | Yes | Derived by the server release; the forge (git.tervory.com) cannot start. |
+| `FORGE_INTERNAL_TOKEN` | Yes | Derived by the server release; the forge cannot start. |
+| `FORGE_RUNNER_SECRET` | Yes | Derived by the server release; the forge's CI runner cannot register, so no jobs run. |
+| `FORGE_RUNNER_CAPACITY` | No | The forge runs at most 2 CI jobs at once. |
 | `ZA_HOSTED_MODELS` | No | No hosted models are declared for the ZA region. |
 
 ### Tank engine and tracing

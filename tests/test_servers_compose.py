@@ -39,7 +39,9 @@ ROUTE_OUT = {"cloudflared", "crawler-egress", "postgres", "za-postgres", "r2-bac
              "Ferry", "searxng", "agent-roles", "radix-egress-proxy", "passive-egress", "figma-egress-proxy",
              "rig-forge-egress",
              # Monitoring: ships to Grafana Cloud (dials out only).
-             "alloy"}
+             "alloy",
+             # The forge (15 Dec 2026): git imports, R2 storage, CI package downloads. Own network.
+             "forgejo", "forge-runner", "forge-buildkit"}
 # The only host folders any service may read, and only read-only: monitoring's journal and the
 # numbers the host's metrics writer leaves (ops/servers/monitoring/host_metrics.py).
 HOST_READS = {"alloy": {"/var/log/journal": "/var/log/journal",
@@ -67,7 +69,7 @@ def rendered(tmp_path_factory) -> dict:
     env.write_text("".join(f"{name}=placeholder-{name.lower()}\n" for name in sorted(names)))
     # The full two-server layout (profile "full"); the slim zinzan layout is checked on its own below.
     result = subprocess.run(["docker", "compose", "--env-file", str(env), "--file", str(PRODUCTION),
-                             "--profile", "full", "config", "--format", "json"],
+                             "--profile", "full", "--profile", "forge", "config", "--format", "json"],
                             capture_output=True, text=True, cwd=PRODUCTION.parent)
     assert result.returncode == 0, result.stderr[-2000:]
     return json.loads(result.stdout)
@@ -431,4 +433,32 @@ def test_every_other_service_is_in_the_full_profile(raw):
         if name in ZINZAN_SERVICES:
             continue
         profiles = set(service.get("profiles") or [])
-        assert profiles & {"full", "za", "tervor-gpu"}, f"{name} would also run in the zinzan layout"
+        assert profiles & {"full", "za", "tervor-gpu", "forge"}, f"{name} would also run in the zinzan layout"
+
+
+FORGE = {"forgejo", "forge-runner", "forge-buildkit"}
+
+
+def test_forge_is_capped_below_the_products_and_shares_no_network_with_them(rendered):
+    """Founder, 15 Dec 2026: the forge on server a must not slow the live products."""
+    services = rendered["services"]
+    assert FORGE <= set(services)
+    for name in ("forge-runner", "forge-buildkit"):
+        assert int(services[name].get("cpu_shares") or 1024) <= 256, f"{name}: CI must yield CPU to the products"
+    assert sum(float(services[n]["cpus"]) for n in FORGE) <= 5
+    assert sum(int(services[n]["mem_limit"]) for n in FORGE) <= 12 * 1024 ** 3
+    for name in FORGE:
+        assert set(services[name]["networks"]) == {"forge"}, f"{name} joins a product network"
+    for name, service in services.items():
+        if name not in FORGE and name != "cloudflared":
+            assert "forge" not in (service.get("networks") or {}), f"{name} can reach the forge"
+
+
+def test_forge_runs_on_server_a_only_when_the_layout_says_so(tmp_path):
+    (tmp_path / "ops/servers").mkdir(parents=True)
+    layout = tmp_path / release.LAYOUT_FILE
+    layout.write_text(json.dumps({"layout": "zinzan", "servers": ["a"], "forge": True}))
+    on = release.profiles_for({}, ["a", "b", "gpu"], tmp_path)
+    assert "forge" in on["a"] and "forge" not in on["b"] and "forge" not in on["gpu"]
+    layout.write_text(json.dumps({"layout": "zinzan", "servers": ["a"]}))
+    assert "forge" not in release.profiles_for({}, ["a"], tmp_path)["a"]
