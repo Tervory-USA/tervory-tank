@@ -862,6 +862,34 @@ services:
     image: ${IMAGE_PRODUCT_BASE_SANDBOX:?release sets the image}
     networks: !override [rig-sandbox]
 
+  # Zin.Zan's dotting step (Tervory-USA/tervory-zinzan edge/lock, image built by its lock-image.yml):
+  # tracks each product of a TNGO film in every frame on this server's CPU (open models built into
+  # the image, no model service or paid credit) and writes the dots into the store's Zin.Zan video.
+  # It fetches the film with Zin.Zan's own Mux signing key and calls the Zin.Zan edge as the store
+  # admin (TANK_KEY_RIG). Runs its jobs after each start, skips any already written, then idles.
+  zinzan-lock:
+    x-product: zinzan-lock
+    image: ${IMAGE_PRODUCT_ZINZAN_LOCK:?release sets the image}
+    restart: unless-stopped
+    mem_limit: 6g
+    cpus: 4
+    read_only: true
+    tmpfs: ["/tmp:size=1g,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      TANK_KEY_RIG: ${TANK_KEY_RIG:-}
+      ZINZAN_MUX_SIGNING_KEY_ID: ${ZINZAN_MUX_SIGNING_KEY_ID:-xy5xqi7EkzsLZYq42jZxiwiiTnXLzRSuqLAQ74YjVJA}
+      ZINZAN_MUX_SIGNING_PRIVATE_KEY: ${ZINZAN_MUX_SIGNING_PRIVATE_KEY:-}
+      ZINZAN_LOCK_EDGE: https://zinzan.tervory.com
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 180s
+    networks: [default]
+
   # Skala's brain (Tervory-AI/tervory-skala, Dockerfile.brain): drafts and improves skills for a
   # workspace administrator through Tank's corridor (tank/skala_brain_routes.py). It reaches Tank
   # only, on its own internal corridor, and asks for the model through room skala. Off until
