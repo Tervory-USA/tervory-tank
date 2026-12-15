@@ -341,3 +341,39 @@ def test_a_free_baseline_whose_smallest_rung_serves_from_run_1_needs_no_graduati
     mixed = [_row(1, 'local-large', memory=0), *runs[1:]]
     checks = {c['name']: c for c in engine_live.verdict(mixed, held, None, None, free=True)}
     assert not checks['graduation']['passed']
+
+
+@pytest.mark.asyncio
+async def test_free_local_proof_passes_with_no_paid_call(boundary, monkeypatch):
+    """Server A's own models only: local-large is the task's model, the small local rung passes
+    the gold check and serves from run 1, and no paid or open seat is ever called."""
+    b = await world.build(boundary, monkeypatch)
+    configure(monkeypatch, b, candidate=None)
+    monkeypatch.setenv(engine_live.PROOF_MODEL, 'local-large')
+    b.models.right = {'local', 'local-large'}
+    result = await finish(b, '/v1/engine/live-proof/runs', {'trigger': 'manual'})
+    detail = result['detail']
+    assert result['state'] == 'passed', detail
+    assert detail['free_baseline'] is True
+    assert {c['name'] for c in detail['checks']} >= {'run 1 answers with no memory or cache', 'graduation',
+                                                      'runs 10-20 are served by the graduated model'}
+    assert set(b.models.calls) <= {'local', 'local-large'}, set(b.models.calls)
+    assert detail['cost_usd'] == 0 and detail['spent_today_usd'] == 0
+    runs = detail['runs']
+    assert runs[1]['memory_hits'] >= 1 and runs[2]['rung'] == 4
+    assert detail['foreign']['memory_hits'] == 0 and detail['foreign']['rung'] != 4
+
+
+@pytest.mark.asyncio
+async def test_free_local_proof_fails_when_no_local_rung_passes_the_gold_check(boundary, monkeypatch):
+    b = await world.build(boundary, monkeypatch)
+    configure(monkeypatch, b, candidate=None)
+    monkeypatch.setenv(engine_live.PROOF_MODEL, 'local-large')
+    b.models.right = set()
+    started = await b.client.post('/v1/engine/live-proof/runs', json={'trigger': 'manual'})
+    assert started.status_code == 200, started.text
+    while b.tank._background:
+        await asyncio.gather(*b.tank._background.copy())
+    read = (await b.client.get(f"/v1/engine/live-proof/runs/{started.json()['id']}")).json()
+    assert read['state'] != 'passed'
+    assert set(b.models.calls) <= {'local', 'local-large'}, set(b.models.calls)
