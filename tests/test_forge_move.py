@@ -51,3 +51,34 @@ def test_audit_flags_what_forgejo_cannot_run_as_is():
     assert "runner `macos-15`" in found and "merge queue" in found and "GitHub API" in found
     assert "action `reactivecircus/android-emulator-runner`" in found
     assert not any("actions/checkout" in f for f in found)
+
+
+def test_tool_names_leave_paths_and_branches_but_product_features_and_provenance_stay(tmp_path):
+    import subprocess
+    tidy = load("tidy_names")
+    repo = tmp_path / "repo"
+    files = ["docs/cursor/B3-base.md", "docs/HANDOFF-GROK-STOP.md", ".cursor/rules/x.mdc",
+             "tank/import_claude.py", "public/__grok/icon.png", "src/app.py"]
+    for f in files:
+        (repo / f).parent.mkdir(parents=True, exist_ok=True)
+        (repo / f).write_text("x")
+    run = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True)
+    run("init", "-q", "-b", "main")
+    run("add", "-A")
+    run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x")
+    for b in ("claude/fix-x", "codex/old", "anti/ui", "lock/workspace-1", "release/site"):
+        run("branch", b)
+    plan = {old: (action, new) for action, old, new in tidy.path_plan(str(repo))}
+    assert plan["docs/cursor/B3-base.md"] == ("move", "docs/briefs/B3-base.md")
+    assert plan["docs/HANDOFF-GROK-STOP.md"] == ("move", "docs/HANDOFF-STOP.md")
+    assert plan[".cursor/rules/x.mdc"][0] == "remove"
+    assert plan["tank/import_claude.py"][0] == "keep"
+    assert plan["public/__grok/icon.png"] == ("redirect", "public/icon.png")
+    assert "src/app.py" not in plan
+    branches, provenance = tidy.branch_plan(str(repo), {"claude/fix-x"})
+    by = {old: (action, new) for action, old, new in branches}
+    assert by["main"] == ("keep", "main") and by["release/site"] == ("keep", "release/site")
+    assert by["claude/fix-x"] == ("rename", "work/fix-x")
+    assert by["codex/old"][0] == by["lock/workspace-1"][0] == "drop"
+    assert {p["branch"]: p["provider"] for p in provenance} == {
+        "claude/fix-x": "anthropic", "codex/old": "openai", "anti/ui": "google"}
