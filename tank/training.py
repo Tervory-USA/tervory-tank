@@ -329,6 +329,12 @@ async def collect_once() -> None:
                 for row in await conn.fetch("SELECT DISTINCT tenant_id FROM agent_rig.fits"):
                     async with conn.transaction():
                         await collect_fits(conn, row["tenant_id"])
+            # Tervory's own build (PRs, diffs, reviews, CI fixes, founder corrections) from R2.
+            import build_history
+            try:
+                await build_history.collect(conn, rt.box_region())
+            except StorageError:
+                log.warning("Build history parts could not be read; will retry.")
         finally:
             await conn.execute("SELECT pg_advisory_unlock(871222)")
 
@@ -845,6 +851,11 @@ async def training_status(actor: Reviewer = Depends(require_reviewer)) -> dict[s
                 {"name": f"{row['agent']} export", "count": int(row["ready"]),
                  "status": f"complete {export['day']}" if export else "not exported"},
             ))
+        import build_history
+        own = await build_history.status(conn)
+        for key, count in sorted(own["rows"].items()):
+            task, polarity = key.rsplit(":", 1)
+            items.append({"name": f"build history {task}", "count": int(count), "status": polarity})
         job = await conn.fetchrow(
             """SELECT id,model_repo,estimated_usd,actual_usd,created_at FROM tank.training_jobs
             WHERE tenant_id=$1 AND region=$2 ORDER BY created_at DESC LIMIT 1""", PLATFORM_TENANT, region,

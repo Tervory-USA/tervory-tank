@@ -88,3 +88,6 @@ d5533de6b783d8cd74929e62a1007328a3af3b12:tests/market_lab_keyless_feeds/keyless_
 a1b3a1677bc6889461b975e3130b779063cbb48b:tests/command_streaming/PR.md:generic-api-key:68
 0dc98c9efe822fbb3f38b87f981061e62f84254e:tests/tank_batch_providers/batch-tests-initial.txt:generic-api-key:61
 0dc98c9efe822fbb3f38b87f981061e62f84254e:tests/tank_batch_providers/batch-tests-initial.txt:generic-api-key:97
+
+# PR #1668: fake credential in a scrub-test fixture (later assembled at runtime); not a real value.
+7bfb3dd0ba3acbebd9cbae1157f6a740ec0ded79:tests/test_build_history.py:generic-api-key:53
