@@ -128,7 +128,10 @@ def test_pinned_handoff_branches_and_commits_survive_under_neutral_names(tmp_pat
     assert {p["branch"] for p in provenance} == {"codex/payco-handoff", "claude/stale", "anti/old-ui"}
     # The shipped allowlist carries the PayCo integration commit.
     shipped = tidy.load_pins()
-    assert any(p.get("commit", "").startswith("0e52b297") for p in shipped)
+    payco = next(p for p in shipped if p.get("commit", "").startswith("0e52b297"))
+    assert payco["commit"] == "0e52b29713926e48b9d89718404d868ee68b9d2c"
+    assert payco["repo"] == "tervory-pay" and payco["branch"] == "codex/payco-v1-integration"
+    assert payco["as"] == "work/payco-v1-integration"
     # A pin for this repo that matches nothing stops the plan, so nothing is dropped.
     with pytest.raises(tidy.PinError):
         tidy.branch_plan(str(repo), set(), [{"repo": "tervory-pay", "commit": "0e52b297", "as": "work/payco-integration"}])
@@ -191,8 +194,11 @@ def test_push_mirrors_are_off_by_default_and_never_carry_production_branches(cap
         migrate.push_mirror_body(tngo, "token", ["release/tngo.tv"])
     tank = migrate.load_repos(only="Tervory-USA/tervory-tank")[0]
     body = migrate.push_mirror_body(tank, "token", ["main", "work/x", "release/2026-12", "release/tngo.tv"])
-    assert body["branch_filter"] == "main,work/x"
-    assert "release" not in body["branch_filter"]
+    assert body["branch_filter"] == "work/x"
+    for name in ("tervory-tank", "tervory-zinzan", "tervory-pay", "tervory-opli"):
+        repo = migrate.load_repos(only=f"Tervory-USA/{name}")[0]
+        assert migrate.is_production(repo, "main"), name
+        assert migrate.mirror_branches(repo, ["main", "release/x"]) == []
     ini = (FORGE / "app.ini.example").read_text()
     assert "DISABLE_NEW_PUSH = true" in ini
 

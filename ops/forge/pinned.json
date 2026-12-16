@@ -1,9 +1,18 @@
 {
   "_note": "Branches and commits the forge keeps even with no open PR (active handoffs). tidy_names.py keeps each under the neutral name in `as`. Match by `branch` (exact name) or `commit` (full or short SHA of the tip; if no branch points at it, a branch is created there). `repo` limits a pin to one repo (folder name); \"*\" tries every repo. Run `tidy_names.py check-pins` over all repos first: a pin that matches nothing stops the run. Add a pin here before a handoff branch can be dropped.",
   "pins": [
-    {"repo": "*", "commit": "0e52b297", "as": "work/payco-integration",
-     "why": "PayCo integration handoff (Jonathan, 16 Dec 2026)"},
-    {"repo": "tervory-pay", "branch": "codex/payco-v1-sandbox-proof", "as": "work/payco-v1-sandbox-proof",
-     "why": "PayCo v1 sandbox proof, no open PR on the forge (16 Dec 2026)"}
+    {
+      "repo": "tervory-pay",
+      "branch": "codex/payco-v1-integration",
+      "commit": "0e52b29713926e48b9d89718404d868ee68b9d2c",
+      "as": "work/payco-v1-integration",
+      "why": "PayCo v1 integration, tip 0e52b297 'Record hosted canary integration checks and release gate'. On GitHub only: Forgejo was seeded from main, so import this branch before the tidy (Jonathan, 16 Dec 2026)"
+    },
+    {
+      "repo": "tervory-pay",
+      "branch": "codex/payco-v1-sandbox-proof",
+      "as": "work/payco-v1-sandbox-proof",
+      "why": "PayCo v1 sandbox proof, no open PR on the forge (16 Dec 2026)"
+    }
   ]
 }

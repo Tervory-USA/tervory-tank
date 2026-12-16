@@ -10,7 +10,7 @@ Forge move, 15 Dec 2026. Standard library only, so it runs on the bare forge box
   migrate_repos.py mirror-to-github --enable-push-mirrors [--wave N] [--only owner/name] [--dry-run]
       OFF BY DEFAULT: without --enable-push-mirrors it adds nothing and exits 0. When enabled,
       after a repo's cutover: add a push mirror that copies only the branches named in its
-      branch filter. Production-trigger branches (release/*, e.g. tngo-tv's release/tngo.tv and
+      branch filter. Production-trigger branches (main and release/*, e.g. tngo-tv's release/tngo.tv and
       release/tngo-tv, plus any repo's `production_branches` in repos.json) are never in the
       filter, so a push to the forge can never start a production deploy from GitHub. A repo
       with no safe branch gets no mirror. GitHub is never written by people again and nothing
@@ -71,9 +71,11 @@ def import_body(repo: dict, github_token: str) -> dict:
     }
 
 
-# A push to any of these on GitHub can start a production deploy (Workers Builds, Pages, release
-# workflows). They are never push-mirrored. release/* covers release/tngo.tv and release/tngo-tv.
-PRODUCTION_BRANCHES = ("release/*", "release/tngo.tv", "release/tngo-tv", "production", "prod", "deploy/*")
+# A push to any of these can start a production deploy, so they are never push-mirrored.
+# release/* covers release/tngo.tv and release/tngo-tv. main deploys production in several repos
+# (tank: Tank/Workspace/ZA via Coolify; zinzan: edge; pay: pay.tervory.com; opli:
+# studio.tervory.com), so main is never mirrored in any repo (Jonathan, 16 Dec 2026).
+PRODUCTION_BRANCHES = ("main", "release/*", "release/tngo.tv", "release/tngo-tv", "production", "prod", "deploy/*")
 
 
 def is_production(repo: dict, branch: str) -> bool:

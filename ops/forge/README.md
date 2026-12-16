@@ -7,7 +7,7 @@ dependency on GitHub. Plan and cost: Claude Doc "Move Tervory off GitHub: plan a
 Target: Forgejo 15 LTS + Forgejo Runner 13 on a separate rented box (never Server A), at
 git.tervory.com through a Cloudflare Tunnel, registry files in R2. GitHub stays as a read-only push
 mirror until cutover is proven, but push mirrors are OFF by default (`DISABLE_NEW_PUSH = true` and
-`--enable-push-mirrors`), and release/* and other production-trigger branches such as
+`--enable-push-mirrors`), and main, release/* and other production-trigger branches such as
 `release/tngo.tv` are never mirrored. Nothing on GitHub is deleted.
 
 | File | What it does |

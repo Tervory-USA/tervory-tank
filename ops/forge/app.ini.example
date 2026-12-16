@@ -43,7 +43,7 @@ ALLOW_LOCALNETWORKS = false
 ENABLED = true                ; mirrors exist, but nobody can add a NEW push mirror from the UI/API
 DISABLE_NEW_PUSH = true       ; Forgejo -> GitHub push mirrors are OFF by default. Turning one on takes
                               ; two steps: set this false, then run migrate_repos.py mirror-to-github
-                              ; --enable-push-mirrors, which never mirrors release/* or any other
+                              ; --enable-push-mirrors, which never mirrors main, release/* or any other
                               ; production-trigger branch (release/tngo.tv, release/tngo-tv)
 DEFAULT_INTERVAL = 10m
 
