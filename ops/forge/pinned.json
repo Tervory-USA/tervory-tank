@@ -11,8 +11,9 @@
     {
       "repo": "tervory-pay",
       "branch": "codex/payco-v1-sandbox-proof",
-      "as": "work/payco-v1-sandbox-proof",
-      "why": "PayCo v1 sandbox proof, no open PR on the forge (16 Dec 2026)"
+      "as": "archive/payco-v1-sandbox-proof",
+      "why": "PayCo v1 sandbox proof, no open PR. Already renamed on the forge to archive/payco-v1-sandbox-proof (16 Dec 2026); matched by tip SHA so the pin follows the rename",
+      "commit": "985a5eff7ddce3205e9c160f99b88ee151b8ec3f"
     }
   ]
 }

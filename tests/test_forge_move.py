@@ -139,6 +139,7 @@ def test_pinned_handoff_branches_and_commits_survive_under_neutral_names(tmp_pat
         {"repo": "tervory-pay", "branch": "lock/missing", "as": "work/missing"}]))]) == 2
     assert tidy.check_pins([str(repo)], [{"repo": "*", "commit": "0e52b297", "as": "work/payco-integration"}])
     assert tidy.check_pins([str(repo)], pins[:3]) == []
+    assert any("not among the repos given" in p for p in tidy.check_pins([str(repo)], pins))
     # An open-PR rename never takes a name a pin has reserved.
     plan, _ = tidy.branch_plan(str(repo), {"claude/stale"}, [{"repo": "*", "branch": "anti/old-ui", "as": "work/stale"}])
     assert {new for _, _, new in plan if new.startswith("work/")} == {"work/stale", "work/stale-2"}

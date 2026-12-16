@@ -172,6 +172,11 @@ def check_pins(repos: list[str], pins: list[dict]) -> list[str]:
             problems.append(str(err))
     problems += [f"pin {p['as']} matches no branch or commit in any repo given"
                  for p in pins if p["as"] not in found and p.get("repo", "*") == "*"]
+    # Pins find their repo by folder name (tervory-pay or tervory-pay.git): a clone under another
+    # name would skip its pins silently, so a pinned repo missing from the run is a problem too.
+    names = {repo_name(r) for r in repos}
+    problems += [f"pin {p['as']} is for {p['repo']}, which is not among the repos given (check the folder name)"
+                 for p in pins if p.get("repo", "*") not in ("*", *names)]
     return problems
 
 
