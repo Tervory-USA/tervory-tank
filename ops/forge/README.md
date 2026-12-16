@@ -6,7 +6,9 @@ dependency on GitHub. Plan and cost: Claude Doc "Move Tervory off GitHub: plan a
 
 Target: Forgejo 15 LTS + Forgejo Runner 13 on a separate rented box (never Server A), at
 git.tervory.com through a Cloudflare Tunnel, registry files in R2. GitHub stays as a read-only push
-mirror until cutover is proven. Nothing on GitHub is deleted.
+mirror until cutover is proven, but push mirrors are OFF by default (`DISABLE_NEW_PUSH = true` and
+`--enable-push-mirrors`), and release/* and other production-trigger branches such as
+`release/tngo.tv` are never mirrored. Nothing on GitHub is deleted.
 
 | File | What it does |
 | --- | --- |
@@ -14,7 +16,9 @@ mirror until cutover is proven. Nothing on GitHub is deleted.
 | app.ini.example | Forgejo settings: private, no sign-up, actions from our own forge, R2 storage |
 | runner-config.yml | runner limits (4 jobs at once, 1 h per job) |
 | repos.json | the 28 repos and their cutover wave (Tank last) |
-| migrate_repos.py | import from GitHub (history, issues, PRs, releases), check tips, push mirror back |
+| migrate_repos.py | import from GitHub (history, issues, PRs, releases), check tips, push mirror back (off by default, never production branches) |
+| tidy_names.py | branch and path name cleanup on the forge copy; `restore` brings a dropped branch back from a bundle by exact SHA |
+| pinned.json | handoff branches and commits with no open PR that tidy_names.py must keep (neutral names) |
 | copy_images.py | copy pinned ghcr.io images to our registry with the same digests |
 | audit_workflows.py | what each workflow needs changed (report: project files forge-move/) |
 

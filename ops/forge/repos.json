@@ -21,7 +21,7 @@
     {"github": "Tervory-USA/tervory-trigger", "forge_org": "tervory", "wave": 2},
     {"github": "Tervory-USA/tervory-zenas", "forge_org": "tervory", "wave": 2},
     {"github": "Tervory-USA/tervory-build", "forge_org": "tervory", "wave": 1},
-    {"github": "TNGO-TV/tngo-tv", "forge_org": "tngo-tv", "wave": 3},
+    {"github": "TNGO-TV/tngo-tv", "forge_org": "tngo-tv", "wave": 3, "production_branches": ["release/tngo.tv", "release/tngo-tv"]},
     {"github": "TNGO-TV/custom-nation-preview", "forge_org": "tngo-tv", "wave": 2},
     {"github": "TNGO-TV/ammosync-site-map-operations", "forge_org": "tngo-tv", "wave": 2},
     {"github": "TNGO-TV/lokd-platform", "forge_org": "tngo-tv", "wave": 2},

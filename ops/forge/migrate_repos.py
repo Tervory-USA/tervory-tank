@@ -7,9 +7,14 @@ Forge move, 15 Dec 2026. Standard library only, so it runs on the bare forge box
       Forgejo's own GitHub importer: code with every branch and tag, issues, pull requests
       (with comments and reviews), labels, milestones and releases. Issue and PR numbers keep
       their GitHub numbers. Repos land private. A repo already on the forge is skipped.
-  migrate_repos.py mirror-to-github [--wave N] [--only owner/name] [--dry-run]
-      After a repo's cutover: add a push mirror so every push to the forge is copied to GitHub.
-      GitHub is never written by people again and nothing on GitHub is deleted.
+  migrate_repos.py mirror-to-github --enable-push-mirrors [--wave N] [--only owner/name] [--dry-run]
+      OFF BY DEFAULT: without --enable-push-mirrors it adds nothing and exits 0. When enabled,
+      after a repo's cutover: add a push mirror that copies only the branches named in its
+      branch filter. Production-trigger branches (release/*, e.g. tngo-tv's release/tngo.tv and
+      release/tngo-tv, plus any repo's `production_branches` in repos.json) are never in the
+      filter, so a push to the forge can never start a production deploy from GitHub. A repo
+      with no safe branch gets no mirror. GitHub is never written by people again and nothing
+      on GitHub is deleted.
   migrate_repos.py check [--only owner/name]
       Compare branch tips on GitHub and the forge (ls-remote), so cutover is proven per repo.
 
@@ -20,6 +25,7 @@ environment and never printed.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import subprocess
@@ -65,13 +71,33 @@ def import_body(repo: dict, github_token: str) -> dict:
     }
 
 
-def push_mirror_body(repo: dict, github_token: str) -> dict:
+# A push to any of these on GitHub can start a production deploy (Workers Builds, Pages, release
+# workflows). They are never push-mirrored. release/* covers release/tngo.tv and release/tngo-tv.
+PRODUCTION_BRANCHES = ("release/*", "release/tngo.tv", "release/tngo-tv", "production", "prod", "deploy/*")
+
+
+def is_production(repo: dict, branch: str) -> bool:
+    patterns = PRODUCTION_BRANCHES + tuple(repo.get("production_branches", ()))
+    return any(fnmatch.fnmatchcase(branch, p) for p in patterns)
+
+
+def mirror_branches(repo: dict, branches: list[str]) -> list[str]:
+    """The forge branches a push mirror may copy: every branch that is not a production trigger."""
+    return sorted(b for b in branches if not is_production(repo, b))
+
+
+def push_mirror_body(repo: dict, github_token: str, branches: list[str]) -> dict:
+    safe = mirror_branches(repo, branches)
+    if not safe:
+        raise ValueError(f"{repo['github']}: no branch is safe to mirror")
     return {
         "remote_address": f"https://github.com/{repo['github']}.git",
         "remote_username": "x-access-token",
         "remote_password": github_token,
         "interval": "8h",
         "sync_on_commit": True,   # every push to the forge reaches GitHub within seconds
+        # Exact names, never empty: an empty filter would mirror every branch, release/* included.
+        "branch_filter": ",".join(safe),
     }
 
 
@@ -100,7 +126,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--wave", type=int)
     ap.add_argument("--only")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--enable-push-mirrors", action="store_true",
+                    help="push mirrors are off by default; this is the only way to add one")
     args = ap.parse_args(argv)
+    if args.command == "mirror-to-github" and not args.enable_push_mirrors:
+        print("push mirrors to GitHub are off by default; nothing added (pass --enable-push-mirrors)")
+        return 0
     repos = load_repos(args.wave, args.only)
     failed = 0
     for repo in repos:
@@ -116,14 +147,23 @@ def main(argv: list[str] | None = None) -> int:
             print(f"would {args.command} {repo['github']} -> {org}/{name}")
             continue
         token = os.environ["GITHUB_TOKEN"]
-        if args.command == "import":
+        if args.command == "mirror-to-github":
+            status, listed = call("GET", f"/repos/{org}/{name}/branches?limit=200")
+            names = [b["name"] for b in listed] if status == 200 and isinstance(listed, list) else []
+            if len(names) >= 200:
+                print(f"{repo['github']}: FAILED over 200 branches, list them in pages first")
+                failed += 1
+                continue
+            if not mirror_branches(repo, names):
+                print(f"{repo['github']}: no push mirror, every branch is a production trigger")
+                continue
+            status, body = call("POST", f"/repos/{org}/{name}/push_mirrors", push_mirror_body(repo, token, names))
+        elif args.command == "import":
             status, _ = call("GET", f"/repos/{org}/{name}")
             if status == 200:
                 print(f"{repo['github']}: already on the forge, skipped")
                 continue
             status, body = call("POST", "/repos/migrate", import_body(repo, token))
-        else:
-            status, body = call("POST", f"/repos/{org}/{name}/push_mirrors", push_mirror_body(repo, token))
         ok = status in (200, 201)
         failed += not ok
         result = "ok" if ok else f"FAILED {status} {body.get('message', '')}"

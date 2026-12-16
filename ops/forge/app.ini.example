@@ -40,7 +40,11 @@ ALLOWED_DOMAINS = github.com,*.github.com
 ALLOW_LOCALNETWORKS = false
 
 [mirror]
-ENABLED = true                ; push mirrors keep GitHub as a read-only copy until cutover is proven
+ENABLED = true                ; mirrors exist, but nobody can add a NEW push mirror from the UI/API
+DISABLE_NEW_PUSH = true       ; Forgejo -> GitHub push mirrors are OFF by default. Turning one on takes
+                              ; two steps: set this false, then run migrate_repos.py mirror-to-github
+                              ; --enable-push-mirrors, which never mirrors release/* or any other
+                              ; production-trigger branch (release/tngo.tv, release/tngo-tv)
 DEFAULT_INTERVAL = 10m
 
 ; Registry blobs, LFS objects and attachments live in R2 (S3 API), not on the box disk.
