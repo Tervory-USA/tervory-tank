@@ -1,0 +1,61 @@
+; Forgejo settings for the forge box. Copy to /etc/tervory-forge/app.ini on the box and fill the
+; ${...} names from the founder's secrets folder. No value is committed here.
+APP_NAME = Tervory code
+RUN_MODE = prod
+
+[server]
+DOMAIN = git.tervory.com
+ROOT_URL = https://git.tervory.com/
+HTTP_PORT = 3000
+DISABLE_SSH = true            ; git over HTTPS only (through the tunnel); no SSH port on the box
+LFS_START_SERVER = true
+
+[database]
+DB_TYPE = sqlite3             ; one box, a few users: sqlite is enough and backs up as one file
+PATH = /data/gitea/forgejo.db
+
+[security]
+INSTALL_LOCK = true
+SECRET_KEY = ${FORGE_SECRET_KEY}
+INTERNAL_TOKEN = ${FORGE_INTERNAL_TOKEN}
+
+[service]
+DISABLE_REGISTRATION = true   ; private forge: accounts are made by the admin only
+REQUIRE_SIGNIN_VIEW = true
+
+[repository]
+DEFAULT_PRIVATE = private
+DEFAULT_BRANCH = main
+
+[actions]
+ENABLED = true
+DEFAULT_ACTIONS_URL = self    ; `uses: actions/checkout@v4` resolves to OUR forge's actions/ org,
+                              ; never github.com. Mirror the 9 actions we use into it once.
+
+[packages]
+ENABLED = true                ; container registry at git.tervory.com/<org>/<image>
+
+[migrations]
+ALLOWED_DOMAINS = github.com,*.github.com
+ALLOW_LOCALNETWORKS = false
+
+[mirror]
+ENABLED = true                ; mirrors exist, but nobody can add a NEW push mirror from the UI/API
+DISABLE_NEW_PUSH = true       ; Forgejo -> GitHub push mirrors are OFF by default. Turning one on takes
+                              ; two steps: set this false, then run migrate_repos.py mirror-to-github
+                              ; --enable-push-mirrors, which never mirrors main, release/* or any other
+                              ; production-trigger branch (release/tngo.tv, release/tngo-tv)
+DEFAULT_INTERVAL = 10m
+
+; Registry blobs, LFS objects and attachments live in R2 (S3 API), not on the box disk.
+[storage]
+STORAGE_TYPE = minio
+MINIO_ENDPOINT = ${R2_ACCOUNT_ID}.r2.cloudflarestorage.com
+MINIO_ACCESS_KEY_ID = ${R2_FORGE_ACCESS_KEY_ID}
+MINIO_SECRET_ACCESS_KEY = ${R2_FORGE_SECRET_ACCESS_KEY}
+MINIO_BUCKET = tervory-forge
+MINIO_LOCATION = auto
+MINIO_USE_SSL = true
+
+[cron.update_checker]
+ENABLED = false

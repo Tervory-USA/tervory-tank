@@ -1,0 +1,19 @@
+# Forgejo Runner config for the forge box. Registered once with:
+#   docker compose run --rm runner forgejo-runner register --no-interactive \
+#     --instance http://forgejo:3000 --token <org runner token> --name forge-1 \
+#     --labels ubuntu-latest:docker://node:22-bookworm,ubuntu-24.04:docker://node:22-bookworm
+log:
+  level: info
+runner:
+  file: /data/.runner
+  capacity: 4          # at most 4 jobs at once: the cap GitHub never had (64 ran at once on 14 Dec)
+  timeout: 1h          # no job runs longer than an hour
+  fetch_timeout: 5s
+  fetch_interval: 2s
+container:
+  network: ""          # jobs get their own network; they cannot reach Forgejo's host ports
+  privileged: false
+  docker_host: "tcp://dind:2375"
+  valid_volumes: []
+cache:
+  enabled: true        # actions/cache works against the runner's own cache server

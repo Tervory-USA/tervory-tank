@@ -31,10 +31,11 @@ x-tervory-volumes:
   # to server a while b is healthy-standby, so these stay on one server in normal running).
   cache: [r2_backup_spool, za_r2_backup_spool, tank_trace_outbox, litellm_trace_outbox, tiger_sessions, base_browser_data, ghost_browser_data,
           rig_browser_data, tiger_browser_data, rig_forge_data, alloy_data,
-          market_lab_browser_data, radix_browser_data, tisan_browser_data, trigger_browser_data]
+          market_lab_browser_data, radix_browser_data, tisan_browser_data, trigger_browser_data,
+          forge_runner_data, forge_buildkit_cache]
   # stores: the databases themselves. Postgres's copy in R2 is the backup; Redis is a cache;
   # Qdrant comes back from its nightly snapshots.
-  stores: [pgdata, redisdata, qdrantdata, za_pgdata, za_redisdata, za_qdrantdata]
+  stores: [pgdata, redisdata, qdrantdata, za_pgdata, za_redisdata, za_qdrantdata, forge_data]
   room-local: [agent_base_data, base_brain_data, agent_ghost_data, threat_queues, agent_market_lab_data,
                agent_radix_data, agent_rig_data, agent_tiger_data, agent_tisan_data, agent_zenas_data, agent_zenas_za_data, zenas_brain_za_data,
                market_lab_brain_data, radix_brain_data, tiger_brain_data, tisan_brain_data, ghost_brain_data,
@@ -78,7 +79,7 @@ services:
       retries: 10
       start_period: 20s
     # za: the tunnel reaches za-tank for za.<domain> (cloudflare_setup.py).
-    networks: [default, edge, signin, za]
+    networks: [default, edge, signin, za, forge]
 
   # Monitoring, off our servers: Grafana Alloy ships this server's logs (scrubbed of secrets and
   # Authorization headers first), its numbers and the health probes to Grafana Cloud, so the
@@ -417,6 +418,102 @@ services:
     mem_limit: 6g
     cpus: 3
     networks: !override [local-models]
+
+  # ------------------------------------------------------------------ forge (15 Dec 2026)
+  # Our own git, pull requests, image registry and CI (Forgejo), so nothing depends on GitHub.
+  # Founder, 15 Dec: on Server A for now, with the storage in the cloud: registry files, LFS,
+  # artifacts and job logs go to R2 (the uploads bucket, under forge/); the disk holds only the
+  # git repos and Forgejo's own small database, which forge-backup copies to R2 every night.
+  # CI is capped well below the products: the runner and BuildKit get low CPU weight
+  # (cpu_shares), so under load the products win, plus hard CPU and memory caps, at most
+  # FORGE_RUNNER_CAPACITY (2) jobs at once, and no emulator or GPU jobs. Profile "forge"
+  # (layout.json "forge": true); git.<domain> reaches Forgejo only through the tunnel.
+  forgejo:
+    profiles: [forge]
+    image: ${IMAGE_FORGEJO:?release sets the image}
+    restart: unless-stopped
+    mem_limit: 2g
+    cpus: 1
+    cpu_shares: 512
+    security_opt: [no-new-privileges:true]
+    environment:
+      USER_UID: "1000"
+      USER_GID: "1000"
+      FORGEJO__server__DOMAIN: git.tervory.com
+      FORGEJO__server__ROOT_URL: https://git.tervory.com/
+      FORGEJO__server__HTTP_PORT: "3000"
+      FORGEJO__server__DISABLE_SSH: "true"
+      FORGEJO__server__LFS_START_SERVER: "true"
+      FORGEJO__database__DB_TYPE: sqlite3
+      FORGEJO__security__INSTALL_LOCK: "true"
+      FORGEJO__security__SECRET_KEY: ${FORGE_SECRET_KEY:?the release derives it}
+      FORGEJO__security__INTERNAL_TOKEN: ${FORGE_INTERNAL_TOKEN:?the release derives it}
+      FORGEJO__service__DISABLE_REGISTRATION: "true"
+      FORGEJO__service__REQUIRE_SIGNIN_VIEW: "true"
+      FORGEJO__repository__DEFAULT_PRIVATE: private
+      FORGEJO__actions__ENABLED: "true"
+      FORGEJO__actions__DEFAULT_ACTIONS_URL: self
+      FORGEJO__packages__ENABLED: "true"
+      FORGEJO__migrations__ALLOWED_DOMAINS: "github.com,*.github.com"
+      FORGEJO__cron.update_checker__ENABLED: "false"
+      FORGEJO__storage__STORAGE_TYPE: minio
+      FORGEJO__storage__MINIO_ENDPOINT: ${R2_ACCOUNT_ID:?R2 account}.r2.cloudflarestorage.com
+      FORGEJO__storage__MINIO_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID_UPLOADS:?R2 uploads key}
+      FORGEJO__storage__MINIO_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY_UPLOADS:?R2 uploads key}
+      FORGEJO__storage__MINIO_BUCKET: ${R2_BUCKET:?R2 uploads bucket}
+      FORGEJO__storage__MINIO_BASE_PATH: forge/
+      FORGEJO__storage__MINIO_LOCATION: auto
+      FORGEJO__storage__MINIO_USE_SSL: "true"
+      FORGE_RUNNER_SECRET: ${FORGE_RUNNER_SECRET:?the release derives it}
+    # Forgejo starts, then registers our one runner with the shared secret (same every time).
+    command: ["/bin/sh", "-c", "(until wget -qO- http://127.0.0.1:3000/api/healthz >/dev/null 2>&1; do sleep 5; done; su-exec git forgejo forgejo-cli actions register --name server-a --secret \"$$FORGE_RUNNER_SECRET\" >/dev/null) & exec /usr/bin/entrypoint"]
+    volumes:
+      - forge_data:/data
+    healthcheck:
+      test: [CMD, wget, -qO-, "http://127.0.0.1:3000/api/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    networks: [forge]
+
+  # Image builds for CI: rootless BuildKit, no privileges and no capabilities added. Its
+  # sandbox for RUN steps is turned off (it is already one container on its own network).
+  forge-buildkit:
+    profiles: [forge]
+    image: ${IMAGE_BUILDKIT:?release sets the image}
+    restart: unless-stopped
+    mem_limit: 4g
+    cpus: 2
+    cpu_shares: 128
+    security_opt: [no-new-privileges:true, seccomp=unconfined, apparmor=unconfined]
+    environment:
+      BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
+    command: [--addr, "tcp://0.0.0.0:1234", --oci-worker-gc, --oci-worker-gc-keepstorage, "20000"]
+    volumes:
+      - forge_buildkit_cache:/home/user/.local/share/buildkit
+    healthcheck:
+      test: [CMD, buildctl, --addr, "tcp://127.0.0.1:1234", debug, workers]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    networks: [forge]
+
+  forge-runner:
+    extends: {file: ../../docker-compose.yml, service: forge-runner}
+    profiles: [forge]
+    build: !reset null
+    image: ${IMAGE_MAIN_FORGE_RUNNER:?release sets the image}
+    cpu_shares: 128
+    environment:
+      FORGE_RUNNER_SECRET: ${FORGE_RUNNER_SECRET:?the release derives it}
+    volumes:
+      - forge_runner_data:/data
+    depends_on:
+      forgejo: {condition: service_healthy}
+      forge-buildkit: {condition: service_healthy}
+    networks: [forge]
 
   litellm:
     extends: {file: ../../docker-compose.yml, service: litellm}
@@ -1449,6 +1546,9 @@ configs:
         DefaultLoginURLV2: https://auth.tervory.com/ui/v2/login/login?samlRequest=
 
 volumes:
+  forge_data:
+  forge_runner_data:
+  forge_buildkit_cache:
   tank_trace_outbox:
   litellm_trace_outbox:
   tiger_sessions:
@@ -1514,6 +1614,9 @@ networks:
     internal: true
   edge:
     internal: true
+  # The forge (git + CI): its own network with a route out (CI fetches packages); no product
+  # service joins it. The tunnel joins it to reach Forgejo for git.<domain>.
+  forge: {}
   crawl:
     internal: true
   tiger-control:

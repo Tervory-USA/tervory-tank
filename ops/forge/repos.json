@@ -1,0 +1,33 @@
+{
+  "_note": "Every repo the forge move covers (inventory 15 Dec 2026). forge_org is the Forgejo org it lands in. personal = the founder's own account; moved private, nothing changes on GitHub.",
+  "repos": [
+    {"github": "Tervory-USA/tervory-tank", "forge_org": "tervory", "wave": 4},
+    {"github": "Tervory-USA/tervory-workspace", "forge_org": "tervory", "wave": 3},
+    {"github": "Tervory-USA/tervory-zinzan", "forge_org": "tervory", "wave": 3},
+    {"github": "Tervory-USA/tervory-site", "forge_org": "tervory", "wave": 2},
+    {"github": "Tervory-USA/tervory-pay", "forge_org": "tervory", "wave": 3},
+    {"github": "Tervory-USA/tervory-opli", "forge_org": "tervory", "wave": 1},
+    {"github": "Tervory-USA/tervory-window", "forge_org": "tervory", "wave": 1},
+    {"github": "Tervory-USA/tervory-mobile", "forge_org": "tervory", "wave": 1},
+    {"github": "Tervory-USA/tervory-autumbra", "forge_org": "tervory", "wave": 2},
+    {"github": "Tervory-USA/tervory-market-lab", "forge_org": "tervory", "wave": 2},
+    {"github": "Tervory-USA/tervory-tervor", "forge_org": "tervory", "wave": 2},
+    {"github": "Tervory-USA/tervory-radix", "forge_org": "tervory", "wave": 2},
+    {"github": "Tervory-USA/tervory-base", "forge_org": "tervory", "wave": 2},
+    {"github": "Tervory-USA/tervory-tisan", "forge_org": "tervory", "wave": 2},
+    {"github": "Tervory-USA/tervory-skala", "forge_org": "tervory", "wave": 2},
+    {"github": "Tervory-USA/tervory-client-sites", "forge_org": "tervory", "wave": 2},
+    {"github": "Tervory-USA/tervory-tiger", "forge_org": "tervory", "wave": 2},
+    {"github": "Tervory-USA/tervory-trigger", "forge_org": "tervory", "wave": 2},
+    {"github": "Tervory-USA/tervory-zenas", "forge_org": "tervory", "wave": 2},
+    {"github": "Tervory-USA/tervory-build", "forge_org": "tervory", "wave": 1},
+    {"github": "TNGO-TV/tngo-tv", "forge_org": "tngo-tv", "wave": 3, "production_branches": ["release/tngo.tv", "release/tngo-tv"]},
+    {"github": "TNGO-TV/custom-nation-preview", "forge_org": "tngo-tv", "wave": 2},
+    {"github": "TNGO-TV/ammosync-site-map-operations", "forge_org": "tngo-tv", "wave": 2},
+    {"github": "TNGO-TV/lokd-platform", "forge_org": "tngo-tv", "wave": 2},
+    {"github": "zenascapetown-code/shot-bonus", "forge_org": "founder", "wave": 1, "personal": true},
+    {"github": "zenascapetown-code/custom-nation", "forge_org": "founder", "wave": 1, "personal": true},
+    {"github": "zenascapetown-code/smart-study", "forge_org": "founder", "wave": 1, "personal": true},
+    {"github": "zenascapetown-code/tngo-media", "forge_org": "founder", "wave": 1, "personal": true}
+  ]
+}

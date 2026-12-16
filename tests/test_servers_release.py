@@ -43,7 +43,10 @@ def full_layout(monkeypatch):
 
 
 def fake_digest(present: set[str]):
-    return lambda ref: DIGEST if ref in present else ""
+    # The forge's upstream images (Forgejo, BuildKit) are always there; their own test below
+    # checks a missing one.
+    upstream = (f"{release.FORGEJO_REPO}:", f"{release.BUILDKIT_REPO}:")
+    return lambda ref: DIGEST if ref in present or ref.startswith(upstream) else ""
 
 
 # Production runs Tiger's browser, Tisan, the Workspace and Zenas from their product repositories' images, pinned in
@@ -669,7 +672,7 @@ def test_market_lab_services_use_the_two_product_images():
 def test_server_matrix_accounts_for_every_service_and_builds_no_room():
     matrix = {(row["compose"], row["service"]) for row in release.engine_matrix()}
     engines = {"Ferry", "agent-roles", "hermes", "litellm", "mcp", "r2-backup", "searxng", "tank",
-               "local-model", "local-model-large"}
+               "local-model", "local-model-large", "forge-runner"}
     assert matrix == {("docker-compose.yml", service) for service in engines}
     lock = release.load_lock()
     for compose in (release.PRODUCTION, release.GPU):
@@ -684,7 +687,7 @@ def test_server_matrix_accounts_for_every_service_and_builds_no_room():
             elif n.kind == "product":
                 assert n.repo == lock[n.source]["image"] and n.compose == ""
             else:
-                assert n.kind in {"edge", "alloy", "cloudflared", "vllm"}
+                assert n.kind in {"edge", "alloy", "cloudflared", "vllm", "pinned"}
     specs = deploy_images.built_services("docker-compose.yml")
     assert all((ROOT / s.dockerfile).is_file() for s in specs if s.service in engines)
 
@@ -1206,17 +1209,18 @@ def test_a_commit_without_a_layout_file_is_the_full_layout(tmp_path, monkeypatch
 
 def test_full_layout_runs_every_product_and_za_on_both_servers():
     values = {name: "x" for name in release.ZA_REQUIRED}
-    assert release.profiles_for(values, ("a", "b")) == {"a": ["full", "za"], "b": ["full", "za"]}
+    # layout.json has "forge": true (founder, 15 Dec 2026): the forge runs on server a only.
+    assert release.profiles_for(values, ("a", "b")) == {"a": ["full", "za", "forge"], "b": ["full", "za"]}
     assert release.profiles_for({**values, "ZA_ON_SERVERS": "false"}, ("a", "b", "gpu")) == {
-        "a": ["full"], "b": ["full"], "gpu": []}
+        "a": ["full", "forge"], "b": ["full"], "gpu": []}
 
 
 def test_zinzan_layout_runs_neither_the_other_products_nor_za(monkeypatch):
     monkeypatch.setattr(release, "load_layout", lambda root=release.ROOT: dict(ZINZAN_LAYOUT))
     # ZA's settings are not asked for at all: ZA never runs in the slim layout.
-    assert release.profiles_for({}, ("a",)) == {"a": []}
+    assert release.profiles_for({}, ("a",)) == {"a": ["forge"]}
     assert release.profiles_for({"TERVOR_GPU_SERVING_ENABLED": "true"}, ("a", "gpu")) == {
-        "a": ["tervor-gpu"], "gpu": ["tervor-gpu"]}
+        "a": ["tervor-gpu", "forge"], "gpu": ["tervor-gpu"]}
     assert release.layout_roles({}) == ("a",)
     assert release.layout_roles({"IMAGE_VLLM": "x"}) == ("a", "gpu")
 
@@ -1297,3 +1301,15 @@ def test_the_day_one_profile_is_the_one_switch_on_a_normal_release_takes():
     with pytest.raises(release.SwitchError, match="Switch-ons go through engine-rollout"):
         release.check_change([off], partly, rollout=False)
     assert release.load_switches(ROOT / release.SWITCHES) == day_one
+
+
+def test_the_forge_images_are_pinned_by_the_repository_versions_and_their_digests():
+    wanted = [n for n in release.needs() if n.kind == "pinned"]
+    assert {n.var for n in wanted} == {"IMAGE_FORGEJO", "IMAGE_BUILDKIT"}
+    refs = release.resolve(C[0], wanted, lambda ref: DIGEST, C, cloudflared_version="2026.11.0")
+    assert refs["IMAGE_FORGEJO"] == f"codeberg.org/forgejo/forgejo:{release.FORGEJO_VERSION}@{DIGEST}"
+    assert refs["IMAGE_BUILDKIT"].startswith("docker.io/moby/buildkit:v") and "-rootless@" in refs["IMAGE_BUILDKIT"]
+    with pytest.raises(deploy_images.MissingImage, match="forgejo"):
+        release.resolve(C[0], wanted, lambda ref: "", C, cloudflared_version="2026.11.0")
+    for ref in refs.values():
+        assert any(rule.fullmatch(ref) for rule in updater.IMAGE_RULES), ref
